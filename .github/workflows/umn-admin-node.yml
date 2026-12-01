@@ -681,13 +681,14 @@ jobs:
           SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           END=$(( $(date +%s) + SERVICE_MINUTES * 60 ))
-          NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+          NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
-          echo "UMN Mail PostgreSQL snapshots are scheduled every 120 seconds."
+          echo "UMN Mail PostgreSQL snapshots are scheduled every 60 seconds and mirrored to private Admin-Vault."
           while [ "$(date +%s)" -lt "$END" ]; do
             if ! kill -0 "$(cat runtime/umn-api.pid)" 2>/dev/null; then
               echo "::error::UMN registry API stopped unexpectedly."
@@ -718,14 +719,14 @@ jobs:
             NOW="$(date +%s)"
             if [ "$NOW" -ge "$NEXT_MAIL_BACKUP" ]; then
               if python scripts/umn-mail-backup.py backup; then
-                NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+                NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
               else
                 echo "::error::UMN Mail database snapshot failed. DASHBIRD remains online; stop Stalwart immediately so no new mail is accepted without a verified backup."
                 if sudo systemctl is-active --quiet stalwart 2>/dev/null; then
                   sudo systemctl stop stalwart
                   echo "::error::Stalwart was stopped because its signed PostgreSQL backup failed."
                 fi
-                NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+                NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
               fi
             fi
             sleep 10
