@@ -55,6 +55,7 @@ ADMIN_IP = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")
 BRANCH = os.environ.get("GITHUB_REF_NAME", "main")
 LOCK = threading.RLock()
 PERSIST_LOCK = threading.RLock()
+VAULT_SYNC_LOCK = threading.RLock()
 LAST_HEARTBEAT_COMMIT = 0.0
 LIVE_LOGS = {}
 LIVE_LOGS_LOCK = threading.RLock()
