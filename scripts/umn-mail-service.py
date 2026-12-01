@@ -140,6 +140,30 @@ def wait_http(url, timeout=90):
     raise RuntimeError(f"Stalwart did not open its local setup/API listener: {last}")
 
 
+def write_postgres_config(database_password):
+    """Write Stalwart's required DataStore-only config.json if bootstrap did not create it."""
+    config = {
+        "@type": "PostgreSql",
+        "host": "127.0.0.1",
+        "port": 5432,
+        "database": "stalwart",
+        "authUsername": "stalwart",
+        "authSecret": {"@type": "Value", "secret": database_password},
+    }
+    temporary = Path("runtime/stalwart-bootstrap-config.json")
+    temporary.parent.mkdir(parents=True, exist_ok=True)
+    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    run(["sudo", "install", "-d", "-m", "0750", str(CONFIG_PATH.parent)])
+    run(["sudo", "install", "-m", "0600", str(temporary), str(CONFIG_PATH)])
+    run(["sudo", "chown", "stalwart:stalwart", str(CONFIG_PATH)])
+    saved = json.loads(run(["sudo", "cat", str(CONFIG_PATH)]).stdout)
+    if (saved.get("@type") != "PostgreSql" or saved.get("host") != "127.0.0.1"
+            or saved.get("database") != "stalwart" or saved.get("authUsername") != "stalwart"):
+        raise RuntimeError("The generated Stalwart PostgreSQL config.json failed read-back verification.")
+    print("[UMN Mail] Created and verified the PostgreSQL-only Stalwart config.json.", flush=True)
+
+
 def bootstrap(password, database_password):
     service_url = "http://127.0.0.1:8080"
     wait_http(service_url + "/admin")
@@ -166,12 +190,25 @@ def bootstrap(password, database_password):
             }
         }
     }
-    result = jmap_call(service_url + "/jmap/", password, "x:Bootstrap/set", bootstrap_payload)
-    if not any(isinstance(item, list) and item and item[0] == "x:Bootstrap/set"
-               for item in result.get("methodResponses", [])):
-        raise RuntimeError("Stalwart did not confirm x:Bootstrap/set.")
+    response = jmap_call(service_url + "/jmap/", password, "x:Bootstrap/set", bootstrap_payload)
+    result = jmap_method_result(response, "x:Bootstrap/set")
+    rejected = result.get("notUpdated") or {}
+    if rejected:
+        # Never include the submitted bootstrap object: it contains the DB secret.
+        raise RuntimeError("Stalwart rejected x:Bootstrap/set: " + json.dumps(rejected, sort_keys=True)[:1200])
+    updated = result.get("updated") or {}
+    if "singleton" not in updated:
+        raise RuntimeError("Stalwart returned x:Bootstrap/set without confirming the singleton update.")
+
+    # Some Stalwart builds accept the Bootstrap API update but leave the
+    # DataStore-only file to the deployment tool. Allow a short write window,
+    # then create the documented config.json ourselves and verify it.
+    for _ in range(10):
+        if CONFIG_PATH.is_file():
+            break
+        time.sleep(1)
     if not CONFIG_PATH.is_file():
-        raise RuntimeError("Stalwart accepted bootstrap settings but did not write /etc/stalwart/config.json.")
+        write_postgres_config(database_password)
 
 
 def ensure_database_password(database_password):
