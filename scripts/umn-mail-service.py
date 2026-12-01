@@ -512,7 +512,7 @@ def configure():
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    for port in (993, 465):
+    for port in (993, 995, 465):
         raw = socket.create_connection((admin_ip, port), timeout=8)
         with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
             if tls.version() is None:
@@ -521,7 +521,7 @@ def configure():
             names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
             if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
                 raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
-    print("[UMN Mail] Stalwart is online, authenticated JMAP is responding, and IMAPS/SMTPS present a hostname-valid private certificate.", flush=True)
+    print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
 
@@ -530,7 +530,7 @@ def verify_tls_identity(admin_ip):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
-    for port in (993, 465):
+    for port in (993, 995, 465):
         raw = socket.create_connection((admin_ip, port), timeout=8)
         with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
             if tls.version() is None:
@@ -565,13 +565,11 @@ def health():
     admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
     if not admin_ip:
         raise RuntimeError("Admin Tailscale IP is missing from mail health check.")
-    for port in (993, 465):
-        with socket.create_connection((admin_ip, port), timeout=5):
-            pass
+    verify_tls_identity(admin_ip)
     response = requests.get("http://127.0.0.1:8080/admin", timeout=5)
     if response.status_code >= 500:
         raise RuntimeError(f"Stalwart local management listener returned HTTP {response.status_code}.")
-    print("[UMN Mail] Health check passed: service active, private IMAPS/SMTPS listeners reachable.")
+    print("[UMN Mail] Health check passed: private IMAPS, POP3S and SMTPS listeners present hostname-valid TLS certificates.")
 
 
 def stop():
