@@ -158,7 +158,7 @@ def wait_http(url, timeout=90):
         detail = (result.stdout or "") + (result.stderr or "")
         diagnostics.append(f"--- {label} ---\\n{detail[-5000:]}")
     combined = "\\n".join(diagnostics)
-    for secret_name in ("STALWART_ADMIN_PASSWORD", "STALWART_DB_PASSWORD", "STALWART_DATABASE_URL"):
+    for secret_name in ("STALWART_ADMIN_PASSWORD", "STALWART_DB_PASSWORD", "STALWART_DATABASE_URL", "STALWART_RECOVERY_ADMIN", "MAIL_ADMIN_PASSWORD", "MAIL_RECOVERY_PASSWORD", "DATABASE_URL", "DB_PASSWORD"):
         secret = os.environ.get(secret_name, "")
         if secret:
             combined = combined.replace(secret, "[REDACTED]")
