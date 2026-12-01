@@ -1,0 +1,15 @@
+{
+  "mailboxes": {
+    "344413631": {
+      "account_id": "344413631",
+      "created_at": "2026-12-01T16:51:35+00:00",
+      "email": "owner-344413631@mail.umn.internal",
+      "instance_id": "umn-1473573546",
+      "localpart": "owner-344413631",
+      "password_ciphertext": "KQ0J2lJZN1JuHNJvg2pOdcpTb3gXM8eB42u1t5g08d8ino9836QyVOznlCqn8365+GxVhG7WJ7dnQmcfZ5wkGb47umhgISwyJJ+qJF43e/sXgGK8jm4pqao4BfddfRprEac17UBpX7pbKiTg9NO8GlqbuR67h5IpgcbE6eGkyU7PM48zbMRmwDHChdsUWu3Slu/H5apwTi+RutMAF03A6xmVQQjrJ4HDsYQngHbBUrEmPsHUytOts8pk/lczhuZS1R7NoIyjso3RP/gV9DshmGb+g7o14p0Se2vSeEAfQOnVi6Rmq4vS+fXn5hk3j4z4aVilx2jDl46elZW2HF0nEQ==",
+      "status": "pending"
+    }
+  },
+  "schema_version": 1,
+  "updated_at": "2026-12-01T16:51:35+00:00"
+}
