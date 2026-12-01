@@ -896,6 +896,38 @@ def tailscale_state_path(instance_id):
     return TAILSCALE_STATE_DIR / f"{instance_id}.json"
 
 
+def restore_tailscale_state_snapshot(instance_id, destination):
+    """Hydrate a missing runner-local snapshot from the private Admin main branch."""
+    repository = "Iustin-dev2014/Admin"
+    relative_path = (Path("database") / "tailscale-devices" / f"{instance_id}.json").as_posix()
+    token = github_installation_token(repository)
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    response = requests.get(
+        f"https://api.github.com/repos/{repository}/contents/{relative_path}",
+        headers=headers, params={"ref": BRANCH}, timeout=20,
+    )
+    if response.status_code == 404:
+        return False
+    if response.status_code != 200:
+        raise RuntimeError(f"Private Admin snapshot lookup failed (HTTP {response.status_code}).")
+    try:
+        raw = __import__("base64").b64decode(response.json().get("content", ""), validate=False)
+        if not raw or len(raw) > 1024 * 1024:
+            raise ValueError("Encrypted snapshot is empty or oversized.")
+        envelope = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError("Private Admin returned an invalid encrypted Tailscale snapshot.") from exc
+    if envelope.get("schema_version") != 1 or envelope.get("instance_id") != instance_id:
+        raise RuntimeError("Private Admin snapshot identity does not match the requested instance.")
+    atomic_json(destination, envelope)
+    app.logger.info("Hydrated encrypted Tailscale snapshot for %s from private Admin main.", instance_id)
+    return True
+
+
 @app.post("/get/tailscale-state/<instance_id>/restore")
 def restore_tailscale_state(instance_id):
     payload = request.get_json(silent=True) or {}
@@ -908,9 +940,16 @@ def restore_tailscale_state(instance_id):
         abort(403)
     path = tailscale_state_path(instance_id)
     if not path.is_file():
-        # Confirm absence against the Tailscale control plane using the
-        # read-only device API credential. Local peer status is then checked
-        # for a different device that may still claim this stable hostname.
+        try:
+            restore_tailscale_state_snapshot(instance_id, path)
+        except Exception as exc:
+            app.logger.exception("Private encrypted Tailscale snapshot lookup failed for %s", instance_id)
+            return jsonify(ok=False, error="state_storage_unavailable",
+                           detail=type(exc).__name__), 503
+    if not path.is_file():
+        # Only a confirmed private-repository 404 permits the orphan-device
+        # check and a possible state_not_found response. GitHub/API failures
+        # are 503 and must never authorize a replacement device.
         previous_device_id = str(payload.get("previous_device_id", "")).strip()
         if previous_device_id:
             if not re.fullmatch(r"[A-Za-z0-9]{8,80}", previous_device_id):
