@@ -5,6 +5,8 @@ The service is deliberately private: SMTP port 25 is blocked in both
 directions, while IMAPS and SMTPS are reachable only over tailscale0.
 """
 import json
+import base64
+import hashlib
 import shutil
 import os
 import secrets
@@ -13,7 +15,14 @@ import ssl
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding as asym_padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID, ExtensionOID
 
 import requests
 
@@ -23,6 +32,8 @@ MAIL_CA_KEY = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT = Path("runtime/umn-mail-ca.crt")
 SERVER_KEY = Path("runtime/umn-mail-server.key")
 SERVER_CERT = Path("runtime/umn-mail-server.crt")
+ROOT_CA_CONFIG = Path("database/umn-root-ca.json")
+MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 ENV_PATH = Path("/etc/stalwart/stalwart.env")
 PORTS = "465,993,443,8080,995,4190,8181,8182"
 JMAP_CAPS = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
@@ -40,6 +51,12 @@ def run(args, *, check=True, capture=True):
         detail = (result.stderr or result.stdout or "").strip()
         raise RuntimeError(f"Command failed ({result.returncode}): {args[0]}: {detail[-1200:]}")
     return result
+
+
+def config_exists():
+    # /etc/stalwart/config.json is root-owned; check it through sudo rather
+    # than relying on the unprivileged runner's directory traversal rights.
+    return run(["sudo", "test", "-s", str(CONFIG_PATH)], check=False).returncode == 0
 
 
 def firewall():
@@ -162,6 +179,38 @@ def wait_http(url, timeout=90):
     )
 
 
+def install_config_file(source):
+    """Install config.json with traversal/read permissions for the Stalwart service user."""
+    run(["sudo", "install", "-d", "-o", "stalwart", "-g", "stalwart",
+         "-m", "0750", str(CONFIG_PATH.parent)])
+    run(["sudo", "install", "-o", "stalwart", "-g", "stalwart",
+         "-m", "0640", str(source), str(CONFIG_PATH)])
+    # Verify permissions as the actual daemon account before systemd starts it.
+    run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
+    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
+
+
+def write_postgres_config(database_password):
+    """Write Stalwart's required DataStore-only config.json if bootstrap did not create it."""
+    config = {
+        "@type": "PostgreSql",
+        "host": "127.0.0.1",
+        "port": 5432,
+        "database": "stalwart",
+        "authUsername": "stalwart",
+        "authSecret": {"@type": "Value", "secret": database_password},
+    }
+    temporary = Path("runtime/stalwart-bootstrap-config.json")
+    temporary.parent.mkdir(parents=True, exist_ok=True)
+    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    install_config_file(temporary)
+    saved = json.loads(run(["sudo", "cat", str(CONFIG_PATH)]).stdout)
+    if (saved.get("@type") != "PostgreSql" or saved.get("host") != "127.0.0.1"
+            or saved.get("database") != "stalwart" or saved.get("authUsername") != "stalwart"):
+        raise RuntimeError("The generated Stalwart PostgreSQL config.json failed read-back verification.")
+    print("[UMN Mail] Created and verified the PostgreSQL-only Stalwart config.json.", flush=True)
+
 def bootstrap(password, database_password):
     service_url = "http://127.0.0.1:8080"
     wait_http(service_url + "/admin")
@@ -188,16 +237,29 @@ def bootstrap(password, database_password):
             }
         }
     }
-    result = jmap_call(service_url + "/jmap/", password, "x:Bootstrap/set", bootstrap_payload)
-    if not any(isinstance(item, list) and item and item[0] == "x:Bootstrap/set"
-               for item in result.get("methodResponses", [])):
-        raise RuntimeError("Stalwart did not confirm x:Bootstrap/set.")
-    if not CONFIG_PATH.is_file():
-        raise RuntimeError("Stalwart accepted bootstrap settings but did not write /etc/stalwart/config.json.")
+    response = jmap_call(service_url + "/jmap/", password, "x:Bootstrap/set", bootstrap_payload)
+    result = jmap_method_result(response, "x:Bootstrap/set")
+    rejected = result.get("notUpdated") or {}
+    if rejected:
+        # Never include the submitted bootstrap object: it contains the DB secret.
+        raise RuntimeError("Stalwart rejected x:Bootstrap/set: " + json.dumps(rejected, sort_keys=True)[:1200])
+    updated = result.get("updated") or {}
+    if "singleton" not in updated:
+        raise RuntimeError("Stalwart returned x:Bootstrap/set without confirming the singleton update.")
+
+    # Some Stalwart builds accept the Bootstrap API update but leave the
+    # DataStore-only file to the deployment tool. Allow a short write window,
+    # then create the documented config.json ourselves and verify it.
+    for _ in range(10):
+        if config_exists():
+            break
+        time.sleep(1)
+    if not config_exists():
+        write_postgres_config(database_password)
 
 
 def ensure_database_password(database_password):
-    if not CONFIG_PATH.is_file():
+    if not config_exists():
         return
     try:
         config_text = run(["sudo", "cat", str(CONFIG_PATH)]).stdout
@@ -210,11 +272,126 @@ def ensure_database_password(database_password):
     CONFIG_BACKUP.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_BACKUP.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
     os.chmod(CONFIG_BACKUP, 0o600)
-    run(["sudo", "install", "-m", "0600", str(CONFIG_BACKUP), str(CONFIG_PATH)])
+    install_config_file(CONFIG_BACKUP)
+
+
+
+def load_managed_root_ca():
+    if not ROOT_CA_CONFIG.is_file():
+        return None
+    record = json.loads(ROOT_CA_CONFIG.read_text(encoding="utf-8"))
+    if record.get("schema_version") != 1 or record.get("state") != "created":
+        return None
+    certificate_pem = str(record.get("certificate_pem", ""))
+    envelope = record.get("encrypted_private_key")
+    if not certificate_pem.startswith("-----BEGIN CERTIFICATE-----") or not isinstance(envelope, dict):
+        raise RuntimeError("Persistent UMN Root CA record is incomplete; refusing to issue a mail certificate.")
+    raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    if not raw:
+        raise RuntimeError("GitHub App private key is unavailable for Root CA decryption.")
+    app_key = serialization.load_pem_private_key(raw.encode("utf-8"), password=None)
+    if getattr(app_key, "key_size", 0) < 2048:
+        raise RuntimeError("GitHub App key is too small to unwrap the Root CA key.")
+    try:
+        wrapped = base64.b64decode(envelope["wrapped_key"], validate=True)
+        nonce = base64.b64decode(envelope["nonce"], validate=True)
+        ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+        if envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256" or len(nonce) != 12:
+            raise ValueError("Unsupported Root CA encryption envelope.")
+        wrapping_key = app_key.decrypt(
+            wrapped,
+            asym_padding.OAEP(mgf=asym_padding.MGF1(algorithm=hashes.SHA256()),
+                              algorithm=hashes.SHA256(), label=b"UMN-ROOT-CA-WRAP-v1"),
+        )
+        private_pem = AESGCM(wrapping_key).decrypt(
+            nonce, ciphertext, b"UMN-ROOT-CA-KEY-v1"
+        )
+        private_key = serialization.load_pem_private_key(private_pem, password=None)
+        certificate = x509.load_pem_x509_certificate(certificate_pem.encode("ascii"))
+        cert_public = certificate.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        key_public = private_key.public_key().public_bytes(
+            serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        if hashlib.sha256(cert_public).digest() != hashlib.sha256(key_public).digest():
+            raise ValueError("Root CA private key does not match its public certificate.")
+        constraints = certificate.extensions.get_extension_for_class(x509.BasicConstraints).value
+        if not constraints.ca:
+            raise ValueError("The configured root certificate is not a CA.")
+        now = datetime.now(timezone.utc)
+        not_after = certificate.not_valid_after.replace(tzinfo=timezone.utc)
+        not_before = certificate.not_valid_before.replace(tzinfo=timezone.utc)
+        if not_before > now or not_after <= now:
+            raise ValueError("The configured Root CA is not currently valid.")
+        return private_key, certificate
+    except Exception as exc:
+        raise RuntimeError("Persistent UMN Root CA could not be verified and decrypted.") from exc
+
+
+def install_mail_fullchain():
+    tls_dir = Path("/etc/stalwart/tls")
+    run(["sudo", "mkdir", "-p", str(tls_dir)])
+    fullchain = Path("runtime/umn-mail-fullchain.pem")
+    fullchain.write_bytes(SERVER_CERT.read_bytes() + MAIL_CA_CERT.read_bytes())
+    run(["sudo", "install", "-m", "0640", str(fullchain), str(tls_dir / "fullchain.pem")])
+    run(["sudo", "install", "-m", "0640", str(SERVER_KEY), str(tls_dir / "privkey.pem")])
+    run(["sudo", "chown", "stalwart:stalwart",
+         str(tls_dir / "fullchain.pem"), str(tls_dir / "privkey.pem")])
+    return tls_dir
+
+
+def create_managed_mail_certificate(root_key, root_certificate):
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    root_expiry = root_certificate.not_valid_after.replace(tzinfo=None)
+    leaf_expiry = min(now + timedelta(days=365), root_expiry - timedelta(minutes=5))
+    if leaf_expiry <= now + timedelta(days=7):
+        raise RuntimeError("UMN Root CA expires too soon to issue a valid mail server certificate.")
+    server_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "mail.umn.internal")])
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(root_certificate.subject)
+        .public_key(server_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(leaf_expiry)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName("mail.umn.internal")]), critical=False)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(x509.KeyUsage(
+            digital_signature=True, content_commitment=False,
+            key_encipherment=True, data_encipherment=False,
+            key_agreement=False, key_cert_sign=False, crl_sign=False,
+            encipher_only=None, decipher_only=None,
+        ), critical=True)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(root_key.public_key()), critical=False)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(server_key.public_key()), critical=False)
+        .sign(root_key, hashes.SHA256())
+    )
+    MAIL_CA_KEY.unlink(missing_ok=True)
+    MAIL_CA_CERT.write_bytes(root_certificate.public_bytes(serialization.Encoding.PEM))
+    SERVER_KEY.write_bytes(server_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ))
+    SERVER_CERT.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    os.chmod(MAIL_CA_CERT, 0o644)
+    os.chmod(SERVER_KEY, 0o600)
+    os.chmod(SERVER_CERT, 0o644)
+    MANAGED_CA_MARKER.write_text("managed-root-ca-v1\n", encoding="utf-8")
+    return install_mail_fullchain()
 
 
 def create_private_certificate():
     MAIL_CA_KEY.parent.mkdir(parents=True, exist_ok=True)
+    managed_root = load_managed_root_ca()
+    if managed_root:
+        return create_managed_mail_certificate(*managed_root)
+    if MANAGED_CA_MARKER.exists():
+        MAIL_CA_KEY.unlink(missing_ok=True)
+        MAIL_CA_CERT.unlink(missing_ok=True)
+        MANAGED_CA_MARKER.unlink(missing_ok=True)
     if MAIL_CA_KEY.exists() != MAIL_CA_CERT.exists():
         raise RuntimeError("UMN Mail CA key/certificate pair is incomplete.")
     if not MAIL_CA_KEY.exists():
@@ -285,16 +462,38 @@ def configure():
     write_service_environment(password)
     if CONFIG_BACKUP.is_file():
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        run(["sudo", "install", "-m", "0600", str(CONFIG_BACKUP), str(CONFIG_PATH)])
+        install_config_file(CONFIG_BACKUP)
         print("[UMN Mail] Restored Stalwart config.json from the verified encrypted snapshot.", flush=True)
     else:
-        if CONFIG_PATH.exists():
+        if config_exists():
             raise RuntimeError("A local Stalwart config exists but no verified snapshot config was restored; refusing to overwrite it.")
         print("[UMN Mail] No Stalwart configuration exists; performing first-run bootstrap against PostgreSQL.", flush=True)
+    first_run = not config_exists()
+    if first_run:
+        # Stalwart cannot start its recovery/JMAP listener without the
+        # DataStore config file. Provision the PostgreSQL-only bootstrap
+        # config before starting systemd; Bootstrap/set then fills the
+        # remaining singleton settings in PostgreSQL.
+        write_postgres_config(database_password)
     ensure_database_password(database_password)
+    # Fail before systemd if the daemon cannot traverse /etc/stalwart and read config.json.
+    run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
+    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
-    run(["sudo", "systemctl", "start", "stalwart"])
-    if not CONFIG_PATH.is_file():
+    start_result = run(["sudo", "systemctl", "start", "stalwart"], check=False)
+    if start_result.returncode:
+        status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "stalwart"], check=False)
+        journal = run(["sudo", "journalctl", "-u", "stalwart", "--no-pager", "-n", "80"], check=False)
+        diagnostic = "\n".join(filter(None, [
+            (start_result.stderr or start_result.stdout or "").strip(),
+            (status.stdout or status.stderr or "").strip(),
+            (journal.stdout or journal.stderr or "").strip(),
+        ]))
+        for secret in (password, database_password):
+            if secret:
+                diagnostic = diagnostic.replace(secret, "[REDACTED]")
+        raise RuntimeError("Stalwart failed to start. systemd diagnostics:\n" + diagnostic[-10000:])
+    if first_run:
         bootstrap(password, database_password)
         ensure_database_password(database_password)
         run(["sudo", "systemctl", "restart", "stalwart"])
@@ -326,6 +525,40 @@ def configure():
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
 
+
+def verify_tls_identity(admin_ip):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    for port in (993, 465):
+        raw = socket.create_connection((admin_ip, port), timeout=8)
+        with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+            if tls.version() is None:
+                raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
+            cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
+            names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
+            if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
+                raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
+
+
+def renew_certificate():
+    password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
+    admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
+    if len(password) < 24 or not admin_ip:
+        raise RuntimeError("Stalwart administrator password or Admin Tailscale IP is unavailable for certificate renewal.")
+    if run(["sudo", "systemctl", "is-active", "--quiet", "stalwart"], check=False).returncode:
+        print("[UMN Mail] Stalwart is stopped; the selected Root CA will be used on the next service start.", flush=True)
+        return
+    tls_dir = create_private_certificate()
+    install_stalwart_certificate(password, tls_dir)
+    run(["sudo", "systemctl", "restart", "stalwart"])
+    wait_http("http://127.0.0.1:8080/admin", timeout=90)
+    jmap_call("http://127.0.0.1:8080/jmap/", password, "Core/echo",
+              {"health": "umn-mail-certificate-renewal"}, "verify-renew")
+    verify_tls_identity(admin_ip)
+    print("[UMN Mail] Certificate renewal verified: authenticated JMAP plus hostname-valid IMAPS/SMTPS TLS.", flush=True)
+
+
 def health():
     if run(["sudo", "systemctl", "is-active", "--quiet", "stalwart"], check=False).returncode:
         raise RuntimeError("Stalwart systemd service is not active.")
@@ -347,10 +580,11 @@ def stop():
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in {"configure", "health", "stop"}:
-        raise SystemExit("Usage: umn-mail-service.py configure|health|stop")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"configure", "renew-certificate", "health", "stop"}:
+        raise SystemExit("Usage: umn-mail-service.py configure|renew-certificate|health|stop")
     try:
-        {"configure": configure, "health": health, "stop": stop}[sys.argv[1]]()
+        {"configure": configure, "renew-certificate": renew_certificate,
+         "health": health, "stop": stop}[sys.argv[1]]()
     except Exception as exc:
         print("[UMN Mail] ERROR: " + str(exc), file=sys.stderr, flush=True)
         raise SystemExit(1)
