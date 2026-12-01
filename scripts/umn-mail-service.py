@@ -24,7 +24,7 @@ MAIL_CA_CERT = Path("runtime/umn-mail-ca.crt")
 SERVER_KEY = Path("runtime/umn-mail-server.key")
 SERVER_CERT = Path("runtime/umn-mail-server.crt")
 ENV_PATH = Path("/etc/stalwart/stalwart.env")
-PORTS = "465,993,443,8080,995,4190"
+PORTS = "465,993,443,8080,995,4190,8181,8182"
 JMAP_CAPS = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
 
 
