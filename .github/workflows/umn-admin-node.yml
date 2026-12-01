@@ -145,13 +145,13 @@ jobs:
           done
           DB_PASSWORD="$(python - <<'PY'
           import hashlib, os
-          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\n", "\n").encode("utf-8")
           print(hashlib.sha256(b"UMN-MAIL-DB-PASSWORD-v2\\0" + key).hexdigest())
           PY
           )"
           MAIL_ADMIN_PASSWORD="$(python - <<'PY'
           import base64, hashlib, os
-          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\n", "\n").encode("utf-8")
           print(base64.urlsafe_b64encode(hashlib.sha256(b"UMN-MAIL-ADMIN-PASSWORD-v2\\0" + key).digest()).decode("ascii").rstrip("="))
           PY
           )"
@@ -225,7 +225,7 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
           private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-          private_key = private_key.replace("\\r\\n", "\\n").replace("\\n", "\n")
+          private_key = private_key.replace("\\r\n", "\n").replace("\n", "\n")
           client_id = str(os.environ.get("TS_INSTANCE_CLIENT_ID", "")).strip()
           audience = str(os.environ.get("TS_INSTANCE_AUDIENCE", "")).strip()
           if not app_id.isdigit() or not private_key:
@@ -351,7 +351,7 @@ jobs:
               raise SystemExit("Persistent registration epoch marker is invalid; refusing to start Admin with a reset epoch.")
           path = pathlib.Path("runtime/umn-registration-epoch.json")
           path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(json.dumps({"schema_version": 1, "registration_epoch": epoch}, sort_keys=True) + "\\n", encoding="utf-8")
+          path.write_text(json.dumps({"schema_version": 1, "registration_epoch": epoch}, sort_keys=True) + "\n", encoding="utf-8")
           print(f"Restored monotonic signed-policy registration epoch floor: {epoch}")
           PY
 
@@ -834,7 +834,6 @@ jobs:
                       if not isinstance(value,dict):
                           raise RuntimeError("Pre-purge epoch source must be a JSON object: "+path)
                       return value
-                  for source_path in (".umn-registration-epoch.json","database/instances.json"):
                       old=read_old_json(source_path)
                       if old:
                           try:
@@ -848,7 +847,7 @@ jobs:
                   marker={"schema_version":1,"registration_epoch":next_epoch,
                           "reason":"authorized_nuclear_purge","updated_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
                   (clean/".umn-registration-epoch.json").write_text(
-                      json.dumps(marker,sort_keys=True,indent=2)+"\\n",encoding="utf-8")
+                      json.dumps(marker,sort_keys=True,indent=2)+"\n",encoding="utf-8")
                   print("Preserved monotonic policy epoch across Nuclear Purge; next epoch:",next_epoch)
               for path in keep:
                   data=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{path}"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
@@ -1076,9 +1075,7 @@ jobs:
                   allowed=(path.rsplit("/",1)[-1].lower().startswith("readme") and "/" not in path)
                   if repo.endswith("/Admin"):
                       allowed=allowed or path.startswith(".github/workflows/")
-                      allowed=allowed or path==".umn-registration-epoch.json"
                       allowed=allowed or path in {
-                          ".umn-registration-epoch.json",
                        ".github/scripts/umn-admin-bootstrap-hosting.py",
                           ".github/scripts/umn-admin-persistent-tailscale.sh",
                           ".github/scripts/umn-admin-save-tailscale-state.sh",
@@ -1093,6 +1090,7 @@ jobs:
                       raise SystemExit(f"Unexpected file remains in {repo}: {path}")
               if repo.endswith("/Admin"):
                   required={
+                       ".umn-registration-epoch.json",
                       ".github/scripts/umn-admin-bootstrap-hosting.py",
                       ".github/scripts/umn-admin-persistent-tailscale.sh",
                       ".github/scripts/umn-admin-save-tailscale-state.sh",
