@@ -2660,6 +2660,7 @@ DASHBOARD_PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#10172b"><title>DASHBIRD · UMN Control</title>
 <style>
+@keyframes caSpin{to{transform:rotate(360deg)}}
 :root{color-scheme:dark;--bg:#0b1020;--panel:#131d33;--panel2:#182641;--line:#293b5c;--text:#edf3ff;--muted:#91a2c2;--cyan:#4de1d2;--blue:#6c8cff;--violet:#a78bfa;--green:#39d9a5;--amber:#ffc66d;--red:#ff6b83;--shadow:0 18px 55px #02061770}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -15%,#273c75 0,transparent 42%),var(--bg);color:var(--text);font:14px Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
 button,input,select{font:inherit}button{border:0;border-radius:11px;padding:10px 14px;background:linear-gradient(135deg,#577dff,#7665df);color:white;font-weight:750;cursor:pointer;transition:.18s transform,.18s filter}button:hover{filter:brightness(1.13);transform:translateY(-1px)}button:disabled{opacity:.42;cursor:not-allowed;transform:none}
@@ -2693,6 +2694,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="management" onclick="showPage('management')"><span class="ico">⌘</span><span class="navtxt">Management</span></button>
 <button data-page="ssh" onclick="showPage('ssh')"><span class="ico">⌁</span><span class="navtxt">SSH Management</span></button>
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
+<button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
 <div class="sidefoot"><div><span class="live-dot"></span><b>Admin Node</b></div><small class="muted">Private control plane</small><div class="muted" id="sideUpdated" style="font-size:10px;margin-top:8px">Waiting for registry…</div></div></aside>
@@ -2727,6 +2729,47 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="pagehead"><div><div class="eyebrow">AUDIT TRAIL</div><h1>Activity log</h1><p class="sub">Recent command delivery and execution results.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
 <div class="panel"><div class="panelhead"><h2>Command queue</h2><span class="badge" id="queueCount">0 events</span></div><div class="toolbar"><input id="activitySearch" placeholder="Filter by runner or command…" oninput="renderActivity()"><select id="activityFilter" onchange="renderActivity()"><option value="all">All statuses</option><option value="queued">Queued</option><option value="delivered">Delivered</option><option value="completed">Completed</option><option value="failed">Failed</option></select></div><div id="activityList" class="activity"><div class="empty">No commands yet.</div></div></div>
 </section>
+<section id="page-certificates" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">PRIVATE PUBLIC-KEY INFRASTRUCTURE</div><h1>UMN Root Certificate Authority</h1><p class="sub">Create and manage the root CA used to issue trusted certificates for UMN private services.</p></div><span class="badge online">NEW · ROOT CA</span></div>
+<div class="notice">🔐 SECURITY SCOPE · The Root CA certificate is public and safe to distribute to authorized clients. Its private signing key is never downloaded and is stored encrypted in Admin's persistent database. A trusted CA can validate only services that actually present certificates issued by it. It does not expose mail contents, replace Tailscale encryption, or add TLS to the native Minecraft Java protocol.</div>
+<div class="layout2">
+<section class="panel">
+<div class="panelhead"><h2>Certificate status</h2><span class="badge offline" id="caStateBadge">NOT CREATED</span></div>
+<div id="caWaiting" class="empty"><div style="font-size:30px;animation:caSpin 1.4s linear infinite">◌</div><strong>WAITING FOR CERTIFICATE TO BE CREATED...</strong><p class="muted">No active UMN Root CA certificate is stored. After Nuclear Purge this is the expected state. Complete the required fields, save the configuration, then create the certificate.</p></div>
+<div id="caDetails" class="hidden">
+<div class="runnerinfo"><span>Created at</span><b id="caCreatedAt">—</b><span>Last updated</span><b id="caUpdatedAt">—</b><span>Valid until</span><b id="caNotAfter">—</b><span>Serial number</span><b id="caSerial">—</b><span>Certificate format</span><b id="caVersion">X.509 v3</b><span>SHA-256 fingerprint</span><b id="caFingerprint" style="overflow-wrap:anywhere">—</b></div>
+<p class="muted" id="caSubject"></p>
+<p class="success">✓ Root CA certificate created. Only the public PEM certificate is distributed to Minecraft Hosting. The private key remains encrypted at rest.</p>
+</div>
+<div id="caDraftNote" class="muted hidden">Configuration draft saved. The CA is not active until you press Create certificate.</div>
+</section>
+<section class="panel">
+<div class="panelhead"><h2>What this certificate does</h2></div>
+<p>It establishes a private trust anchor for TLS certificates signed by this CA. The current mail integration can renew the <strong>mail.umn.internal</strong> server certificate with this CA. Other HTTPS/API services must also be configured to use certificates issued by it before clients will benefit.</p>
+<p>Installing the public Root CA adds trust for the names in its permitted DNS scope. Only install it on devices you control and only while connected to the private UMN network.</p>
+<p class="muted">The private key is encrypted with AES-256-GCM. Its random encryption key is wrapped with the Admin GitHub App RSA key. The certificate download endpoint never returns this private key.</p>
+</section>
+</div>
+<section class="panel" style="margin-top:16px">
+<div class="panelhead"><h2>Root CA configuration</h2><span class="muted">Required fields are marked *</span></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px">
+<label>Common Name (CN) *<input id="caCommonName" maxlength="64" required value="UMN Internal Root CA"></label>
+<label>Organization (O)<input id="caOrganization" maxlength="64" value="UMN"></label>
+<label>Organizational Unit (OU)<input id="caOrganizationalUnit" maxlength="64" value="Private Infrastructure"></label>
+<label>Country (C) · ISO 3166-1 alpha-2<input id="caCountry" maxlength="2" value="RO"></label>
+<label>State / Province (ST)<input id="caState" maxlength="64"></label>
+<label>Locality / City (L)<input id="caLocality" maxlength="64"></label>
+<label>Contact e-mail<input id="caEmail" type="email" maxlength="254"></label>
+<label>Certificate validity (days) *<input id="caValidity" type="number" min="90" max="7300" value="3650" required></label>
+<label>RSA key size *<select id="caRsaBits"><option value="4096" selected>RSA 4096-bit · recommended</option><option value="3072">RSA 3072-bit</option></select></label>
+<label>Signature hash *<select id="caSignatureHash"><option value="sha256" selected>SHA-256</option><option value="sha384">SHA-384</option><option value="sha512">SHA-512</option></select></label>
+<label>Maximum subordinate CA depth *<select id="caPathLength"><option value="0" selected>0 · issue service/server certificates only</option><option value="1">1 · allow one subordinate CA level</option></select></label>
+<label style="grid-column:1/-1">Permitted DNS suffixes *<textarea id="caDnsNames" rows="2" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px">umn.internal</textarea><small class="muted">One DNS suffix per line. Only names inside umn.internal are accepted. The default allows umn.internal and its subdomains.</small></label>
+</div>
+<div class="actions" style="margin-top:16px"><button class="ghost" onclick="saveRootCaConfig()">Save configuration</button><button class="success" onclick="createRootCa()">Create certificate</button><button class="danger" onclick="deleteRootCa()">Delete completely</button><button class="ghost" onclick="loadCertificates()">↻ Refresh status</button></div>
+<p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it also removes the encrypted signing key from the persistent Admin database.</p>
+</section>
+</section>
 <section id="page-settings" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">CONTROL PLANE</div><h1>System status</h1><p class="sub">Central registry and Admin node information.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
 <div class="layout2"><section class="panel"><div class="panelhead"><h2>Registry health</h2><span class="badge online" id="healthBadge">CONNECTED</span></div><div class="runnerinfo"><span>Last registry update</span><b id="systemUpdated">—</b><span>Registered runners</span><b id="systemTotal">—</b><span>Registration epoch</span><b id="systemEpoch">—</b><span>Refresh interval</span><b>1 second</b></div></section>
@@ -2740,7 +2783,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();}
 function toast(message,error=false){const el=document.getElementById('toast');el.textContent=message;el.className='toast '+(error?'error':'good');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.add('hidden'),4200);}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('Request failed ('+r.status+')'));return d;}
 async function readApi(response){let d={};try{d=await response.json()}catch(e){}if(!response.ok)throw new Error(d.error||('Request failed ('+response.status+')'));return d;}
@@ -2881,6 +2924,74 @@ async function nuclearPurge(){
   toast('Nuclear Purge dispatched to GitHub Actions · '+(result.workflow_url||'open Admin Actions to monitor'));
  }catch(e){toast('NUCLEAR PURGE NOT DISPATCHED: '+e.message,true);}
  finally{window.nuclearPurgeBusy=false;}
+}
+
+const caConfigFields=['caCommonName','caOrganization','caOrganizationalUnit','caCountry','caState','caLocality','caEmail','caValidity','caRsaBits','caSignatureHash','caPathLength','caDnsNames'];
+function rootCaConfigFromForm(){return {
+ common_name:document.getElementById('caCommonName').value.trim(),
+ organization:document.getElementById('caOrganization').value.trim(),
+ organizational_unit:document.getElementById('caOrganizationalUnit').value.trim(),
+ country:document.getElementById('caCountry').value.trim(),
+ state:document.getElementById('caState').value.trim(),
+ locality:document.getElementById('caLocality').value.trim(),
+ email:document.getElementById('caEmail').value.trim(),
+ validity_days:Number(document.getElementById('caValidity').value),
+ rsa_bits:Number(document.getElementById('caRsaBits').value),
+ signature_hash:document.getElementById('caSignatureHash').value,
+ path_length:Number(document.getElementById('caPathLength').value),
+ permitted_dns_names:document.getElementById('caDnsNames').value.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean)
+};}
+function fillRootCaConfig(config){if(!config)return;const map={caCommonName:'common_name',caOrganization:'organization',caOrganizationalUnit:'organizational_unit',caCountry:'country',caState:'state',caLocality:'locality',caEmail:'email',caValidity:'validity_days',caRsaBits:'rsa_bits',caSignatureHash:'signature_hash',caPathLength:'path_length',caDnsNames:'permitted_dns_names'};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(!el)continue;const value=config[key];if(value!==undefined&&value!==null)el.value=Array.isArray(value)?value.join('\\n'):String(value);}}
+async function loadCertificates(){
+ const badge=document.getElementById('caStateBadge');const waiting=document.getElementById('caWaiting');const details=document.getElementById('caDetails');const draft=document.getElementById('caDraftNote');
+ if(!badge)return;badge.textContent='CHECKING';badge.className='badge';waiting.classList.remove('hidden');
+ try{
+  const d=await readApi(await fetch('/dashboard/certificates/status',{cache:'no-store'}));
+  fillRootCaConfig(d.config||{});
+  if(d.created){
+   badge.textContent='● CREATED';badge.className='badge online';waiting.classList.add('hidden');details.classList.remove('hidden');draft.classList.add('hidden');
+   document.getElementById('caCreatedAt').textContent=d.created_at||'—';
+   document.getElementById('caUpdatedAt').textContent=d.updated_at||'—';
+   document.getElementById('caNotAfter').textContent=d.not_after||'—';
+   document.getElementById('caSerial').textContent=d.serial_number||'—';
+   document.getElementById('caVersion').textContent=d.certificate_version||'X.509 v3';
+   document.getElementById('caFingerprint').textContent=d.fingerprint_sha256||'—';
+   document.getElementById('caSubject').textContent='Subject: '+(d.subject||'—')+' · Issuer: '+(d.issuer||'—');
+  }else{
+   badge.textContent=d.state==='draft'?'DRAFT · NOT CREATED':'NOT CREATED';badge.className='badge offline';
+   waiting.classList.remove('hidden');details.classList.add('hidden');draft.classList.toggle('hidden',d.state!=='draft');
+  }
+ }catch(e){badge.textContent='STATUS UNAVAILABLE';badge.className='badge offline';waiting.classList.remove('hidden');details.classList.add('hidden');toast('Certificate status: '+e.message,true);}
+}
+async function saveRootCaConfig(){
+ try{const d=await api('/dashboard/certificates/config',{config:rootCaConfigFromForm()});toast('✓ Root CA configuration saved to persistent Admin database.');await loadCertificates();}
+ catch(e){toast('Configuration save failed: '+e.message,true);}
+}
+async function createRootCa(){
+ const confirmation=prompt('Type exactly CREATE UMN ROOT CA to create the cryptographic root certificate.');
+ if(confirmation!=='CREATE UMN ROOT CA')return;
+ const password=prompt('Re-enter the current DASHBIRD Admin password to authorize Root CA creation.');
+ if(!password)return;
+ try{
+  await api('/dashboard/certificates/config',{config:rootCaConfigFromForm()});
+  const d=await api('/dashboard/certificates/create',{password,confirmation,config:rootCaConfigFromForm()});
+  toast('✓ UMN Root CA created and stored. Runner refresh commands queued: '+(d.notified_runners||0)+'. Mail TLS: '+(d.mail_certificate||'deferred')+'.');
+  if(d.warning)toast(d.warning,true);
+  await loadCertificates();
+ }catch(e){toast('Root CA creation failed: '+e.message,true);}
+}
+async function deleteRootCa(){
+ if(!confirm('This permanently deletes the Root CA certificate and its encrypted signing key from the Admin database. Existing devices may continue to trust the old certificate, but Admin will no longer distribute it. Continue?'))return;
+ const confirmation=prompt('Type exactly DELETE UMN ROOT CA to confirm full deletion.');
+ if(confirmation!=='DELETE UMN ROOT CA')return;
+ const password=prompt('Re-enter the current DASHBIRD Admin password to authorize deletion.');
+ if(!password)return;
+ try{
+  const d=await api('/dashboard/certificates/delete',{password,confirmation});
+  toast('Root CA deleted. Runner refresh commands queued: '+(d.notified_runners||0)+'. Mail TLS fallback: '+(d.mail_certificate||'deferred')+'.');
+  if(d.warning)toast(d.warning,true);
+  await loadCertificates();
+ }catch(e){toast('Root CA deletion failed: '+e.message,true);}
 }
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
