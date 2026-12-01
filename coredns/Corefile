@@ -1,7 +1,7 @@
 .:53 {
     bind {$UMN_ADMIN_TAILSCALE_IP}
     errors
-    health {$UMN_ADMIN_TAILSCALE_IP}:8080
+    health {$UMN_ADMIN_TAILSCALE_IP}:8182
     ready {$UMN_ADMIN_TAILSCALE_IP}:8181
     hosts /opt/umn/database/hosts.umn.internal umn.internal {
         ttl 15
