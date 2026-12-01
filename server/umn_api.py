@@ -19,7 +19,7 @@ import tempfile
 import shutil
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, redirect, request, session
@@ -27,7 +27,10 @@ from werkzeug.exceptions import HTTPException
 import jwt
 import requests
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.x509.oid import NameOID
+from cryptography import x509
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -38,6 +41,7 @@ DOMAINS_PATH = ROOT / "database" / "domains.json"
 CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
+ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
 PASSWORD_RESET_TTL_SECONDS = 1800
@@ -338,6 +342,10 @@ def load_registry():
     data = read_json(DB_PATH, {"schema_version": 1, "updated_at": None, "instances": {}})
     if not isinstance(data.get("instances"), dict):
         raise RuntimeError("Invalid UMN instance registry: instances must be an object")
+
+    # Nuclear Purge intentionally removes the registry, but it must never reset
+    # the signed-policy registration epoch. The workflow loads this small,
+    # non-secret floor from the retained Admin main-branch marker.
     floor = 1
     if REGISTRATION_EPOCH_FLOOR_PATH.exists():
         marker = read_json(REGISTRATION_EPOCH_FLOOR_PATH, {})
@@ -1172,7 +1180,11 @@ def ensure_owner_credentials(instance_id):
     password = secrets.token_urlsafe(48)
     salt = secrets.token_hex(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 260000).hex()
-    users = {"owner": {"password": salt + "$" + digest, "role": "Owner"}}
+    users = {"owner": {
+        "password": salt + "$" + digest,
+        "password_ciphertext": encrypt_owner_password(password),
+        "role": "Owner",
+    }}
     atomic_json(path, users)
     return users, True
 
@@ -1468,6 +1480,300 @@ def registration_status():
                        registered_at=record.get("registered_at"),
                        policy_version=int(record.get("policy_version", 1)),
                        registration_epoch=int(registry.get("registration_epoch", 1)))
+
+
+
+def encrypt_owner_password(password):
+    encrypted = stalwart_signing_key().public_key().encrypt(
+        password.encode("utf-8"),
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-OWNER-PASSWORD-v1"),
+    )
+    return base64.b64encode(encrypted).decode("ascii")
+
+
+def decrypt_owner_password(ciphertext):
+    encrypted = base64.b64decode(ciphertext, validate=True)
+    return stalwart_signing_key().decrypt(
+        encrypted,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-OWNER-PASSWORD-v1"),
+    ).decode("utf-8")
+
+
+def verify_owner_password(password, stored):
+    try:
+        salt, expected = str(stored).split("$", 1)
+        candidate = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), 260000
+        ).hex()
+        return hmac.compare_digest(candidate, expected)
+    except Exception:
+        return False
+
+
+def encrypt_root_ca_private_key(private_key_pem):
+    wrapping_key = secrets.token_bytes(32)
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(wrapping_key).encrypt(
+        nonce, private_key_pem, b"UMN-ROOT-CA-KEY-v1"
+    )
+    wrapped_key = stalwart_signing_key().public_key().encrypt(
+        wrapping_key,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-ROOT-CA-WRAP-v1"),
+    )
+    return {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+        "wrapped_key": base64.b64encode(wrapped_key).decode("ascii"),
+    }
+
+
+def decrypt_root_ca_private_key(envelope):
+    if not isinstance(envelope, dict) or envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256":
+        raise RuntimeError("The stored UMN Root CA private-key envelope is unsupported.")
+    try:
+        wrapped_key = base64.b64decode(envelope["wrapped_key"], validate=True)
+        nonce = base64.b64decode(envelope["nonce"], validate=True)
+        ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+        if len(nonce) != 12 or len(wrapped_key) > 2048 or len(ciphertext) > 16384:
+            raise ValueError("Invalid encrypted key envelope size.")
+        wrapping_key = stalwart_signing_key().decrypt(
+            wrapped_key,
+            padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                         algorithm=hashes.SHA256(), label=b"UMN-ROOT-CA-WRAP-v1"),
+        )
+        return AESGCM(wrapping_key).decrypt(
+            nonce, ciphertext, b"UMN-ROOT-CA-KEY-v1"
+        )
+    except Exception as exc:
+        raise RuntimeError("The UMN Root CA private key could not be authenticated and decrypted.") from exc
+
+
+def normalize_root_ca_config(raw):
+    raw = raw if isinstance(raw, dict) else {}
+    def field(name, limit=128):
+        value = str(raw.get(name, "")).strip()
+        if len(value) > limit:
+            raise ValueError(f"{name} must not exceed {limit} characters.")
+        return value
+
+    common_name = field("common_name", 64)
+    if not common_name:
+        raise ValueError("Common Name (CN) is required.")
+    organization = field("organization", 64)
+    organizational_unit = field("organizational_unit", 64)
+    country = field("country", 2).upper()
+    state = field("state", 64)
+    locality = field("locality", 64)
+    email = field("email", 254)
+    if country and not re.fullmatch(r"[A-Z]{2}", country):
+        raise ValueError("Country must be a two-letter ISO 3166-1 alpha-2 code.")
+    if email and (len(email) > 254 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)):
+        raise ValueError("Certificate contact email is not valid.")
+    validity = raw.get("validity_days", 3650)
+    if isinstance(validity, bool):
+        raise ValueError("Certificate validity must be a number of days.")
+    try:
+        validity = int(validity)
+    except (TypeError, ValueError):
+        raise ValueError("Certificate validity must be a number of days.")
+    if validity < 90 or validity > 7300:
+        raise ValueError("Root CA validity must be between 90 and 7300 days.")
+    rsa_bits = raw.get("rsa_bits", 4096)
+    if isinstance(rsa_bits, bool):
+        raise ValueError("RSA key size is invalid.")
+    try:
+        rsa_bits = int(rsa_bits)
+    except (TypeError, ValueError):
+        raise ValueError("RSA key size is invalid.")
+    if rsa_bits not in (3072, 4096):
+        raise ValueError("Only RSA 3072 or RSA 4096 is supported.")
+    signature_hash = str(raw.get("signature_hash", "sha256")).lower()
+    if signature_hash not in {"sha256", "sha384", "sha512"}:
+        raise ValueError("Signature hash must be SHA-256, SHA-384 or SHA-512.")
+    path_length = raw.get("path_length", 0)
+    if isinstance(path_length, bool):
+        raise ValueError("CA path length is invalid.")
+    try:
+        path_length = int(path_length)
+    except (TypeError, ValueError):
+        raise ValueError("CA path length is invalid.")
+    if path_length not in (0, 1):
+        raise ValueError("CA path length must be 0 (leaf certificates only) or 1 (one subordinate CA).")
+    raw_names = raw.get("permitted_dns_names", ["umn.internal"])
+    if isinstance(raw_names, str):
+        raw_names = re.split(r"[,\n;]+", raw_names)
+    if not isinstance(raw_names, list) or not raw_names:
+        raise ValueError("At least one permitted DNS suffix is required.")
+    permitted = []
+    for value in raw_names:
+        name = str(value).strip().lower().lstrip(".").rstrip(".")
+        if (not name or len(name) > 253
+                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", name)
+                or ".." in name
+                or not (name == "umn.internal" or name.endswith(".umn.internal"))):
+            raise ValueError("Permitted DNS names must be valid names within umn.internal.")
+        if name not in permitted:
+            permitted.append(name)
+    return {
+        "common_name": common_name,
+        "organization": organization,
+        "organizational_unit": organizational_unit,
+        "country": country,
+        "state": state,
+        "locality": locality,
+        "email": email,
+        "validity_days": validity,
+        "rsa_bits": rsa_bits,
+        "signature_hash": signature_hash,
+        "path_length": path_length,
+        "permitted_dns_names": permitted,
+    }
+
+
+def root_ca_status_document():
+    if not ROOT_CA_PATH.is_file():
+        return {
+            "ok": True, "created": False, "state": "not_created",
+            "config": {
+                "common_name": "UMN Internal Root CA",
+                "organization": "UMN",
+                "organizational_unit": "Private Infrastructure",
+                "country": "RO",
+                "validity_days": 3650,
+                "rsa_bits": 4096,
+                "signature_hash": "sha256",
+                "path_length": 0,
+                "permitted_dns_names": ["umn.internal"],
+            },
+        }
+    record = read_json(ROOT_CA_PATH, {})
+    if record.get("schema_version") != 1 or record.get("state") not in {"draft", "created"}:
+        raise RuntimeError("The stored UMN Root CA record is invalid; refusing to replace it.")
+    created = record.get("state") == "created"
+    return {
+        "ok": True,
+        "created": created,
+        "state": record.get("state"),
+        "config": record.get("config", {}),
+        "created_at": record.get("created_at"),
+        "updated_at": record.get("updated_at"),
+        "not_before": record.get("not_before"),
+        "not_after": record.get("not_after"),
+        "serial_number": record.get("serial_number"),
+        "fingerprint_sha256": record.get("fingerprint_sha256"),
+        "subject": record.get("subject"),
+        "issuer": record.get("issuer"),
+        "certificate_version": record.get("certificate_version"),
+    }
+
+
+def build_root_ca_record(config):
+    config = normalize_root_ca_config(config)
+    private_key = rsa.generate_private_key(
+        public_exponent=65537, key_size=config["rsa_bits"]
+    )
+    subject = []
+    if config["country"]:
+        subject.append(x509.NameAttribute(NameOID.COUNTRY_NAME, config["country"]))
+    if config["state"]:
+        subject.append(x509.NameAttribute(NameOID.STATE_OR_PROVINCE_NAME, config["state"]))
+    if config["locality"]:
+        subject.append(x509.NameAttribute(NameOID.LOCALITY_NAME, config["locality"]))
+    if config["organization"]:
+        subject.append(x509.NameAttribute(NameOID.ORGANIZATION_NAME, config["organization"]))
+    if config["organizational_unit"]:
+        subject.append(x509.NameAttribute(NameOID.ORGANIZATIONAL_UNIT_NAME, config["organizational_unit"]))
+    if config["email"]:
+        subject.append(x509.NameAttribute(NameOID.EMAIL_ADDRESS, config["email"]))
+    subject.append(x509.NameAttribute(NameOID.COMMON_NAME, config["common_name"]))
+    distinguished_name = x509.Name(subject)
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    builder = (
+        x509.CertificateBuilder()
+        .subject_name(distinguished_name)
+        .issuer_name(distinguished_name)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(now + timedelta(days=config["validity_days"]))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=config["path_length"]), critical=True)
+        .add_extension(x509.KeyUsage(
+            digital_signature=False, content_commitment=False,
+            key_encipherment=False, data_encipherment=False,
+            key_agreement=False, key_cert_sign=True, crl_sign=True,
+            encipher_only=None, decipher_only=None,
+        ), critical=True)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(private_key.public_key()), critical=False)
+    )
+    permitted = []
+    for name in config["permitted_dns_names"]:
+        permitted.extend([x509.DNSName(name), x509.DNSName("." + name)])
+    builder = builder.add_extension(
+        x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=None),
+        critical=True,
+    )
+    hash_algorithm = {
+        "sha256": hashes.SHA256, "sha384": hashes.SHA384, "sha512": hashes.SHA512
+    }[config["signature_hash"]]()
+    certificate = builder.sign(private_key=private_key, algorithm=hash_algorithm)
+    certificate_pem = certificate.public_bytes(serialization.Encoding.PEM).decode("ascii")
+    private_pem = private_key.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+    created_at = utc_now()
+    return {
+        "schema_version": 1,
+        "state": "created",
+        "config": config,
+        "certificate_pem": certificate_pem,
+        "encrypted_private_key": encrypt_root_ca_private_key(private_pem),
+        "created_at": created_at,
+        "updated_at": created_at,
+        "not_before": certificate.not_valid_before.replace(tzinfo=timezone.utc).isoformat(),
+        "not_after": certificate.not_valid_after.replace(tzinfo=timezone.utc).isoformat(),
+        "serial_number": format(certificate.serial_number, "X"),
+        "fingerprint_sha256": fingerprint,
+        "subject": certificate.subject.rfc4514_string(),
+        "issuer": certificate.issuer.rfc4514_string(),
+        "certificate_version": "X.509 v3",
+    }
+
+
+def queue_root_ca_refresh_commands():
+    registry = load_registry()
+    commands = load_commands()
+    queued = set(
+        item.get("instance_id") for item in commands.get("commands", [])
+        if isinstance(item, dict) and item.get("command") == "refresh_ca"
+        and item.get("status") in {"queued", "delivered"}
+    )
+    created = []
+    for instance_id, record in registry.get("instances", {}).items():
+        if not INSTANCE_ID_RE.fullmatch(str(instance_id)) or not isinstance(record, dict) or record.get("revoked"):
+            continue
+        if instance_id in queued:
+            continue
+        item = {
+            "command_id": f"cmd-{int(time.time())}-{os.urandom(4).hex()}",
+            "instance_id": instance_id,
+            "command": "refresh_ca",
+            "created_at": utc_now(),
+            "status": "queued",
+        }
+        commands.setdefault("commands", []).append(item)
+        created.append(item)
+    if created:
+        commands["updated_at"] = utc_now()
+        atomic_json(COMMANDS_PATH, commands)
+        persist_paths([COMMANDS_PATH], "UMN: queue Root CA refresh for all registered runners")
+    return len(created)
 
 
 def load_mailboxes():
@@ -1934,6 +2240,81 @@ def queue_command():
     return jsonify({"ok": True, "command": item})
 
 
+
+@app.post("/api/v1/credentials/<instance_id>/reveal")
+def reveal_instance_owner_password(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    supplied = str(payload.get("password", ""))
+    if not supplied or len(supplied) > 256:
+        return jsonify(ok=False, error="owner_password_required"), 400
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        path = CREDENTIALS_DIR / f"{instance_id}.json"
+        users = read_json(path, {}) if path.is_file() else {}
+        owner = users.get("owner") if isinstance(users, dict) else None
+        if not isinstance(owner, dict) or owner.get("role") != "Owner":
+            return jsonify(ok=False, error="owner_credential_unavailable"), 409
+        if not verify_owner_password(supplied, owner.get("password", "")):
+            return jsonify(ok=False, error="owner_reauthentication_failed"), 403
+        ciphertext = str(owner.get("password_ciphertext", ""))
+        if ciphertext:
+            try:
+                stored_password = decrypt_owner_password(ciphertext)
+            except Exception:
+                app.logger.exception("Unable to decrypt escrowed Owner password for %s", instance_id)
+                return jsonify(ok=False, error="owner_password_recovery_unavailable"), 503
+            if not hmac.compare_digest(stored_password, supplied):
+                return jsonify(ok=False, error="owner_password_escrow_mismatch"), 409
+        else:
+            # One-time migration for credentials created before encrypted recovery existed.
+            owner["password_ciphertext"] = encrypt_owner_password(supplied)
+            atomic_json(path, users)
+            try:
+                persist_paths([path], f"UMN: enable reauthenticated Owner password recovery for {instance_id}")
+            except Exception:
+                app.logger.exception("Unable to persist encrypted Owner password recovery for %s", instance_id)
+                return jsonify(ok=False, error="owner_password_recovery_persistence_failed"), 503
+    response = jsonify(ok=True, instance_id=instance_id, password=supplied, recovered=True)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
+@app.get("/api/v1/certificates/<instance_id>/status")
+def get_instance_root_ca_status(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    owner_mailbox_context(instance_id, remote_ip)
+    status = root_ca_status_document()
+    return jsonify(ok=True, instance_id=instance_id, created=status["created"],
+                   state=status["state"], created_at=status.get("created_at"),
+                   updated_at=status.get("updated_at"), not_after=status.get("not_after"),
+                   fingerprint_sha256=status.get("fingerprint_sha256"),
+                   serial_number=status.get("serial_number"), subject=status.get("subject"))
+
+
+@app.get("/api/v1/certificates/<instance_id>/root.pem")
+def get_instance_root_ca_certificate(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    owner_mailbox_context(instance_id, remote_ip)
+    if not ROOT_CA_PATH.is_file():
+        return jsonify(ok=False, error="root_ca_not_created"), 404
+    record = read_json(ROOT_CA_PATH, {})
+    certificate_pem = str(record.get("certificate_pem", ""))
+    if record.get("state") != "created" or not certificate_pem.startswith("-----BEGIN CERTIFICATE-----"):
+        return jsonify(ok=False, error="root_ca_not_created"), 404
+    response = app.response_class(certificate_pem, mimetype="application/x-pem-file")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Content-Disposition"] = 'attachment; filename="umn-root-ca.crt"'
+    return response
+
+
 @app.get("/api/v1/credentials")
 def get_instance_credentials():
     remote_ip = require_tag("tag:umn-instance")
@@ -1949,7 +2330,11 @@ def get_instance_credentials():
         if created:
             persist_paths([CREDENTIALS_DIR / f"{instance_id}.json"],
                           f"UMN: bootstrap private Owner credentials for {instance_id}")
-        return jsonify(ok=True, users=users, bootstrapped=created)
+        public_users = {
+            name: {"password": value.get("password", ""), "role": value.get("role", "Moderator")}
+            for name, value in users.items() if isinstance(value, dict)
+        }
+        return jsonify(ok=True, users=public_users, bootstrapped=created)
 
 
 @app.post("/api/v1/credentials")
@@ -1973,7 +2358,15 @@ def save_instance_credentials():
         if not instance or instance.get("revoked") or instance.get("tailscale_ip") != remote_ip:
             abort(403)
         path = CREDENTIALS_DIR / f"{instance_id}.json"
-        atomic_json(path, users)
+        previous_users = read_json(path, {}) if path.is_file() else {}
+        normalized_users = copy.deepcopy(users)
+        for username, record in normalized_users.items():
+            previous = previous_users.get(username, {}) if isinstance(previous_users, dict) else {}
+            if (isinstance(previous, dict)
+                    and previous.get("password") == record.get("password")
+                    and previous.get("password_ciphertext")):
+                record["password_ciphertext"] = previous["password_ciphertext"]
+        atomic_json(path, normalized_users)
         persist_paths([path], f"UMN: update private credentials for {instance_id}")
     return jsonify(ok=True, instance_id=instance_id, users=len(users))
 
@@ -2893,6 +3286,7 @@ def password_reset_submit(token):
         salt = secrets.token_hex(16)
         digest_hash = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), 260000).hex()
         owner["password"] = salt + "$" + digest_hash
+        owner["password_ciphertext"] = encrypt_owner_password(password)
         atomic_json(credential_path, users)
         now = utc_now()
         instance["credential_version"] = int(instance.get("credential_version", 1)) + 1
@@ -3467,6 +3861,151 @@ def dashboard_reset_runners_status(job_id):
         if job is None:
             return jsonify(ok=False, error="Reset job not found in the persistent Admin registry."), 404
         return jsonify(dict(job))
+
+
+
+@app.get("/dashboard/certificates/status")
+def dashboard_certificates_status():
+    if not dashboard_authenticated():
+        abort(401)
+    try:
+        return jsonify(root_ca_status_document())
+    except Exception as exc:
+        app.logger.exception("Unable to read UMN Root CA configuration")
+        return jsonify(ok=False, error=f"certificate_state_unavailable: {type(exc).__name__}"), 503
+
+
+@app.post("/dashboard/certificates/config")
+def dashboard_certificates_save_config():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        config = normalize_root_ca_config(payload.get("config", payload))
+        current = read_json(ROOT_CA_PATH, {}) if ROOT_CA_PATH.is_file() else {}
+        if current.get("state") == "created":
+            return jsonify(ok=False, error="A Root CA already exists. Delete it explicitly before creating a replacement."), 409
+        record = {
+            "schema_version": 1,
+            "state": "draft",
+            "config": config,
+            "updated_at": utc_now(),
+        }
+        atomic_json(ROOT_CA_PATH, record)
+        persist_paths([ROOT_CA_PATH], "UMN: save Root CA configuration draft")
+        return jsonify(ok=True, created=False, state="draft", config=config, updated_at=record["updated_at"])
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Unable to save UMN Root CA configuration")
+        return jsonify(ok=False, error=f"certificate_config_save_failed: {type(exc).__name__}"), 503
+
+
+@app.post("/dashboard/certificates/create")
+def dashboard_certificates_create():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    supplied = str(payload.get("password", ""))
+    if not _dashboard_password or not hmac.compare_digest(supplied, _dashboard_password):
+        return jsonify(ok=False, error="Admin password re-entry failed."), 403
+    if payload.get("confirmation") != "CREATE UMN ROOT CA":
+        return jsonify(ok=False, error="Exact certificate creation confirmation is required."), 400
+    try:
+        existing = read_json(ROOT_CA_PATH, {}) if ROOT_CA_PATH.is_file() else {}
+        if existing.get("state") == "created":
+            return jsonify(ok=False, error="A Root CA already exists. Delete it explicitly before creating another."), 409
+        config = normalize_root_ca_config(existing.get("config", payload.get("config", {})))
+        record = build_root_ca_record(config)
+        atomic_json(ROOT_CA_PATH, record)
+        try:
+            persist_paths([ROOT_CA_PATH], "UMN: create encrypted persistent Root CA")
+        except Exception:
+            # Do not advertise a certificate that was not durably committed.
+            if existing:
+                atomic_json(ROOT_CA_PATH, existing)
+            else:
+                ROOT_CA_PATH.unlink(missing_ok=True)
+            raise
+        queued = 0
+        notification_warning = None
+        try:
+            queued = queue_root_ca_refresh_commands()
+        except Exception as exc:
+            notification_warning = f"Root CA is durable, but runner notifications could not be queued ({type(exc).__name__})."
+            app.logger.exception("Unable to queue Root CA refresh notifications")
+        mail_refresh = "deferred"
+        try:
+            service = subprocess.run(
+                ["python3", str(ROOT / "scripts" / "umn-mail-service.py"), "renew-certificate"],
+                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=150, check=False,
+            )
+            mail_refresh = "updated" if service.returncode == 0 else "deferred"
+            if service.returncode != 0:
+                app.logger.warning("Root CA created; mail TLS refresh deferred: %s", (service.stderr or service.stdout or "")[-1000:])
+        except Exception:
+            app.logger.exception("Root CA created; mail TLS certificate refresh deferred.")
+        status = root_ca_status_document()
+        return jsonify(ok=True, **{k: v for k, v in status.items() if k != "ok"},
+                       notified_runners=queued, mail_certificate=mail_refresh,
+                       warning=notification_warning)
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("Unable to create UMN Root CA")
+        return jsonify(ok=False, error=f"certificate_creation_failed: {type(exc).__name__}"), 503
+
+
+@app.post("/dashboard/certificates/delete")
+def dashboard_certificates_delete():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    supplied = str(payload.get("password", ""))
+    if not _dashboard_password or not hmac.compare_digest(supplied, _dashboard_password):
+        return jsonify(ok=False, error="Admin password re-entry failed."), 403
+    if payload.get("confirmation") != "DELETE UMN ROOT CA":
+        return jsonify(ok=False, error="Exact certificate deletion confirmation is required."), 400
+    previous = read_json(ROOT_CA_PATH, {}) if ROOT_CA_PATH.is_file() else None
+    if previous is None:
+        return jsonify(ok=True, created=False, state="not_created", notified_runners=0)
+    try:
+        ROOT_CA_PATH.unlink(missing_ok=True)
+        try:
+            persist_paths([ROOT_CA_PATH], "UMN: delete persistent Root CA and encrypted signing key")
+        except Exception:
+            atomic_json(ROOT_CA_PATH, previous)
+            raise
+        queued = 0
+        notification_warning = None
+        try:
+            queued = queue_root_ca_refresh_commands()
+        except Exception as exc:
+            notification_warning = f"Root CA was deleted, but runner notifications could not be queued ({type(exc).__name__})."
+            app.logger.exception("Unable to queue Root CA deletion notifications")
+        mail_refresh = "deferred"
+        try:
+            service = subprocess.run(
+                ["python3", str(ROOT / "scripts" / "umn-mail-service.py"), "renew-certificate"],
+                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=150, check=False,
+            )
+            mail_refresh = "updated" if service.returncode == 0 else "deferred"
+        except Exception:
+            app.logger.exception("Root CA deleted; private mail fallback certificate refresh deferred.")
+        return jsonify(ok=True, created=False, state="not_created",
+                       notified_runners=queued, mail_certificate=mail_refresh,
+                       warning=notification_warning)
+    except Exception as exc:
+        app.logger.exception("Unable to delete UMN Root CA")
+        return jsonify(ok=False, error=f"certificate_deletion_failed: {type(exc).__name__}"), 503
 
 
 @app.post("/dashboard/nuclear-purge/challenge")
