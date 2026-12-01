@@ -221,7 +221,7 @@ def restore():
                 if hashlib.sha256(ca_cert_bytes).hexdigest() != manifest.get("mail_ca_cert_sha256"):
                     raise RuntimeError("UMN Mail CA certificate hash mismatch.")
             elif ca_mode == "managed":
-                if ca_key_bytes is not None or ca_cert_bytes is None or managed_marker_bytes != b"managed-root-ca-v1\\n":
+                if ca_key_bytes is not None or ca_cert_bytes is None or managed_marker_bytes != b"managed-root-ca-v1\n":
                     raise RuntimeError("Managed UMN Root CA files do not match the signed manifest.")
                 if hashlib.sha256(ca_cert_bytes).hexdigest() != manifest.get("mail_ca_cert_sha256"):
                     raise RuntimeError("Managed UMN Root CA certificate hash mismatch.")
@@ -283,7 +283,7 @@ def backup():
                 raise RuntimeError("Managed UMN Root CA snapshot must contain its public certificate and no local private CA key.")
             ca_mode = "managed"
             marker_bytes = MANAGED_CA_MARKER.read_bytes()
-            if marker_bytes != b"managed-root-ca-v1\\n":
+            if marker_bytes != b"managed-root-ca-v1\n":
                 raise RuntimeError("Managed UMN Root CA marker is invalid; refusing to publish a backup.")
         elif ca_key_bytes is not None and ca_cert_bytes is not None:
             ca_mode = "private"
