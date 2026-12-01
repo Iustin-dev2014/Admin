@@ -146,6 +146,17 @@ def wait_http(url, timeout=90):
     raise RuntimeError(f"Stalwart did not open its local setup/API listener: {last}")
 
 
+def install_config_file(source):
+    """Install config.json with traversal/read permissions for the Stalwart service user."""
+    run(["sudo", "install", "-d", "-o", "stalwart", "-g", "stalwart",
+         "-m", "0750", str(CONFIG_PATH.parent)])
+    run(["sudo", "install", "-o", "stalwart", "-g", "stalwart",
+         "-m", "0640", str(source), str(CONFIG_PATH)])
+    # Verify permissions as the actual daemon account before systemd starts it.
+    run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
+    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
+
+
 def write_postgres_config(database_password):
     """Write Stalwart's required DataStore-only config.json if bootstrap did not create it."""
     config = {
@@ -158,17 +169,14 @@ def write_postgres_config(database_password):
     }
     temporary = Path("runtime/stalwart-bootstrap-config.json")
     temporary.parent.mkdir(parents=True, exist_ok=True)
-    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\\n", encoding="utf-8")
     os.chmod(temporary, 0o600)
-    run(["sudo", "install", "-d", "-m", "0750", str(CONFIG_PATH.parent)])
-    run(["sudo", "install", "-m", "0600", str(temporary), str(CONFIG_PATH)])
-    run(["sudo", "chown", "stalwart:stalwart", str(CONFIG_PATH)])
+    install_config_file(temporary)
     saved = json.loads(run(["sudo", "cat", str(CONFIG_PATH)]).stdout)
     if (saved.get("@type") != "PostgreSql" or saved.get("host") != "127.0.0.1"
             or saved.get("database") != "stalwart" or saved.get("authUsername") != "stalwart"):
         raise RuntimeError("The generated Stalwart PostgreSQL config.json failed read-back verification.")
     print("[UMN Mail] Created and verified the PostgreSQL-only Stalwart config.json.", flush=True)
-
 
 def bootstrap(password, database_password):
     service_url = "http://127.0.0.1:8080"
@@ -231,7 +239,7 @@ def ensure_database_password(database_password):
     CONFIG_BACKUP.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_BACKUP.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
     os.chmod(CONFIG_BACKUP, 0o600)
-    run(["sudo", "install", "-m", "0600", str(CONFIG_BACKUP), str(CONFIG_PATH)])
+    install_config_file(CONFIG_BACKUP)
 
 
 def create_private_certificate():
@@ -320,6 +328,9 @@ def configure():
         # remaining singleton settings in PostgreSQL.
         write_postgres_config(database_password)
     ensure_database_password(database_password)
+    # Fail before systemd if the daemon cannot traverse /etc/stalwart and read config.json.
+    run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
+    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
     start_result = run(["sudo", "systemctl", "start", "stalwart"], check=False)
     if start_result.returncode:
