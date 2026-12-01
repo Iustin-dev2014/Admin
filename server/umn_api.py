@@ -900,6 +900,12 @@ def tailscale_state_path(instance_id):
 def restore_tailscale_state(instance_id):
     payload = request.get_json(silent=True) or {}
     claims, record = validate_state_identity(instance_id, payload, require_record=False)
+    if isinstance(record, dict) and (
+            record.get("revoked")
+            or str(record.get("repository_id", "")) != str(claims.get("repository_id", ""))
+            or str(record.get("repository", "")).lower() != str(claims.get("repository", "")).lower()
+            or str(record.get("account_id", "")) != str(claims.get("repository_owner_id", ""))):
+        abort(403)
     path = tailscale_state_path(instance_id)
     if not path.is_file():
         # Confirm absence against the Tailscale control plane using the
