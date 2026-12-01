@@ -120,8 +120,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends dnsutils
           docker pull coredns/coredns:1.13.1
           mkdir -p database logs runtime
-          touch database/hosts.umn.internal
           git config user.name "UMN Admin Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The canonical runtime branch intentionally contains code only.
+          # Restore the complete persistent registry from Admin/main before the API starts.
+          git fetch --no-tags origin main
+          git checkout FETCH_HEAD -- database
+          touch database/hosts.umn.internal
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Provision isolated PostgreSQL for UMN Mail
