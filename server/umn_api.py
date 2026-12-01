@@ -913,14 +913,20 @@ def restore_tailscale_state(instance_id):
                 timeout=8, check=True,
             )
             peers = json.loads(status.stdout).get("Peer", {})
+            previous_device_id = str(payload.get("previous_device_id", "")).strip()
             for peer in (peers.values() if isinstance(peers, dict) else []):
-                if str(peer.get("HostName", "")).split(".")[0] == instance_id:
+                peer_id = str(peer.get("ID", ""))
+                peer_hostname = str(peer.get("HostName", "")).split(".")[0]
+                # Match by immutable Tailscale Device ID first, then stable hostname.
+                # This catches renamed/offline peers and prevents a duplicate node.
+                if ((previous_device_id and peer_id == previous_device_id)
+                        or peer_hostname == instance_id):
                     return jsonify(
                         ok=False, error="orphaned_tailscale_device",
                         instance_id=instance_id,
-                        device_id=str(peer.get("ID", "")),
+                        device_id=peer_id,
                         tailscale_ips=[str(x) for x in (peer.get("TailscaleIPs") or [])],
-                        message="A Tailscale device with this stable hostname already exists, but its encrypted state is missing. Remove that orphan from the tailnet before registering a replacement.",
+                        message="A matching Tailscale device is still present in the tailnet, but its encrypted daemon state is missing. No replacement may be created until that existing device is recovered or explicitly removed.",
                     ), 409
         except Exception:
             app.logger.exception("Could not check the tailnet for an orphaned Hosting device %s", instance_id)
