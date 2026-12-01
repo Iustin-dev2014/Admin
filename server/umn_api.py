@@ -586,26 +586,39 @@ def github_installation_token(repository):
     return token
 
 
+def lookup_workflow_run(repository, run_id, headers):
+    """Find a run through the Actions collection endpoint, avoiding per-run GETs."""
+    url = f"https://api.github.com/repos/{repository}/actions/runs"
+    for page in range(1, 51):
+        response = requests.get(url, headers=headers, params={"per_page": 100, "page": page}, timeout=20)
+        if response.status_code != 200:
+            raise RuntimeError(f"GitHub could not list workflow runs for {repository} (HTTP {response.status_code}).")
+        items = response.json().get("workflow_runs", [])
+        for item in items:
+            if str(item.get("id", "")) == str(run_id):
+                return item
+        if len(items) < 100:
+            break
+    return None
+
+
 def cancel_hosting_workflow_run(repository, run_id, headers):
     run_url = f"https://api.github.com/repos/{repository}/actions/runs/{run_id}"
-    current = requests.get(run_url, headers=headers, timeout=15)
-    if current.status_code == 200 and current.json().get("status") == "completed":
-        return current.json()
-    if current.status_code not in (200, 404, 410):
-        raise RuntimeError(f"Unable to inspect active Hosting workflow {run_id} (HTTP {current.status_code}).")
+    current = lookup_workflow_run(repository, run_id, headers)
+    if current is None or current.get("status") == "completed":
+        return current or {"id": run_id, "status": "completed", "conclusion": "not_found"}
     cancelled = requests.post(run_url + "/cancel", headers=headers, timeout=20)
-    if cancelled.status_code not in (202, 409, 404):
+    if cancelled.status_code == 404:
+        current = lookup_workflow_run(repository, run_id, headers)
+        if current is None or current.get("status") == "completed":
+            return current or {"id": run_id, "status": "completed", "conclusion": "not_found"}
+    if cancelled.status_code not in (202, 409):
         raise RuntimeError(f"GitHub rejected cancellation of Hosting workflow {run_id} (HTTP {cancelled.status_code}).")
     deadline = time.time() + 90
     while time.time() < deadline:
-        status = requests.get(run_url, headers=headers, timeout=15)
-        if status.status_code in (404, 410):
-            return {"id": run_id, "status": "completed", "conclusion": "not_found"}
-        if status.status_code != 200:
-            raise RuntimeError(f"Unable to verify Hosting workflow cancellation {run_id} (HTTP {status.status_code}).")
-        result = status.json()
-        if result.get("status") == "completed":
-            return result
+        result = lookup_workflow_run(repository, run_id, headers)
+        if result is None or result.get("status") == "completed":
+            return result or {"id": run_id, "status": "completed", "conclusion": "not_found"}
         time.sleep(2)
     raise RuntimeError(f"Hosting workflow {run_id} did not finish after cancellation within 90 seconds.")
 
@@ -2606,13 +2619,9 @@ def dashboard_github_logs(instance_id):
             "Authorization": f"Bearer {token}",
             "X-GitHub-Api-Version": "2022-11-28",
         }
-        run_response = requests.get(
-            f"https://api.github.com/repos/{repository}/actions/runs/{run_id}",
-            headers=headers, timeout=20
-        )
-        if run_response.status_code != 200:
-            return jsonify(ok=False, error=f"GitHub could not read workflow run {run_id} (HTTP {run_response.status_code})."), 502
-        run_data = run_response.json()
+        run_data = lookup_workflow_run(repository, run_id, headers)
+        if run_data is None:
+            return jsonify(ok=False, error=f"GitHub no longer lists workflow run {run_id}."), 404
         if str(run_data.get("status", "")).lower() != "completed":
             return jsonify(ok=False, error="GitHub exposes the complete job log archive after the workflow run has completed. The live instance log stream remains available above."), 409
         jobs_response = requests.get(
@@ -2941,16 +2950,22 @@ def cancel_instance_workflow(instance):
         "X-GitHub-Api-Version": "2022-11-28",
     }
     run_url = f"https://api.github.com/repos/{repository}/actions/runs/{run_id}"
+    current = lookup_workflow_run(repository, run_id, headers)
+    if current is None or current.get("status") == "completed":
+        return {
+            "run_id": run_id, "status": "completed",
+            "conclusion": str((current or {}).get("conclusion") or "not_found"),
+            "html_url": str((current or {}).get("html_url") or ""),
+        }
     cancel_response = requests.post(run_url + "/cancel", headers=headers, timeout=20)
     if cancel_response.status_code == 404:
-        missing = requests.get(run_url, headers=headers, timeout=15)
-        if missing.status_code in (404, 410):
-            return {"run_id": run_id, "status": "completed", "conclusion": "not_found", "html_url": ""}
-        if missing.status_code == 200 and missing.json().get("status") == "completed":
-            run = missing.json()
-            return {"run_id": run_id, "status": "completed",
-                    "conclusion": str(run.get("conclusion") or "unknown"),
-                    "html_url": str(run.get("html_url") or "")}
+        current = lookup_workflow_run(repository, run_id, headers)
+        if current is None or current.get("status") == "completed":
+            return {
+                "run_id": run_id, "status": "completed",
+                "conclusion": str((current or {}).get("conclusion") or "not_found"),
+                "html_url": str((current or {}).get("html_url") or ""),
+            }
     if cancel_response.status_code not in (202, 409):
         raise RuntimeError(
             f"GitHub rejected the safe-shutdown fallback for {repository} run {run_id} "
@@ -2958,19 +2973,12 @@ def cancel_instance_workflow(instance):
         )
     deadline = time.time() + 90
     while time.time() < deadline:
-        status_response = requests.get(run_url, headers=headers, timeout=15)
-        if status_response.status_code != 200:
-            raise RuntimeError(
-                f"Unable to verify shutdown of {repository} run {run_id} "
-                f"(HTTP {status_response.status_code})."
-            )
-        run = status_response.json()
-        if run.get("status") == "completed":
+        run = lookup_workflow_run(repository, run_id, headers)
+        if run is None or run.get("status") == "completed":
             return {
-                "run_id": run_id,
-                "status": "completed",
-                "conclusion": str(run.get("conclusion") or "unknown"),
-                "html_url": str(run.get("html_url") or ""),
+                "run_id": run_id, "status": "completed",
+                "conclusion": str((run or {}).get("conclusion") or "not_found"),
+                "html_url": str((run or {}).get("html_url") or ""),
             }
         time.sleep(2)
     raise RuntimeError(f"GitHub accepted cancellation, but run {run_id} did not finish within 90 seconds.")
