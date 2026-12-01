@@ -504,9 +504,28 @@ jobs:
             exit 1
           fi
 
-          DASHBOARD_CODE="$(curl -sS --max-time 10 -o /tmp/umn-dashboard-login.html -w '%{http_code}' "http://$ADMIN_IP:8787/dashboard")"
+          if [ -s runtime/umn-root-ca.crt ]; then
+            HTTPS_READY=0
+            for attempt in $(seq 1 20); do
+              if curl --silent --show-error --fail --resolve "admin.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt "https://admin.umn.internal:8443/health" >/tmp/umn-https-health.json; then
+                HTTPS_READY=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$HTTPS_READY" -ne 1 ]; then
+              echo "::error::Admin HTTPS listener did not pass Root-CA-verified startup health check."
+              cat logs/umn-api.log || true
+              exit 1
+            fi
+            echo "Admin HTTPS health check passed with the installed UMN Root CA."
+            DASHBOARD_CODE="$(curl --silent --show-error --max-time 10 --resolve "admin.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-dashboard-login.html -w '%{http_code}' "https://admin.umn.internal:8443/dashboard")"
+            echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
+          else
+            DASHBOARD_CODE="$(curl -sS --max-time 10 -o /tmp/umn-dashboard-login.html -w '%{http_code}' "http://$ADMIN_IP:8787/dashboard")"
+          fi
           if [ "$DASHBOARD_CODE" != "200" ] || ! grep -q "DASHBIRD" /tmp/umn-dashboard-login.html; then
-            echo "::error::DASHBIRD dashboard did not render its secure sign-in page (HTTP $DASHBOARD_CODE)."
+            echo "::error::DASHBIRD dashboard did not render its sign-in page (HTTP $DASHBOARD_CODE)."
             cat logs/umn-api.log || true
             exit 1
           fi
