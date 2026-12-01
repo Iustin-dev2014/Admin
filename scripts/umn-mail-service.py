@@ -169,7 +169,7 @@ def write_postgres_config(database_password):
     }
     temporary = Path("runtime/stalwart-bootstrap-config.json")
     temporary.parent.mkdir(parents=True, exist_ok=True)
-    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
     os.chmod(temporary, 0o600)
     install_config_file(temporary)
     saved = json.loads(run(["sudo", "cat", str(CONFIG_PATH)]).stdout)
@@ -314,7 +314,7 @@ def configure():
     write_service_environment(password)
     if CONFIG_BACKUP.is_file():
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        run(["sudo", "install", "-m", "0600", str(CONFIG_BACKUP), str(CONFIG_PATH)])
+        install_config_file(CONFIG_BACKUP)
         print("[UMN Mail] Restored Stalwart config.json from the verified encrypted snapshot.", flush=True)
     else:
         if config_exists():
