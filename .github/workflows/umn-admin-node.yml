@@ -55,9 +55,10 @@ jobs:
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
       PYTHONUNBUFFERED: '1'
     steps:
-      - name: Checkout Admin repository
+      - name: Checkout canonical Admin runtime branch
         uses: actions/checkout@v4
         with:
+          ref: umn-runtime
           fetch-depth: 0
           persist-credentials: true
 
