@@ -749,7 +749,7 @@ def restore_admin_vault_snapshot():
         local_epoch = 0
         try:
             local = subprocess.run(
-                ["git", "log", "-1", "--format=%ct", "--", relative],
+                ["git", "log", "-1", "--format=%ct", "FETCH_HEAD", "--", relative],
                 cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 timeout=8, check=False,
             )
