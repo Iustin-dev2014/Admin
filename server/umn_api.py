@@ -1746,6 +1746,14 @@ def build_root_ca_record(config):
     }
 
 
+def root_ca_runner_context(instance_id, remote_ip):
+    registry = load_registry()
+    instance = registry.get("instances", {}).get(instance_id)
+    if not instance or instance.get("revoked") or instance.get("tailscale_ip") != remote_ip:
+        abort(403)
+    return instance
+
+
 def queue_root_ca_refresh_commands():
     registry = load_registry()
     commands = load_commands()
@@ -2290,7 +2298,7 @@ def reveal_instance_owner_password(instance_id):
 @app.get("/api/v1/certificates/<instance_id>/status")
 def get_instance_root_ca_status(instance_id):
     remote_ip = require_tag("tag:umn-instance")
-    owner_mailbox_context(instance_id, remote_ip)
+    root_ca_runner_context(instance_id, remote_ip)
     status = root_ca_status_document()
     return jsonify(ok=True, instance_id=instance_id, created=status["created"],
                    state=status["state"], created_at=status.get("created_at"),
@@ -2302,7 +2310,7 @@ def get_instance_root_ca_status(instance_id):
 @app.get("/api/v1/certificates/<instance_id>/root.pem")
 def get_instance_root_ca_certificate(instance_id):
     remote_ip = require_tag("tag:umn-instance")
-    owner_mailbox_context(instance_id, remote_ip)
+    root_ca_runner_context(instance_id, remote_ip)
     if not ROOT_CA_PATH.is_file():
         return jsonify(ok=False, error="root_ca_not_created"), 404
     record = read_json(ROOT_CA_PATH, {})
@@ -2455,10 +2463,16 @@ def poll_commands():
         # create GitHub commits; durable writes are reserved for state changes
         # and queued/delivered command transactions.
         commands = load_commands()
-        pending = [] if instance.get("locked") else [
+        pending = [
             item for item in commands.get("commands", [])
             if item.get("instance_id") == instance_id and item.get("status") == "queued"
-            and (not instance.get("resetted") or item.get("command") == "end_session")
+            and (
+                item.get("command") == "refresh_ca"
+                or (
+                    not instance.get("locked")
+                    and (not instance.get("resetted") or item.get("command") == "end_session")
+                )
+            )
         ]
         for item in pending:
             item["status"] = "delivered"
