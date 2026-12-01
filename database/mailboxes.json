@@ -7,9 +7,11 @@
       "instance_id": "umn-1473573546",
       "localpart": "owner-344413631",
       "password_ciphertext": "jHYWPk+OxjrurjzCwJNAeW3I2G+me1u9X2Wl7A6UfDYsta3UW5MXvqM5+riSsIa5uxyvHtFu4cRK1y7NK5u9QjDwFPSGiq9v5CqVExjA5KLoxlINtapD0wXVzSdfWYYjTRQQqxDFapbwZeRgk6D7SoYPfkwHoZnrGAQm3fXZspiRPhLnxyYMrZpHHKlPlQ44peoThVWOGd0sHph3Oe26/J29y0pvMgjABrZei0kasdpRemvelXpSh8zPmP14fXg0T8/bKWtQVKeHJofw5CfrkKqK1je0J4MCvueVoYh2KkGoviwHuM0r7arvDaTeN9M8uSBR4VV798HP+3noBdpzng==",
-      "status": "pending"
+      "stalwart_id": "c",
+      "status": "active",
+      "updated_at": "2026-12-01T18:05:14+00:00"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-01T18:05:12+00:00"
+  "updated_at": "2026-12-01T18:05:14+00:00"
 }
