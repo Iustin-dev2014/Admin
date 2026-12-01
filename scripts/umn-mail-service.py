@@ -152,7 +152,7 @@ def write_postgres_config(database_password):
     }
     temporary = Path("runtime/stalwart-bootstrap-config.json")
     temporary.parent.mkdir(parents=True, exist_ok=True)
-    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(config, separators=(",", ":")) + "\n", encoding="utf-8")
     os.chmod(temporary, 0o600)
     run(["sudo", "install", "-d", "-m", "0750", str(CONFIG_PATH.parent)])
     run(["sudo", "install", "-m", "0600", str(temporary), str(CONFIG_PATH)])
