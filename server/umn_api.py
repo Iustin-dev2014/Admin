@@ -2372,7 +2372,7 @@ def issue_instance_tls_certificate(instance_id):
     remote_ip = require_tag("tag:umn-instance")
     instance = root_ca_runner_context(instance_id, remote_ip)
     if (instance.get("locked") or instance.get("resetted") or instance.get("unregistered")
-            or instance.get("revoked")):
+            or instance.get("revoked") or instance.get("status") not in {"starting", "online"}):
         return jsonify(ok=False, error="runner_not_authorized_for_tls"), 423
     expected_name = str(instance.get("dns_name", "")).strip().lower().rstrip(".")
     if (not expected_name or len(expected_name) > 253
@@ -2419,7 +2419,7 @@ def issue_instance_tls_certificate(instance_id):
             return jsonify(ok=False, error="root_ca_expires_too_soon"), 409
         leaf = (
             x509.CertificateBuilder()
-            .subject_name(csr.subject)
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, expected_name)]))
             .issuer_name(ca_certificate.subject)
             .public_key(public_key)
             .serial_number(x509.random_serial_number())
