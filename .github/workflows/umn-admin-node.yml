@@ -621,19 +621,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsS --max-time 10 "http://$UMN_ADMIN_TAILSCALE_IP:8787/health" >/dev/null
-          DASHBOARD_CODE="$(curl -sS --max-time 10 -o /tmp/umn-dashboard-login.html -w '%{http_code}' "http://$UMN_ADMIN_TAILSCALE_IP:8787/dashboard")"
+          ADMIN_IP="$UMN_ADMIN_TAILSCALE_IP"
+          curl -fsS --max-time 10 "http://$ADMIN_IP:8787/health" >/dev/null
+
+          DASHBOARD_CODE="$(curl --silent --show-error --max-time 10 \
+            --resolve "admin.umn.internal:8443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-dashboard-login.html -w '%{http_code}' \
+            "https://admin.umn.internal:8443/dashboard")"
           if [ "$DASHBOARD_CODE" != "200" ] || ! grep -q "DASHBIRD" /tmp/umn-dashboard-login.html; then
-            echo "::error::DASHBIRD private dashboard failed its startup smoke check (HTTP $DASHBOARD_CODE)."
+            echo "::error::DASHBIRD private HTTPS dashboard failed its startup smoke check (HTTP $DASHBOARD_CODE)."
             cat logs/umn-api.log || true
             exit 1
           fi
-          RESET_INVALID_CODE="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://$UMN_ADMIN_TAILSCALE_IP:8787/reset/not-a-valid-token")"
+
+          RESET_INVALID_CODE="$(curl --silent --show-error --max-time 10 \
+            --resolve "admin.umn.internal:8443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt \
+            -o /dev/null -w '%{http_code}' \
+            "https://admin.umn.internal:8443/reset/not-a-valid-token")"
           if [ "$RESET_INVALID_CODE" != "404" ]; then
-            echo "::error::Password reset endpoint did not return HTTP 404 (got $RESET_INVALID_CODE)."
+            echo "::error::HTTPS password reset endpoint did not return HTTP 404 (got $RESET_INVALID_CODE)."
             exit 1
           fi
-          echo "Private DASHBIRD dashboard and password reset endpoint passed startup checks."
+          echo "Private DASHBIRD HTTPS dashboard and password reset endpoint passed startup checks."
+          echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
