@@ -63,6 +63,25 @@ PY
 else
   if [ -s "database/admin-tailscale-device.json" ]; then
     echo "::warning::Saved Admin metadata exists but the encrypted daemon state is unavailable."
+    OLD_DEVICE_ID="$(python3 -c 'import json; print(json.load(open("database/admin-tailscale-device.json")).get("device_id",""))')"
+    if [[ ! "$OLD_DEVICE_ID" =~ ^[A-Za-z0-9]{8,80}$ ]]; then
+      echo "::error::Saved Admin Device ID is missing or malformed; refusing to create a replacement."
+      exit 1
+    fi
+    if [ -z "${UMN_TS_USER_API_KEY:-}" ]; then
+      echo "::error::Tailscale device-read API credential is unavailable; cannot safely determine whether the old Admin node still exists."
+      exit 1
+    fi
+    DEVICE_HTTP="$(curl -sS --connect-timeout 5 --max-time 15 -u "$UMN_TS_USER_API_KEY:" -o runtime/admin-existing-device.json -w '%{http_code}' "https://api.tailscale.com/api/v2/device/$OLD_DEVICE_ID" || true)"
+    if [ "$DEVICE_HTTP" = "200" ]; then
+      echo "::error::The saved Admin Tailscale device $OLD_DEVICE_ID still exists in the tailnet, but its encrypted local state is missing."
+      echo "::error::No replacement will be created. Recover its state or explicitly remove that exact device from Tailscale first."
+      exit 1
+    elif [ "$DEVICE_HTTP" != "404" ]; then
+      echo "::error::Could not verify whether the saved Admin device exists in Tailscale (HTTP ${DEVICE_HTTP:-network-error}); refusing to create a duplicate."
+      exit 1
+    fi
+    echo "[UMN Admin] Tailscale API confirmed the old Admin Device ID $OLD_DEVICE_ID is absent; owner-approved replacement may proceed."
     echo "[UMN Admin] Starting an interactive, owner-approved replacement registration."
     sudo systemctl start tailscaled
     set +e
