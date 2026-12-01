@@ -171,6 +171,12 @@ jobs:
           ALTER DATABASE stalwart OWNER TO stalwart;
           SQL
           DATABASE_URL="postgresql://stalwart:${DB_PASSWORD}@127.0.0.1:5432/stalwart"
+          # These are generated credentials, not GitHub Secrets. Mask them
+          # before writing GITHUB_ENV so runner diagnostics cannot expose them.
+          echo "::add-mask::$DB_PASSWORD"
+          echo "::add-mask::$MAIL_ADMIN_PASSWORD"
+          echo "::add-mask::$MAIL_RECOVERY_PASSWORD"
+          echo "::add-mask::$DATABASE_URL"
           {
             echo "STALWART_DB_PASSWORD=$DB_PASSWORD"
             echo "STALWART_ADMIN_PASSWORD=$MAIL_ADMIN_PASSWORD"
@@ -308,6 +314,7 @@ jobs:
           set -euo pipefail
           mkdir -p runtime logs
           DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$DASHBOARD_PASSWORD"
           {
             echo "UMN_DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"
           } >> "$GITHUB_ENV"
