@@ -1,0 +1,21 @@
+{
+  "config": {
+    "common_name": "UMN Internal Root CA",
+    "country": "RO",
+    "email": "iustinmartac1234@outlook.com",
+    "locality": "Ia\u0219i",
+    "organization": "UMN",
+    "organizational_unit": "Private Infrastructure",
+    "path_length": 0,
+    "permitted_dns_names": [
+      "umn.internal"
+    ],
+    "rsa_bits": 4096,
+    "signature_hash": "sha256",
+    "state": "Ia\u0219i",
+    "validity_days": 3650
+  },
+  "schema_version": 1,
+  "state": "draft",
+  "updated_at": "2026-12-01T18:38:20+00:00"
+}
