@@ -356,7 +356,7 @@ jobs:
 
           DNS_READY=0
           for attempt in $(seq 1 15); do
-            if curl -fsS "http://$ADMIN_IP:8080/health" >/dev/null 2>&1; then
+            if curl -fsS "http://$ADMIN_IP:8182/health" >/dev/null 2>&1; then
               DNS_READY=1
               break
             fi
