@@ -1780,8 +1780,12 @@ def build_root_ca_record(config):
         "encrypted_private_key": encrypt_root_ca_private_key(private_pem),
         "created_at": created_at,
         "updated_at": created_at,
-        "not_before": certificate.not_valid_before.replace(tzinfo=timezone.utc).isoformat(),
-        "not_after": certificate.not_valid_after.replace(tzinfo=timezone.utc).isoformat(),
+        "not_before": (certificate.not_valid_before_utc.isoformat()
+                       if hasattr(certificate, "not_valid_before_utc")
+                       else certificate.not_valid_before.replace(tzinfo=timezone.utc).isoformat()),
+        "not_after": (certificate.not_valid_after_utc.isoformat()
+                      if hasattr(certificate, "not_valid_after_utc")
+                      else certificate.not_valid_after.replace(tzinfo=timezone.utc).isoformat()),
         "serial_number": format(certificate.serial_number, "X"),
         "fingerprint_sha256": fingerprint,
         "subject": certificate.subject.rfc4514_string(),
@@ -4645,8 +4649,10 @@ def ensure_admin_tls_certificate():
     if ca_private_key.public_key().public_numbers() != ca_certificate.public_key().public_numbers():
         raise RuntimeError("Admin HTTPS refused to start: Root CA key/certificate mismatch.")
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    ca_expiry = getattr(ca_certificate, "not_valid_after_utc",
-                        ca_certificate.not_valid_after.replace(tzinfo=timezone.utc)).replace(tzinfo=None)
+    if hasattr(ca_certificate, "not_valid_after_utc"):
+        ca_expiry = ca_certificate.not_valid_after_utc.replace(tzinfo=None)
+    else:
+        ca_expiry = ca_certificate.not_valid_after.replace(tzinfo=timezone.utc).replace(tzinfo=None)
     not_after = min(now + timedelta(days=30), ca_expiry)
     if not_after <= now + timedelta(days=1):
         raise RuntimeError("Admin HTTPS refused to start: Root CA expires too soon.")
