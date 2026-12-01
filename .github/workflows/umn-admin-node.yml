@@ -260,6 +260,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_ADMIN_TAILSCALE_RESTORED: ${{ env.UMN_ADMIN_TAILSCALE_RESTORED }}
         run: bash .github/scripts/umn-admin-save-tailscale-state.sh
 
       - name: Grant the runner permission to control Tailscale without replacing public DNS
