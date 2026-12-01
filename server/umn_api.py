@@ -69,7 +69,7 @@ app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=False, SES
 
 INSTANCE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{5,100}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-DASHBOARD_URL_RE = re.compile(r"^https://[A-Za-z0-9-]+\.trycloudflare\.com$")
+DASHBOARD_URL_RE = re.compile(r"^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
 
 
 def utc_now():
