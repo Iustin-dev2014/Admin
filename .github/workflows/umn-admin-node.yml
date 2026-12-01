@@ -314,11 +314,10 @@ jobs:
           set -euo pipefail
           mkdir -p runtime logs
           DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
-          echo "::add-mask::$DASHBOARD_PASSWORD"
           {
             echo "UMN_DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"
           } >> "$GITHUB_ENV"
-          echo "Dashboard credentials generated for this Admin session."
+          echo "DASHBIRD Owner sign-in password generated for this Admin session."
 
       - name: Start private UMN DNS and registry API
         shell: bash
