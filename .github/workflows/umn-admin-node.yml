@@ -244,6 +244,8 @@ jobs:
         env:
           TS_CLIENT_SECRET: ${{ secrets.UMN_TS_ADMIN_CLIENT_SECRET }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: bash .github/scripts/umn-admin-persistent-tailscale.sh
 
       - name: Verify the UMN Admin device exists in Tailscale and is online
@@ -252,6 +254,7 @@ jobs:
         shell: bash
         env:
           UMN_ADMIN_TAILSCALE_RESTORED: ${{ env.UMN_ADMIN_TAILSCALE_RESTORED }}
+          UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED: ${{ env.REPLACEMENT_APPROVED }}
         run: bash .github/scripts/umn-admin-verify-tailscale.sh
 
       - name: Save initial encrypted UMN Admin Tailscale identity
@@ -261,6 +264,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_ADMIN_TAILSCALE_RESTORED: ${{ env.UMN_ADMIN_TAILSCALE_RESTORED }}
+          UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED: ${{ env.REPLACEMENT_APPROVED }}
         run: bash .github/scripts/umn-admin-save-tailscale-state.sh
 
       - name: Grant the runner permission to control Tailscale without replacing public DNS
