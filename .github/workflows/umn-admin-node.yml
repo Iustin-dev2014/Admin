@@ -355,6 +355,67 @@ jobs:
           print(f"Restored monotonic signed-policy registration epoch floor: {epoch}")
           PY
 
+      - name: Restore persistent UMN Root CA database record
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, hashlib, json, os, pathlib, requests
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes
+          from cryptography.x509.oid import ExtensionOID
+
+          path = pathlib.Path("database/umn-root-ca.json")
+          url = "https://api.github.com/repos/Iustin-dev2014/Admin/contents/database/umn-root-ca.json?ref=main"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          response = requests.get(url, headers=headers, timeout=25)
+          if response.status_code == 404:
+              path.unlink(missing_ok=True)
+              print("[UMN Root CA] No persistent certificate record exists; dashboard will show Waiting for certificate to be created.")
+          elif response.status_code != 200:
+              raise SystemExit(f"Could not restore the persistent UMN Root CA record (HTTP {response.status_code}).")
+          else:
+              document = response.json()
+              if document.get("encoding") != "base64" or not document.get("content"):
+                  raise SystemExit("Persistent UMN Root CA record has an unsupported GitHub Contents encoding.")
+              raw = base64.b64decode(document["content"], validate=False)
+              record = json.loads(raw.decode("utf-8"))
+              if record.get("schema_version") != 1 or record.get("state") not in {"draft", "created"}:
+                  raise SystemExit("Persistent UMN Root CA record has an invalid schema/state.")
+              if record["state"] == "created":
+                  pem = str(record.get("certificate_pem", ""))
+                  envelope = record.get("encrypted_private_key")
+                  if not pem.startswith("-----BEGIN CERTIFICATE-----") or not isinstance(envelope, dict):
+                      raise SystemExit("Persistent UMN Root CA certificate/key envelope is incomplete.")
+                  if envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256":
+                      raise SystemExit("Persistent UMN Root CA encryption algorithm is unsupported.")
+                  for name in ("nonce", "ciphertext", "wrapped_key"):
+                      if not isinstance(envelope.get(name), str) or not envelope[name]:
+                          raise SystemExit("Persistent UMN Root CA encrypted key envelope is incomplete.")
+                  certificate = x509.load_pem_x509_certificate(pem.encode("ascii"))
+                  constraints = certificate.extensions.get_extension_for_oid(ExtensionOID.BASIC_CONSTRAINTS).value
+                  key_usage = certificate.extensions.get_extension_for_oid(ExtensionOID.KEY_USAGE).value
+                  if not constraints.ca or not key_usage.key_cert_sign:
+                      raise SystemExit("Persistent UMN Root CA certificate is not authorized to sign certificates.")
+                  fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+                  if fingerprint != str(record.get("fingerprint_sha256", "")):
+                      raise SystemExit("Persistent UMN Root CA certificate fingerprint does not match the saved metadata.")
+              elif not isinstance(record.get("config"), dict):
+                  raise SystemExit("Persistent UMN Root CA draft has no configuration object.")
+              path.parent.mkdir(parents=True, exist_ok=True)
+              temporary = path.with_suffix(path.suffix + ".restore")
+              temporary.write_bytes(raw)
+              os.chmod(temporary, 0o600)
+              temporary.replace(path)
+              print("[UMN Root CA] Restored and verified the encrypted CA record from Admin main.")
+          PY
+
       - name: Start private UMN DNS and registry API
         shell: bash
         env:
