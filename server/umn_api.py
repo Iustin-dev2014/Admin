@@ -262,8 +262,12 @@ def _persist_paths(paths, message):
 
 def persist_paths(paths, message):
     # Serialize all Git pushes from dashboard/API threads to avoid races.
+    # A mutation is not considered durable until its complete database snapshot
+    # has also been committed to the private Admin-Vault repository.
     with PERSIST_LOCK:
-        return _persist_paths(paths, message)
+        result = _persist_paths(paths, message)
+        sync_admin_vault_snapshot()
+        return result
 
 
 def tailscale_tags(remote_ip):
@@ -563,7 +567,7 @@ def commit_registry(message, include_hosts=True):
     persist_paths(paths, message)
 
 
-def github_installation_token(repository):
+def github_installation_token(repository, required_permission="actions"):
     app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
     private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
@@ -606,8 +610,10 @@ def github_installation_token(repository):
         )
     token_data = token_response.json()
     permissions = token_data.get("permissions", {})
-    if permissions and permissions.get("actions") not in ("write", "admin"):
-        raise RuntimeError("The installed GitHub App does not have Actions: write permission.")
+    if permissions and permissions.get(required_permission) not in ("write", "admin"):
+        raise RuntimeError(
+            f"The installed GitHub App does not have {required_permission}: write permission for {repository}."
+        )
     token = str(token_data.get("token", ""))
     if not token:
         raise RuntimeError("GitHub App did not return an installation access token.")
@@ -619,6 +625,155 @@ def github_installation_token(repository):
         GITHUB_TOKEN_CACHE[(installation_id, repository.lower())] = (token, expires_at)
     return token
 
+
+
+
+VAULT_REPOSITORY = "Iustin-dev2014/Admin-Vault"
+VAULT_BRANCH = "main"
+VAULT_SNAPSHOT_PATH = "state/umn-state-snapshot.json"
+VAULT_SNAPSHOT_LIMIT = 25 * 1024 * 1024
+
+
+def _vault_snapshot_files():
+    files = {}
+    roots = [(ROOT / "database", "database")]
+    epoch_marker = ROOT / "runtime" / "umn-registration-epoch.json"
+    if epoch_marker.is_file():
+        roots.append((epoch_marker, "runtime/umn-registration-epoch.json"))
+    for source, prefix in roots:
+        candidates = [source] if source.is_file() else sorted(source.rglob("*")) if source.is_dir() else []
+        for path in candidates:
+            if not path.is_file() or path.is_symlink() or path.name.endswith((".tmp", ".lock")):
+                continue
+            relative = prefix if source.is_file() else path.relative_to(ROOT).as_posix()
+            raw = path.read_bytes()
+            try:
+                content = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise RuntimeError(f"Admin Vault snapshot encountered a non-UTF-8 persistent file: {relative}") from exc
+            files[relative] = {
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "content": content,
+            }
+    return files
+
+
+def _vault_api_headers():
+    token = github_installation_token(VAULT_REPOSITORY, required_permission="contents")
+    return {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def _read_vault_snapshot(headers):
+    url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/contents/{VAULT_SNAPSHOT_PATH}"
+    response = requests.get(url, headers=headers, params={"ref": VAULT_BRANCH}, timeout=30)
+    if response.status_code == 404:
+        return None, None
+    if response.status_code != 200:
+        raise RuntimeError(f"Admin Vault snapshot read failed (HTTP {response.status_code}).")
+    try:
+        raw = base64.b64decode(response.json().get("content", ""), validate=False)
+        snapshot = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        raise RuntimeError("Admin Vault snapshot is unreadable; refusing to overwrite it.") from exc
+    if not isinstance(snapshot, dict) or snapshot.get("schema_version") != 1 or not isinstance(snapshot.get("files"), dict):
+        raise RuntimeError("Admin Vault snapshot has an unsupported or invalid structure.")
+    return snapshot, str(response.json().get("sha", ""))
+
+
+def sync_admin_vault_snapshot():
+    """Commit a complete, checksummed snapshot of persistent Admin database files to private Vault."""
+    with VAULT_SYNC_LOCK:
+        files = _vault_snapshot_files()
+        snapshot = {
+            "schema_version": 1,
+            "generated_at": utc_now(),
+            "source_repository": "Iustin-dev2014/Admin",
+            "files": files,
+        }
+        encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        if len(encoded) > VAULT_SNAPSHOT_LIMIT:
+            raise RuntimeError("Admin Vault snapshot exceeds the safe 25 MiB limit; no partial snapshot was written.")
+        headers = _vault_api_headers()
+        url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/contents/{VAULT_SNAPSHOT_PATH}"
+        for attempt in range(5):
+            current, current_sha = _read_vault_snapshot(headers)
+            if current is not None and current.get("files") == files:
+                return False
+            payload = {
+                "message": "UMN: synchronize complete persistent Admin state",
+                "content": base64.b64encode(encoded).decode("ascii"),
+                "branch": VAULT_BRANCH,
+            }
+            if current_sha:
+                payload["sha"] = current_sha
+            response = requests.put(url, headers=headers, json=payload, timeout=45)
+            if response.status_code in (200, 201):
+                app.logger.info("Admin Vault snapshot synchronized (%s persistent files).", len(files))
+                return True
+            if response.status_code not in (409, 422):
+                raise RuntimeError(f"Admin Vault snapshot write failed (HTTP {response.status_code}).")
+            time.sleep(min(attempt + 1, 4))
+        raise RuntimeError("Admin Vault snapshot changed concurrently; safe retries were exhausted.")
+
+
+def restore_admin_vault_snapshot():
+    """Restore Vault files only when the local Admin checkout is not newer."""
+    headers = _vault_api_headers()
+    snapshot, _ = _read_vault_snapshot(headers)
+    if snapshot is None:
+        app.logger.info("Admin Vault has no state snapshot yet; the current Admin database will seed it.")
+        return False
+    try:
+        snapshot_epoch = datetime.fromisoformat(str(snapshot.get("generated_at", "")).replace("Z", "+00:00")).timestamp()
+    except Exception as exc:
+        raise RuntimeError("Admin Vault snapshot timestamp is invalid; refusing restoration.") from exc
+    restored = 0
+    for relative, record in snapshot["files"].items():
+        if not (relative.startswith("database/") or relative == "runtime/umn-registration-epoch.json"):
+            raise RuntimeError(f"Admin Vault snapshot contains a path outside the persistent allowlist: {relative}")
+        if not isinstance(record, dict) or not isinstance(record.get("content"), str):
+            raise RuntimeError(f"Admin Vault snapshot entry is malformed: {relative}")
+        raw = record["content"].encode("utf-8")
+        if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), str(record.get("sha256", ""))):
+            raise RuntimeError(f"Admin Vault snapshot checksum failed for {relative}; refusing restoration.")
+        destination = (ROOT / relative).resolve()
+        if ROOT.resolve() not in destination.parents:
+            raise RuntimeError(f"Admin Vault snapshot path traversal was rejected: {relative}")
+        local_epoch = 0
+        try:
+            local = subprocess.run(
+                ["git", "log", "-1", "--format=%ct", "--", relative],
+                cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=8, check=False,
+            )
+            if local.returncode == 0 and local.stdout.strip().isdigit():
+                local_epoch = int(local.stdout.strip())
+        except Exception:
+            local_epoch = 0
+        if destination.is_file() and local_epoch > snapshot_epoch:
+            continue
+        if destination.is_file() and hashlib.sha256(destination.read_bytes()).hexdigest() == record["sha256"]:
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_suffix(destination.suffix + ".vault-tmp")
+        temporary.write_bytes(raw)
+        temporary.replace(destination)
+        restored += 1
+    app.logger.info("Admin Vault startup reconciliation restored %s newer or missing persistent files.", restored)
+    return bool(restored)
+
+
+def admin_vault_sync_worker():
+    while True:
+        time.sleep(60)
+        try:
+            sync_admin_vault_snapshot()
+        except Exception:
+            app.logger.exception("One-minute Admin Vault synchronization failed; the next cycle will retry.")
 
 def lookup_workflow_run(repository, run_id, headers):
     """Find a run through the Actions collection endpoint, avoiding per-run GETs."""
@@ -2480,7 +2635,8 @@ def get_instance_credentials():
             name: {"password": value.get("password", ""), "role": value.get("role", "Moderator")}
             for name, value in users.items() if isinstance(value, dict)
         }
-        return jsonify(ok=True, users=public_users, bootstrapped=created)
+        return jsonify(ok=True, users=public_users, bootstrapped=created,
+                       credential_version=int(record.get("credential_version", 1)))
 
 
 @app.post("/api/v1/credentials")
@@ -2489,8 +2645,11 @@ def save_instance_credentials():
     payload = request.get_json(silent=True) or {}
     instance_id = str(payload.get("instance_id", ""))
     users = payload.get("users")
+    credential_version = payload.get("credential_version")
     if not INSTANCE_ID_RE.fullmatch(instance_id) or not isinstance(users, dict) or not users or len(users) > 100:
         return jsonify(ok=False, error="invalid_credentials_payload"), 400
+    if not isinstance(credential_version, int) or isinstance(credential_version, bool):
+        return jsonify(ok=False, error="credential_version_required"), 409
     for username, record in users.items():
         if not re.fullmatch(r"[A-Za-z0-9_-]{3,24}", str(username)) or not isinstance(record, dict):
             return jsonify(ok=False, error="invalid_user_record"), 400
@@ -2503,8 +2662,18 @@ def save_instance_credentials():
         instance = registry.get("instances", {}).get(instance_id)
         if not instance or instance.get("revoked") or instance.get("tailscale_ip") != remote_ip:
             abort(403)
+        current_version = int(instance.get("credential_version", 1))
+        if credential_version != current_version:
+            return jsonify(ok=False, error="credential_version_mismatch",
+                           current_version=current_version), 409
         path = CREDENTIALS_DIR / f"{instance_id}.json"
         previous_users = read_json(path, {}) if path.is_file() else {}
+        submitted_owner = users.get("owner") if isinstance(users, dict) else None
+        stored_owner = previous_users.get("owner") if isinstance(previous_users, dict) else None
+        if (not isinstance(submitted_owner, dict) or not isinstance(stored_owner, dict)
+                or submitted_owner.get("password") != stored_owner.get("password")):
+            return jsonify(ok=False, error="owner_password_must_match_current_admin_version",
+                           current_version=current_version), 409
         normalized_users = copy.deepcopy(users)
         for username, record in normalized_users.items():
             # Never accept a caller-supplied password escrow. Preserve only the
@@ -4706,6 +4875,13 @@ def main():
     args = parser.parse_args()
     if not ADMIN_IP:
         app.logger.warning("UMN_ADMIN_TAILSCALE_IP is not set; API will bind to the supplied host.")
+    try:
+        restore_admin_vault_snapshot()
+        sync_admin_vault_snapshot()
+    except Exception:
+        app.logger.exception("Admin Vault startup synchronization is unavailable; background retry remains active.")
+    threading.Thread(target=admin_vault_sync_worker, daemon=True,
+                     name="umn-admin-vault-sync").start()
     active_reset = restore_reset_jobs()
     if active_reset:
         app.logger.warning("Resuming persisted Reset All job %s after Admin session restart.", active_reset)
