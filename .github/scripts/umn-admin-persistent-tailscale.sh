@@ -175,12 +175,15 @@ if metadata_path.is_file():
     metadata=json.loads(metadata_path.read_text(encoding="utf-8"))
     old_id=str(metadata.get("device_id",""))
     if old_id and old_id != device_id:
-        if os.environ.get('RESTORED_EXISTING','false').strip().lower()!='true':
-            raise SystemExit("Admin Device ID differs during a first registration; refusing an unverified identity replacement.")
+        restored=os.environ.get('RESTORED_EXISTING','false').strip().lower()=='true'
+        replacement=os.environ.get('REPLACEMENT_APPROVED','false').strip().lower()=='true'
+        if not (restored or replacement):
+            raise SystemExit("Admin Device ID differs without restored state or owner-approved replacement; refusing an unverified identity change.")
         temporary=metadata_path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(new_record,indent=2)+"\n",encoding="utf-8")
         temporary.replace(metadata_path)
-        print(f"[UMN Admin] Repaired stale device metadata: {old_id} -> {device_id}.")
+        reason="restored identity" if restored else "owner-approved replacement after Tailscale API absence check"
+        print(f"[UMN Admin] Repaired stale device metadata after {reason}: {old_id} -> {device_id}.")
     elif metadata.get("identity") != "umn-admin":
         raise SystemExit("Saved Admin Tailscale identity metadata has an unexpected identity label.")
     else:
