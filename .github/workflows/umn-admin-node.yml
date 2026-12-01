@@ -348,7 +348,7 @@ jobs:
               raise SystemExit(f"Could not load the persistent registration epoch marker (HTTP {response.status_code}).")
           epoch = marker.get("registration_epoch")
           if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
-              raise SystemExit("Persistent registration epoch marker is invalid; refusing to start Admin with a reset epoch.")
+                      raise SystemExit("Persistent registration epoch marker is missing or invalid.")
           path = pathlib.Path("runtime/umn-registration-epoch.json")
           path.parent.mkdir(parents=True, exist_ok=True)
           path.write_text(json.dumps({"schema_version": 1, "registration_epoch": epoch}, sort_keys=True) + "\n", encoding="utf-8")
@@ -1106,12 +1106,12 @@ jobs:
                   missing=sorted(required-set(paths))
                   if missing:
                       raise SystemExit(f"Recovery verification failed; missing application files: {missing}")
-                  marker_response=requests.get(f"https://api.github.com/repos/{repo}/contents/.umn-registration-epoch.json?ref={branch}",headers=h,timeout=20)marker_response=requests.get(f"https://api.github.com/repos/{repo}/contents/.umn-registration-epoch.json?ref={branch}",headers=h,timeout=20)
-                  marker_response.raise_for_status()marker_response.raise_for_status()
-                  marker=json.loads(__import__("base64").b64decode(marker_response.json()["content"]).decode("utf-8"))marker=json.loads(__import__("base64").b64decode(marker_response.json()["content"]).decode("utf-8"))
-                  if not isinstance(marker.get("registration_epoch"),int) or isinstance(marker.get("registration_epoch"),bool) or marker["registration_epoch"]<1:if not isinstance(marker.get("registration_epoch"),int) or isinstance(marker.get("registration_epoch"),bool) or marker["registration_epoch"]<1:
-                  raise SystemExit("Persistent registration epoch marker is missing or invalid.")raise SystemExit("Persistent registration epoch marker is missing or invalid.")
-                  print("Persistent signed-policy epoch marker verified:",marker["registration_epoch"])print("Persistent signed-policy epoch marker verified:",marker["registration_epoch"])
+                  marker_response=requests.get(f"https://api.github.com/repos/{repo}/contents/.umn-registration-epoch.json?ref={branch}",headers=h,timeout=20)
+                  marker_response.raise_for_status()
+                  marker=json.loads(__import__("base64").b64decode(marker_response.json()["content"]).decode("utf-8"))
+                  if not isinstance(marker.get("registration_epoch"),int) or isinstance(marker.get("registration_epoch"),bool) or marker["registration_epoch"]<1:
+                      raise SystemExit("Persistent registration epoch marker is missing or invalid.")
+                  print("Persistent signed-policy epoch marker verified:",marker["registration_epoch"])
                   runtime_branch="umn-runtime"
                   runtime_info=requests.get(f"https://api.github.com/repos/{repo}/branches/{runtime_branch}",headers=h,timeout=20)
                   runtime_info.raise_for_status()
