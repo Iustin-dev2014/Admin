@@ -137,7 +137,29 @@ def wait_http(url, timeout=90):
         except Exception as exc:
             last = str(exc)
         time.sleep(2)
-    raise RuntimeError(f"Stalwart did not open its local setup/API listener: {last}")
+
+    # A refused connection is often a bind/startup failure, not a bad HTTP
+    # path. Collect the socket owner and sanitized systemd diagnostics so the
+    # next run identifies the actual conflict instead of suggesting a blind
+    # port change.
+    diagnostics = []
+    for command, label in (
+        (["sudo", "ss", "-ltnp"], "Listening TCP sockets"),
+        (["sudo", "systemctl", "status", "--no-pager", "-l", "stalwart"], "Stalwart systemd status"),
+        (["sudo", "journalctl", "-u", "stalwart", "--no-pager", "-n", "50"], "Stalwart journal"),
+    ):
+        result = run(command, check=False)
+        detail = (result.stdout or "") + (result.stderr or "")
+        diagnostics.append(f"--- {label} ---\\n{detail[-5000:]}")
+    combined = "\\n".join(diagnostics)
+    for secret_name in ("STALWART_ADMIN_PASSWORD", "STALWART_DB_PASSWORD", "STALWART_DATABASE_URL"):
+        secret = os.environ.get(secret_name, "")
+        if secret:
+            combined = combined.replace(secret, "[REDACTED]")
+    raise RuntimeError(
+        f"Stalwart did not open its local setup/API listener at {url}: {last}\\n"
+        + combined[-12000:]
+    )
 
 
 def bootstrap(password, database_password):
