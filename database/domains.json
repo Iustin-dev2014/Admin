@@ -1,0 +1,19 @@
+{
+  "domains": {
+    "umn-1473573546": {
+      "account_id": "344413631",
+      "account_login": "Iustin-dev2014",
+      "authorization_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ1bW4tYWRtaW4tZG9tYWluIiwiYXVkIjoidW1uLW93bmVyLWRvbWFpbiIsImlhdCI6MTc5NjE0ODg0NiwianRpIjoiZDJlZGRmMWMxMjQ1NGNiNjQyM2YzZjdiZjlhZmNjMDAiLCJpbnN0YW5jZV9pZCI6InVtbi0xNDczNTczNTQ2IiwicmVwb3NpdG9yeV9pZCI6IjE0NzM1NzM1NDYiLCJhY2NvdW50X2lkIjoiMzQ0NDEzNjMxIiwiZnFkbiI6Iml1c3Rpbi5tYy51bW4uaW50ZXJuYWwiLCJyZWdpc3RyYXRpb25fZXBvY2giOjIwMjYxMjAxMDF9.bvSNpdJFp91Tua--xmrBvfGT-CiU9vJ4kfgk4gXDYcgNNNHmaWs3WY4tviscLfuSIhSC6YM-1RYL9dbIu0jNfc_vzw5hD1FtIu0MisxxzSYq2DLKwLyasdnGq9HdtVt07Xrchiw6skALrpRxglZ5cRRWfazxWwXtbKNZRIjxrVqvzNdOS7IRHZpFl096QQdMwcGHA0_1FLcALZL0gq80-uOTv9Lpd4vWmv-vkiUZ7MwsRM3z10bhC3KWmnjl-rmp8fIZwC8TiC-iPbcGP9ahZetjdgrfG_Ud_hKsJR4aQuEGBHfNqOhothejI1rcZvZeSvMp8zsv4-g5OynQH8AbfQ",
+      "created_at": "2026-12-01T18:14:06+00:00",
+      "fqdn": "iustin.mc.umn.internal",
+      "instance_id": "umn-1473573546",
+      "label": "iustin",
+      "progress": 100,
+      "stage": "Published to private UMN DNS",
+      "status": "active",
+      "updated_at": "2026-12-01T18:14:06+00:00"
+    }
+  },
+  "schema_version": 1,
+  "updated_at": "2026-12-01T18:14:06+00:00"
+}
