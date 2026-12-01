@@ -111,11 +111,13 @@ if current.status_code==200:
     old_record=json.loads(old_content.decode("utf-8"))
     if old_record.get("device_id") and old_record["device_id"]!=device_record["device_id"]:
         restored_existing=os.environ.get("UMN_ADMIN_TAILSCALE_RESTORED","false").strip().lower()=="true"
-        if not restored_existing:
-            raise SystemExit("Admin Tailscale Device ID changed during a first registration; refusing an unverified identity overwrite.")
+        replacement_approved=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+        if not restored_existing and not replacement_approved:
+            raise SystemExit("Admin Tailscale Device ID changed without a restored state or owner-approved replacement; refusing an unverified identity overwrite.")
         print(
-            "[UMN Admin] Replacing stale GitHub device metadata after the encrypted daemon state "
-            f"was restored and the live device was verified: {old_record['device_id']} -> {device_record['device_id']}."
+            "[UMN Admin] Updating stale GitHub device metadata after "
+            f"{'restored identity' if restored_existing else 'owner-approved replacement'} verification: "
+            f"{old_record['device_id']} -> {device_record['device_id']}."
         )
 elif current.status_code!=404:
     raise SystemExit(f"Could not inspect Admin device metadata (HTTP {current.status_code}).")
