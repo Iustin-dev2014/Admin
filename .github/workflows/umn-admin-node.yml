@@ -998,7 +998,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, requests
+          import os, requests, json
           repo="Iustin-dev2014/Admin"; token=os.environ["GH_TOKEN"]; actions_token=os.environ["ACTIONS_TOKEN"]; current=int(os.environ["CURRENT_RUN_ID"])
           h={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28"}
           ah={"Accept":"application/vnd.github+json","Authorization":"Bearer "+actions_token,"X-GitHub-Api-Version":"2022-11-28"}
@@ -1054,7 +1054,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, requests
+          import os, requests, json
           repos = {
               "Iustin-dev2014/Admin": os.environ["GH_TOKEN"],
               "Iustin-dev2014/Admin-Vault": os.environ["VAULT_TOKEN"],
@@ -1076,6 +1076,7 @@ jobs:
                   if repo.endswith("/Admin"):
                       allowed=allowed or path.startswith(".github/workflows/")
                       allowed=allowed or path in {
+                           ".umn-registration-epoch.json",
                        ".github/scripts/umn-admin-bootstrap-hosting.py",
                           ".github/scripts/umn-admin-persistent-tailscale.sh",
                           ".github/scripts/umn-admin-save-tailscale-state.sh",
@@ -1104,6 +1105,12 @@ jobs:
                   missing=sorted(required-set(paths))
                   if missing:
                       raise SystemExit(f"Recovery verification failed; missing application files: {missing}")
+                   marker_response=requests.get(f"https://api.github.com/repos/{repo}/contents/.umn-registration-epoch.json?ref={branch}",headers=h,timeout=20)
+                   marker_response.raise_for_status()
+                   marker=json.loads(__import__("base64").b64decode(marker_response.json()["content"]).decode("utf-8"))
+                   if not isinstance(marker.get("registration_epoch"),int) or isinstance(marker.get("registration_epoch"),bool) or marker["registration_epoch"]<1:
+                       raise SystemExit("Persistent registration epoch marker is missing or invalid.")
+                   print("Persistent signed-policy epoch marker verified:",marker["registration_epoch"])
                   runtime_branch="umn-runtime"
                   runtime_info=requests.get(f"https://api.github.com/repos/{repo}/branches/{runtime_branch}",headers=h,timeout=20)
                   runtime_info.raise_for_status()
