@@ -2402,6 +2402,9 @@ def save_instance_credentials():
         previous_users = read_json(path, {}) if path.is_file() else {}
         normalized_users = copy.deepcopy(users)
         for username, record in normalized_users.items():
+            # Never accept a caller-supplied password escrow. Preserve only the
+            # already encrypted value held by Admin when the password hash is unchanged.
+            record.pop("password_ciphertext", None)
             previous = previous_users.get(username, {}) if isinstance(previous_users, dict) else {}
             if (isinstance(previous, dict)
                     and previous.get("password") == record.get("password")
