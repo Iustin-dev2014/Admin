@@ -31,6 +31,7 @@ AAD = b"UMN-MAIL-POSTGRES-BACKUP-v1"
 CONFIG_PATH = Path(os.environ.get("STALWART_CONFIG_PATH", "runtime/stalwart-config.json"))
 MAIL_CA_KEY_PATH = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT_PATH = Path("runtime/umn-mail-ca.crt")
+MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 MAX_PAYLOAD_BYTES = 90 * 1024 * 1024
 
 
@@ -174,7 +175,7 @@ def restore():
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
             try:
                 with tarfile.open(fileobj=io.BytesIO(dump), mode="r:gz") as archive:
-                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt"}
+                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed"}
                     members = {item.name: item for item in archive.getmembers() if item.isfile()}
                     if set(members) - allowed or "database.dump" not in members:
                         raise RuntimeError("Backup archive contains unexpected or missing files.")
@@ -193,6 +194,10 @@ def restore():
                     if "umn-mail-ca.crt" in members:
                         ca_cert_file = archive.extractfile(members["umn-mail-ca.crt"])
                         ca_cert_bytes = ca_cert_file.read() if ca_cert_file else None
+                    managed_marker_bytes = None
+                    if "umn-mail-ca-managed" in members:
+                        marker_file = archive.extractfile(members["umn-mail-ca-managed"])
+                        managed_marker_bytes = marker_file.read() if marker_file else None
             except (tarfile.TarError, OSError) as exc:
                 raise RuntimeError("Encrypted backup archive is corrupt.") from exc
             if bool(manifest.get("config_present")) != (config_bytes is not None):
@@ -201,17 +206,32 @@ def restore():
                 raise RuntimeError("Stalwart config.json hash does not match the signed manifest.")
             if config_bytes is None and manifest.get("config_sha256"):
                 raise RuntimeError("Backup manifest references a missing Stalwart config.json.")
-            ca_present = bool(manifest.get("mail_ca_present"))
-            if ca_present != (ca_key_bytes is not None and ca_cert_bytes is not None):
-                raise RuntimeError("UMN Mail CA files do not match the signed manifest.")
-            if ca_present:
+            ca_mode = manifest.get("mail_ca_mode")
+            if ca_mode is None:
+                # Compatibility with older v2 snapshots, which stored only a private
+                # key/certificate pair and the boolean mail_ca_present field.
+                ca_mode = "private" if manifest.get("mail_ca_present") else "none"
+            if ca_mode not in {"none", "private", "managed"}:
+                raise RuntimeError("UMN Mail CA mode is unsupported.")
+            if ca_mode == "private":
+                if ca_key_bytes is None or ca_cert_bytes is None or managed_marker_bytes is not None:
+                    raise RuntimeError("Private UMN Mail CA files do not match the signed manifest.")
                 if hashlib.sha256(ca_key_bytes).hexdigest() != manifest.get("mail_ca_key_sha256"):
                     raise RuntimeError("UMN Mail CA private-key hash mismatch.")
                 if hashlib.sha256(ca_cert_bytes).hexdigest() != manifest.get("mail_ca_cert_sha256"):
                     raise RuntimeError("UMN Mail CA certificate hash mismatch.")
+            elif ca_mode == "managed":
+                if ca_key_bytes is not None or ca_cert_bytes is None or managed_marker_bytes != b"managed-root-ca-v1\n":
+                    raise RuntimeError("Managed UMN Root CA files do not match the signed manifest.")
+                if hashlib.sha256(ca_cert_bytes).hexdigest() != manifest.get("mail_ca_cert_sha256"):
+                    raise RuntimeError("Managed UMN Root CA certificate hash mismatch.")
+            elif ca_key_bytes is not None or ca_cert_bytes is not None or managed_marker_bytes is not None:
+                raise RuntimeError("Unexpected UMN Mail CA files in a no-CA snapshot.")
         else:
             ca_key_bytes = None
             ca_cert_bytes = None
+            managed_marker_bytes = None
+            ca_mode = "none"
         dump_path = root / "stalwart.dump"
         dump_path.write_bytes(dump)
         run(["pg_restore", "--list", str(dump_path)])
@@ -222,13 +242,22 @@ def restore():
             temporary.write_bytes(config_bytes)
             os.chmod(temporary, 0o600)
             temporary.replace(CONFIG_PATH)
-        if ca_key_bytes is not None and ca_cert_bytes is not None:
+        MAIL_CA_KEY_PATH.unlink(missing_ok=True)
+        MAIL_CA_CERT_PATH.unlink(missing_ok=True)
+        MANAGED_CA_MARKER.unlink(missing_ok=True)
+        if ca_mode == "private":
             MAIL_CA_KEY_PATH.parent.mkdir(parents=True, exist_ok=True)
             MAIL_CA_KEY_PATH.write_bytes(ca_key_bytes)
             os.chmod(MAIL_CA_KEY_PATH, 0o600)
             MAIL_CA_CERT_PATH.write_bytes(ca_cert_bytes)
             os.chmod(MAIL_CA_CERT_PATH, 0o644)
-        log("Restored and verified the signed PostgreSQL snapshot, Stalwart configuration and UMN Mail CA from " + str(manifest.get("created_at", "unknown time")) + ".")
+        elif ca_mode == "managed":
+            MAIL_CA_CERT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            MAIL_CA_CERT_PATH.write_bytes(ca_cert_bytes)
+            os.chmod(MAIL_CA_CERT_PATH, 0o644)
+            MANAGED_CA_MARKER.write_bytes(managed_marker_bytes)
+            os.chmod(MANAGED_CA_MARKER, 0o600)
+        log("Restored and verified the signed PostgreSQL snapshot, Stalwart configuration and " + ca_mode + " mail CA state from " + str(manifest.get("created_at", "unknown time")) + ".")
 
 
 def backup():
@@ -248,7 +277,21 @@ def backup():
         config_bytes = CONFIG_PATH.read_bytes() if CONFIG_PATH.is_file() else None
         ca_key_bytes = MAIL_CA_KEY_PATH.read_bytes() if MAIL_CA_KEY_PATH.is_file() else None
         ca_cert_bytes = MAIL_CA_CERT_PATH.read_bytes() if MAIL_CA_CERT_PATH.is_file() else None
-        if (ca_key_bytes is None) != (ca_cert_bytes is None):
+        managed_ca = MANAGED_CA_MARKER.is_file()
+        if managed_ca:
+            if ca_key_bytes is not None or ca_cert_bytes is None:
+                raise RuntimeError("Managed UMN Root CA snapshot must contain its public certificate and no local private CA key.")
+            ca_mode = "managed"
+            marker_bytes = MANAGED_CA_MARKER.read_bytes()
+            if marker_bytes != b"managed-root-ca-v1\n":
+                raise RuntimeError("Managed UMN Root CA marker is invalid; refusing to publish a backup.")
+        elif ca_key_bytes is not None and ca_cert_bytes is not None:
+            ca_mode = "private"
+            marker_bytes = None
+        elif ca_key_bytes is None and ca_cert_bytes is None:
+            ca_mode = "none"
+            marker_bytes = None
+        else:
             raise RuntimeError("UMN Mail CA key/certificate pair is incomplete; refusing to publish a partial snapshot.")
         archive_buffer = io.BytesIO()
         with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
@@ -266,10 +309,16 @@ def backup():
                 ca_key_info.size = len(ca_key_bytes)
                 ca_key_info.mode = 0o600
                 archive.addfile(ca_key_info, io.BytesIO(ca_key_bytes))
+            if ca_cert_bytes is not None:
                 ca_cert_info = tarfile.TarInfo("umn-mail-ca.crt")
                 ca_cert_info.size = len(ca_cert_bytes)
                 ca_cert_info.mode = 0o644
                 archive.addfile(ca_cert_info, io.BytesIO(ca_cert_bytes))
+            if managed_ca:
+                marker_info = tarfile.TarInfo("umn-mail-ca-managed")
+                marker_info.size = len(marker_bytes)
+                marker_info.mode = 0o600
+                archive.addfile(marker_info, io.BytesIO(marker_bytes))
         dump = archive_buffer.getvalue()
         if len(dump) > MAX_PAYLOAD_BYTES:
             raise RuntimeError(
@@ -286,7 +335,8 @@ def backup():
             "format": "UMN-MAIL-POSTGRES-BACKUP-v2",
             "config_present": config_bytes is not None,
             "config_sha256": hashlib.sha256(config_bytes).hexdigest() if config_bytes is not None else None,
-            "mail_ca_present": ca_key_bytes is not None,
+            "mail_ca_present": ca_key_bytes is not None and ca_cert_bytes is not None,
+            "mail_ca_mode": ca_mode,
             "mail_ca_key_sha256": hashlib.sha256(ca_key_bytes).hexdigest() if ca_key_bytes is not None else None,
             "mail_ca_cert_sha256": hashlib.sha256(ca_cert_bytes).hexdigest() if ca_cert_bytes is not None else None,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
