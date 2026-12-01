@@ -2817,7 +2817,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <label style="grid-column:1/-1">Permitted DNS suffixes *<textarea id="caDnsNames" rows="2" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px">umn.internal</textarea><small class="muted">One DNS suffix per line. Only names inside umn.internal are accepted. The default allows umn.internal and its subdomains.</small></label>
 </div>
 <div class="actions" style="margin-top:16px"><button class="ghost" onclick="saveRootCaConfig()">Save configuration</button><button class="success" onclick="createRootCa()">Create certificate</button><button class="danger" onclick="deleteRootCa()">Delete completely</button><button class="ghost" onclick="loadCertificates()">↻ Refresh status</button></div>
-<p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it also removes the encrypted signing key from the persistent Admin database.</p>
+<p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it removes the active database record and queues removal of runner certificate caches. Previously installed CA certificates must also be removed manually from client devices. Older encrypted database snapshots may remain in Git history until Nuclear Purge rewrites repository history; normal deletion does not erase historical commits.</p>
 </section>
 </section>
 <section id="page-settings" class="hidden">
@@ -3031,7 +3031,7 @@ async function createRootCa(){
  }catch(e){toast('Root CA creation failed: '+e.message,true);}
 }
 async function deleteRootCa(){
- if(!confirm('This permanently deletes the Root CA certificate and its encrypted signing key from the Admin database. Existing devices may continue to trust the old certificate, but Admin will no longer distribute it. Continue?'))return;
+  if(!confirm('This deletes the active Root CA record and encrypted signing key from the current Admin database and queues removal of runner caches. Previously installed CA certificates remain trusted until removed manually from each device. Encrypted historical copies may remain in Git history until Nuclear Purge rewrites repository history. Continue?'))return;
  const confirmation=prompt('Type exactly DELETE UMN ROOT CA to confirm full deletion.');
  if(confirmation!=='DELETE UMN ROOT CA')return;
  const password=prompt('Re-enter the current DASHBIRD Admin password to authorize deletion.');
