@@ -21,6 +21,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+import jwt
+import requests
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -76,6 +78,71 @@ def git_environment():
     env["GIT_TERMINAL_PROMPT"] = "0"
     return env
 
+
+
+
+def vault_installation_token():
+    app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
+    raw_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    if not app_id.isdigit() or not raw_key:
+        raise RuntimeError("Admin-Vault mirror requires the configured UMN GitHub App credentials.")
+    raw_key = raw_key.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    now = int(time.time())
+    app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": int(app_id)},
+                         raw_key, algorithm="RS256")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": "Bearer " + app_jwt,
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    installation = requests.get(
+        "https://api.github.com/repos/Iustin-dev2014/Admin-Vault/installation",
+        headers=headers, timeout=20,
+    )
+    if installation.status_code != 200:
+        raise RuntimeError(f"GitHub App cannot access Admin-Vault (HTTP {installation.status_code}).")
+    installation_id = int(installation.json().get("id", 0))
+    if not installation_id:
+        raise RuntimeError("Admin-Vault GitHub App installation ID is missing.")
+    response = requests.post(
+        f"https://api.github.com/app/installations/{installation_id}/access_tokens",
+        headers=headers,
+        json={"repositories": ["Admin-Vault"], "permissions": {"contents": "write"}},
+        timeout=20,
+    )
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"Could not create an Admin-Vault backup token (HTTP {response.status_code}).")
+    data = response.json()
+    if data.get("permissions", {}).get("contents") not in ("write", "admin"):
+        raise RuntimeError("Admin-Vault token does not have contents:write.")
+    token = str(data.get("token", ""))
+    if not token:
+        raise RuntimeError("GitHub App returned an empty Admin-Vault token.")
+    print("::add-mask::" + token)
+    return token
+
+
+def mirror_encrypted_snapshot_to_vault(workdir, env):
+    token = vault_installation_token()
+    vault_env = env.copy()
+    auth = base64.b64encode(("x-access-token:" + token).encode("utf-8")).decode("ascii")
+    vault_env["GIT_CONFIG_COUNT"] = "1"
+    vault_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
+    vault_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
+    remote_url = "https://github.com/Iustin-dev2014/Admin-Vault.git"
+    run(["git", "-C", str(workdir), "remote", "add", "vault", remote_url], env=env)
+    push_args = ["git", "-C", str(workdir), "push", "--force", "vault", f"HEAD:refs/heads/{BRANCH}"]
+    last_error = None
+    for attempt in range(1, 4):
+        pushed = run(push_args, env=vault_env, check=False)
+        if pushed.returncode == 0:
+            log("Mirrored the encrypted, signed PostgreSQL snapshot to private Admin-Vault/mail-backups.")
+            return
+        last_error = (pushed.stderr or b"").decode("utf-8", "replace").strip()
+        log(f"Admin-Vault encrypted mail mirror attempt {attempt}/3 failed.")
+        if attempt < 3:
+            time.sleep(5)
+    raise RuntimeError("Unable to mirror the encrypted mail snapshot to Admin-Vault: " + (last_error or "unknown Git error")[-1200:])
 
 def repository():
     value = os.environ.get("GITHUB_REPOSITORY", "").strip()
@@ -392,6 +459,7 @@ def backup():
             f"Published encrypted and signed PostgreSQL snapshot ({len(encrypted_payload)} bytes) "
             f"to private branch {BRANCH}; the branch contains only the latest snapshot."
         )
+        mirror_encrypted_snapshot_to_vault(workdir, env)
 
 
 def self_test():
