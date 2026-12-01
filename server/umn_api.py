@@ -902,10 +902,40 @@ def restore_tailscale_state(instance_id):
     claims, record = validate_state_identity(instance_id, payload, require_record=False)
     path = tailscale_state_path(instance_id)
     if not path.is_file():
-        # A previous runner may have registered a non-ephemeral Tailscale
-        # node but failed before its encrypted state reached Admin. Detect that
-        # orphan from this already-connected Admin peer map and refuse to let
-        # Hosting silently register a second node with the same hostname.
+        # Confirm absence against the Tailscale control plane using the
+        # read-only device API credential. Local peer status is then checked
+        # for a different device that may still claim this stable hostname.
+        previous_device_id = str(payload.get("previous_device_id", "")).strip()
+        if previous_device_id:
+            if not re.fullmatch(r"[A-Za-z0-9]{8,80}", previous_device_id):
+                return jsonify(ok=False, error="invalid_previous_device_id"), 400
+            api_key = os.environ.get("UMN_TS_USER_API_KEY", "").strip()
+            if not api_key:
+                app.logger.error("Tailscale device-read API credential is unavailable during orphan check")
+                return jsonify(ok=False, error="orphan_check_unavailable", instance_id=instance_id), 503
+            try:
+                device_response = requests.get(
+                    f"https://api.tailscale.com/api/v2/device/{previous_device_id}",
+                    auth=(api_key, ""), timeout=8,
+                )
+                if device_response.status_code == 200:
+                    device = device_response.json()
+                    return jsonify(
+                        ok=False, error="orphaned_tailscale_device",
+                        instance_id=instance_id,
+                        device_id=str(device.get("id", previous_device_id)),
+                        tailscale_ips=[str(x) for x in (device.get("addresses") or [])],
+                        message="The saved Tailscale Device ID still exists in the tailnet, but its encrypted daemon state is missing. No replacement may be created until that exact device is recovered or explicitly removed.",
+                    ), 409
+                if device_response.status_code != 404:
+                    app.logger.error(
+                        "Tailscale device lookup for %s returned HTTP %s",
+                        previous_device_id, device_response.status_code,
+                    )
+                    return jsonify(ok=False, error="orphan_check_unavailable", instance_id=instance_id), 503
+            except Exception:
+                app.logger.exception("Tailscale API lookup failed for saved Hosting device %s", previous_device_id)
+                return jsonify(ok=False, error="orphan_check_unavailable", instance_id=instance_id), 503
         try:
             status = subprocess.run(
                 ["tailscale", "status", "--json"], text=True,
@@ -913,20 +943,16 @@ def restore_tailscale_state(instance_id):
                 timeout=8, check=True,
             )
             peers = json.loads(status.stdout).get("Peer", {})
-            previous_device_id = str(payload.get("previous_device_id", "")).strip()
             for peer in (peers.values() if isinstance(peers, dict) else []):
                 peer_id = str(peer.get("ID", ""))
                 peer_hostname = str(peer.get("HostName", "")).split(".")[0]
-                # Match by immutable Tailscale Device ID first, then stable hostname.
-                # This catches renamed/offline peers and prevents a duplicate node.
-                if ((previous_device_id and peer_id == previous_device_id)
-                        or peer_hostname == instance_id):
+                if peer_hostname == instance_id:
                     return jsonify(
                         ok=False, error="orphaned_tailscale_device",
                         instance_id=instance_id,
                         device_id=peer_id,
                         tailscale_ips=[str(x) for x in (peer.get("TailscaleIPs") or [])],
-                        message="A matching Tailscale device is still present in the tailnet, but its encrypted daemon state is missing. No replacement may be created until that existing device is recovered or explicitly removed.",
+                        message="A Tailscale device with this stable hostname is still present in the tailnet, but its encrypted daemon state is missing. No replacement may be created until that existing device is recovered or explicitly removed.",
                     ), 409
         except Exception:
             app.logger.exception("Could not check the tailnet for an orphaned Hosting device %s", instance_id)
