@@ -53,15 +53,18 @@ jobs:
           fi
 
           for RUN_ID in "${TARGETS[@]}"; do
-            API="$ROOT/actions/runs/$RUN_ID"
-            STATUS="$(curl -fsS "$API" "${HEADERS[@]}" | jq -r .status)"
+            STATUS="$(jq -r --arg id "$RUN_ID" '[.workflow_runs[] | select((.id|tostring)==$id)][0].status // "unknown"' /tmp/umn-admin-runs.json)"
             if [ "$STATUS" = "completed" ]; then
               echo "Admin run $RUN_ID already completed."
               continue
             fi
+            if [ "$STATUS" = "unknown" ]; then
+              echo "::error::Admin run $RUN_ID was not present in the workflow-run listing; refusing an unverified cancellation."
+              exit 1
+            fi
 
             echo "Requesting cancellation of previous GitHub Actions Admin run $RUN_ID..."
-            CODE="$(curl -sS -o /tmp/umn-admin-cancel.json -w '%{http_code}' -X POST "$API/cancel" "${HEADERS[@]}")"
+            CODE="$(curl -sS -o /tmp/umn-admin-cancel.json -w '%{http_code}' -X POST "$ROOT/actions/runs/$RUN_ID/cancel" "${HEADERS[@]}")"
             if [ "$CODE" != "202" ] && [ "$CODE" != "409" ]; then
               cat /tmp/umn-admin-cancel.json || true
               echo "::error::GitHub rejected cancellation of Admin run $RUN_ID (HTTP $CODE)."
@@ -70,27 +73,37 @@ jobs:
 
             STOPPED=false
             for attempt in $(seq 1 10); do
-              STATUS="$(curl -fsS "$API" "${HEADERS[@]}" | jq -r .status)"
+              curl -fsS "$ROOT/actions/workflows/433677024/runs?per_page=100" "${HEADERS[@]}" > /tmp/umn-admin-runs-poll.json
+              STATUS="$(jq -r --arg id "$RUN_ID" '[.workflow_runs[] | select((.id|tostring)==$id)][0].status // "unknown"' /tmp/umn-admin-runs-poll.json)"
               if [ "$STATUS" = "completed" ]; then
                 STOPPED=true
                 break
+              fi
+              if [ "$STATUS" = "unknown" ]; then
+                echo "::error::GitHub stopped listing run $RUN_ID before completion could be verified."
+                exit 1
               fi
               sleep 2
             done
 
             if [ "$STOPPED" != true ]; then
               echo "Normal cancellation did not finish in 20 seconds; requesting GitHub force-cancel."
-              FORCE_CODE="$(curl -sS -o /tmp/umn-admin-force-cancel.json -w '%{http_code}' -X POST "$API/force-cancel" "${HEADERS[@]}")"
+              FORCE_CODE="$(curl -sS -o /tmp/umn-admin-force-cancel.json -w '%{http_code}' -X POST "$ROOT/actions/runs/$RUN_ID/force-cancel" "${HEADERS[@]}")"
               if [ "$FORCE_CODE" != "202" ] && [ "$FORCE_CODE" != "409" ]; then
                 cat /tmp/umn-admin-force-cancel.json || true
                 echo "::error::GitHub rejected force-cancel for Admin run $RUN_ID (HTTP $FORCE_CODE)."
                 exit 1
               fi
               for attempt in $(seq 1 10); do
-                STATUS="$(curl -fsS "$API" "${HEADERS[@]}" | jq -r .status)"
+                curl -fsS "$ROOT/actions/workflows/433677024/runs?per_page=100" "${HEADERS[@]}" > /tmp/umn-admin-runs-poll.json
+                STATUS="$(jq -r --arg id "$RUN_ID" '[.workflow_runs[] | select((.id|tostring)==$id)][0].status // "unknown"' /tmp/umn-admin-runs-poll.json)"
                 if [ "$STATUS" = "completed" ]; then
                   STOPPED=true
                   break
+                fi
+                if [ "$STATUS" = "unknown" ]; then
+                  echo "::error::GitHub stopped listing run $RUN_ID before completion could be verified."
+                  exit 1
                 fi
                 sleep 2
               done
