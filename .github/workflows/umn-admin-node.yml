@@ -127,7 +127,6 @@ jobs:
           git fetch --no-tags origin main
           git checkout FETCH_HEAD -- database
           touch database/hosts.umn.internal
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
