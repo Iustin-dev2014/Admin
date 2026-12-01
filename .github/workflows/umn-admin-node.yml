@@ -115,7 +115,7 @@ jobs:
           done
 
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests
-          python -m py_compile server/umn_api.py server/umn_bootstrap_proxy.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_api.py server/umn_state_github_bridge.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dnsutils
           docker pull coredns/coredns:1.13.1
@@ -235,7 +235,7 @@ jobs:
           key = serialization.load_pem_private_key(private_key.encode(), password=None)
           if key.key_size < 2048:
               raise SystemExit("::error::Admin GitHub App signing key is too small.")
-          print("[UMN Admin] Federation settings validated. Discovery will be published only after the secure bootstrap relay is live.")
+          print("[UMN Admin] Federation settings validated. Discovery will be published by the encrypted GitHub Contents bridge.")
           PY
 
       - name: Restore or create the persistent UMN Admin Tailscale device
@@ -434,7 +434,7 @@ jobs:
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
-      - name: Start authenticated UMN state bootstrap tunnel
+      - name: Start encrypted GitHub Contents state bridge
         shell: bash
         env:
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
@@ -442,115 +442,22 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p logs runtime
-          curl -fsSL --retry 5 --retry-delay 2 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o /tmp/cloudflared
-          sudo install -m 0755 /tmp/cloudflared /usr/local/bin/cloudflared
-          UMN_BOOTSTRAP_UPSTREAM="http://$UMN_ADMIN_TAILSCALE_IP:8787" nohup python server/umn_bootstrap_proxy.py --host 127.0.0.1 --port 8789 > logs/umn-bootstrap-proxy.log 2>&1 &
-          echo $! > runtime/umn-bootstrap-proxy.pid
-          PROXY_READY=0
-          for attempt in $(seq 1 20); do
-            if curl -fsS --max-time 2 http://127.0.0.1:8789/health >/dev/null 2>&1; then PROXY_READY=1; break; fi
-            sleep 1
+          python -m py_compile server/umn_state_github_bridge.py
+          nohup python server/umn_state_github_bridge.py --poll-seconds 10 > logs/umn-state-github-bridge.log 2>&1 &
+          echo $! > runtime/umn-state-github-bridge.pid
+          READY=0
+          for attempt in $(seq 1 45); do
+            if [ -s runtime/umn-state-github-bridge.ready ]; then READY=1; break; fi
+            if ! kill -0 "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null; then break; fi
+            sleep 2
           done
-          if [ "$PROXY_READY" -ne 1 ]; then
-            echo "::error::UMN bootstrap relay did not become ready."
-            cat logs/umn-bootstrap-proxy.log || true
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Encrypted GitHub Contents state bridge did not publish its verified discovery document."
+            cat logs/umn-state-github-bridge.log || true
             exit 1
           fi
-          BOOTSTRAP_URL=""
-          : > logs/umn-state-tunnel.log
-          for tunnel_attempt in $(seq 1 4); do
-            ATTEMPT_LOG="logs/umn-state-tunnel-attempt-$tunnel_attempt.log"
-            : > "$ATTEMPT_LOG"
-            nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8789 > "$ATTEMPT_LOG" 2>&1 &
-            TUNNEL_PID=$!
-            echo "$TUNNEL_PID" > runtime/umn-state-tunnel.pid
-            for attempt in $(seq 1 30); do
-              CANDIDATE_URL="$(grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' "$ATTEMPT_LOG" | tail -n 1 || true)"
-              if [ -n "$CANDIDATE_URL" ] && curl -fsS --max-time 5 "$CANDIDATE_URL/health" >/dev/null 2>&1; then
-                BOOTSTRAP_URL="$CANDIDATE_URL"
-                break
-              fi
-              kill -0 "$TUNNEL_PID" 2>/dev/null || break
-              sleep 2
-            done
-            cat "$ATTEMPT_LOG" >> logs/umn-state-tunnel.log
-            if [ -n "$BOOTSTRAP_URL" ]; then
-              break
-            fi
-            kill "$TUNNEL_PID" 2>/dev/null || true
-            wait "$TUNNEL_PID" 2>/dev/null || true
-            if [ "$tunnel_attempt" -lt 4 ]; then
-              BACKOFF=$((tunnel_attempt * 15))
-              echo "[UMN] Cloudflare Quick Tunnel attempt $tunnel_attempt did not become ready; retrying after ${BACKOFF}s."
-              sleep "$BACKOFF"
-            fi
-          done
-          if [ -z "$BOOTSTRAP_URL" ]; then
-            echo "::error::Secure UMN state bootstrap tunnel did not become ready after four attempts."
-            cat logs/umn-state-tunnel.log || true
-            exit 1
-          fi
-          echo "$BOOTSTRAP_URL" | tee -a logs/umn-state-tunnel.log
-          # GITHUB_ENV is applied only to later workflow steps; export locally as well
-          # because the discovery publisher below runs in this same shell process.
-          export UMN_STATE_BOOTSTRAP_URL="$BOOTSTRAP_URL"
-          echo "UMN_STATE_BOOTSTRAP_URL=$BOOTSTRAP_URL" >> "$GITHUB_ENV"
-
-          python - <<'PY'
-          import base64, json, os, time
-          import jwt, requests
-          app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
-          private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-          private_key = private_key.replace("\\r\\n", "\\n").replace("\\n", "\n")
-          if not app_id.isdigit() or not private_key:
-              raise SystemExit("::error::Existing Admin GitHub App credentials are unavailable.")
-          now = int(time.time())
-          app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": int(app_id)}, private_key, algorithm="RS256")
-          headers = {"Accept":"application/vnd.github+json","Authorization":f"Bearer {app_jwt}","X-GitHub-Api-Version":"2022-11-28"}
-          repository = "Iustin-dev2014/Minecraft-Hosting"
-          installation = requests.get(f"https://api.github.com/repos/{repository}/installation", headers=headers, timeout=20)
-          if installation.status_code != 200:
-              raise SystemExit(f"::error::Cannot locate existing GitHub App installation for discovery publication (HTTP {installation.status_code}).")
-          token_response = requests.post(
-              f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
-              headers=headers, json={"repositories":["Minecraft-Hosting"],"permissions":{"contents":"write"}}, timeout=20)
-          if token_response.status_code != 201:
-              raise SystemExit(f"::error::Cannot obtain existing GitHub App installation token (HTTP {token_response.status_code}).")
-          gh_headers = {"Accept":"application/vnd.github+json","Authorization":f"Bearer {token_response.json()['token']}","X-GitHub-Api-Version":"2022-11-28"}
-          url = f"https://api.github.com/repos/{repository}/contents/umn-gateway.json"
-          current = requests.get(url, headers=gh_headers, params={"ref":"main"}, timeout=20)
-          if current.status_code != 200:
-              raise SystemExit(f"::error::Cannot read central discovery document (HTTP {current.status_code}).")
-          document = json.loads(base64.b64decode(current.json()["content"]).decode("utf-8"))
-          bootstrap = os.environ["UMN_STATE_BOOTSTRAP_URL"]
-          if not bootstrap.startswith("https://") or not bootstrap.endswith(".trycloudflare.com"):
-              raise SystemExit("::error::Generated bootstrap endpoint failed URL validation.")
-          document["schema_version"] = 2
-          document["bootstrap"] = {
-              "url": bootstrap,
-              "path": "/get/tailscale-state",
-              "oidc_audience": "urn:umn-tailscale-state-v1",
-              "transport": "https"
-          }
-          body = {
-              "message":"UMN: publish authenticated encrypted state bootstrap endpoint",
-              "content":base64.b64encode((json.dumps(document,indent=2)+"\n").encode()).decode(),
-              "branch":"main",
-              "sha":current.json()["sha"]
-          }
-          published = requests.put(url, headers=gh_headers, json=body, timeout=30)
-          if published.status_code not in (200,201):
-              raise SystemExit(f"::error::Unable to publish secure bootstrap URL (HTTP {published.status_code}): {published.text[:400]}")
-          verify = requests.get(url, headers=gh_headers, params={"ref":"main"}, timeout=20)
-          if verify.status_code != 200:
-              raise SystemExit(f"::error::Bootstrap discovery read-back failed (HTTP {verify.status_code}).")
-          confirmed = json.loads(base64.b64decode(verify.json()["content"]).decode("utf-8"))
-          if confirmed.get("bootstrap",{}).get("url") != bootstrap:
-              raise SystemExit("::error::Bootstrap discovery read-back did not match the active tunnel.")
-          print("Authenticated encrypted UMN state bootstrap endpoint published and verified.")
-          print("The URL is public discovery metadata; all state routes require a verified GitHub OIDC token.")
-          PY
-          echo "UMN encrypted state bootstrap is online over HTTPS."
+          echo "[UMN Admin] Encrypted GitHub Contents state bridge is online; no Cloudflare tunnel or public listener is used."
+          cat logs/umn-state-github-bridge.log
 
       - name: Automatically configure UMN split DNS in Tailscale
         shell: bash
@@ -665,9 +572,9 @@ jobs:
               cat logs/umn-api.log || true
               exit 1
             fi
-            if ! curl -fsS --max-time 5 "$UMN_STATE_BOOTSTRAP_URL/health" >/dev/null; then
-              echo "::error::UMN secure state bootstrap tunnel health check failed."
-              cat logs/umn-state-tunnel.log || true
+            if [ ! -s runtime/umn-state-github-bridge.ready ] || ! kill -0 "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null; then
+              echo "::error::UMN encrypted GitHub Contents state bridge stopped unexpectedly."
+              tail -n 100 logs/umn-state-github-bridge.log || true
               exit 1
             fi
             if ! docker inspect -f '{{.State.Running}}' umn-coredns 2>/dev/null | grep -q true; then
@@ -731,21 +638,16 @@ jobs:
         run: |
           echo "========== UMN API LOG (last 250 lines) =========="
           if [ -f logs/umn-api.log ]; then tail -n 250 logs/umn-api.log; else echo "No API log file."; fi
-          echo "========== UMN BOOTSTRAP PROXY LOG (last 100 lines) =========="
-          if [ -f logs/umn-bootstrap-proxy.log ]; then tail -n 100 logs/umn-bootstrap-proxy.log; else echo "No bootstrap proxy log file."; fi
-          echo "========== UMN STATE TUNNEL LOG (last 100 lines) =========="
-          if [ -f logs/umn-state-tunnel.log ]; then tail -n 100 logs/umn-state-tunnel.log; else echo "No state tunnel log file."; fi
+          echo "========== UMN ENCRYPTED GITHUB STATE BRIDGE LOG (last 150 lines) =========="
+          if [ -f logs/umn-state-github-bridge.log ]; then tail -n 150 logs/umn-state-github-bridge.log; else echo "No state bridge log file."; fi
 
       - name: Stop UMN Admin services
         if: always()
         timeout-minutes: 2
         shell: bash
         run: |
-          if [ -f runtime/umn-state-tunnel.pid ]; then
-            kill "$(cat runtime/umn-state-tunnel.pid)" 2>/dev/null || true
-          fi
-          if [ -f runtime/umn-bootstrap-proxy.pid ]; then
-            kill "$(cat runtime/umn-bootstrap-proxy.pid)" 2>/dev/null || true
+          if [ -f runtime/umn-state-github-bridge.pid ]; then
+            kill "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null || true
           fi
           if [ -f runtime/umn-api.pid ]; then
             kill "$(cat runtime/umn-api.pid)" 2>/dev/null || true
