@@ -863,40 +863,29 @@ jobs:
                   target=clean/path; target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data.stdout)
               restored=[]
               if repo=="Iustin-dev2014/Admin":
+                  source_branch="umn-runtime"
+                  if source_branch not in refs:
+                      raise RuntimeError("Canonical recovery branch is missing: "+source_branch)
                   recovery_files=[
                       ".github/scripts/umn-admin-bootstrap-hosting.py",
                       ".github/scripts/umn-admin-persistent-tailscale.sh",
                       ".github/scripts/umn-admin-save-tailscale-state.sh",
                       ".github/scripts/umn-admin-verify-tailscale.sh",
                       "coredns/Corefile",
-                      "docs/GITHUB-APP-SETUP.md",
-                      "docs/REUSABLE-WORKFLOW.md",
-                      "docs/TAILSCALE-SETUP.md",
-                      "docs/UMN-ADMIN-DASHBOARD.md",
-                      "docs/UMN-OWNER-FEATURES.md",
                       "scripts/umn-mail-backup.py",
                       "scripts/umn-mail-service.py",
+                      "server/umn_api.py",
                       "server/umn_bootstrap_proxy.py",
                   ]
                   for path in recovery_files:
-                      source_url="https://raw.githubusercontent.com/Iustin-dev2014/Ius/main/"+path
-                      response=requests.get(source_url,timeout=30)
-                      if response.status_code!=200:
-                          raise RuntimeError("Recovery snapshot could not provide required application file: "+path+" (HTTP "+str(response.status_code)+")")
+                      data=subprocess.run(["git","--git-dir",str(mirror),"show",f"{source_branch}:{path}"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                      if data.returncode:
+                          raise RuntimeError("Canonical Admin recovery branch is missing required file: "+path)
                       target=clean/path
                       target.parent.mkdir(parents=True,exist_ok=True)
-                      target.write_bytes(response.content)
+                      target.write_bytes(data.stdout)
                       restored.append(path)
-                  if repo=="Iustin-dev2014/Admin":
-                      api_path="server/umn_api.py"
-                      api_data=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{api_path}"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
-                      if api_data.returncode:
-                          raise RuntimeError("Current Admin DASHBIRD API is missing from the source history.")
-                      api_target=clean/api_path
-                      api_target.parent.mkdir(parents=True,exist_ok=True)
-                      api_target.write_bytes(api_data.stdout)
-                      restored.append(api_path)
-                  print("Restored application files (including current DASHBIRD API):",len(restored))
+                  print("Restored application files exclusively from Admin/"+source_branch+":",len(restored))
               if not any("/" not in p and p.lower().startswith("readme") for p in keep):
                   (clean/"README.md").write_text("Repository content was cleared by an authorized DASHBIRD purge.\n",encoding="utf-8")
               object_format=run(["git","--git-dir",str(mirror),"rev-parse","--show-object-format"])
@@ -958,7 +947,7 @@ jobs:
                       refs=response.json()
                       for ref in refs:
                           name=ref.get("ref","").split("/",2)[-1]
-                          if kind=="branches" and name==branch: continue
+                          if kind=="branches" and (name==branch or (repo=="Iustin-dev2014/Admin" and name=="umn-runtime")): continue
                           delete=requests.delete(f"{API}/repos/{repo}/git/refs/{ref['ref'].split('refs/',1)[-1]}",headers=headers,timeout=20)
                           if delete.status_code not in (204,404): raise RuntimeError(f"Could not delete ref {ref.get('ref')} in {repo} (HTTP {delete.status_code}).")
                       break
@@ -1040,11 +1029,6 @@ jobs:
                           ".github/scripts/umn-admin-save-tailscale-state.sh",
                           ".github/scripts/umn-admin-verify-tailscale.sh",
                           "coredns/Corefile",
-                          "docs/GITHUB-APP-SETUP.md",
-                          "docs/REUSABLE-WORKFLOW.md",
-                          "docs/TAILSCALE-SETUP.md",
-                          "docs/UMN-ADMIN-DASHBOARD.md",
-                          "docs/UMN-OWNER-FEATURES.md",
                           "scripts/umn-mail-backup.py",
                           "scripts/umn-mail-service.py",
                           "server/umn_api.py",
@@ -1059,11 +1043,6 @@ jobs:
                       ".github/scripts/umn-admin-save-tailscale-state.sh",
                       ".github/scripts/umn-admin-verify-tailscale.sh",
                       "coredns/Corefile",
-                      "docs/GITHUB-APP-SETUP.md",
-                      "docs/REUSABLE-WORKFLOW.md",
-                      "docs/TAILSCALE-SETUP.md",
-                      "docs/UMN-ADMIN-DASHBOARD.md",
-                      "docs/UMN-OWNER-FEATURES.md",
                       "scripts/umn-mail-backup.py",
                       "scripts/umn-mail-service.py",
                       "server/umn_api.py",
@@ -1077,8 +1056,10 @@ jobs:
                   r.raise_for_status()
                   names=sorted(x["name"] for x in r.json())
                   print(repo, endpoint+":", names)
-                  if endpoint=="branches" and (len(names)!=1 or branch not in names):
-                      raise SystemExit(f"Unexpected branch refs remain in {repo}.")
+                  if endpoint=="branches":
+                      expected=sorted([branch,"umn-runtime"]) if repo.endswith("/Admin") else [branch]
+                      if names!=expected:
+                          raise SystemExit(f"Unexpected branch refs remain in {repo}: {names}; expected {expected}")
                   if endpoint=="tags" and names:
                       raise SystemExit(f"Unexpected tags remain in {repo}.")
           print("Purge job completed. GitHub-hosted internal retention, forks, clones, and external backups are outside repository deletion controls.")
