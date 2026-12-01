@@ -10,20 +10,31 @@ sudo systemctl stop tailscaled 2>/dev/null || true
 sudo install -d -m 0700 /var/lib/tailscale
 
 RESTORED_EXISTING=false
-export RESTORED_EXISTING
-# A published device record without its encrypted daemon state is an orphan,
-# not permission to register a replacement. Never silently create a second
-# Admin node when a prior Tailscale identity is already known.
-if [ ! -s "$STATE_FILE" ] && [ -s "database/admin-tailscale-device.json" ]; then
-  python3 - <<'PY'
-import json
+REPLACEMENT_APPROVED=false
+export RESTORED_EXISTING REPLACEMENT_APPROVED
+
+# Runtime code is checked out from umn-runtime; persistent identity files live on main.
+python3 - <<'PY'
+import base64, os, requests
 from pathlib import Path
-record=json.loads(Path("database/admin-tailscale-device.json").read_text(encoding="utf-8"))
-print(f"[UMN Admin] Existing Tailscale device record: {record.get('device_id','unknown')} ({', '.join(record.get('tailscale_ips',[]))}).")
+token=os.environ.get("GH_TOKEN","").strip()
+repo=os.environ.get("GITHUB_REPOSITORY","Iustin-dev2014/Admin").strip()
+if not token or repo != "Iustin-dev2014/Admin":
+    raise SystemExit("GitHub credentials are unavailable; cannot recover persistent Admin Tailscale identity.")
+headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28"}
+for path in ("database/admin-tailscale-device.json","database/admin-tailscale-state.json"):
+    response=requests.get(f"https://api.github.com/repos/{repo}/contents/{path}",headers=headers,params={"ref":"main"},timeout=30)
+    if response.status_code==404:
+        print(f"[UMN Admin] No saved {path} exists on main.")
+        continue
+    if response.status_code!=200:
+        raise SystemExit(f"Could not retrieve persistent Tailscale file {path} (HTTP {response.status_code}).")
+    data=base64.b64decode(response.json().get("content",""),validate=False)
+    if not data:
+        raise SystemExit(f"GitHub returned an empty persistent Tailscale file: {path}.")
+    target=Path(path); target.parent.mkdir(parents=True,exist_ok=True); target.write_bytes(data)
+    print(f"[UMN Admin] Recovered {path} from the persistent main branch.")
 PY
-  echo "::error::Admin Tailscale metadata exists but the encrypted daemon state is missing. Refusing to register a replacement device."
-  exit 1
-fi
 
 if [ -s "$STATE_FILE" ]; then
   RESTORED_EXISTING=true
@@ -32,20 +43,15 @@ if [ -s "$STATE_FILE" ]; then
 import base64, hashlib, json, os
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
 private_key=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").strip()
 private_key=private_key.replace("\r\n","\n").replace("\\r\\n","\\n").replace("\\n","\n")
-if not private_key:
-    raise SystemExit("Admin state-encryption root is unavailable.")
+if not private_key: raise SystemExit("Admin state-encryption root is unavailable.")
 key=hashlib.sha256(b"UMN-ADMIN-TAILSCALE-STATE-V1\0"+private_key.encode("utf-8")).digest()
 envelope=json.loads(Path("database/admin-tailscale-state.json").read_text(encoding="utf-8"))
-if envelope.get("schema_version") != 1 or envelope.get("identity") != "umn-admin":
-    raise SystemExit("Persistent Admin Tailscale state metadata is invalid.")
-nonce=base64.b64decode(envelope["nonce"],validate=True)
-ciphertext=base64.b64decode(envelope["ciphertext"],validate=True)
+if envelope.get("schema_version") != 1 or envelope.get("identity") != "umn-admin": raise SystemExit("Persistent Admin Tailscale state metadata is invalid.")
+nonce=base64.b64decode(envelope["nonce"],validate=True); ciphertext=base64.b64decode(envelope["ciphertext"],validate=True)
 state=AESGCM(key).decrypt(nonce,ciphertext,b"umn-admin-tailscale-v1")
-if not state or len(state)>8*1024*1024:
-    raise SystemExit("Persistent Admin Tailscale state has an invalid size.")
+if not state or len(state)>8*1024*1024: raise SystemExit("Persistent Admin Tailscale state has an invalid size.")
 Path("runtime/admin-tailscaled.state").write_bytes(state)
 print(f"[UMN Admin] Decrypted the saved device state securely ({len(state)} bytes).")
 PY
@@ -55,15 +61,56 @@ PY
   sudo tailscale up --hostname=umn-admin --advertise-tags=tag:umn-admin --accept-dns=false --operator="$USER"
   echo "[UMN Admin] Reconnected the same Tailscale device; no replacement node was created."
 else
-  echo "[UMN Admin] No saved device identity exists; creating the first persistent Admin node."
-  sudo systemctl start tailscaled
-  sudo tailscale up \
-    --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" \
-    --advertise-tags=tag:umn-admin \
-    --hostname=umn-admin \
-    --accept-dns=false
-  echo "[UMN Admin] First non-ephemeral Admin device registration completed."
+  if [ -s "database/admin-tailscale-device.json" ]; then
+    echo "::warning::Saved Admin metadata exists but the encrypted daemon state is unavailable."
+    echo "[UMN Admin] Starting an interactive, owner-approved replacement registration."
+    sudo systemctl start tailscaled
+    set +e
+    timeout 20s sudo tailscale up --json --hostname=umn-admin --advertise-tags=tag:umn-admin --accept-dns=false > runtime/admin-tailscale-login.jsonl 2>&1
+    LOGIN_RC=$?
+    set -e
+    cat runtime/admin-tailscale-login.jsonl || true
+    AUTH_URL="$(grep -Eo 'https://login\.tailscale\.com/a/[A-Za-z0-9]+' runtime/admin-tailscale-login.jsonl | head -n 1 || true)"
+    if [ -z "$AUTH_URL" ]; then
+      AUTH_URL="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("AuthURL") or "")' 2>/dev/null || true)"
+    fi
+    if [ -n "$AUTH_URL" ]; then
+      echo "============================================================"
+      echo "UMN ADMIN TAILSCALE REPLACEMENT APPROVAL REQUIRED"
+      echo "Open this link and approve the new Admin device in your Tailscale account:"
+      echo "$AUTH_URL"
+      echo "============================================================"
+      if [ -n "\${GITHUB_STEP_SUMMARY:-}" ]; then
+        { echo "## UMN Admin — Tailscale device approval"; echo ""; echo "A replacement Admin device is waiting for owner approval."; echo ""; echo "[$AUTH_URL]($AUTH_URL)"; } >> "$GITHUB_STEP_SUMMARY"
+      fi
+      echo "::notice title=Tailscale approval required::$AUTH_URL"
+    elif [ "$LOGIN_RC" -ne 0 ] && [ "$LOGIN_RC" -ne 124 ]; then
+      echo "::warning::Tailscale login did not return an approval URL; checking daemon state before continuing."
+    fi
+    APPROVED=0
+    for attempt in $(seq 1 900); do
+      if tailscale status --json > runtime/admin-tailscale-status.json 2>/dev/null; then
+        BACKEND="$(python3 -c 'import json;print(json.load(open("runtime/admin-tailscale-status.json")).get("BackendState",""))' 2>/dev/null || true)"
+        DEVICE_ID="$(python3 -c 'import json;print((json.load(open("runtime/admin-tailscale-status.json")).get("Self") or {}).get("ID",""))' 2>/dev/null || true)"
+        if [ "$BACKEND" = "Running" ] && [ -n "$DEVICE_ID" ]; then APPROVED=1; break; fi
+      fi
+      if [ "$attempt" -eq 900 ]; then
+        echo "::error::Tailscale replacement approval was not completed within 15 minutes. The approval link is in the job log and step summary."
+        exit 1
+      fi
+      sleep 1
+    done
+    REPLACEMENT_APPROVED=true
+    echo "[UMN Admin] Owner-approved replacement device is online: $DEVICE_ID."
+  else
+    echo "[UMN Admin] No saved device identity exists; creating the first persistent Admin node."
+    sudo systemctl start tailscaled
+    sudo tailscale up --auth-key="\${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --advertise-tags=tag:umn-admin --hostname=umn-admin --accept-dns=false
+    echo "[UMN Admin] First non-ephemeral Admin device registration completed."
+  fi
 fi
+echo "RESTORED_EXISTING=$RESTORED_EXISTING" >> "$GITHUB_ENV"
+echo "REPLACEMENT_APPROVED=$REPLACEMENT_APPROVED" >> "$GITHUB_ENV"
 
 sudo tailscale set --operator="$USER" --accept-dns=false
 ADMIN_IP=""
