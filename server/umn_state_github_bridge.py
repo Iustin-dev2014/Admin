@@ -104,11 +104,23 @@ class GitHub:
         raise RuntimeError(f"GitHub write conflict did not settle for {path}.")
 
     def delete(self, path, sha, message):
-        r = requests.delete(f"https://api.github.com/repos/{REPO}/contents/{path}",
-                            headers=self.headers(), json={"message": message, "sha": sha,
-                                                         "branch": BRANCH}, timeout=20)
-        if r.status_code not in (200, 404):
-            raise RuntimeError(f"GitHub delete failed for {path} (HTTP {r.status_code}).")
+        current_sha = sha
+        for attempt in range(1, 7):
+            r = requests.delete(f"https://api.github.com/repos/{REPO}/contents/{path}",
+                                headers=self.headers(), json={"message": message, "sha": current_sha,
+                                                             "branch": BRANCH}, timeout=20)
+            if r.status_code in (200, 404):
+                return
+            if r.status_code not in (409, 422):
+                raise RuntimeError(f"GitHub delete failed for {path} (HTTP {r.status_code}).")
+            latest = self.get(path)
+            if not latest:
+                return
+            current_sha = latest.get("sha", "")
+            if not current_sha:
+                raise RuntimeError(f"GitHub did not return a refreshed SHA while deleting {path}.")
+            time.sleep(attempt)
+        raise RuntimeError(f"GitHub delete conflict did not settle for {path}.")
 
 
 def encrypt_response(public_pem, request_id, instance_id, action, status, payload):
@@ -182,6 +194,11 @@ def process_request(api, gh, private, item):
     response_raw = encrypt_response(response_public_key, request_id, instance_id,
                                     action, response_status, response_payload)
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
+    existing_response = gh.get(response_path)
+    if existing_response:
+        gh.delete(path, envelope_file["sha"], f"UMN: consume duplicate state bridge request {request_id}")
+        log(f"Request {request_id} already has a response; removed the duplicate request.")
+        return
     gh.put(response_path, response_raw, f"UMN: encrypted state bridge response {request_id}")
     gh.delete(path, envelope_file["sha"], f"UMN: consume encrypted state bridge request {request_id}")
     log(f"Processed {action} request for {instance_id}; Admin returned HTTP {response_status}.")
