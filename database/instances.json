@@ -10,12 +10,12 @@
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-01T16:46:48+00:00",
+      "last_seen": "2026-12-01T16:46:55+00:00",
       "lock_reason": "",
       "lock_updated_at": null,
       "locked": false,
       "minecraft_address": "100.102.212.4:25565",
-      "minecraft_status": "starting",
+      "minecraft_status": "offline",
       "minecraft_version": "",
       "policy_version": 1,
       "ref": "refs/heads/main",
@@ -30,7 +30,7 @@
       "run_id": "46691764523",
       "server_software": "",
       "sha": "8c980f5030ad96e121108bc62ff0f02b378817fb",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -46,5 +46,5 @@
   },
   "registration_epoch": 2026120101,
   "schema_version": 1,
-  "updated_at": "2026-12-01T16:46:50+00:00"
+  "updated_at": "2026-12-01T16:46:55+00:00"
 }
