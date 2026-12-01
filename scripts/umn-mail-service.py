@@ -312,10 +312,29 @@ def configure():
         if config_exists():
             raise RuntimeError("A local Stalwart config exists but no verified snapshot config was restored; refusing to overwrite it.")
         print("[UMN Mail] No Stalwart configuration exists; performing first-run bootstrap against PostgreSQL.", flush=True)
+    first_run = not config_exists()
+    if first_run:
+        # Stalwart cannot start its recovery/JMAP listener without the
+        # DataStore config file. Provision the PostgreSQL-only bootstrap
+        # config before starting systemd; Bootstrap/set then fills the
+        # remaining singleton settings in PostgreSQL.
+        write_postgres_config(database_password)
     ensure_database_password(database_password)
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
-    run(["sudo", "systemctl", "start", "stalwart"])
-    if not config_exists():
+    start_result = run(["sudo", "systemctl", "start", "stalwart"], check=False)
+    if start_result.returncode:
+        status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "stalwart"], check=False)
+        journal = run(["sudo", "journalctl", "-u", "stalwart", "--no-pager", "-n", "80"], check=False)
+        diagnostic = "\\n".join(filter(None, [
+            (start_result.stderr or start_result.stdout or "").strip(),
+            (status.stdout or status.stderr or "").strip(),
+            (journal.stdout or journal.stderr or "").strip(),
+        ]))
+        for secret in (password, database_password):
+            if secret:
+                diagnostic = diagnostic.replace(secret, "[REDACTED]")
+        raise RuntimeError("Stalwart failed to start. systemd diagnostics:\\n" + diagnostic[-10000:])
+    if first_run:
         bootstrap(password, database_password)
         ensure_database_password(database_password)
         run(["sudo", "systemctl", "restart", "stalwart"])
