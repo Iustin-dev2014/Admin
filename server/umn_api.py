@@ -1793,7 +1793,7 @@ def queue_root_ca_refresh_commands():
     queued = set(
         item.get("instance_id") for item in commands.get("commands", [])
         if isinstance(item, dict) and item.get("command") == "refresh_ca"
-        and item.get("status") in {"queued", "delivered"}
+        and item.get("status") == "queued"
     )
     created = []
     for instance_id, record in registry.get("instances", {}).items():
