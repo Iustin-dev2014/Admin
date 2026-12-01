@@ -1,0 +1,43 @@
+{
+  "instances": {
+    "umn-1473573546": {
+      "account_id": "344413631",
+      "account_login": "Iustin-dev2014",
+      "actor": "Iustin-dev2014",
+      "actor_id": "344413631",
+      "dashboard_url": "",
+      "dns_name": "umn-1473573546.umn.internal",
+      "event_name": "workflow_dispatch",
+      "instance_id": "umn-1473573546",
+      "java_version": "21",
+      "last_seen": "2026-12-01T16:30:37+00:00",
+      "lock_reason": "",
+      "lock_updated_at": null,
+      "locked": false,
+      "minecraft_address": "100.102.212.4:25565",
+      "minecraft_status": "starting",
+      "minecraft_version": "",
+      "policy_version": 1,
+      "ref": "refs/heads/main",
+      "registered_at": "2026-12-01T16:30:37+00:00",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "repository_id": "1473573546",
+      "reset_at": null,
+      "reset_reason": "",
+      "resetted": false,
+      "revoked": false,
+      "run_attempt": "1",
+      "run_id": "46691764523",
+      "server_software": "",
+      "sha": "8c980f5030ad96e121108bc62ff0f02b378817fb",
+      "status": "starting",
+      "tailscale_ip": "100.102.212.4",
+      "tailscale_share": {},
+      "unregistered": false,
+      "workflow": "Minecraft Hosting - Start UMN Instance",
+      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main"
+    }
+  },
+  "schema_version": 1,
+  "updated_at": "2026-12-01T16:30:37+00:00"
+}
