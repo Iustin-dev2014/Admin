@@ -2,16 +2,14 @@
   "mailboxes": {
     "344413631": {
       "account_id": "344413631",
-      "created_at": "2026-12-01T16:51:35+00:00",
+      "created_at": "2026-12-01T18:05:12+00:00",
       "email": "owner-344413631@mail.umn.internal",
       "instance_id": "umn-1473573546",
       "localpart": "owner-344413631",
-      "password_ciphertext": "KQ0J2lJZN1JuHNJvg2pOdcpTb3gXM8eB42u1t5g08d8ino9836QyVOznlCqn8365+GxVhG7WJ7dnQmcfZ5wkGb47umhgISwyJJ+qJF43e/sXgGK8jm4pqao4BfddfRprEac17UBpX7pbKiTg9NO8GlqbuR67h5IpgcbE6eGkyU7PM48zbMRmwDHChdsUWu3Slu/H5apwTi+RutMAF03A6xmVQQjrJ4HDsYQngHbBUrEmPsHUytOts8pk/lczhuZS1R7NoIyjso3RP/gV9DshmGb+g7o14p0Se2vSeEAfQOnVi6Rmq4vS+fXn5hk3j4z4aVilx2jDl46elZW2HF0nEQ==",
-      "stalwart_id": "c",
-      "status": "active",
-      "updated_at": "2026-12-01T16:51:37+00:00"
+      "password_ciphertext": "jHYWPk+OxjrurjzCwJNAeW3I2G+me1u9X2Wl7A6UfDYsta3UW5MXvqM5+riSsIa5uxyvHtFu4cRK1y7NK5u9QjDwFPSGiq9v5CqVExjA5KLoxlINtapD0wXVzSdfWYYjTRQQqxDFapbwZeRgk6D7SoYPfkwHoZnrGAQm3fXZspiRPhLnxyYMrZpHHKlPlQ44peoThVWOGd0sHph3Oe26/J29y0pvMgjABrZei0kasdpRemvelXpSh8zPmP14fXg0T8/bKWtQVKeHJofw5CfrkKqK1je0J4MCvueVoYh2KkGoviwHuM0r7arvDaTeN9M8uSBR4VV798HP+3noBdpzng==",
+      "status": "pending"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-01T16:51:37+00:00"
+  "updated_at": "2026-12-01T18:05:12+00:00"
 }
