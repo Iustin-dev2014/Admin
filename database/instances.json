@@ -32,7 +32,13 @@
       "sha": "1ae1a1ec9d6d33ea45d213be6d01583b6585365a",
       "status": "starting",
       "tailscale_ip": "100.102.212.4",
-      "tailscale_share": {},
+      "tailscale_share": {
+        "accepted": false,
+        "created_at": "2026-12-01T18:00:05+00:00",
+        "device_id": "23071947096242",
+        "invite_id": "7642073229854672",
+        "registration_epoch": 2026120101
+      },
       "unregistered": false,
       "workflow": "Minecraft Hosting - Start UMN Instance",
       "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main"
@@ -40,5 +46,5 @@
   },
   "registration_epoch": 2026120101,
   "schema_version": 1,
-  "updated_at": "2026-12-01T18:00:02+00:00"
+  "updated_at": "2026-12-01T18:00:05+00:00"
 }
