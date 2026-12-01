@@ -1051,6 +1051,32 @@ jobs:
                   missing=sorted(required-set(paths))
                   if missing:
                       raise SystemExit(f"Recovery verification failed; missing application files: {missing}")
+                  runtime_branch="umn-runtime"
+                  runtime_info=requests.get(f"https://api.github.com/repos/{repo}/branches/{runtime_branch}",headers=h,timeout=20)
+                  runtime_info.raise_for_status()
+                  runtime_commit=runtime_info.json()["commit"]["sha"]
+                  runtime_commit_info=requests.get(f"https://api.github.com/repos/{repo}/git/commits/{runtime_commit}",headers=h,timeout=20)
+                  runtime_commit_info.raise_for_status()
+                  runtime_tree_sha=runtime_commit_info.json()["tree"]["sha"]
+                  runtime_tree=requests.get(f"https://api.github.com/repos/{repo}/git/trees/{runtime_tree_sha}",headers=h,params={"recursive":"1"},timeout=20)
+                  runtime_tree.raise_for_status()
+                  runtime_paths=sorted(x["path"] for x in runtime_tree.json().get("tree",[]) if x.get("type")=="blob")
+                  runtime_required=sorted({
+                      ".github/scripts/umn-admin-bootstrap-hosting.py",
+                      ".github/scripts/umn-admin-persistent-tailscale.sh",
+                      ".github/scripts/umn-admin-save-tailscale-state.sh",
+                      ".github/scripts/umn-admin-verify-tailscale.sh",
+                      ".github/workflows/umn-admin-cancel-run.yml",
+                      ".github/workflows/umn-admin-node.yml",
+                      "coredns/Corefile",
+                      "scripts/umn-mail-backup.py",
+                      "scripts/umn-mail-service.py",
+                      "server/umn_api.py",
+                      "server/umn_bootstrap_proxy.py",
+                  })
+                  if runtime_paths!=runtime_required:
+                      raise SystemExit(f"Canonical runtime branch contains unexpected or missing files: {runtime_paths}")
+                  print("Canonical Admin/umn-runtime branch verified: exactly",len(runtime_paths),"approved runtime files; no database or credential files.")
               for endpoint in ("branches","tags"):
                   r=requests.get(f"https://api.github.com/repos/{repo}/{endpoint}",headers=h,timeout=20)
                   r.raise_for_status()
