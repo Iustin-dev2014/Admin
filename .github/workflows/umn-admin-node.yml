@@ -805,8 +805,24 @@ jobs:
           if token_data.get("permissions",{}).get("contents") not in ("write","admin"):
               raise SystemExit("GitHub App token lacks contents:write for Admin-Vault.")
           vault_token = token_data["token"]
+
+          admin_installation = requests.get("https://api.github.com/repos/Iustin-dev2014/Admin/installation",headers=app_headers,timeout=20)
+          if admin_installation.status_code != 200:
+              raise SystemExit(f"GitHub App cannot access Admin Actions (HTTP {admin_installation.status_code}).")
+          admin_installation_id = admin_installation.json().get("id")
+          actions_response = requests.post(f"https://api.github.com/app/installations/{admin_installation_id}/access_tokens",
+              headers=app_headers, json={"repositories":["Admin"],"permissions":{"actions":"write"}}, timeout=20)
+          if actions_response.status_code not in (200,201):
+              raise SystemExit(f"Could not obtain Admin Actions:write token (HTTP {actions_response.status_code}).")
+          actions_data = actions_response.json()
+          if actions_data.get("permissions",{}).get("actions") not in ("write","admin"):
+              raise SystemExit("GitHub App token lacks Actions:write for Admin.")
+          admin_actions_token = actions_data["token"]
+          print("::add-mask::" + vault_token)
+          print("::add-mask::" + admin_actions_token)
           with open(os.environ["GITHUB_ENV"],"a") as out:
               out.write("VAULT_TOKEN="+vault_token+chr(10))
+              out.write("ADMIN_ACTIONS_TOKEN="+admin_actions_token+chr(10))
           for repo, repo_token in (("Iustin-dev2014/Admin", token), ("Iustin-dev2014/Admin-Vault", vault_token)):
               repo_headers = {**headers, "Authorization":f"Bearer {repo_token}"}
               response = requests.get(f"https://api.github.com/repos/{repo}", headers=repo_headers, timeout=20)
@@ -914,17 +930,59 @@ jobs:
           PY
           python /tmp/umn-prepare-purge.py
 
-      - name: Stop other Admin workflows before changing repository history
+      - name: Stop and verify all other Admin workflows before changing history
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
+          ACTIONS_TOKEN: ${{ env.ADMIN_ACTIONS_TOKEN }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          gh api --paginate repos/Iustin-dev2014/Admin/actions/runs?per_page=100 --jq '.workflow_runs[] | select((.status=="in_progress" or .status=="queued") and (.id|tostring)!="'$CURRENT_RUN_ID'") | .id' | while read -r run_id; do
-            [ -z "$run_id" ] || gh api --method POST "repos/Iustin-dev2014/Admin/actions/runs/$run_id/cancel" >/dev/null || true
-          done
-          sleep 5
+          python - <<'PY'
+          import os, time, requests
+          root = "https://api.github.com/repos/Iustin-dev2014/Admin"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["ACTIONS_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          current = str(os.environ["CURRENT_RUN_ID"])
+          active_states = {"queued", "in_progress", "waiting", "pending", "requested"}
+
+          def list_runs():
+              page = 1
+              while True:
+                  response = requests.get(root + "/actions/runs", headers=headers,
+                                           params={"per_page": 100, "page": page}, timeout=20)
+                  if response.status_code != 200:
+                      raise SystemExit(f"Cannot list Admin workflow runs (HTTP {response.status_code}).")
+                  items = response.json().get("workflow_runs", [])
+                  for item in items:
+                      yield item
+                  if len(items) < 100:
+                      break
+                  page += 1
+
+          runs = list(list_runs())
+          targets = [item for item in runs
+                     if str(item.get("id")) != current and item.get("status") in active_states]
+          for item in targets:
+              run_id = int(item["id"])
+              response = requests.post(root + f"/actions/runs/{run_id}/cancel",
+                                       headers=headers, timeout=20)
+              if response.status_code not in (202, 409, 404):
+                  raise SystemExit(f"GitHub refused to cancel Admin run {run_id} (HTTP {response.status_code}); purge stopped before rewriting history.")
+          deadline = time.time() + 120
+          while time.time() < deadline:
+              active = [item for item in list_runs()
+                        if str(item.get("id")) != current and item.get("status") in active_states]
+              if not active:
+                  print("All other Admin workflow runs are confirmed completed.")
+                  break
+              time.sleep(3)
+          else:
+              ids = [str(item.get("id")) for item in active]
+              raise SystemExit("Admin runs did not stop in 120 seconds; refusing to rewrite history: " + ", ".join(ids))
+          PY
 
       - name: Replace both repositories with clean orphan histories and remove old refs
         shell: bash
@@ -967,17 +1025,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          ACTIONS_TOKEN: ${{ env.ADMIN_ACTIONS_TOKEN }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
           python - <<'PY'
           import os, requests
-          repo="Iustin-dev2014/Admin"; token=os.environ["GH_TOKEN"]; current=int(os.environ["CURRENT_RUN_ID"])
+          repo="Iustin-dev2014/Admin"; token=os.environ["GH_TOKEN"]; actions_token=os.environ["ACTIONS_TOKEN"]; current=int(os.environ["CURRENT_RUN_ID"])
           h={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28"}
-          def pages(path):
+          ah={"Accept":"application/vnd.github+json","Authorization":"Bearer "+actions_token,"X-GitHub-Api-Version":"2022-11-28"}
+          def pages(path, headers=h):
               page=1
               while True:
-                  r=requests.get(f"https://api.github.com/repos/{repo}/{path}",headers=h,params={"per_page":100,"page":page},timeout=20)
+                  r=requests.get(f"https://api.github.com/repos/{repo}/{path}",headers=headers,params={"per_page":100,"page":page},timeout=20)
                   if r.status_code==404: return
                   r.raise_for_status(); items=r.json()
                   if isinstance(items,dict): items=items.get("artifacts",items.get("workflow_runs",items.get("releases",[])))
@@ -985,18 +1045,34 @@ jobs:
                   for item in items: yield item
                   if len(items)<100: return
                   page+=1
+          removed_runs=0; skipped_runs=[]
           for item in list(pages("actions/artifacts")):
               r=requests.delete(f"https://api.github.com/repos/{repo}/actions/artifacts/{item['id']}",headers=h,timeout=20)
               if r.status_code not in (204,404): r.raise_for_status()
-          for item in list(pages("actions/runs")):
+          for item in list(pages("actions/runs", ah)):
               rid=int(item["id"])
               if rid==current: continue
-              r=requests.delete(f"https://api.github.com/repos/{repo}/actions/runs/{rid}",headers=h,timeout=20)
-              if r.status_code not in (204,404): r.raise_for_status()
+              if item.get("status")!="completed":
+                  skipped_runs.append((rid,"still active"))
+                  continue
+              r=requests.delete(f"https://api.github.com/repos/{repo}/actions/runs/{rid}",headers=ah,timeout=20)
+              if r.status_code in (204,404):
+                  removed_runs += 1
+              elif r.status_code in (403,409):
+                  detail=""
+                  try: detail=str(r.json().get("message",""))[:180]
+                  except Exception: pass
+                  skipped_runs.append((rid,f"GitHub refused deletion (HTTP {r.status_code}) {detail}".strip()))
+              else:
+                  r.raise_for_status()
           for item in list(pages("releases")):
               r=requests.delete(f"https://api.github.com/repos/{repo}/releases/{item['id']}",headers=h,timeout=20)
               if r.status_code not in (204,404): r.raise_for_status()
-          print("Previous Admin Actions artifacts, workflow run records, and releases were removed where GitHub API permits.")
+          print(f"Removed {removed_runs} completed Admin workflow run records.")
+          if skipped_runs:
+              for rid, reason in skipped_runs:
+                  print(f"::warning::Admin workflow run {rid} was retained: {reason}.")
+          print("Admin Actions cleanup completed; GitHub-refused or active run records are reported, not allowed to abort repository cleanup.")
           PY
           gh api --paginate repos/Iustin-dev2014/Admin/actions/caches?per_page=100 --jq '.actions_caches[]?.id' | while read -r cache_id; do
             [ -z "$cache_id" ] || gh api --method DELETE "repos/Iustin-dev2014/Admin/actions/caches/$cache_id" >/dev/null || true
