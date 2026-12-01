@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
+REGISTRATION_EPOCH_FLOOR_PATH = ROOT / "runtime" / "umn-registration-epoch.json"
 COMMANDS_PATH = ROOT / "database" / "commands.json"
 HOSTS_PATH = ROOT / "database" / "hosts.umn.internal"
 DOMAINS_PATH = ROOT / "database" / "domains.json"
@@ -337,6 +338,20 @@ def load_registry():
     data = read_json(DB_PATH, {"schema_version": 1, "updated_at": None, "instances": {}})
     if not isinstance(data.get("instances"), dict):
         raise RuntimeError("Invalid UMN instance registry: instances must be an object")
+    floor = 1
+    if REGISTRATION_EPOCH_FLOOR_PATH.exists():
+        marker = read_json(REGISTRATION_EPOCH_FLOOR_PATH, {})
+        try:
+            floor = int(marker.get("registration_epoch", 0))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Invalid persistent registration epoch marker.") from exc
+        if floor < 1:
+            raise RuntimeError("Persistent registration epoch marker must be positive.")
+    try:
+        current = int(data.get("registration_epoch", 1))
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("Invalid registration_epoch in UMN instance registry.") from exc
+    data["registration_epoch"] = max(current, floor)
     return data
 
 
