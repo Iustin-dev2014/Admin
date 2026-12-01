@@ -1,2 +1,2 @@
 UMN encrypted GitHub Contents state bridge deployment trigger.
-Revision: monotonic signed-policy epoch recovery after Nuclear Purge.
+Revision: Root CA lifecycle, encrypted Owner recovery, managed Stalwart TLS, and mail protocol verification.
