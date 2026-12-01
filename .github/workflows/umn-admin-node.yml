@@ -145,13 +145,13 @@ jobs:
           done
           DB_PASSWORD="$(python - <<'PY'
           import hashlib, os
-          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\n", "\n").encode("utf-8")
           print(hashlib.sha256(b"UMN-MAIL-DB-PASSWORD-v2\\0" + key).hexdigest())
           PY
           )"
           MAIL_ADMIN_PASSWORD="$(python - <<'PY'
           import base64, hashlib, os
-          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\n", "\n").encode("utf-8")
           print(base64.urlsafe_b64encode(hashlib.sha256(b"UMN-MAIL-ADMIN-PASSWORD-v2\\0" + key).digest()).decode("ascii").rstrip("="))
           PY
           )"
@@ -225,7 +225,7 @@ jobs:
           from cryptography.hazmat.primitives import serialization
           app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
           private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-          private_key = private_key.replace("\\r\\n", "\\n").replace("\\n", "\n")
+          private_key = private_key.replace("\\r\n", "\n").replace("\n", "\n")
           client_id = str(os.environ.get("TS_INSTANCE_CLIENT_ID", "")).strip()
           audience = str(os.environ.get("TS_INSTANCE_AUDIENCE", "")).strip()
           if not app_id.isdigit() or not private_key:
@@ -324,6 +324,98 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "DASHBIRD Owner sign-in password generated for this Admin session."
 
+      - name: Restore monotonic signed-policy epoch floor
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, pathlib, requests
+          url = "https://api.github.com/repos/Iustin-dev2014/Admin/contents/.umn-registration-epoch.json?ref=main"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          response = requests.get(url, headers=headers, timeout=20)
+          if response.status_code == 404:
+              marker = {"schema_version": 1, "registration_epoch": 1}
+          elif response.status_code == 200:
+              document = response.json()
+              marker = json.loads(base64.b64decode(document["content"]).decode("utf-8"))
+          else:
+              raise SystemExit(f"Could not load the persistent registration epoch marker (HTTP {response.status_code}).")
+          epoch = marker.get("registration_epoch")
+          if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
+                      raise SystemExit("Persistent registration epoch marker is missing or invalid.")
+          path = pathlib.Path("runtime/umn-registration-epoch.json")
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps({"schema_version": 1, "registration_epoch": epoch}, sort_keys=True) + "\n", encoding="utf-8")
+          print(f"Restored monotonic signed-policy registration epoch floor: {epoch}")
+          PY
+
+      - name: Restore persistent UMN Root CA database record
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, hashlib, json, os, pathlib, requests
+          from cryptography import x509
+          from cryptography.hazmat.primitives import hashes
+          from cryptography.x509.oid import ExtensionOID
+
+          path = pathlib.Path("database/umn-root-ca.json")
+          url = "https://api.github.com/repos/Iustin-dev2014/Admin/contents/database/umn-root-ca.json?ref=main"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          response = requests.get(url, headers=headers, timeout=25)
+          if response.status_code == 404:
+              path.unlink(missing_ok=True)
+              print("[UMN Root CA] No persistent certificate record exists; dashboard will show Waiting for certificate to be created.")
+          elif response.status_code != 200:
+              raise SystemExit(f"Could not restore the persistent UMN Root CA record (HTTP {response.status_code}).")
+          else:
+              document = response.json()
+              if document.get("encoding") != "base64" or not document.get("content"):
+                  raise SystemExit("Persistent UMN Root CA record has an unsupported GitHub Contents encoding.")
+              raw = base64.b64decode(document["content"], validate=False)
+              record = json.loads(raw.decode("utf-8"))
+              if record.get("schema_version") != 1 or record.get("state") not in {"draft", "created"}:
+                  raise SystemExit("Persistent UMN Root CA record has an invalid schema/state.")
+              if record["state"] == "created":
+                  pem = str(record.get("certificate_pem", ""))
+                  envelope = record.get("encrypted_private_key")
+                  if not pem.startswith("-----BEGIN CERTIFICATE-----") or not isinstance(envelope, dict):
+                      raise SystemExit("Persistent UMN Root CA certificate/key envelope is incomplete.")
+                  if envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256":
+                      raise SystemExit("Persistent UMN Root CA encryption algorithm is unsupported.")
+                  for name in ("nonce", "ciphertext", "wrapped_key"):
+                      if not isinstance(envelope.get(name), str) or not envelope[name]:
+                          raise SystemExit("Persistent UMN Root CA encrypted key envelope is incomplete.")
+                  certificate = x509.load_pem_x509_certificate(pem.encode("ascii"))
+                  constraints = certificate.extensions.get_extension_for_oid(ExtensionOID.BASIC_CONSTRAINTS).value
+                  key_usage = certificate.extensions.get_extension_for_oid(ExtensionOID.KEY_USAGE).value
+                  if not constraints.ca or not key_usage.key_cert_sign:
+                      raise SystemExit("Persistent UMN Root CA certificate is not authorized to sign certificates.")
+                  fingerprint = certificate.fingerprint(hashes.SHA256()).hex()
+                  if fingerprint != str(record.get("fingerprint_sha256", "")):
+                      raise SystemExit("Persistent UMN Root CA certificate fingerprint does not match the saved metadata.")
+              elif not isinstance(record.get("config"), dict):
+                  raise SystemExit("Persistent UMN Root CA draft has no configuration object.")
+              path.parent.mkdir(parents=True, exist_ok=True)
+              temporary = path.with_suffix(path.suffix + ".restore")
+              temporary.write_bytes(raw)
+              os.chmod(temporary, 0o600)
+              temporary.replace(path)
+              print("[UMN Root CA] Restored and verified the encrypted CA record from Admin main.")
+          PY
+
       - name: Start private UMN DNS and registry API
         shell: bash
         env:
@@ -412,9 +504,28 @@ jobs:
             exit 1
           fi
 
-          DASHBOARD_CODE="$(curl -sS --max-time 10 -o /tmp/umn-dashboard-login.html -w '%{http_code}' "http://$ADMIN_IP:8787/dashboard")"
+          if [ -s runtime/umn-root-ca.crt ]; then
+            HTTPS_READY=0
+            for attempt in $(seq 1 20); do
+              if curl --silent --show-error --fail --resolve "admin.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt "https://admin.umn.internal:8443/health" >/tmp/umn-https-health.json; then
+                HTTPS_READY=1
+                break
+              fi
+              sleep 2
+            done
+            if [ "$HTTPS_READY" -ne 1 ]; then
+              echo "::error::Admin HTTPS listener did not pass Root-CA-verified startup health check."
+              cat logs/umn-api.log || true
+              exit 1
+            fi
+            echo "Admin HTTPS health check passed with the installed UMN Root CA."
+            DASHBOARD_CODE="$(curl --silent --show-error --max-time 10 --resolve "admin.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-dashboard-login.html -w '%{http_code}' "https://admin.umn.internal:8443/dashboard")"
+            echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
+          else
+            DASHBOARD_CODE="$(curl -sS --max-time 10 -o /tmp/umn-dashboard-login.html -w '%{http_code}' "http://$ADMIN_IP:8787/dashboard")"
+          fi
           if [ "$DASHBOARD_CODE" != "200" ] || ! grep -q "DASHBIRD" /tmp/umn-dashboard-login.html; then
-            echo "::error::DASHBIRD dashboard did not render its secure sign-in page (HTTP $DASHBOARD_CODE)."
+            echo "::error::DASHBIRD dashboard did not render its sign-in page (HTTP $DASHBOARD_CODE)."
             cat logs/umn-api.log || true
             exit 1
           fi
@@ -787,6 +898,38 @@ jobs:
                   elif keep_workflows and path.startswith(".github/workflows/"):
                       keep.append(path)
               clean.mkdir()
+              if repo=="Iustin-dev2014/Admin":
+                  epoch_values=[1]
+                  def read_old_json(path):
+                      if path not in files:
+                          return {}
+                      result=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{path}"],
+                                             stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                      if result.returncode:
+                          raise RuntimeError("Could not read pre-purge epoch source: "+path)
+                      try:
+                          value=json.loads(result.stdout.decode("utf-8"))
+                      except Exception as exc:
+                          raise RuntimeError("Pre-purge epoch source is invalid JSON: "+path) from exc
+                      if not isinstance(value,dict):
+                          raise RuntimeError("Pre-purge epoch source must be a JSON object: "+path)
+                      return value
+                  for source_path in (".umn-registration-epoch.json","database/instances.json"):
+                      old=read_old_json(source_path)
+                      if old:
+                          try:
+                              value=int(old.get("registration_epoch",0))
+                          except (TypeError,ValueError) as exc:
+                              raise RuntimeError("Invalid registration_epoch in "+source_path) from exc
+                          if value<1:
+                              raise RuntimeError("Non-positive registration_epoch in "+source_path)
+                          epoch_values.append(value)
+                  next_epoch=max(epoch_values)+1
+                  marker={"schema_version":1,"registration_epoch":next_epoch,
+                          "reason":"authorized_nuclear_purge","updated_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
+                  (clean/".umn-registration-epoch.json").write_text(
+                      json.dumps(marker,sort_keys=True,indent=2)+"\n",encoding="utf-8")
+                  print("Preserved monotonic policy epoch across Nuclear Purge; next epoch:",next_epoch)
               for path in keep:
                   data=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{path}"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
                   if data.returncode: raise RuntimeError("Could not extract allowlisted file: "+path)
@@ -936,7 +1079,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, requests
+          import os, requests, json
           repo="Iustin-dev2014/Admin"; token=os.environ["GH_TOKEN"]; actions_token=os.environ["ACTIONS_TOKEN"]; current=int(os.environ["CURRENT_RUN_ID"])
           h={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,"X-GitHub-Api-Version":"2022-11-28"}
           ah={"Accept":"application/vnd.github+json","Authorization":"Bearer "+actions_token,"X-GitHub-Api-Version":"2022-11-28"}
@@ -992,7 +1135,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, requests
+          import os, requests, json
           repos = {
               "Iustin-dev2014/Admin": os.environ["GH_TOKEN"],
               "Iustin-dev2014/Admin-Vault": os.environ["VAULT_TOKEN"],
@@ -1014,7 +1157,8 @@ jobs:
                   if repo.endswith("/Admin"):
                       allowed=allowed or path.startswith(".github/workflows/")
                       allowed=allowed or path in {
-                          ".github/scripts/umn-admin-bootstrap-hosting.py",
+                           ".umn-registration-epoch.json",
+                       ".github/scripts/umn-admin-bootstrap-hosting.py",
                           ".github/scripts/umn-admin-persistent-tailscale.sh",
                           ".github/scripts/umn-admin-save-tailscale-state.sh",
                           ".github/scripts/umn-admin-verify-tailscale.sh",
@@ -1028,6 +1172,7 @@ jobs:
                       raise SystemExit(f"Unexpected file remains in {repo}: {path}")
               if repo.endswith("/Admin"):
                   required={
+                       ".umn-registration-epoch.json",
                       ".github/scripts/umn-admin-bootstrap-hosting.py",
                       ".github/scripts/umn-admin-persistent-tailscale.sh",
                       ".github/scripts/umn-admin-save-tailscale-state.sh",
@@ -1041,6 +1186,12 @@ jobs:
                   missing=sorted(required-set(paths))
                   if missing:
                       raise SystemExit(f"Recovery verification failed; missing application files: {missing}")
+                  marker_response=requests.get(f"https://api.github.com/repos/{repo}/contents/.umn-registration-epoch.json?ref={branch}",headers=h,timeout=20)
+                  marker_response.raise_for_status()
+                  marker=json.loads(__import__("base64").b64decode(marker_response.json()["content"]).decode("utf-8"))
+                  if not isinstance(marker.get("registration_epoch"),int) or isinstance(marker.get("registration_epoch"),bool) or marker["registration_epoch"]<1:
+                      raise SystemExit("Persistent registration epoch marker is missing or invalid.")
+                  print("Persistent signed-policy epoch marker verified:",marker["registration_epoch"])
                   runtime_branch="umn-runtime"
                   runtime_info=requests.get(f"https://api.github.com/repos/{repo}/branches/{runtime_branch}",headers=h,timeout=20)
                   runtime_info.raise_for_status()
