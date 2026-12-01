@@ -2817,6 +2817,11 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <label style="grid-column:1/-1">Permitted DNS suffixes *<textarea id="caDnsNames" rows="2" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px">umn.internal</textarea><small class="muted">One DNS suffix per line. Only names inside umn.internal are accepted. The default allows umn.internal and its subdomains.</small></label>
 </div>
 <div class="actions" style="margin-top:16px"><button class="ghost" onclick="saveRootCaConfig()">Save configuration</button><button class="success" onclick="createRootCa()">Create certificate</button><button class="danger" onclick="deleteRootCa()">Delete completely</button><button class="ghost" onclick="loadCertificates()">↻ Refresh status</button></div>
+<div id="caProgress" class="hidden" style="margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:10px">
+<div style="display:flex;justify-content:space-between;gap:12px"><strong id="caProgressLabel">Preparing secure certificate operation…</strong><strong id="caProgressPercent">0%</strong></div>
+<div style="height:9px;background:var(--panel2);border-radius:99px;overflow:hidden;margin-top:8px"><div id="caProgressFill" style="height:100%;width:0%;background:var(--green);transition:width .25s ease"></div></div>
+<p id="caProgressDetail" class="muted" style="margin-bottom:0">No changes have been made yet.</p>
+</div>
 <p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it removes the active database record and queues removal of runner certificate caches. Previously installed CA certificates must also be removed manually from client devices. Older encrypted database snapshots may remain in Git history until Nuclear Purge rewrites repository history; normal deletion does not erase historical commits.</p>
 </section>
 </section>
@@ -3013,35 +3018,58 @@ async function loadCertificates(){
   }
  }catch(e){badge.textContent='STATUS UNAVAILABLE';badge.className='badge offline';waiting.classList.remove('hidden');details.classList.add('hidden');toast('Certificate status: '+e.message,true);}
 }
+function setCaProgress(percent,label,detail,isError=false){
+ const panel=document.getElementById('caProgress');if(!panel)return;
+ const value=Math.max(0,Math.min(100,Number(percent)||0));
+ panel.classList.remove('hidden');
+ document.getElementById('caProgressFill').style.width=value+'%';
+ document.getElementById('caProgressPercent').textContent=value+'%';
+ document.getElementById('caProgressLabel').textContent=label;
+ document.getElementById('caProgressDetail').textContent=detail||'';
+ document.getElementById('caProgressFill').style.background=isError?'var(--red)':'var(--green)';
+}
 async function saveRootCaConfig(){
- try{const d=await api('/dashboard/certificates/config',{config:rootCaConfigFromForm()});toast('✓ Root CA configuration saved to persistent Admin database.');await loadCertificates();}
- catch(e){toast('Configuration save failed: '+e.message,true);}
+ setCaProgress(10,'Validating certificate settings…','Checking required and optional X.509 fields.');
+ try{
+  await api('/dashboard/certificates/config',{config:rootCaConfigFromForm()});
+  setCaProgress(100,'Configuration saved ✓','The configuration draft is committed to the persistent Admin database.');
+  toast('✓ Root CA configuration saved to persistent Admin database.');
+  await loadCertificates();
+ }catch(e){setCaProgress(100,'Configuration save failed',e.message,true);toast('Configuration save failed: '+e.message,true);}
 }
 async function createRootCa(){
  const confirmation=prompt('Type exactly CREATE UMN ROOT CA to create the cryptographic root certificate.');
  if(confirmation!=='CREATE UMN ROOT CA')return;
  const password=prompt('Re-enter the current DASHBIRD Admin password to authorize Root CA creation.');
  if(!password)return;
+ setCaProgress(8,'Validating and saving configuration…','The required certificate fields are checked before key generation.');
  try{
   await api('/dashboard/certificates/config',{config:rootCaConfigFromForm()});
+  setCaProgress(28,'Generating the Root CA key pair…','Generating the RSA key and X.509 v3 certificate in the Admin process.');
   const d=await api('/dashboard/certificates/create',{password,confirmation,config:rootCaConfigFromForm()});
+  setCaProgress(76,'Persisting encrypted Root CA…','The public certificate and AES-256-GCM encrypted private-key envelope have been committed.');
+  setCaProgress(91,'Notifying Minecraft Hosting runners…','Queued refresh_ca for '+(d.notified_runners||0)+' registered runner(s). Online runners receive it on their next poll; offline runners receive it when they reconnect.');
+  setCaProgress(100,'Root CA created and saved ✓','The private key remains encrypted in Admin. Mail TLS renewal: '+(d.mail_certificate||'deferred')+'.');
   toast('✓ UMN Root CA created and stored. Runner refresh commands queued: '+(d.notified_runners||0)+'. Mail TLS: '+(d.mail_certificate||'deferred')+'.');
   if(d.warning)toast(d.warning,true);
   await loadCertificates();
- }catch(e){toast('Root CA creation failed: '+e.message,true);}
+ }catch(e){setCaProgress(100,'Root CA creation failed',e.message,true);toast('Root CA creation failed: '+e.message,true);}
 }
 async function deleteRootCa(){
-  if(!confirm('This deletes the active Root CA record and encrypted signing key from the current Admin database and queues removal of runner caches. Previously installed CA certificates remain trusted until removed manually from each device. Encrypted historical copies may remain in Git history until Nuclear Purge rewrites repository history. Continue?'))return;
+ if(!confirm('This deletes the active Root CA record and encrypted signing key from the current Admin database and queues removal of runner caches. Previously installed CA certificates remain trusted until removed manually from each device. Encrypted historical copies may remain in Git history until Nuclear Purge rewrites repository history. Continue?'))return;
  const confirmation=prompt('Type exactly DELETE UMN ROOT CA to confirm full deletion.');
  if(confirmation!=='DELETE UMN ROOT CA')return;
  const password=prompt('Re-enter the current DASHBIRD Admin password to authorize deletion.');
  if(!password)return;
+ setCaProgress(20,'Authorizing Root CA deletion…','The Admin password and exact confirmation are required.');
  try{
   const d=await api('/dashboard/certificates/delete',{password,confirmation});
+  setCaProgress(90,'Removing certificate from runner caches…','Removal commands queued for '+(d.notified_runners||0)+' registered runner(s). Already installed trust certificates still require manual removal from device trust stores.');
+  setCaProgress(100,'Active Root CA deleted ✓','The current database record and encrypted key are removed. Historical Git commits may retain encrypted snapshots until Nuclear Purge.');
   toast('Root CA deleted. Runner refresh commands queued: '+(d.notified_runners||0)+'. Mail TLS fallback: '+(d.mail_certificate||'deferred')+'.');
   if(d.warning)toast(d.warning,true);
   await loadCertificates();
- }catch(e){toast('Root CA deletion failed: '+e.message,true);}
+ }catch(e){setCaProgress(100,'Root CA deletion failed',e.message,true);toast('Root CA deletion failed: '+e.message,true);}
 }
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
