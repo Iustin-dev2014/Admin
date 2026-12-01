@@ -325,7 +325,7 @@ def configure():
     if start_result.returncode:
         status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "stalwart"], check=False)
         journal = run(["sudo", "journalctl", "-u", "stalwart", "--no-pager", "-n", "80"], check=False)
-        diagnostic = "\\n".join(filter(None, [
+        diagnostic = "\n".join(filter(None, [
             (start_result.stderr or start_result.stdout or "").strip(),
             (status.stdout or status.stderr or "").strip(),
             (journal.stdout or journal.stderr or "").strip(),
@@ -333,7 +333,7 @@ def configure():
         for secret in (password, database_password):
             if secret:
                 diagnostic = diagnostic.replace(secret, "[REDACTED]")
-        raise RuntimeError("Stalwart failed to start. systemd diagnostics:\\n" + diagnostic[-10000:])
+        raise RuntimeError("Stalwart failed to start. systemd diagnostics:\n" + diagnostic[-10000:])
     if first_run:
         bootstrap(password, database_password)
         ensure_database_password(database_password)
