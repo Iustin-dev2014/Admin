@@ -324,6 +324,37 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "DASHBIRD Owner sign-in password generated for this Admin session."
 
+      - name: Restore monotonic signed-policy epoch floor
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, json, os, pathlib, requests
+          url = "https://api.github.com/repos/Iustin-dev2014/Admin/contents/.umn-registration-epoch.json?ref=main"
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "Authorization": "Bearer " + os.environ["GITHUB_TOKEN"],
+              "X-GitHub-Api-Version": "2022-11-28",
+          }
+          response = requests.get(url, headers=headers, timeout=20)
+          if response.status_code == 404:
+              marker = {"schema_version": 1, "registration_epoch": 1}
+          elif response.status_code == 200:
+              document = response.json()
+              marker = json.loads(base64.b64decode(document["content"]).decode("utf-8"))
+          else:
+              raise SystemExit(f"Could not load the persistent registration epoch marker (HTTP {response.status_code}).")
+          epoch = marker.get("registration_epoch")
+          if isinstance(epoch, bool) or not isinstance(epoch, int) or epoch < 1:
+              raise SystemExit("Persistent registration epoch marker is invalid; refusing to start Admin with a reset epoch.")
+          path = pathlib.Path("runtime/umn-registration-epoch.json")
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps({"schema_version": 1, "registration_epoch": epoch}, sort_keys=True) + "\\n", encoding="utf-8")
+          print(f"Restored monotonic signed-policy registration epoch floor: {epoch}")
+          PY
+
       - name: Start private UMN DNS and registry API
         shell: bash
         env:
@@ -787,6 +818,38 @@ jobs:
                   elif keep_workflows and path.startswith(".github/workflows/"):
                       keep.append(path)
               clean.mkdir()
+              if repo=="Iustin-dev2014/Admin":
+                  epoch_values=[1]
+                  def read_old_json(path):
+                      if path not in files:
+                          return {}
+                      result=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{path}"],
+                                             stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                      if result.returncode:
+                          raise RuntimeError("Could not read pre-purge epoch source: "+path)
+                      try:
+                          value=json.loads(result.stdout.decode("utf-8"))
+                      except Exception as exc:
+                          raise RuntimeError("Pre-purge epoch source is invalid JSON: "+path) from exc
+                      if not isinstance(value,dict):
+                          raise RuntimeError("Pre-purge epoch source must be a JSON object: "+path)
+                      return value
+                  for source_path in (".umn-registration-epoch.json","database/instances.json"):
+                      old=read_old_json(source_path)
+                      if old:
+                          try:
+                              value=int(old.get("registration_epoch",0))
+                          except (TypeError,ValueError) as exc:
+                              raise RuntimeError("Invalid registration_epoch in "+source_path) from exc
+                          if value<1:
+                              raise RuntimeError("Non-positive registration_epoch in "+source_path)
+                          epoch_values.append(value)
+                  next_epoch=max(epoch_values)+1
+                  marker={"schema_version":1,"registration_epoch":next_epoch,
+                          "reason":"authorized_nuclear_purge","updated_at":__import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()}
+                  (clean/".umn-registration-epoch.json").write_text(
+                      json.dumps(marker,sort_keys=True,indent=2)+"\\n",encoding="utf-8")
+                  print("Preserved monotonic policy epoch across Nuclear Purge; next epoch:",next_epoch)
               for path in keep:
                   data=subprocess.run(["git","--git-dir",str(mirror),"show",f"{branch}:{path}"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
                   if data.returncode: raise RuntimeError("Could not extract allowlisted file: "+path)
@@ -1013,8 +1076,10 @@ jobs:
                   allowed=(path.rsplit("/",1)[-1].lower().startswith("readme") and "/" not in path)
                   if repo.endswith("/Admin"):
                       allowed=allowed or path.startswith(".github/workflows/")
+                      allowed=allowed or path==".umn-registration-epoch.json"
                       allowed=allowed or path in {
-                          ".github/scripts/umn-admin-bootstrap-hosting.py",
+                          ".umn-registration-epoch.json",
+                       ".github/scripts/umn-admin-bootstrap-hosting.py",
                           ".github/scripts/umn-admin-persistent-tailscale.sh",
                           ".github/scripts/umn-admin-save-tailscale-state.sh",
                           ".github/scripts/umn-admin-verify-tailscale.sh",
