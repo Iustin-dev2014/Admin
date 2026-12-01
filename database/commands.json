@@ -3,12 +3,14 @@
     {
       "command": "refresh_ca",
       "command_id": "cmd-1796148059-5395fe71",
+      "completed_at": "2026-12-01T18:01:03+00:00",
       "created_at": "2026-12-01T18:00:59+00:00",
       "delivered_at": "2026-12-01T18:01:00+00:00",
       "instance_id": "umn-1473573546",
-      "status": "delivered"
+      "result": "Root CA status and public certificate cache refreshed.",
+      "status": "completed"
     }
   ],
   "schema_version": 1,
-  "updated_at": "2026-12-01T18:01:00+00:00"
+  "updated_at": "2026-12-01T18:01:03+00:00"
 }
