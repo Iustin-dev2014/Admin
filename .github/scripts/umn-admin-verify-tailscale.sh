@@ -6,7 +6,7 @@ mkdir -p runtime database
 
 tailscale status --json > "$STATUS_FILE"
 python3 - "$STATUS_FILE" "${UMN_ADMIN_TAILSCALE_RESTORED:-false}" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 
 data=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -33,12 +33,16 @@ if metadata_path.exists():
     previous=json.loads(metadata_path.read_text(encoding="utf-8"))
     old_id=str(previous.get("device_id", ""))
     if old_id and old_id != device_id:
-        raise SystemExit(f"Persistent Admin device identity changed unexpectedly (saved={old_id}, current={device_id}).")
+        replacement=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+        if not replacement:
+            raise SystemExit(f"Persistent Admin device identity changed unexpectedly (saved={old_id}, current={device_id}).")
+        print(f"[UMN Admin] Owner-approved replacement identity detected: {old_id} -> {device_id}.")
 
 restored=sys.argv[2].strip().lower()=="true"
 print("============================================================")
 print("UMN ADMIN TAILSCALE DEVICE VERIFICATION: SUCCESS")
-print(f"Registration : {'EXISTING DEVICE RESTORED' if restored else 'FIRST DEVICE CREATED'}")
+replacement=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+print(f"Registration : {'OWNER-APPROVED REPLACEMENT' if replacement else ('EXISTING DEVICE RESTORED' if restored else 'FIRST DEVICE CREATED')}")
 print(f"Device ID    : {device_id}")
 print(f"Hostname     : {hostname}")
 print(f"Tailscale IP : {', '.join(ips)}")
