@@ -1484,15 +1484,47 @@ def registration_status():
 
 
 def encrypt_owner_password(password):
-    encrypted = stalwart_signing_key().public_key().encrypt(
-        password.encode("utf-8"),
-        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
-                     algorithm=hashes.SHA256(), label=b"UMN-OWNER-PASSWORD-v1"),
+    wrapping_key = secrets.token_bytes(32)
+    nonce = secrets.token_bytes(12)
+    encrypted = AESGCM(wrapping_key).encrypt(
+        nonce, password.encode("utf-8"), b"UMN-OWNER-PASSWORD-v2"
     )
-    return base64.b64encode(encrypted).decode("ascii")
+    wrapped_key = stalwart_signing_key().public_key().encrypt(
+        wrapping_key,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-OWNER-WRAP-v2"),
+    )
+    return json.dumps({
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(encrypted).decode("ascii"),
+        "wrapped_key": base64.b64encode(wrapped_key).decode("ascii"),
+    }, separators=(",", ":"), sort_keys=True)
 
 
 def decrypt_owner_password(ciphertext):
+    # Backward compatibility: older records used direct RSA-OAEP encryption,
+    # whose maximum plaintext size depends on the GitHub App RSA key length.
+    try:
+        envelope = json.loads(ciphertext)
+    except (TypeError, ValueError):
+        envelope = None
+    if isinstance(envelope, dict):
+        if envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256":
+            raise RuntimeError("Stored Owner password encryption format is unsupported.")
+        nonce = base64.b64decode(envelope["nonce"], validate=True)
+        encrypted = base64.b64decode(envelope["ciphertext"], validate=True)
+        wrapped_key = base64.b64decode(envelope["wrapped_key"], validate=True)
+        if len(nonce) != 12 or len(wrapped_key) > 2048 or len(encrypted) > 1024:
+            raise RuntimeError("Stored Owner password encryption envelope is malformed.")
+        wrapping_key = stalwart_signing_key().decrypt(
+            wrapped_key,
+            padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                         algorithm=hashes.SHA256(), label=b"UMN-OWNER-WRAP-v2"),
+        )
+        return AESGCM(wrapping_key).decrypt(
+            nonce, encrypted, b"UMN-OWNER-PASSWORD-v2"
+        ).decode("utf-8")
     encrypted = base64.b64decode(ciphertext, validate=True)
     return stalwart_signing_key().decrypt(
         encrypted,
@@ -1611,9 +1643,10 @@ def normalize_root_ca_config(raw):
     permitted = []
     for value in raw_names:
         name = str(value).strip().lower().lstrip(".").rstrip(".")
+        labels = name.split(".") if name else []
         if (not name or len(name) > 253
-                or not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", name)
-                or ".." in name
+                or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                       for label in labels)
                 or not (name == "umn.internal" or name.endswith(".umn.internal"))):
             raise ValueError("Permitted DNS names must be valid names within umn.internal.")
         if name not in permitted:
