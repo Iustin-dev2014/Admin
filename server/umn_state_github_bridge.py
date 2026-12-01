@@ -153,6 +153,12 @@ def process_request(api, gh, private, item):
         log(f"Skipped malformed or oversized request {name}.")
         return
     envelope = json.loads(raw.decode("utf-8"))
+    current_public_pem = private.public_key().public_bytes(
+        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+    current_key_id = hashlib.sha256(current_public_pem.encode()).hexdigest()
+    if envelope.get("key_id") != current_key_id:
+        log(f"Skipped request encrypted for a different Admin key: {name}.")
+        return
     request_id = name[:-5]
     instance_id = str(envelope.get("instance_id", ""))
     action = str(envelope.get("action", ""))
