@@ -146,13 +146,13 @@ jobs:
           DB_PASSWORD="$(python - <<'PY'
           import hashlib, os
           key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
-          print(hashlib.sha256(b"UMN-MAIL-DB-PASSWORD-v1\\0" + key).hexdigest())
+          print(hashlib.sha256(b"UMN-MAIL-DB-PASSWORD-v2\\0" + key).hexdigest())
           PY
           )"
           MAIL_ADMIN_PASSWORD="$(python - <<'PY'
           import base64, hashlib, os
           key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
-          print(base64.urlsafe_b64encode(hashlib.sha256(b"UMN-MAIL-ADMIN-PASSWORD-v1\\0" + key).digest()).decode("ascii").rstrip("="))
+          print(base64.urlsafe_b64encode(hashlib.sha256(b"UMN-MAIL-ADMIN-PASSWORD-v2\\0" + key).digest()).decode("ascii").rstrip("="))
           PY
           )"
           MAIL_RECOVERY_PASSWORD="$(openssl rand -hex 32)"
