@@ -418,7 +418,7 @@ jobs:
           echo "DASHBIRD PRIVATE ACCESS"
           echo "Dashboard URL       : http://admin.umn.internal:8787/dashboard"
           echo "Tailscale IPv4      : $ADMIN_IP"
-          echo "UMN DASHBOARD PASSWORD: $UMN_DASHBOARD_PASSWORD"
+          echo "DASHBIRD OWNER LOGIN PASSWORD: $UMN_DASHBOARD_PASSWORD"
           echo "Keep this password private. It changes on every Admin session."
           echo "============================================================"
           RESET_INVALID_CODE="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://$ADMIN_IP:8787/reset/not-a-valid-token")"
