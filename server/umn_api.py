@@ -23,6 +23,7 @@ from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
 from flask import Flask, abort, jsonify, redirect, request, session
+from werkzeug.serving import make_server
 from werkzeug.exceptions import HTTPException
 import jwt
 import requests
@@ -42,10 +43,13 @@ CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
+ADMIN_TLS_CERT_PATH = ROOT / "runtime" / "umn-admin-tls.crt"
+ADMIN_TLS_KEY_PATH = ROOT / "runtime" / "umn-admin-tls.key"
+ROOT_CA_PUBLIC_PATH = ROOT / "runtime" / "umn-root-ca.crt"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
 PASSWORD_RESET_TTL_SECONDS = 1800
-RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "http://api.umn.internal:8787").rstrip("/")
+RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
 ADMIN_IP = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")
 BRANCH = os.environ.get("GITHUB_REF_NAME", "main")
@@ -71,6 +75,13 @@ _dashboard_password = os.environ.get("UMN_DASHBOARD_PASSWORD", "")
 app.secret_key = hashlib.sha256(("UMN-DASHBOARD:" + _dashboard_password).encode()).hexdigest()
 # Dashboard is served only over the encrypted Tailscale tailnet (private HTTP endpoint).
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=False, SESSION_COOKIE_SAMESITE="Lax")
+
+
+@app.before_request
+def redirect_admin_dashboard_to_https():
+    if request.path.startswith("/dashboard") and not request.is_secure and ADMIN_TLS_CERT_PATH.is_file():
+        target = "https://admin.umn.internal:8443" + request.full_path.rstrip("?")
+        return redirect(target, code=308)
 
 INSTANCE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{5,100}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -2356,6 +2367,96 @@ def get_instance_root_ca_certificate(instance_id):
     return response
 
 
+@app.post("/api/v1/certificates/<instance_id>/issue")
+def issue_instance_tls_certificate(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    instance = root_ca_runner_context(instance_id, remote_ip)
+    if (instance.get("locked") or instance.get("resetted") or instance.get("unregistered")
+            or instance.get("revoked")):
+        return jsonify(ok=False, error="runner_not_authorized_for_tls"), 423
+    expected_name = str(instance.get("dns_name", "")).strip().lower().rstrip(".")
+    if (not expected_name or len(expected_name) > 253
+            or not expected_name.endswith(".umn.internal")
+            or "*" in expected_name
+            or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                   for label in expected_name.split("."))):
+        return jsonify(ok=False, error="runner_dns_assignment_invalid"), 409
+    payload = request.get_json(silent=True) or {}
+    csr_pem = str(payload.get("csr_pem", ""))
+    if not csr_pem.startswith("-----BEGIN CERTIFICATE REQUEST-----") or len(csr_pem) > 32768:
+        return jsonify(ok=False, error="invalid_csr"), 400
+    try:
+        csr = x509.load_pem_x509_csr(csr_pem.encode("ascii"))
+        if not csr.is_signature_valid:
+            return jsonify(ok=False, error="csr_signature_invalid"), 400
+        public_key = csr.public_key()
+        if not isinstance(public_key, rsa.RSAPublicKey) or public_key.key_size < 2048:
+            return jsonify(ok=False, error="csr_key_must_be_rsa_2048_or_stronger"), 400
+        san = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        requested_names = san.get_values_for_type(x509.DNSName)
+        if requested_names != [expected_name]:
+            return jsonify(ok=False, error="csr_san_must_match_exact_runner_dns_assignment",
+                           expected_dns_name=expected_name), 403
+        if not ROOT_CA_PATH.is_file():
+            return jsonify(ok=False, error="root_ca_not_created"), 409
+        ca_record = read_json(ROOT_CA_PATH, {})
+        if ca_record.get("state") != "created":
+            return jsonify(ok=False, error="root_ca_not_created"), 409
+        ca_certificate = x509.load_pem_x509_certificate(
+            str(ca_record.get("certificate_pem", "")).encode("ascii")
+        )
+        ca_private_key = serialization.load_pem_private_key(
+            decrypt_root_ca_private_key(ca_record.get("encrypted_private_key", {})),
+            password=None,
+        )
+        if ca_private_key.public_key().public_numbers() != ca_certificate.public_key().public_numbers():
+            raise RuntimeError("The UMN Root CA private key does not match its public certificate.")
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        ca_expiry = getattr(ca_certificate, "not_valid_after_utc",
+                            ca_certificate.not_valid_after.replace(tzinfo=timezone.utc)).replace(tzinfo=None)
+        not_after = min(now + timedelta(days=30), ca_expiry)
+        if not_after <= now + timedelta(days=1):
+            return jsonify(ok=False, error="root_ca_expires_too_soon"), 409
+        leaf = (
+            x509.CertificateBuilder()
+            .subject_name(csr.subject)
+            .issuer_name(ca_certificate.subject)
+            .public_key(public_key)
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5))
+            .not_valid_after(not_after)
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .add_extension(x509.KeyUsage(
+                digital_signature=True, content_commitment=False,
+                key_encipherment=True, data_encipherment=False,
+                key_agreement=False, key_cert_sign=False, crl_sign=False,
+                encipher_only=None, decipher_only=None,
+            ), critical=True)
+            .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(expected_name)]), critical=False)
+            .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False)
+            .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()), critical=False)
+            .sign(ca_private_key, hashes.SHA256())
+        )
+        certificate_pem = leaf.public_bytes(serialization.Encoding.PEM).decode("ascii")
+        response = jsonify(
+            ok=True, instance_id=instance_id, dns_name=expected_name,
+            certificate_pem=certificate_pem,
+            root_ca_pem=ca_certificate.public_bytes(serialization.Encoding.PEM).decode("ascii"),
+            fingerprint_sha256=leaf.fingerprint(hashes.SHA256()).hex(),
+            not_after=not_after.replace(tzinfo=timezone.utc).isoformat(),
+        )
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except (ValueError, TypeError, x509.ExtensionNotFound) as exc:
+        app.logger.warning("Rejected malformed TLS CSR for %s: %s", instance_id, exc)
+        return jsonify(ok=False, error="invalid_csr_or_certificate_request"), 400
+    except Exception:
+        app.logger.exception("TLS certificate issuance failed for registered runner %s", instance_id)
+        return jsonify(ok=False, error="tls_certificate_issuance_failed"), 503
+
+
 @app.get("/api/v1/credentials")
 def get_instance_credentials():
     remote_ip = require_tag("tag:umn-instance")
@@ -4526,6 +4627,72 @@ def command_result():
 
 
 
+def ensure_admin_tls_certificate():
+    if not ROOT_CA_PATH.is_file():
+        app.logger.warning("UMN Root CA is not created; HTTPS listener remains disabled until a CA is created and Admin restarts.")
+        return None
+    record = read_json(ROOT_CA_PATH, {})
+    if record.get("state") != "created":
+        app.logger.warning("UMN Root CA is not active; HTTPS listener remains disabled.")
+        return None
+    ca_certificate = x509.load_pem_x509_certificate(
+        str(record.get("certificate_pem", "")).encode("ascii")
+    )
+    ca_private_key = serialization.load_pem_private_key(
+        decrypt_root_ca_private_key(record.get("encrypted_private_key", {})),
+        password=None,
+    )
+    if ca_private_key.public_key().public_numbers() != ca_certificate.public_key().public_numbers():
+        raise RuntimeError("Admin HTTPS refused to start: Root CA key/certificate mismatch.")
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    ca_expiry = getattr(ca_certificate, "not_valid_after_utc",
+                        ca_certificate.not_valid_after.replace(tzinfo=timezone.utc)).replace(tzinfo=None)
+    not_after = min(now + timedelta(days=30), ca_expiry)
+    if not_after <= now + timedelta(days=1):
+        raise RuntimeError("Admin HTTPS refused to start: Root CA expires too soon.")
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = x509.Name([
+        x509.NameAttribute(NameOID.ORGANIZATION_NAME, "UMN"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "admin.umn.internal"),
+    ])
+    names = ["admin.umn.internal", "api.umn.internal", "umn.internal"]
+    leaf = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(ca_certificate.subject)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=5))
+        .not_valid_after(not_after)
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.KeyUsage(
+            digital_signature=True, content_commitment=False,
+            key_encipherment=True, data_encipherment=False,
+            key_agreement=False, key_cert_sign=False, crl_sign=False,
+            encipher_only=None, decipher_only=None,
+        ), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in names]), critical=False)
+        .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()), critical=False)
+        .sign(ca_private_key, hashes.SHA256())
+    )
+    ROOT_CA_PUBLIC_PATH.parent.mkdir(parents=True, exist_ok=True)
+    ROOT_CA_PUBLIC_PATH.write_bytes(ca_certificate.public_bytes(serialization.Encoding.PEM))
+    os.chmod(ROOT_CA_PUBLIC_PATH, 0o644)
+    for path, data, mode in (
+        (ADMIN_TLS_KEY_PATH, private_key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption()), 0o600),
+        (ADMIN_TLS_CERT_PATH, leaf.public_bytes(serialization.Encoding.PEM), 0o644),
+    ):
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_bytes(data)
+        os.chmod(temporary, mode)
+        temporary.replace(path)
+    return ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
@@ -4540,6 +4707,16 @@ def main():
                          name="umn-reset-resume").start()
     threading.Thread(target=stale_instance_sweeper, daemon=True).start()
     threading.Thread(target=ssh_session_sweeper, daemon=True, name="umn-ssh-session-sweeper").start()
+    tls_files = ensure_admin_tls_certificate()
+    if tls_files:
+        app.config["SESSION_COOKIE_SECURE"] = True
+        tls_server = make_server(
+            args.host, 8443, app, threaded=True,
+            ssl_context=(str(tls_files[0]), str(tls_files[1])),
+        )
+        threading.Thread(target=tls_server.serve_forever, daemon=True,
+                         name="umn-admin-https").start()
+        app.logger.info("UMN Admin HTTPS is listening on https://admin.umn.internal:8443 and https://api.umn.internal:8443")
     app.run(host=args.host, port=args.port, threaded=True)
 
 
