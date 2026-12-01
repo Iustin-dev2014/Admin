@@ -58,7 +58,7 @@ PY
   sudo install -m 0600 runtime/admin-tailscaled.state "$STATE_PATH"
   rm -f runtime/admin-tailscaled.state
   sudo systemctl start tailscaled
-  sudo tailscale up --hostname=umn-admin --advertise-tags=tag:umn-admin --accept-dns=false --operator="$USER"
+  sudo tailscale up --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
   echo "[UMN Admin] Reconnected the same Tailscale device; no replacement node was created."
 else
   if [ -s "database/admin-tailscale-device.json" ]; then
@@ -66,7 +66,7 @@ else
     echo "[UMN Admin] Starting an interactive, owner-approved replacement registration."
     sudo systemctl start tailscaled
     set +e
-    timeout 20s sudo tailscale up --json --hostname=umn-admin --advertise-tags=tag:umn-admin --accept-dns=false > runtime/admin-tailscale-login.jsonl 2>&1
+    timeout 20s sudo tailscale up --json --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh > runtime/admin-tailscale-login.jsonl 2>&1
     LOGIN_RC=$?
     set -e
     cat runtime/admin-tailscale-login.jsonl || true
@@ -105,7 +105,7 @@ else
   else
     echo "[UMN Admin] No saved device identity exists; creating the first persistent Admin node."
     sudo systemctl start tailscaled
-    sudo tailscale up --auth-key="\${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --advertise-tags=tag:umn-admin --hostname=umn-admin --accept-dns=false
+    sudo tailscale up --auth-key="\${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
     echo "[UMN Admin] First non-ephemeral Admin device registration completed."
   fi
 fi
