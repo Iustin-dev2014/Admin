@@ -42,6 +42,12 @@ def run(args, *, check=True, capture=True):
     return result
 
 
+def config_exists():
+    # /etc/stalwart/config.json is root-owned; check it through sudo rather
+    # than relying on the unprivileged runner's directory traversal rights.
+    return run(["sudo", "test", "-s", str(CONFIG_PATH)], check=False).returncode == 0
+
+
 def firewall():
     # Place explicit allow rules before a deny rule so pre-existing broad
     # ACCEPT policies cannot accidentally expose mail listeners publicly.
@@ -204,15 +210,15 @@ def bootstrap(password, database_password):
     # DataStore-only file to the deployment tool. Allow a short write window,
     # then create the documented config.json ourselves and verify it.
     for _ in range(10):
-        if CONFIG_PATH.is_file():
+        if config_exists():
             break
         time.sleep(1)
-    if not CONFIG_PATH.is_file():
+    if not config_exists():
         write_postgres_config(database_password)
 
 
 def ensure_database_password(database_password):
-    if not CONFIG_PATH.is_file():
+    if not config_exists():
         return
     try:
         config_text = run(["sudo", "cat", str(CONFIG_PATH)]).stdout
@@ -303,13 +309,13 @@ def configure():
         run(["sudo", "install", "-m", "0600", str(CONFIG_BACKUP), str(CONFIG_PATH)])
         print("[UMN Mail] Restored Stalwart config.json from the verified encrypted snapshot.", flush=True)
     else:
-        if CONFIG_PATH.exists():
+        if config_exists():
             raise RuntimeError("A local Stalwart config exists but no verified snapshot config was restored; refusing to overwrite it.")
         print("[UMN Mail] No Stalwart configuration exists; performing first-run bootstrap against PostgreSQL.", flush=True)
     ensure_database_password(database_password)
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
     run(["sudo", "systemctl", "start", "stalwart"])
-    if not CONFIG_PATH.is_file():
+    if not config_exists():
         bootstrap(password, database_password)
         ensure_database_password(database_password)
         run(["sudo", "systemctl", "restart", "stalwart"])
