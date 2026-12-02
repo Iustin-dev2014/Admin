@@ -5,16 +5,16 @@
       "account_login": "Iustin-dev2014",
       "actor": "Iustin-dev2014",
       "actor_id": "344413631",
-      "credential_update_acknowledged_at": "2026-12-01T18:41:38+00:00",
+      "credential_update_acknowledged_at": "2026-12-02T16:21:20+00:00",
       "credential_update_created_at": "2026-12-02T16:21:17+00:00",
-      "credential_update_pending": true,
+      "credential_update_pending": false,
       "credential_version": 3,
       "dashboard_url": "https://conduct-optimize-transport-directories.trycloudflare.com",
       "dns_name": "umn-1473573546.umn.internal",
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-02T16:21:16+00:00",
+      "last_seen": "2026-12-02T16:21:20+00:00",
       "lock_reason": "",
       "lock_updated_at": null,
       "locked": false,
@@ -50,5 +50,5 @@
   },
   "registration_epoch": 2026120101,
   "schema_version": 1,
-  "updated_at": "2026-12-02T16:21:17+00:00"
+  "updated_at": "2026-12-02T16:21:20+00:00"
 }
