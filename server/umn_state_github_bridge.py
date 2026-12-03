@@ -22,7 +22,6 @@ BRANCH = "main"
 REQUEST_DIR = ".umn-state-bridge/requests"
 RESPONSE_DIR = ".umn-state-bridge/responses"
 REQ_LABEL = b"UMN-STATE-GITHUB-BRIDGE-v1"
-RESP_LABEL = b"UMN-STATE-GITHUB-BRIDGE-RESPONSE-v1"
 MAX_FILE = 900_000
 
 
@@ -123,19 +122,15 @@ class GitHub:
         raise RuntimeError(f"GitHub delete conflict did not settle for {path}.")
 
 
-def encrypt_response(public_pem, request_id, instance_id, action, status, payload):
-    public = serialization.load_pem_public_key(public_pem.encode())
-    key = os.urandom(32)
+def encrypt_response(response_key, request_id, instance_id, action, status, payload):
     nonce = os.urandom(12)
     aad = f"{instance_id}|{action}|{request_id}|response".encode()
-    ciphertext = AESGCM(key).encrypt(nonce, json.dumps(
-        {"status": status, "payload": payload}, separators=(",", ":")).encode(), aad)
-    wrapped = public.encrypt(key, padding.OAEP(mgf=padding.MGF1(hashes.SHA256()),
-                                               algorithm=hashes.SHA256(), label=RESP_LABEL))
+    ciphertext = AESGCM(response_key).encrypt(
+        nonce, json.dumps({"status": status, "payload": payload},
+                          separators=(",", ":")).encode(), aad)
     return json.dumps({"schema_version": 1, "request_id": request_id,
                        "instance_id": instance_id, "action": action,
                        "nonce": base64.b64encode(nonce).decode(),
-                       "wrapped_key": base64.b64encode(wrapped).decode(),
                        "ciphertext": base64.b64encode(ciphertext).decode()},
                       separators=(",", ":")).encode()
 
@@ -179,9 +174,8 @@ def process_request(api, gh, private, item):
             or message.get("action") != action):
         raise RuntimeError("Decrypted bridge request identity mismatch.")
     oidc = str(message.get("oidc_token", ""))
-    response_public_key = str(message.get("response_public_key", ""))
     payload = message.get("payload")
-    if not oidc or len(oidc) > 20000 or not isinstance(payload, dict) or not response_public_key:
+    if not oidc or len(oidc) > 20000 or not isinstance(payload, dict):
         raise RuntimeError("Decrypted bridge request is incomplete.")
     from umn_api import app
     endpoint = f"/get/tailscale-state/{instance_id}"
@@ -197,7 +191,7 @@ def process_request(api, gh, private, item):
         except Exception:
             response_payload = {"ok": False, "error": "invalid_admin_response"}
         response_status = result.status_code
-    response_raw = encrypt_response(response_public_key, request_id, instance_id,
+    response_raw = encrypt_response(key, request_id, instance_id,
                                     action, response_status, response_payload)
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
     existing_response = gh.get(response_path)
