@@ -50,6 +50,7 @@ ADMIN_TLS_KEY_PATH = ROOT / "runtime" / "umn-admin-tls.key"
 ROOT_CA_PUBLIC_PATH = ROOT / "runtime" / "umn-root-ca.crt"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
+SECURITY_STATE_PATH = ROOT / "database" / "security-state.json"
 RELEASES_DIR = ROOT / "database" / "releases"
 RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
 CURRENT_UMN_VERSION = "beta_v2.0"
@@ -345,7 +346,38 @@ def normalized_remote_ip():
         abort(403, description="Request did not originate from a valid Tailscale peer.")
 
 
+def security_state():
+    return read_json(SECURITY_STATE_PATH, {"schema_version": 1, "status": "clear", "violations": []})
+
+
+def record_security_violation(reason, claims):
+    state = security_state()
+    event = {
+        "reason": str(reason)[:120],
+        "repository": str(claims.get("repository", ""))[:200],
+        "repository_owner": str(claims.get("repository_owner", ""))[:100],
+        "repository_id": str(claims.get("repository_id", ""))[:40],
+        "repository_owner_id": str(claims.get("repository_owner_id", ""))[:40],
+        "ref": str(claims.get("ref", ""))[:200],
+        "workflow_ref": str(claims.get("workflow_ref", ""))[:300],
+        "workflow_sha": str(claims.get("workflow_sha", ""))[:80],
+        "observed_at": utc_now(),
+    }
+    state["status"] = "blocked"
+    state["pending_approval"] = True
+    state.setdefault("violations", []).append(event)
+    state["violations"] = state["violations"][-50:]
+    state["updated_at"] = utc_now()
+    atomic_json(SECURITY_STATE_PATH, state)
+    try:
+        persist_paths([SECURITY_STATE_PATH], "UMN Security Violation: " + str(reason)[:80])
+    except Exception:
+        app.logger.exception("Unable to persist UMN security violation state.")
+
+
 def require_tag(required_tag):
+    if security_state().get("status") == "blocked":
+        abort(423, description="UMN security lock is active. Owner approval is required in DASHBIRD.")
     remote_text, remote = normalized_remote_ip()
     if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
         abort(403, description="UMN API accepts only Tailscale IPv4 peers.")
