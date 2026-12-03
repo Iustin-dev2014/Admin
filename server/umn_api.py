@@ -560,6 +560,9 @@ def write_hosts(registry):
                 and fqdn.endswith(f".mc.{DOMAIN.lower()}")
                 and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mc\." + re.escape(DOMAIN.lower()), fqdn)):
             aliases.append(fqdn)
+            if ADMIN_IP:
+                gateway_alias = fqdn.split('.', 1)[0] + '.mc-gateway.' + DOMAIN.lower()
+                lines.append(f'{ADMIN_IP} {gateway_alias}')
         if aliases:
             lines.append(f"{ip} {' '.join(dict.fromkeys(aliases))}")
     HOSTS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -4975,6 +4978,32 @@ def main():
                          name="umn-reset-resume").start()
     threading.Thread(target=stale_instance_sweeper, daemon=True).start()
     threading.Thread(target=ssh_session_sweeper, daemon=True, name="umn-ssh-session-sweeper").start()
+    def _resolve_mc_domain(hostname):
+        domains = load_domains().get("domains", {})
+        for iid, domain in domains.items():
+            if not isinstance(domain, dict) or domain.get("status") != "active":
+                continue
+            fqdn = str(domain.get("fqdn", "")).lower().rstrip(".")
+            slug = fqdn.split(".", 1)[0] if fqdn else ""
+            if hostname == fqdn or hostname == (slug + ".mc-gateway." + DOMAIN.lower()):
+                instance = load_registry().get("instances", {}).get(iid)
+                if isinstance(instance, dict) and not instance.get("revoked") and not instance.get("resetted"):
+                    return {"instance": instance}
+        return None
+    def _mc_online(instance):
+        if not isinstance(instance, dict) or str(instance.get("minecraft_status", "")).lower() != "online":
+            return False
+        try:
+            last = datetime.fromisoformat(str(instance.get("last_seen", "")).replace("Z", "+00:00"))
+            if (datetime.now(timezone.utc) - last).total_seconds() > 45:
+                return False
+            return tailscale_peer_is_online(instance)
+        except Exception:
+            return False
+    def _mc_status(instance, message):
+        return {"version": {"name": "UMN V-2.0", "protocol": -1}, "players": {"max": 20, "online": 0}, "description": {"text": message}}
+    start_gateway(args.host, _resolve_mc_domain, _mc_online, dispatch_instance_start, _mc_status)
+    app.logger.info("UMN V-2.0 Minecraft Java gateway listening on %s:25565.", args.host)
     tls_files = ensure_admin_tls_certificate()
     if tls_files:
         app.config["SESSION_COOKIE_SECURE"] = True
