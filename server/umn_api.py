@@ -360,6 +360,7 @@ def record_security_violation(reason, claims):
         "repository_owner_id": str(claims.get("repository_owner_id", ""))[:40],
         "ref": str(claims.get("ref", ""))[:200],
         "workflow_ref": str(claims.get("workflow_ref", ""))[:300],
+        "job_workflow_ref": str(claims.get("job_workflow_ref", ""))[:300],
         "workflow_sha": str(claims.get("workflow_sha", ""))[:80],
         "job_workflow_sha": str(claims.get("job_workflow_sha", ""))[:80],
         "observed_at": utc_now(),
