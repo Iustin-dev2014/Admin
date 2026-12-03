@@ -4,8 +4,6 @@
 The Admin node adds the signed manifest after validating this package.
 """
 import argparse
-import io
-import py_compile
 import zipfile
 from pathlib import Path
 
