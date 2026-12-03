@@ -3682,7 +3682,7 @@ def dashboard_updates_upload():
         RELEASES_DIR.mkdir(parents=True, exist_ok=True)
         index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
         releases = index.setdefault("releases", [])
-        version_floor = releases[-1].get("version", CURRENT_UMN_VERSION) if releases else CURRENT_UMN_VERSION
+        version_floor = max(releases, key=lambda item: version_tuple(item["version"])).get("version", CURRENT_UMN_VERSION) if releases else CURRENT_UMN_VERSION
         manifest, signature, signed_package = build_release(raw, version, title, description, version_floor)
         if any(item.get("version") == version for item in releases):
             return jsonify(ok=False, error="This version already exists."), 409
