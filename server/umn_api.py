@@ -1014,6 +1014,15 @@ GITHUB_OIDC_CLIENT = jwt.PyJWKClient(GITHUB_OIDC_JWKS, cache_keys=True)
 def approved_runner_workflow(claims):
     """Allow only the first-party Hosting wrapper or its pinned reusable workflow."""
     event_name = str(claims.get("event_name", ""))
+    if str(claims.get("repository_owner", "")) != "Iustin-dev2014":
+        return False, "unexpected_repository_owner"
+    if str(claims.get("repository", "")).lower() != "iustin-dev2014/minecraft-hosting":
+        return False, "unexpected_repository"
+    if not str(claims.get("repository_id", "")).isdigit() or not str(claims.get("repository_owner_id", "")).isdigit():
+        return False, "missing_immutable_repository_identity"
+    workflow_sha = str(claims.get("workflow_sha", ""))
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", workflow_sha):
+        return False, "invalid_workflow_sha"
     if event_name not in {"workflow_dispatch", "workflow_call", "push"}:
         return False, "unsupported_event"
     if claims.get("ref") != "refs/heads/main":
