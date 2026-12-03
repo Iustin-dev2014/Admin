@@ -1072,8 +1072,69 @@ GITHUB_OIDC_JWKS = "https://token.actions.githubusercontent.com/.well-known/jwks
 GITHUB_OIDC_CLIENT = jwt.PyJWKClient(GITHUB_OIDC_JWKS, cache_keys=True)
 
 
+def _workflow_ref_path(value):
+    expected_prefix = "Iustin-dev2014/Minecraft-Hosting/"
+    value = str(value or "")
+    if not value.startswith(expected_prefix) or "@" not in value:
+        return None
+    path, ref = value[len(expected_prefix):].rsplit("@", 1)
+    if ref != "refs/heads/main":
+        return None
+    if path not in {
+        ".github/workflows/hosting-dispatch.yml",
+        ".github/workflows/hosting-V1.19-umn.yml",
+    }:
+        return None
+    return path
+
+
+def _lookup_workflow_blob_sha(path, commit_sha):
+    repository = "Iustin-dev2014/Minecraft-Hosting"
+    token = github_installation_token(repository)
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    response = requests.get(
+        f"https://api.github.com/repos/{repository}/contents/{path}",
+        headers=headers, params={"ref": commit_sha}, timeout=15,
+    )
+    if response.status_code == 404:
+        return None, "not_found"
+    if response.status_code != 200:
+        return None, "unavailable"
+    try:
+        data = response.json()
+        if data.get("path") != path:
+            return None, "not_found"
+        blob_sha = str(data.get("sha", ""))
+        if not re.fullmatch(r"[0-9a-fA-F]{40}", blob_sha):
+            return None, "not_found"
+        return blob_sha.lower(), None
+    except Exception:
+        return None, "unavailable"
+
+
+def _workflow_sha_is_approved(sha, workflow_ref, approved_commits, approved_blobs):
+    sha = str(sha or "")
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+        return False, "invalid_workflow_sha"
+    if sha.lower() in approved_commits:
+        return True, "approved_archived_commit"
+    path = _workflow_ref_path(workflow_ref)
+    if not path:
+        return False, "unapproved_workflow_ref"
+    blob_sha, error = _lookup_workflow_blob_sha(path, sha)
+    if error == "unavailable":
+        return False, "workflow_sha_lookup_unavailable"
+    if not blob_sha or blob_sha not in approved_blobs:
+        return False, "unapproved_workflow_content"
+    return True, "approved_archived_content"
+
+
 def approved_runner_workflow(claims):
-    """Allow only the first-party Hosting wrapper or its pinned reusable workflow."""
+    """Allow only archived first-party Hosting workflow content on main."""
     event_name = str(claims.get("event_name", ""))
     if str(claims.get("repository_owner", "")) != "Iustin-dev2014":
         return False, "unexpected_repository_owner"
@@ -1081,46 +1142,51 @@ def approved_runner_workflow(claims):
         return False, "unexpected_repository"
     if not str(claims.get("repository_id", "")).isdigit() or not str(claims.get("repository_owner_id", "")).isdigit():
         return False, "missing_immutable_repository_identity"
-    workflow_sha = str(claims.get("workflow_sha", ""))
-    if not re.fullmatch(r"[0-9a-fA-F]{40}", workflow_sha):
-        return False, "invalid_workflow_sha"
-    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"approved_workflow_shas": []})
-    approved_shas = set(str(x).lower() for x in approved_doc.get("approved_workflow_shas", []) if isinstance(x, str))
-    if workflow_sha.lower() not in approved_shas:
-        return False, "unapproved_workflow_sha"
-    job_workflow_sha = str(claims.get("job_workflow_sha", ""))
-    if job_workflow_sha and (not re.fullmatch(r"[0-9a-fA-F]{40}", job_workflow_sha)
-                             or job_workflow_sha.lower() not in approved_shas):
-        return False, "unapproved_job_workflow_sha"
     if event_name not in {"workflow_dispatch", "workflow_call", "push"}:
         return False, "unsupported_event"
     if claims.get("ref") != "refs/heads/main":
         return False, "non_main_ref"
     workflow_ref = str(claims.get("workflow_ref", ""))
     job_workflow_ref = str(claims.get("job_workflow_ref", ""))
-    dispatch_workflow = (
-        "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main"
-        in workflow_ref
-    )
-    reusable_workflow = (
-        "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main"
-        in job_workflow_ref
-        or "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main"
-        in workflow_ref
-    )
-    direct_v2_workflow = (
-        "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-v2.0.yml@refs/heads/main"
-        in workflow_ref
-    )
-    # GitHub's OIDC workflow_ref can identify the called reusable workflow,
-    # while job_workflow_ref identifies the reusable workflow itself. For a
-    # push-triggered wrapper call, accept either exact, repository-qualified
-    # first-party workflow identity; never accept an arbitrary push workflow.
-    if event_name == "push" and not (dispatch_workflow or reusable_workflow or direct_v2_workflow):
-        return False, "unapproved_push_workflow"
-    if not (dispatch_workflow or reusable_workflow or direct_v2_workflow):
+    workflow_path = _workflow_ref_path(workflow_ref)
+    job_path = _workflow_ref_path(job_workflow_ref) if job_workflow_ref else None
+    if workflow_path not in {
+        ".github/workflows/hosting-dispatch.yml",
+        ".github/workflows/hosting-V1.19-umn.yml",
+    }:
         return False, "unapproved_workflow"
+    if event_name == "push" and workflow_path != ".github/workflows/hosting-V1.19-umn.yml":
+        return False, "unapproved_push_workflow"
+    if job_workflow_ref and job_path != ".github/workflows/hosting-V1.19-umn.yml":
+        return False, "unapproved_job_workflow"
+    if workflow_path == ".github/workflows/hosting-dispatch.yml" and not job_workflow_ref:
+        return False, "missing_reusable_workflow_identity"
+    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {
+        "approved_workflow_shas": [], "approved_workflow_blob_shas": []
+    })
+    approved_commits = {
+        str(x).lower() for x in approved_doc.get("approved_workflow_shas", [])
+        if isinstance(x, str)
+    }
+    approved_blobs = {
+        str(x).lower() for x in approved_doc.get("approved_workflow_blob_shas", [])
+        if isinstance(x, str)
+    }
+    ok, reason = _workflow_sha_is_approved(
+        claims.get("workflow_sha"), workflow_ref, approved_commits, approved_blobs
+    )
+    if not ok:
+        return False, reason
+    job_workflow_sha = str(claims.get("job_workflow_sha", ""))
+    if job_workflow_sha:
+        ok, reason = _workflow_sha_is_approved(
+            job_workflow_sha, job_workflow_ref, approved_commits, approved_blobs
+        )
+        if not ok:
+            return False, "unapproved_job_" + reason
     return True, "approved"
+
+
 
 
 def verify_runner_oidc():
