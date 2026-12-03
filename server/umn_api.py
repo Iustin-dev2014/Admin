@@ -3029,6 +3029,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="ssh" onclick="showPage('ssh')"><span class="ico">⌁</span><span class="navtxt">SSH Management</span></button>
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
+<button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
 <div class="sidefoot"><div><span class="live-dot"></span><b>Admin Node</b></div><small class="muted">Private control plane</small><div class="muted" id="sideUpdated" style="font-size:10px;margin-top:8px">Waiting for registry…</div></div></aside>
@@ -3109,6 +3110,19 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it removes the active database record and queues removal of runner certificate caches. Previously installed CA certificates must also be removed manually from client devices. Older encrypted database snapshots may remain in Git history until Nuclear Purge rewrites repository history; normal deletion does not erase historical commits.</p>
 </section>
 </section>
+<section id="page-updates" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.0 releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.0</span></div>
+<section class="panel"><div class="panelhead"><h2>Publish a release</h2><span class="muted">RSA signed · SHA-256 verified</span></div>
+<form id="umnReleaseForm" onsubmit="uploadUmnRelease(event)" enctype="multipart/form-data">
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
+<label>Version<input name="version" placeholder="beta_v2.1" pattern="beta_v[0-9]+[.][0-9]+([.][0-9]+)?" required></label>
+<label>Title<input name="title" maxlength="100" required></label>
+<label style="grid-column:1/-1">Description<input name="description" maxlength="2000" required></label>
+<label style="grid-column:1/-1">ZIP package<input name="package" type="file" accept=".zip,application/zip" required></label></div>
+<input type="hidden" name="csrf" value="{{csrf}}"><div class="actions" style="margin-top:14px"><button type="submit">Validate, sign & publish</button></div></form>
+<p class="muted">ZIP must contain .umn-update-package with UMN-V2-UPDATE and payload/ files. Admin signs the manifest after validation. Versions older than or equal to beta_v2.0 are rejected.</p></section>
+<section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Release history</h2><button class="ghost" onclick="loadUmnReleases()">Refresh</button></div><div id="umnReleaseList" class="empty">Loading releases…</div></section></section>
+
 <section id="page-settings" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">CONTROL PLANE</div><h1>System status</h1><p class="sub">Central registry and Admin node information.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
 <div class="layout2"><section class="panel"><div class="panelhead"><h2>Registry health</h2><span class="badge online" id="healthBadge">CONNECTED</span></div><div class="runnerinfo"><span>Last registry update</span><b id="systemUpdated">—</b><span>Registered runners</span><b id="systemTotal">—</b><span>Registration epoch</span><b id="systemEpoch">—</b><span>Refresh interval</span><b>1 second</b></div></section>
@@ -3122,7 +3136,9 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();}
+async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.0 updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";row.append(a);box.append(row);});}catch(e){box.textContent=e.message;}}
+async function uploadUmnRelease(event){event.preventDefault();const form=event.currentTarget;try{const r=await fetch("/dashboard/updates/upload",{method:"POST",headers:{"X-CSRF-Token":csrf},body:new FormData(form)});const d=await readApi(r);toast("Signed release "+d.release.version+" published.");form.reset();loadUmnReleases();}catch(e){toast(e.message,true);}}
 function toast(message,error=false){const el=document.getElementById('toast');el.textContent=message;el.className='toast '+(error?'error':'good');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.add('hidden'),4200);}
 async function api(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('Request failed ('+r.status+')'));return d;}
 async function readApi(response){let d={};try{d=await response.json()}catch(e){}if(!response.ok)throw new Error(d.error||('Request failed ('+response.status+')'));return d;}
