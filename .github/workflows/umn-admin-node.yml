@@ -117,7 +117,10 @@ jobs:
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests
           python -m py_compile server/umn_api.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dnsutils
+          sudo apt-get install -y --no-install-recommends dnsutils libcap2-bin
+          PYTHON_BIN="$(readlink -f "$(command -v python)")"
+          sudo setcap cap_net_bind_service=+ep "$PYTHON_BIN"
+          getcap "$PYTHON_BIN" || true
           docker pull coredns/coredns:1.13.1
           mkdir -p database logs runtime
           touch database/hosts.umn.internal
