@@ -122,17 +122,28 @@ class GitHub:
         raise RuntimeError(f"GitHub delete conflict did not settle for {path}.")
 
 
-def encrypt_response(response_key, request_id, instance_id, action, status, payload):
+def encrypt_response(response_key, request_id, instance_id, action, status, payload,
+                      response_public_key=None):
+    aes_key = response_key
+    wrapped = None
+    if response_public_key:
+        public = serialization.load_pem_public_key(response_public_key.encode())
+        aes_key = os.urandom(32)
+        wrapped = public.encrypt(aes_key, padding.OAEP(
+            mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(),
+            label=RESP_LABEL))
     nonce = os.urandom(12)
     aad = f"{instance_id}|{action}|{request_id}|response".encode()
-    ciphertext = AESGCM(response_key).encrypt(
+    ciphertext = AESGCM(aes_key).encrypt(
         nonce, json.dumps({"status": status, "payload": payload},
                           separators=(",", ":")).encode(), aad)
-    return json.dumps({"schema_version": 1, "request_id": request_id,
-                       "instance_id": instance_id, "action": action,
-                       "nonce": base64.b64encode(nonce).decode(),
-                       "ciphertext": base64.b64encode(ciphertext).decode()},
-                      separators=(",", ":")).encode()
+    envelope = {"schema_version": 1, "request_id": request_id,
+                "instance_id": instance_id, "action": action,
+                "nonce": base64.b64encode(nonce).decode(),
+                "ciphertext": base64.b64encode(ciphertext).decode()}
+    if wrapped is not None:
+        envelope["wrapped_key"] = base64.b64encode(wrapped).decode()
+    return json.dumps(envelope, separators=(",", ":")).encode()
 
 
 def process_request(api, gh, private, item):
@@ -174,8 +185,11 @@ def process_request(api, gh, private, item):
             or message.get("action") != action):
         raise RuntimeError("Decrypted bridge request identity mismatch.")
     oidc = str(message.get("oidc_token", ""))
+    response_public_key = str(message.get("response_public_key", ""))
+    response_mode = str(message.get("response_mode", "legacy-rsa"))
     payload = message.get("payload")
-    if not oidc or len(oidc) > 20000 or not isinstance(payload, dict):
+    if (not oidc or len(oidc) > 20000 or not isinstance(payload, dict)
+            or (response_mode != "symmetric-v2" and not response_public_key.startswith("-----BEGIN PUBLIC KEY-----"))):
         raise RuntimeError("Decrypted bridge request is incomplete.")
     from umn_api import app
     endpoint = f"/get/tailscale-state/{instance_id}"
@@ -192,7 +206,8 @@ def process_request(api, gh, private, item):
             response_payload = {"ok": False, "error": "invalid_admin_response"}
         response_status = result.status_code
     response_raw = encrypt_response(key, request_id, instance_id,
-                                    action, response_status, response_payload)
+                                    action, response_status, response_payload,
+                                    None if response_mode == "symmetric-v2" else response_public_key)
     response_path = f"{RESPONSE_DIR}/{request_id}.json"
     existing_response = gh.get(response_path)
     if existing_response:
