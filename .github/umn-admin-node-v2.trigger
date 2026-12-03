@@ -1,2 +1,2 @@
-UMN Admin V-2.0 final deployment
-Load approved workflow SHA for the latest Quick Tunnel fix and final release-signing implementation.
+UMN Admin V-2.0 redeployment request
+Use workflow file blob SHA verification so normal trigger commits with unchanged approved workflows are accepted.
