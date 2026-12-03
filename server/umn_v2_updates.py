@@ -18,7 +18,7 @@ MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_FILES = 4000
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024
 MAX_APP_BYTES = 8 * 1024 * 1024
-VERSION_RE = re.compile(r"^beta_v(\d+)\.(\d+)(?:\.(\d+))?$")
+VERSION_RE = re.compile(r"^(?:(alpha|beta)_)?v(\d+)\.(\d+)(?:\.(\d+))?$")
 REQUIRED_APP_MARKERS = (
     b"def umn_update_check",
     b"def umn_update_download",
@@ -31,8 +31,10 @@ REQUIRED_APP_MARKERS = (
 def version_tuple(value):
     match = VERSION_RE.fullmatch(str(value or ""))
     if not match:
-        raise ValueError("Version must use beta_vMAJOR.MINOR[.PATCH].")
-    return tuple(int(part or 0) for part in match.groups())
+        raise ValueError("Version must use vMAJOR.MINOR[.PATCH], optionally prefixed with beta_ or alpha_.")
+    channel, major, minor, patch = match.groups()
+    channel_rank = {"alpha": 0, "beta": 1, None: 2}[channel]
+    return (int(major), int(minor), int(patch or 0), channel_rank)
 
 
 def _private_key():
