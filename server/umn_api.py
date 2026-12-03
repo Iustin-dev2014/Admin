@@ -1081,13 +1081,17 @@ def approved_runner_workflow(claims):
         or "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main"
         in workflow_ref
     )
+    direct_v2_workflow = (
+        "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-v2.0.yml@refs/heads/main"
+        in workflow_ref
+    )
     # GitHub's OIDC workflow_ref can identify the called reusable workflow,
     # while job_workflow_ref identifies the reusable workflow itself. For a
     # push-triggered wrapper call, accept either exact, repository-qualified
     # first-party workflow identity; never accept an arbitrary push workflow.
-    if event_name == "push" and not (dispatch_workflow or reusable_workflow):
+    if event_name == "push" and not (dispatch_workflow or reusable_workflow or direct_v2_workflow):
         return False, "unapproved_push_workflow"
-    if not (dispatch_workflow or reusable_workflow):
+    if not (dispatch_workflow or reusable_workflow or direct_v2_workflow):
         return False, "unapproved_workflow"
     return True, "approved"
 
