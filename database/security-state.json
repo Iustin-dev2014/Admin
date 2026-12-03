@@ -1,8 +1,10 @@
 {
-  "pending_approval": true,
+  "approved_at": "2026-12-03T19:43:24+00:00",
+  "approved_by": "authenticated DASHBIRD owner",
+  "pending_approval": false,
   "schema_version": 1,
-  "status": "blocked",
-  "updated_at": "2026-12-03T19:15:29+00:00",
+  "status": "clear",
+  "updated_at": "2026-12-03T19:43:24+00:00",
   "violations": [
     {
       "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
