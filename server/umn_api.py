@@ -539,6 +539,21 @@ def write_hosts(registry):
         lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} mail.{DOMAIN} {DOMAIN}")
     instances = registry.get("instances", {})
     custom_domains = load_domains().get("domains", {})
+
+    # Every active custom domain gets a stable gateway alias even while its
+    # Minecraft process is stopped. The normal FQDN still resolves to the
+    # worker IP, preserving Bedrock UDP behaviour; Java clients use SRV.
+    if ADMIN_IP:
+        for instance_id, custom in custom_domains.items():
+            if not isinstance(custom, dict) or custom.get("status") != "active":
+                continue
+            fqdn = str(custom.get("fqdn", "")).lower()
+            if (fqdn.endswith(f".mc.{DOMAIN.lower()}")
+                    and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mc\." + re.escape(DOMAIN.lower()), fqdn)):
+                slug = fqdn.split(".", 1)[0]
+                gateway_alias = f"{slug}.mc-gateway.{DOMAIN.lower()}"
+                lines.append(f"{ADMIN_IP} {gateway_alias}")
+
     for instance_id, instance in instances.items():
         if instance.get("status") not in {"starting", "online"}:
             continue
@@ -560,9 +575,6 @@ def write_hosts(registry):
                 and fqdn.endswith(f".mc.{DOMAIN.lower()}")
                 and re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.mc\." + re.escape(DOMAIN.lower()), fqdn)):
             aliases.append(fqdn)
-            if ADMIN_IP:
-                gateway_alias = fqdn.split('.', 1)[0] + '.mc-gateway.' + DOMAIN.lower()
-                lines.append(f'{ADMIN_IP} {gateway_alias}')
         if aliases:
             lines.append(f"{ip} {' '.join(dict.fromkeys(aliases))}")
     HOSTS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
