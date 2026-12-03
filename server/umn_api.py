@@ -1123,7 +1123,9 @@ def _workflow_sha_is_approved(sha, workflow_ref, approved_commits, approved_blob
     if not path:
         return False, "unapproved_workflow_ref"
     blob_sha, error = _lookup_workflow_blob_sha(path, sha)
-    if error == "unavailable":
+    if error in {"unavailable", "not_found"}:
+        # A GitHub Contents 404 for a valid OIDC workflow SHA may be a transient
+        # visibility race. Fail closed with HTTP 503; do not persist a violation.
         return False, "workflow_sha_lookup_unavailable"
     if not blob_sha or blob_sha not in approved_blobs:
         return False, "unapproved_workflow_content"
@@ -3624,14 +3626,17 @@ def dashboard_security_approve():
             candidate = str(latest.get(sha_field, ""))
             ref_value = str(latest.get(ref_field, ""))
             if re.fullmatch(r"[0-9a-fA-F]{40}", candidate):
-                allowed.add(candidate.lower())
                 path = _workflow_ref_path(ref_value)
-                if path:
-                    blob_sha, lookup_error = _lookup_workflow_blob_sha(path, candidate)
-                    if lookup_error == "unavailable":
-                        return jsonify(ok=False, error="GitHub could not verify the pending workflow file. Retry approval later."), 503
-                    if blob_sha:
-                        allowed_blobs.add(blob_sha)
+                if not path:
+                    return jsonify(ok=False, error="The pending workflow reference is not an approved UMN workflow path."), 409
+                blob_sha, lookup_error = _lookup_workflow_blob_sha(path, candidate)
+                if lookup_error == "unavailable":
+                    return jsonify(ok=False, error="GitHub could not verify the pending workflow file. Retry approval later."), 503
+                if lookup_error == "not_found" or not blob_sha:
+                    return jsonify(ok=False, error="GitHub did not return the exact workflow file for this commit. No approval was saved; retry after GitHub finishes publishing the commit."), 503
+                # Pin immutable workflow file content across later commits.
+                allowed.add(candidate.lower())
+                allowed_blobs.add(blob_sha)
     approved["approved_workflow_shas"] = sorted(allowed)
     approved["approved_workflow_blob_shas"] = sorted(allowed_blobs)
     approved["updated_at"] = utc_now()
