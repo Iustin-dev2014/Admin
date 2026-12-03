@@ -1,2 +1,2 @@
 UMN Admin V-2.0 redeployment request
-Deploy final server-side upload signer for unsigned marker+payload packages and latest state-bridge fixes.
+Load the archived workflow SHA allowlist and owner approval path. Preserve the active Hosting session while Admin restarts.
