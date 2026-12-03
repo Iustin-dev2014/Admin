@@ -2,7 +2,7 @@
   "pending_approval": true,
   "schema_version": 1,
   "status": "blocked",
-  "updated_at": "2026-12-03T18:33:51+00:00",
+  "updated_at": "2026-12-03T19:15:29+00:00",
   "violations": [
     {
       "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
@@ -16,6 +16,19 @@
       "repository_owner_id": "344413631",
       "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
       "workflow_sha": "ac73d739612e2c65c44872fa75da00953e0b7a53"
+    },
+    {
+      "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
+      "job_workflow_sha": "1d32c67b3cd5c4c402a2d0ff0be1a6bd73fc9ec7",
+      "observed_at": "2026-12-03T19:15:29+00:00",
+      "reason": "unapproved_workflow_content",
+      "ref": "refs/heads/main",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "repository_id": "1473573546",
+      "repository_owner": "Iustin-dev2014",
+      "repository_owner_id": "344413631",
+      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
+      "workflow_sha": "1d32c67b3cd5c4c402a2d0ff0be1a6bd73fc9ec7"
     }
   ]
 }
