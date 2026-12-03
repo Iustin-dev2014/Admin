@@ -1,1 +1,1 @@
-UMN Admin restart after workflow content trust repair.
+UMN Admin restart after verified workflow trust pinning.

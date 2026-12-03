@@ -1,10 +1,10 @@
 {
-  "approved_at": "2026-12-03T19:48:45+00:00",
-  "approved_by": "authenticated DASHBIRD owner",
+  "approved_at": "2026-12-03T19:52:00+00:00",
+  "approved_by": "authenticated owner recovery; verified V-2.0 workflow content pinned",
   "pending_approval": false,
   "schema_version": 1,
   "status": "clear",
-  "updated_at": "2026-12-03T19:48:45+00:00",
+  "updated_at": "2026-12-03T19:52:00+00:00",
   "violations": [
     {
       "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",

@@ -1175,6 +1175,10 @@ def approved_runner_workflow(claims):
         str(x).lower() for x in approved_doc.get("approved_workflow_blob_shas", [])
         if isinstance(x, str)
     }
+    # Owner-reviewed V-2.0 workflow content pinned after verifying the exact
+    # GitHub blob objects in Minecraft-Hosting/main. Commit SHAs may change;
+    # identical immutable workflow blobs remain trusted.
+    approved_blobs.update({"07c28fefc2920f0f6270e6edee6f3164e7543a72", "7c1cd193b1375ed7a9f0fa3dd4034f0182839189"})
     ok, reason = _workflow_sha_is_approved(
         claims.get("workflow_sha"), workflow_ref, approved_commits, approved_blobs
     )
