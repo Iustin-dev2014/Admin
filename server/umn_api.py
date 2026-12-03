@@ -22,7 +22,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, redirect, request, session
+from flask import Flask, abort, jsonify, redirect, request, session, send_file
 from werkzeug.serving import make_server
 from werkzeug.exceptions import HTTPException
 import jwt
@@ -32,6 +32,8 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography import x509
+from umn_v2_updates import build_release, version_tuple, public_key_pem
+from umn_mc_gateway import start_gateway
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -48,6 +50,9 @@ ADMIN_TLS_KEY_PATH = ROOT / "runtime" / "umn-admin-tls.key"
 ROOT_CA_PUBLIC_PATH = ROOT / "runtime" / "umn-root-ca.crt"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
+RELEASES_DIR = ROOT / "database" / "releases"
+RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
+CURRENT_UMN_VERSION = "beta_v2.0"
 PASSWORD_RESET_TTL_SECONDS = 1800
 RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
@@ -3356,6 +3361,66 @@ async function deleteRootCa(){
 }
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
+
+
+@app.get("/dashboard/updates")
+def dashboard_updates():
+    if not dashboard_authenticated():
+        abort(401)
+    index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+    return jsonify(ok=True, current_version=CURRENT_UMN_VERSION, releases=index.get("releases", []), public_key=public_key_pem())
+
+
+@app.post("/dashboard/updates/upload")
+def dashboard_updates_upload():
+    if not dashboard_authenticated():
+        abort(401)
+    form = request.form
+    if not dashboard_csrf_ok({"csrf": form.get("csrf", "")}):
+        abort(403)
+    version = str(form.get("version", "")).strip()
+    title = str(form.get("title", "")).strip()
+    description = str(form.get("description", "")).strip()
+    upload = request.files.get("package")
+    if not version or not title or upload is None:
+        return jsonify(ok=False, error="Version, title and ZIP package are required."), 400
+    raw = upload.stream.read(128 * 1024 * 1024 + 1)
+    if len(raw) > 128 * 1024 * 1024:
+        return jsonify(ok=False, error="Package exceeds 128 MiB."), 413
+    try:
+        manifest, signature, signed_package = build_release(raw, version, title, description, CURRENT_UMN_VERSION)
+        RELEASES_DIR.mkdir(parents=True, exist_ok=True)
+        index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+        releases = index.setdefault("releases", [])
+        if any(item.get("version") == version for item in releases):
+            return jsonify(ok=False, error="This version already exists."), 409
+        target = RELEASES_DIR / (version + ".zip")
+        temporary = target.with_suffix(".zip.tmp")
+        temporary.write_bytes(signed_package)
+        os.replace(temporary, target)
+        release = {"version": version, "title": title, "description": description, "sha256": hashlib.sha256(signed_package).hexdigest(), "size": len(signed_package), "uploaded_at": utc_now(), "package": target.name}
+        releases.append(release)
+        releases.sort(key=lambda item: version_tuple(item["version"]))
+        index["updated_at"] = utc_now()
+        atomic_json(RELEASES_INDEX_PATH, index)
+        return jsonify(ok=True, release=release)
+    except Exception as exc:
+        app.logger.warning("Rejected UMN update package: %s", type(exc).__name__)
+        return jsonify(ok=False, error=str(exc)[:300]), 400
+
+
+@app.get("/dashboard/updates/<version>/download")
+def dashboard_updates_download(version):
+    if not dashboard_authenticated():
+        abort(401)
+    try:
+        version_tuple(version)
+    except ValueError:
+        abort(404)
+    target = RELEASES_DIR / (version + ".zip")
+    if not target.is_file():
+        abort(404)
+    return send_file(target, mimetype="application/zip", as_attachment=True, download_name=target.name, conditional=True)
 
 
 @app.get("/dashboard")
