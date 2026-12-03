@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UMN V-2.0 signed release packages."""
+"""UMN V-2.0 signed Hosting release package validation and signing."""
 import hashlib
 import io
 import json
@@ -13,10 +13,19 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
 MARKER = ".umn-update-package"
+MARKER_CONTENT = b"UMN-V2-UPDATE\n"
 MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_FILES = 4000
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024
+MAX_APP_BYTES = 8 * 1024 * 1024
 VERSION_RE = re.compile(r"^beta_v(\d+)\.(\d+)(?:\.(\d+))?$")
+REQUIRED_APP_MARKERS = (
+    b"def umn_update_check",
+    b"def umn_update_download",
+    b"def umn_update_install",
+    b"UPDATE_STATE_PATH",
+    b"def health()",
+)
 
 
 def version_tuple(value):
@@ -37,42 +46,56 @@ def _private_key():
     return key
 
 
-def canonical_manifest(manifest):
-    return json.dumps(manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+def public_key_pem():
+    return _private_key().public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+
+
+def _canonical_manifest(manifest):
+    return json.dumps(manifest, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode("utf-8")
 
 
 def sign_manifest(manifest):
-    return _private_key().sign(canonical_manifest(manifest), padding.PKCS1v15(), hashes.SHA256()).hex()
+    return _private_key().sign(
+        _canonical_manifest(manifest), padding.PKCS1v15(), hashes.SHA256()
+    ).hex()
 
 
-def public_key_pem():
-    return _private_key().public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-    ).decode()
+def verify_manifest(manifest, signature, public_pem):
+    public = serialization.load_pem_public_key(public_pem.encode("ascii"))
+    public.verify(bytes.fromhex(signature), _canonical_manifest(manifest),
+                  padding.PKCS1v15(), hashes.SHA256())
+    return True
 
 
-def _read_zip(data):
+def inspect_upload(data):
     if not isinstance(data, bytes) or not data or len(data) > MAX_ARCHIVE_BYTES:
-        raise ValueError("Archive is empty or exceeds 128 MiB.")
+        raise ValueError("Upload is empty or exceeds 128 MiB.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as exc:
         raise ValueError("Invalid ZIP archive.") from exc
     entries = archive.infolist()
     if len(entries) > MAX_FILES:
-        raise ValueError("Archive contains too many files.")
+        raise ValueError("Archive contains too many entries.")
+    names = set()
     payload = {}
     total = 0
     for entry in entries:
         name = entry.filename
         path = PurePosixPath(name)
         mode = (entry.external_attr >> 16) & 0xFFFF
-        if (not name or path.is_absolute() or "\\\\" in name
+        if (not name or path.is_absolute() or "\\" in name
                 or any(part in ("", ".", "..") for part in path.parts)
-                or re.match(r"^[A-Za-z]:", name) or stat.S_ISLNK(mode)):
+                or re.match(r"^[A-Za-z]:", name)
+                or stat.S_ISLNK(mode)):
             raise ValueError("Archive contains an unsafe path or symlink.")
-        if name in payload:
+        if name in names:
             raise ValueError("Archive contains duplicate paths.")
+        names.add(name)
         if entry.is_dir():
             continue
         total += entry.file_size
@@ -82,51 +105,47 @@ def _read_zip(data):
         if len(content) != entry.file_size:
             raise ValueError("Archive entry size mismatch.")
         payload[name] = content
-    return payload
+    if set(payload) != {MARKER, "payload/app.py"}:
+        raise ValueError("Upload must contain exactly the UMN marker and payload/app.py.")
+    if payload[MARKER] != MARKER_CONTENT:
+        raise ValueError("UMN update marker is missing or invalid.")
+    app_source = payload["payload/app.py"]
+    if not app_source or len(app_source) > MAX_APP_BYTES:
+        raise ValueError("Updated app.py must be non-empty and no larger than 8 MiB.")
+    source_text = app_source.decode("utf-8")
+    compile(source_text, "app.py", "exec")
+    if any(marker not in app_source for marker in REQUIRED_APP_MARKERS):
+        raise ValueError("Updated app.py must preserve the V-2.0 update agent and health endpoint.")
+    return {"payload/app.py": app_source}
 
 
 def build_release(data, version, title, description, current_version):
-    version_tuple(version)
+    version = str(version or "").strip()
+    title = str(title or "").strip()
+    description = str(description or "").strip()
     if version_tuple(version) <= version_tuple(current_version):
         raise ValueError("New release version must be greater than current version.")
-    if not isinstance(title, str) or not title.strip() or len(title) > 100:
-        raise ValueError("Release title is required and must be at most 100 characters.")
-    if not isinstance(description, str) or len(description) > 2000:
-        raise ValueError("Release description must be at most 2000 characters.")
-    source = _read_zip(data)
-    if source.get(MARKER) != b"UMN-V2-UPDATE\n":
-        raise ValueError("ZIP must contain .umn-update-package with exact UMN marker.")
-    files = {name: content for name, content in source.items() if name.startswith("payload/")}
-    if not files:
-        raise ValueError("ZIP must contain at least one file under payload/.")
+    if not title or len(title) > 100 or len(description) > 2000:
+        raise ValueError("Release title and description are required and must fit the limits.")
+    payload = inspect_upload(data)
     manifest = {
         "schema_version": 1,
         "version": version,
-        "title": title.strip(),
-        "description": description.strip(),
-        "files": {name: hashlib.sha256(content).hexdigest() for name, content in sorted(files.items())},
+        "title": title,
+        "description": description,
+        "files": {"payload/app.py": hashlib.sha256(payload["payload/app.py"]).hexdigest()},
     }
     signature = sign_manifest(manifest)
-    envelope = json.dumps({"manifest": manifest, "signature": signature}, sort_keys=True, separators=(",", ":")).encode()
+    envelope = json.dumps({"manifest": manifest, "signature": signature},
+                          sort_keys=True, separators=(",", ":"),
+                          ensure_ascii=False).encode("utf-8")
     output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        archive.writestr(MARKER, b"UMN-V2-UPDATE\n")
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=6) as archive:
+        archive.writestr(MARKER, MARKER_CONTENT)
         archive.writestr("manifest.json", envelope)
-        for name, content in sorted(files.items()):
-            archive.writestr(name, content)
-    return manifest, signature, output.getvalue()
-
-
-def verify_release(data, trusted_public_key_pem):
-    payload = _read_zip(data)
-    if payload.get(MARKER) != b"UMN-V2-UPDATE\n" or "manifest.json" not in payload:
-        raise ValueError("Invalid UMN release package.")
-    envelope = json.loads(payload["manifest.json"])
-    manifest, signature = envelope["manifest"], envelope["signature"]
-    key = serialization.load_pem_public_key(trusted_public_key_pem.encode())
-    key.verify(bytes.fromhex(signature), canonical_manifest(manifest), padding.PKCS1v15(), hashes.SHA256())
-    version_tuple(manifest["version"])
-    actual = {name: hashlib.sha256(content).hexdigest() for name, content in payload.items() if name.startswith("payload/")}
-    if actual != manifest.get("files") or not actual:
-        raise ValueError("Payload SHA-256 inventory does not match signed manifest.")
-    return manifest, payload
+        archive.writestr("payload/app.py", payload["payload/app.py"])
+    signed_package = output.getvalue()
+    if len(signed_package) > MAX_ARCHIVE_BYTES:
+        raise ValueError("Signed release exceeds 128 MiB.")
+    return manifest, signature, signed_package
