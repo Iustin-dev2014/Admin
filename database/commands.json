@@ -9,8 +9,17 @@
       "instance_id": "umn-1473573546",
       "result": "Root CA status and public certificate cache refreshed.",
       "status": "completed"
+    },
+    {
+      "command": "start",
+      "command_id": "cmd-1796317121-34209917",
+      "console_command": "",
+      "created_at": "2026-12-03T16:58:41+00:00",
+      "instance_id": "umn-1473573546",
+      "reason": "DASHBIRD START",
+      "status": "queued"
     }
   ],
   "schema_version": 1,
-  "updated_at": "2026-12-01T18:01:03+00:00"
+  "updated_at": "2026-12-03T16:58:41+00:00"
 }
