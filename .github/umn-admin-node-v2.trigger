@@ -1,2 +1,2 @@
 UMN Admin V-2.0 redeployment request
-Use workflow file blob SHA verification so normal trigger commits with unchanged approved workflows are accepted.
+Activate central Java SRV routing to admin.umn.internal so unregistered Minecraft hostnames also reach the gateway and receive the correct MOTD.
