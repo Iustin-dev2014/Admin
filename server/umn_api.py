@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography import x509
+from umn_v2_updates import build_release, version_tuple
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -48,6 +49,9 @@ ADMIN_TLS_KEY_PATH = ROOT / "runtime" / "umn-admin-tls.key"
 ROOT_CA_PUBLIC_PATH = ROOT / "runtime" / "umn-root-ca.crt"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
+RELEASES_DIR = ROOT / "database" / "releases"
+RELEASES_INDEX_PATH = RELEASES_DIR / "index.json"
+CURRENT_UMN_VERSION = "beta_v2.0"
 PASSWORD_RESET_TTL_SECONDS = 1800
 RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
@@ -3357,6 +3361,52 @@ async function deleteRootCa(){
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
 
+
+@app.get("/dashboard/updates")
+def dashboard_updates():
+    if not dashboard_authenticated():
+        abort(401)
+    index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+    return jsonify(ok=True, current_version=CURRENT_UMN_VERSION, releases=index.get("releases", []))
+
+
+@app.post("/dashboard/updates/upload")
+def dashboard_updates_upload():
+    if not dashboard_authenticated():
+        abort(401)
+    form = request.form
+    if not dashboard_csrf_ok({"csrf": form.get("csrf", "")}):
+        abort(403)
+    title = str(form.get("title", "")).strip()
+    description = str(form.get("description", "")).strip()
+    upload = request.files.get("package")
+    if not title or len(title) > 100 or len(description) > 2000 or upload is None:
+        return jsonify(ok=False, error="Title, description and signed ZIP package are required."), 400
+    raw = upload.stream.read(128 * 1024 * 1024 + 1)
+    if len(raw) > 128 * 1024 * 1024:
+        return jsonify(ok=False, error="Package exceeds 128 MiB."), 413
+    try:
+        manifest, signature, files = build_release(raw, CURRENT_UMN_VERSION)
+        if manifest.get("title", "").strip() != title or manifest.get("description", "").strip() != description:
+            return jsonify(ok=False, error="Uploaded metadata does not match signed manifest."), 400
+        version = manifest["version"]
+        RELEASES_DIR.mkdir(parents=True, exist_ok=True)
+        index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+        releases = index.setdefault("releases", [])
+        if any(item.get("version") == version for item in releases):
+            return jsonify(ok=False, error="This version already exists."), 409
+        target = RELEASES_DIR / (version + ".zip")
+        temporary = target.with_suffix(".zip.tmp")
+        temporary.write_bytes(raw)
+        os.replace(temporary, target)
+        releases.append({"version": version, "title": title, "description": description, "sha256": hashlib.sha256(raw).hexdigest(), "size": len(raw), "uploaded_at": utc_now(), "package": target.name})
+        releases.sort(key=lambda item: version_tuple(item["version"]))
+        index["updated_at"] = utc_now()
+        atomic_json(RELEASES_INDEX_PATH, index)
+        return jsonify(ok=True, release=releases[-1])
+    except Exception as exc:
+        app.logger.warning("Rejected UMN update package: %s", type(exc).__name__)
+        return jsonify(ok=False, error=str(exc)[:300]), 400
 
 @app.get("/dashboard")
 def dashboard():
