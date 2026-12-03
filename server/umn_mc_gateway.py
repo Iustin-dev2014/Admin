@@ -4,26 +4,32 @@ import json
 import select
 import socket
 import socketserver
-import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def _read_varint(sock, first=None):
+def _varint(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7f
+        value >>= 7
+        if value:
+            byte |= 0x80
+        out.append(byte)
+        if not value:
+            return bytes(out)
+
+
+def _varint_from_bytes(data, offset):
     value = 0
     count = 0
     while True:
-        if first is not None:
-            byte, first = first, None
-        else:
-            raw = sock.recv(1)
-            if not raw:
-                raise ConnectionError("client disconnected")
-            byte = raw[0]
+        if offset >= len(data) or count > 5:
+            raise ValueError("invalid VarInt")
+        byte = data[offset]
+        offset += 1
         value |= (byte & 0x7f) << (7 * count)
         count += 1
-        if count > 5:
-            raise ValueError("invalid VarInt")
         if not byte & 0x80:
             return value
 
@@ -40,20 +46,20 @@ def _recv_exact(sock, size):
     return b"".join(chunks)
 
 
-def _varint(value):
-    out = bytearray()
+def _read_varint(sock):
+    value = 0
+    count = 0
     while True:
-        byte = value & 0x7f
-        value >>= 7
-        if value:
-            byte |= 0x80
-        out.append(byte)
-        if not value:
-            return bytes(out)
-
-
-def _packet(payload):
-    return _varint(len(payload)) + payload
+        raw = sock.recv(1)
+        if not raw:
+            raise ConnectionError("client disconnected")
+        byte = raw[0]
+        value |= (byte & 0x7f) << (7 * count)
+        count += 1
+        if count > 5:
+            raise ValueError("invalid VarInt")
+        if not byte & 0x80:
+            return value
 
 
 def _read_packet(sock):
@@ -63,9 +69,28 @@ def _read_packet(sock):
     return _recv_exact(sock, length)
 
 
+def _packet(payload):
+    return _varint(len(payload)) + payload
+
+
 def _login_disconnect(sock, message):
     body = json.dumps({"text": message}, ensure_ascii=False, separators=(",", ":")).encode()
     sock.sendall(_packet(b"\x00" + _varint(len(body)) + body))
+
+
+def _send_status(sock, status):
+    body = json.dumps(status, ensure_ascii=False, separators=(",", ":")).encode()
+    sock.sendall(_packet(b"\x00" + _varint(len(body)) + body))
+
+
+def _await_ping(sock):
+    try:
+        sock.settimeout(3)
+        packet = _read_packet(sock)
+        if packet and packet[0] == 1 and len(packet) >= 9:
+            sock.sendall(_packet(b"\x01" + packet[1:9]))
+    except (OSError, ValueError, ConnectionError):
+        pass
 
 
 def _relay(left, right):
@@ -90,20 +115,19 @@ def start_gateway(bind_host, resolve_domain, is_online, dispatch_start, status_p
             upstream = None
             try:
                 packet = _read_packet(client)
-                offset = 0
-                packet_id = _read_varint_from_bytes(packet, offset)
-                offset += _varint_size(packet_id)
+                packet_id = _varint_from_bytes(packet, 0)
+                offset = len(_varint(packet_id))
                 if packet_id != 0:
                     return
-                protocol = _read_varint_from_bytes(packet, offset)
-                offset += _varint_size(protocol)
-                host_len = _read_varint_from_bytes(packet, offset)
-                offset += _varint_size(host_len)
+                protocol = _varint_from_bytes(packet, offset)
+                offset += len(_varint(protocol))
+                host_len = _varint_from_bytes(packet, offset)
+                offset += len(_varint(host_len))
                 if host_len < 1 or host_len > 255 or offset + host_len + 3 > len(packet):
                     return
                 hostname = packet[offset:offset + host_len].decode("utf-8", "replace").split("\x00", 1)[0].strip().lower().rstrip(".")
                 offset += host_len + 2
-                intent = _read_varint_from_bytes(packet, offset)
+                intent = _varint_from_bytes(packet, offset)
                 target = resolve_domain(hostname)
                 if not target:
                     if intent == 1:
@@ -169,43 +193,13 @@ def start_gateway(bind_host, resolve_domain, is_online, dispatch_start, status_p
         def log_message(self, *_):
             return
 
-    def serve():
-        tcp = TCPServer((bind_host, 25565), MinecraftHandler)
-        http = ThreadingHTTPServer((bind_host, 80), BrowserHandler)
-        threading.Thread(target=http.serve_forever, daemon=True, name="umn-mc-browser").start()
-        tcp.serve_forever(poll_interval=0.5)
+    class ReusableHTTPServer(ThreadingHTTPServer):
+        allow_reuse_address = True
+        daemon_threads = True
 
-    threading.Thread(target=serve, daemon=True, name="umn-mc-java-gateway").start()
-
-
-def _read_varint_from_bytes(data, offset):
-    value = 0
-    count = 0
-    while True:
-        if offset >= len(data) or count > 5:
-            raise ValueError("invalid VarInt")
-        byte = data[offset]
-        offset += 1
-        value |= (byte & 0x7f) << (7 * count)
-        count += 1
-        if not byte & 0x80:
-            return value
-
-
-def _varint_size(value):
-    return len(_varint(value))
-
-
-def _send_status(sock, status):
-    body = json.dumps(status, ensure_ascii=False, separators=(",", ":")).encode()
-    sock.sendall(_packet(b"\x00" + _varint(len(body)) + body))
-
-
-def _await_ping(sock):
-    try:
-        sock.settimeout(3)
-        packet = _read_packet(sock)
-        if packet and packet[0] == 1 and len(packet) >= 9:
-            sock.sendall(_packet(b"\x01" + packet[1:9]))
-    except (OSError, ValueError, ConnectionError):
-        pass
+    # Bind synchronously so a port conflict is reported during Admin startup,
+    # rather than silently leaving DNS pointed at a dead gateway.
+    tcp = TCPServer((bind_host, 25565), MinecraftHandler)
+    http = ReusableHTTPServer((bind_host, 80), BrowserHandler)
+    threading.Thread(target=http.serve_forever, daemon=True, name="umn-mc-browser").start()
+    threading.Thread(target=tcp.serve_forever, daemon=True, name="umn-mc-java-gateway").start()
