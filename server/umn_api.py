@@ -938,22 +938,35 @@ def dispatch_instance_start(instance):
         "X-GitHub-Api-Version": "2022-11-28",
     }
 
-    # The registry's last run_id can be stale after Reset All or an interrupted
-    # Admin session. Query the exact Hosting wrapper workflow, not all repo runs,
-    # before dispatching so an active runner is reused instead of duplicated.
+    # First inspect the dispatcher. If it is active, reuse it and do not
+    # cancel its reusable-workflow child. Otherwise inspect direct V-2.0 starts
+    # on the approved Hosting workflow file as well.
+    active_statuses = {"queued", "in_progress", "waiting", "requested", "pending"}
     response = requests.get(
         f"https://api.github.com/repos/{repository}/actions/workflows/hosting-dispatch.yml/runs",
         headers=headers, params={"per_page": 50, "branch": ref}, timeout=20
     )
     if response.status_code != 200:
-        raise RuntimeError(f"Unable to inspect active Hosting workflows (HTTP {response.status_code}).")
-    active_statuses = {"queued", "in_progress", "waiting", "requested", "pending"}
+        raise RuntimeError(f"Unable to inspect active Hosting dispatcher (HTTP {response.status_code}).")
     active_runs = [
         item for item in response.json().get("workflow_runs", [])
         if str(item.get("status", "")).lower() in active_statuses
         and str(item.get("head_branch", "")) == ref
-        and str(item.get("event", "")) in {"workflow_dispatch", "push"}
+        and str(item.get("event", "")).lower() in {"workflow_dispatch", "push"}
     ]
+    if not active_runs:
+        response = requests.get(
+            f"https://api.github.com/repos/{repository}/actions/workflows/hosting-V1.19-umn.yml/runs",
+            headers=headers, params={"per_page": 50, "branch": ref}, timeout=20
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"Unable to inspect active V-2.0 Hosting workflow (HTTP {response.status_code}).")
+        active_runs = [
+            item for item in response.json().get("workflow_runs", [])
+            if str(item.get("status", "")).lower() in active_statuses
+            and str(item.get("head_branch", "")) == ref
+            and str(item.get("event", "")).lower() in {"workflow_dispatch", "workflow_call", "push"}
+        ]
 
     reset_state = bool(instance.get("resetted") or instance.get("unregistered"))
     if reset_state and active_runs:
