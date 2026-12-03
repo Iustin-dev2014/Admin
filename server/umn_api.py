@@ -5045,6 +5045,10 @@ def main():
                          name="umn-reset-resume").start()
     threading.Thread(target=stale_instance_sweeper, daemon=True).start()
     threading.Thread(target=ssh_session_sweeper, daemon=True, name="umn-ssh-session-sweeper").start()
+    try:
+        write_hosts(load_registry())
+    except Exception:
+        app.logger.exception("Unable to refresh private Minecraft DNS aliases during startup.")
     def _resolve_mc_domain(hostname):
         domains = load_domains().get("domains", {})
         for iid, domain in domains.items():
