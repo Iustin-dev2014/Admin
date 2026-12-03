@@ -1,4 +1,4 @@
-name: UMN Admin Node V1.0
+name: UMN Admin Node V-2.0
 
 'on':
   push:
@@ -55,10 +55,10 @@ jobs:
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
       PYTHONUNBUFFERED: '1'
     steps:
-      - name: Checkout canonical Admin runtime branch
+      - name: Checkout official Admin main branch
         uses: actions/checkout@v4
         with:
-          ref: umn-runtime
+          ref: main
           fetch-depth: 0
           persist-credentials: true
 
@@ -115,7 +115,7 @@ jobs:
           done
 
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests
-          python -m py_compile server/umn_api.py server/umn_state_github_bridge.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_api.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dnsutils
           docker pull coredns/coredns:1.13.1
