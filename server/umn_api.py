@@ -1162,16 +1162,20 @@ def validate_state_identity(instance_id, payload, require_record):
     repository = str(claims.get("repository", ""))
     owner_id = str(claims.get("repository_owner_id", ""))
     if not repository_id.isdigit() or instance_id != f"umn-{repository_id}":
+        record_security_violation("instance_repository_identity_mismatch", claims)
         abort(403)
     if str(payload.get("repository_id", "")) != repository_id:
+        record_security_violation("payload_repository_id_mismatch", claims)
         abort(403)
     registry = load_registry()
     record = registry.get("instances", {}).get(instance_id)
     if require_record:
-        if (not isinstance(record, dict)
-                or str(record.get("repository_id", "")) != repository_id
+        if not isinstance(record, dict):
+            abort(403)
+        if (str(record.get("repository_id", "")) != repository_id
                 or str(record.get("repository", "")).lower() != repository.lower()
                 or str(record.get("account_id", "")) != owner_id):
+            record_security_violation("registered_immutable_identity_mismatch", claims)
             abort(403)
     return claims, record
 
