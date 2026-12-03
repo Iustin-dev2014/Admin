@@ -3481,6 +3481,32 @@ def runner_download_update(version, instance_id):
                      download_name=target.name, conditional=True)
 
 
+@app.get("/dashboard/security")
+def dashboard_security():
+    if not dashboard_authenticated():
+        abort(401)
+    return jsonify(ok=True, state=security_state())
+
+
+@app.post("/dashboard/security/approve")
+def dashboard_security_approve():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    if str(payload.get("confirmation", "")) != "APPROVE SECURITY RECOVERY":
+        return jsonify(ok=False, error="Exact confirmation phrase is required."), 400
+    state = security_state()
+    if state.get("status") != "blocked":
+        return jsonify(ok=False, error="No active security lock exists."), 409
+    state.update({"status": "clear", "pending_approval": False, "approved_at": utc_now(),
+                  "approved_by": "authenticated DASHBIRD owner", "updated_at": utc_now()})
+    atomic_json(SECURITY_STATE_PATH, state)
+    persist_paths([SECURITY_STATE_PATH], "DASHBIRD owner approved UMN security recovery")
+    return jsonify(ok=True, state=state)
+
+
 @app.get("/dashboard/updates")
 def dashboard_updates():
     if not dashboard_authenticated():
