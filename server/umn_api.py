@@ -1128,6 +1128,8 @@ def verify_runner_oidc():
             str(claims.get("repository_id", ""))[:40],
         )
         abort(403)
+    if security_state().get("status") == "blocked":
+        abort(423, description="UMN security lock is active. Owner approval is required in DASHBIRD.")
     return claims
 
 
