@@ -14,7 +14,7 @@
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-03T17:35:57+00:00",
+      "last_seen": "2026-12-03T17:51:59+00:00",
       "lock_reason": "",
       "lock_updated_at": null,
       "locked": false,
@@ -31,12 +31,12 @@
       "resetted": false,
       "revoked": false,
       "run_attempt": "1",
-      "run_id": "47157019346",
+      "run_id": "47167031472",
       "server_software": "Arclight",
       "sha": "dbdbbb124fc0f9a8fce581bd33abacecfc5d7311",
       "start_dispatch_url": "https://github.com/Iustin-dev2014/Minecraft-Hosting/actions",
       "start_requested_at": "2026-12-03T16:58:41+00:00",
-      "status": "offline",
+      "status": "starting",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -52,5 +52,5 @@
   },
   "registration_epoch": 2026120101,
   "schema_version": 1,
-  "updated_at": "2026-12-03T17:38:03+00:00"
+  "updated_at": "2026-12-03T17:51:59+00:00"
 }
