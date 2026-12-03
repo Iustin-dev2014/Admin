@@ -3394,6 +3394,42 @@ load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
 
 
+@app.get("/api/v1/updates/latest/<instance_id>")
+def runner_latest_update(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    instance = load_registry().get("instances", {}).get(instance_id)
+    if (not instance or instance.get("revoked") or instance.get("resetted")
+            or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+        abort(403)
+    index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+    releases = index.get("releases", [])
+    latest = releases[-1] if releases else None
+    return jsonify(ok=True, current_version=CURRENT_UMN_VERSION, latest=latest,
+                   releases=releases, public_key=public_key_pem())
+
+
+@app.get("/api/v1/updates/<version>/download/<instance_id>")
+def runner_download_update(version, instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        abort(404)
+    try:
+        version_tuple(version)
+    except ValueError:
+        abort(404)
+    instance = load_registry().get("instances", {}).get(instance_id)
+    if (not instance or instance.get("revoked") or instance.get("resetted")
+            or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+        abort(403)
+    target = RELEASES_DIR / (version + ".zip")
+    if not target.is_file():
+        abort(404)
+    return send_file(target, mimetype="application/zip", as_attachment=True,
+                     download_name=target.name, conditional=True)
+
+
 @app.get("/dashboard/updates")
 def dashboard_updates():
     if not dashboard_authenticated():
