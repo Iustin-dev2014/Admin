@@ -51,6 +51,7 @@ ROOT_CA_PUBLIC_PATH = ROOT / "runtime" / "umn-root-ca.crt"
 PASSWORD_RESETS_PATH = ROOT / "database" / "password_resets.json"
 RESET_JOB_PATH = ROOT / "database" / "reset-job.json"
 SECURITY_STATE_PATH = ROOT / "database" / "security-state.json"
+APPROVED_WORKFLOW_SHAS_PATH = ROOT / "database" / "approved-workflow-shas.json"
 RELEASES_DIR = ROOT / "database" / "releases"
 RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
 CURRENT_UMN_VERSION = "beta_v2.0"
@@ -361,6 +362,7 @@ def record_security_violation(reason, claims):
         "ref": str(claims.get("ref", ""))[:200],
         "workflow_ref": str(claims.get("workflow_ref", ""))[:300],
         "workflow_sha": str(claims.get("workflow_sha", ""))[:80],
+        "job_workflow_sha": str(claims.get("job_workflow_sha", ""))[:80],
         "observed_at": utc_now(),
     }
     state["status"] = "blocked"
@@ -1082,6 +1084,14 @@ def approved_runner_workflow(claims):
     workflow_sha = str(claims.get("workflow_sha", ""))
     if not re.fullmatch(r"[0-9a-fA-F]{40}", workflow_sha):
         return False, "invalid_workflow_sha"
+    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"approved_workflow_shas": []})
+    approved_shas = set(str(x).lower() for x in approved_doc.get("approved_workflow_shas", []) if isinstance(x, str))
+    if workflow_sha.lower() not in approved_shas:
+        return False, "unapproved_workflow_sha"
+    job_workflow_sha = str(claims.get("job_workflow_sha", ""))
+    if job_workflow_sha and (not re.fullmatch(r"[0-9a-fA-F]{40}", job_workflow_sha)
+                             or job_workflow_sha.lower() not in approved_shas):
+        return False, "unapproved_job_workflow_sha"
     if event_name not in {"workflow_dispatch", "workflow_call", "push"}:
         return False, "unsupported_event"
     if claims.get("ref") != "refs/heads/main":
@@ -3530,8 +3540,19 @@ def dashboard_security_approve():
         return jsonify(ok=False, error="No active security lock exists."), 409
     state.update({"status": "clear", "pending_approval": False, "approved_at": utc_now(),
                   "approved_by": "authenticated DASHBIRD owner", "updated_at": utc_now()})
+    approved = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"schema_version": 1, "approved_workflow_shas": []})
+    allowed = set(str(x).lower() for x in approved.get("approved_workflow_shas", []) if isinstance(x, str))
+    if state.get("violations"):
+        latest = state["violations"][-1]
+        for field in ("workflow_sha", "job_workflow_sha"):
+            candidate = str(latest.get(field, ""))
+            if re.fullmatch(r"[0-9a-fA-F]{40}", candidate):
+                allowed.add(candidate.lower())
+    approved["approved_workflow_shas"] = sorted(allowed)
+    approved["updated_at"] = utc_now()
+    atomic_json(APPROVED_WORKFLOW_SHAS_PATH, approved)
     atomic_json(SECURITY_STATE_PATH, state)
-    persist_paths([SECURITY_STATE_PATH], "DASHBIRD owner approved UMN security recovery")
+    persist_paths([APPROVED_WORKFLOW_SHAS_PATH, SECURITY_STATE_PATH], "DASHBIRD owner approved UMN security recovery")
     return jsonify(ok=True, state=state)
 
 
