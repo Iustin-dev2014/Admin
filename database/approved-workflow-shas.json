@@ -179,6 +179,8 @@
   ],
   "updated_at": "2026-12-03",
   "approved_workflow_blob_shas": [
+    "07c28fefc2920f0f6270e6edee6f3164e7543a72",
+    "7c1cd193b1375ed7a9f0fa3dd4034f0182839189",
     "82b177d3e92795a7efcd9129bc1509927bf1c053",
     "c878e488b534d9c05017b8cd076020c2af86b775"
   ]
