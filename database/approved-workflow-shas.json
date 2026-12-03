@@ -177,5 +177,9 @@
     "fe8da26774dc538d7007ccca4be14621b4d50637",
     "fe9bcbc9e07c7eea8c81af8d0a597b68668abfec"
   ],
-  "updated_at": "2026-12-03"
+  "updated_at": "2026-12-03",
+  "approved_workflow_blob_shas": [
+    "82b177d3e92795a7efcd9129bc1509927bf1c053",
+    "c878e488b534d9c05017b8cd076020c2af86b775"
+  ]
 }
