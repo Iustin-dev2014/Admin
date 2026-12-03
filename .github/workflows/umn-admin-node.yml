@@ -42,7 +42,7 @@ permissions:
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'nuclear_purge' && 'umn-nuclear-purge' || 'umn-admin-node' }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   admin-node:
