@@ -1220,6 +1220,11 @@ def verify_runner_oidc():
             str(claims.get("job_workflow_ref", ""))[:240],
             str(claims.get("repository_id", ""))[:40],
         )
+        if reason == "workflow_sha_lookup_unavailable" or reason.endswith("_workflow_sha_lookup_unavailable"):
+            abort(503, description="Unable to verify archived workflow content with GitHub. Retry when GitHub API is available.")
+        if (str(claims.get("repository_owner", "")) == "Iustin-dev2014"
+                and str(claims.get("repository", "")).lower() == "iustin-dev2014/minecraft-hosting"):
+            record_security_violation(reason, claims)
         abort(403)
     if security_state().get("status") == "blocked":
         abort(423, description="UMN security lock is active. Owner approval is required in DASHBIRD.")
@@ -3610,17 +3615,29 @@ def dashboard_security_approve():
         return jsonify(ok=False, error="No active security lock exists."), 409
     state.update({"status": "clear", "pending_approval": False, "approved_at": utc_now(),
                   "approved_by": "authenticated DASHBIRD owner", "updated_at": utc_now()})
-    approved = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"schema_version": 1, "approved_workflow_shas": []})
+    approved = read_json(APPROVED_WORKFLOW_SHAS_PATH, {
+        "schema_version": 1, "approved_workflow_shas": [], "approved_workflow_blob_shas": []
+    })
     allowed = set(str(x).lower() for x in approved.get("approved_workflow_shas", []) if isinstance(x, str))
+    allowed_blobs = set(str(x).lower() for x in approved.get("approved_workflow_blob_shas", []) if isinstance(x, str))
     if state.get("violations"):
         latest = state["violations"][-1]
-        for field in ("workflow_sha", "job_workflow_sha"):
-            candidate = str(latest.get(field, ""))
+        for sha_field, ref_field in (("workflow_sha", "workflow_ref"),
+                                     ("job_workflow_sha", "job_workflow_ref")):
+            candidate = str(latest.get(sha_field, ""))
+            ref_value = str(latest.get(ref_field, ""))
             if re.fullmatch(r"[0-9a-fA-F]{40}", candidate):
                 allowed.add(candidate.lower())
+                path = _workflow_ref_path(ref_value)
+                if path:
+                    blob_sha, lookup_error = _lookup_workflow_blob_sha(path, candidate)
+                    if lookup_error == "unavailable":
+                        return jsonify(ok=False, error="GitHub could not verify the pending workflow file. Retry approval later."), 503
+                    if blob_sha:
+                        allowed_blobs.add(blob_sha)
     approved["approved_workflow_shas"] = sorted(allowed)
+    approved["approved_workflow_blob_shas"] = sorted(allowed_blobs)
     approved["updated_at"] = utc_now()
-    atomic_json(APPROVED_WORKFLOW_SHAS_PATH, approved)
     atomic_json(SECURITY_STATE_PATH, state)
     persist_paths([APPROVED_WORKFLOW_SHAS_PATH, SECURITY_STATE_PATH], "DASHBIRD owner approved UMN security recovery")
     return jsonify(ok=True, state=state)
