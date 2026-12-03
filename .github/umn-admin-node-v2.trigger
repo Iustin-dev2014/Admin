@@ -1,2 +1,2 @@
 UMN Admin V-2.0 final deployment
-Deploy signed unsigned-package upload flow, release version field, archived workflow SHA enforcement and identity-mismatch logging.
+Load approved workflow SHA for the latest Quick Tunnel fix and final release-signing implementation.
