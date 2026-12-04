@@ -1,0 +1,15 @@
+{
+  "releases": [
+    {
+      "description": "Bug",
+      "package": "alpha_v2.1.zip",
+      "sha256": "e504499c460837efdacecbf8973e0264a7fe00d6973c39611dc0204ec2f5244f",
+      "size": 2394744,
+      "title": "Bug",
+      "uploaded_at": "2026-12-04T17:23:09+00:00",
+      "version": "alpha_v2.1"
+    }
+  ],
+  "schema_version": 1,
+  "updated_at": "2026-12-04T17:23:09+00:00"
+}
