@@ -3,15 +3,15 @@
     "KdvEBR7XbXxEAoRH7ayfh2aN": {
       "created_at": "2026-12-04T16:33:15+00:00",
       "job_id": "KdvEBR7XbXxEAoRH7ayfh2aN",
-      "message": "Reset queued\u2026",
+      "message": "Preparing the master reset\u2026",
       "ok": true,
-      "phase": "queued",
-      "progress": 0,
+      "phase": "preparing",
+      "progress": 5,
       "registration_epoch": null,
       "reset_applied": false,
       "shutdown_targets": {},
-      "status": "queued",
-      "updated_at": "2026-12-04T16:33:15+00:00"
+      "status": "running",
+      "updated_at": "2026-12-04T16:33:18+00:00"
     }
   },
   "schema_version": 1
