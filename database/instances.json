@@ -9,12 +9,12 @@
       "credential_update_created_at": "2026-12-02T16:21:17+00:00",
       "credential_update_pending": false,
       "credential_version": 3,
-      "dashboard_url": "https://plays-cardiac-must-furthermore.trycloudflare.com",
+      "dashboard_url": "https://nor-veteran-simultaneously-lisa.trycloudflare.com",
       "dns_name": "umn-1473573546.umn.internal",
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-03T19:51:56+00:00",
+      "last_seen": "2026-12-04T00:52:26+00:00",
       "lock_reason": "",
       "lock_updated_at": null,
       "locked": false,
@@ -36,7 +36,7 @@
       "sha": "dbdbbb124fc0f9a8fce581bd33abacecfc5d7311",
       "start_dispatch_url": "https://github.com/Iustin-dev2014/Minecraft-Hosting/actions",
       "start_requested_at": "2026-12-03T19:44:00+00:00",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -52,5 +52,5 @@
   },
   "registration_epoch": 2026120101,
   "schema_version": 1,
-  "updated_at": "2026-12-03T19:51:56+00:00"
+  "updated_at": "2026-12-04T00:52:26+00:00"
 }
