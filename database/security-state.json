@@ -1,10 +1,28 @@
 {
-  "schema_version": 1,
-  "status": "clear",
-  "pending_approval": false,
-  "violations": [],
-  "unlocked_at_epoch": 1796401077,
   "approved_at": "2026-12-04T16:17:57.061Z",
   "approved_by": "authenticated DASHBIRD owner / recovery maintenance",
-  "updated_at": "2026-12-04T16:17:57.061Z"
+  "pending_approval": true,
+  "schema_version": 1,
+  "status": "blocked",
+  "unlocked_at_epoch": 1796401077,
+  "updated_at": "2026-12-04T16:34:19+00:00",
+  "violations": [
+    {
+      "actor": "Iustin-dev2014",
+      "event_name": "workflow_dispatch",
+      "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
+      "job_workflow_sha": "8a09a0c64178ebb5f7d166d35843895c7a0cadf2",
+      "observed_at": "2026-12-04T16:34:19+00:00",
+      "reason": "unapproved_job_unapproved_workflow_content",
+      "ref": "refs/heads/main",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "repository_id": "1473573546",
+      "repository_owner": "Iustin-dev2014",
+      "repository_owner_id": "344413631",
+      "token_iat": 1796402048.0,
+      "triggering_actor": "",
+      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
+      "workflow_sha": "8a09a0c64178ebb5f7d166d35843895c7a0cadf2"
+    }
+  ]
 }
