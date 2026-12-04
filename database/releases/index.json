@@ -1,15 +1,24 @@
 {
   "releases": [
     {
-      "description": "Bug",
+      "description": "Invalid test payload. Contains no runnable dashboard and must not be installed.",
       "package": "alpha_v2.1.zip",
       "sha256": "e504499c460837efdacecbf8973e0264a7fe00d6973c39611dc0204ec2f5244f",
       "size": 2394744,
-      "title": "Bug",
+      "title": "REJECTED — TEST ONLY",
       "uploaded_at": "2026-12-04T17:23:09+00:00",
       "version": "alpha_v2.1"
+    },
+    {
+      "description": "Rebuilt from the authoritative Hosting workflow source and signed by UMN Admin.",
+      "package": "beta_v2.2.zip",
+      "sha256": "12cf980ed4254b7efea83207038c48631c472a016e55253b50896fc2bc97e141",
+      "size": 46286,
+      "title": "UMN V-2.0 production dashboard repair",
+      "uploaded_at": "2026-12-04T18:23:36.045664+00:00",
+      "version": "beta_v2.2"
     }
   ],
   "schema_version": 1,
-  "updated_at": "2026-12-04T17:23:09+00:00"
+  "updated_at": "2026-12-04T18:23:36.045664+00:00"
 }
