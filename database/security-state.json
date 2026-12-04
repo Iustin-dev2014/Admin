@@ -3,8 +3,8 @@
   "status": "clear",
   "pending_approval": false,
   "violations": [],
-  "unlocked_at_epoch": 1796401077,
-  "approved_at": "2026-12-04T16:17:57.061Z",
-  "approved_by": "authenticated DASHBIRD owner / recovery maintenance",
-  "updated_at": "2026-12-04T16:17:57.061Z"
+  "unlocked_at_epoch": 1796402425,
+  "approved_by": "canonical repository identity policy maintenance",
+  "approved_at": "2026-12-04T16:40:25.363Z",
+  "updated_at": "2026-12-04T16:40:25.363Z"
 }
