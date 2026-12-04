@@ -1,5 +1,15 @@
 {
-  "commands": [],
+  "commands": [
+    {
+      "command": "start",
+      "command_id": "cmd-1796402581-726b0bfc",
+      "console_command": "",
+      "created_at": "2026-12-04T16:43:01+00:00",
+      "instance_id": "umn-1473573546",
+      "reason": "DASHBIRD START",
+      "status": "queued"
+    }
+  ],
   "schema_version": 1,
-  "updated_at": "2026-12-04T16:33:22+00:00"
+  "updated_at": "2026-12-04T16:43:01+00:00"
 }
