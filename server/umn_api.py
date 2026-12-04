@@ -3718,6 +3718,21 @@ def dashboard_updates_upload():
         releases.sort(key=lambda item: version_tuple(item["version"]))
         index["updated_at"] = utc_now()
         atomic_json(RELEASES_INDEX_PATH, index)
+        # A GitHub Actions Admin session runs on an ephemeral hosted runner.
+        # Publish both the signed ZIP and its index to the durable repository
+        # before acknowledging success, otherwise the next workflow checkout
+        # starts with an empty releases directory.
+        try:
+            persist_paths(
+                [RELEASES_INDEX_PATH, target],
+                f"UMN: publish signed Hosting release {version}",
+            )
+        except Exception as persist_exc:
+            app.logger.exception("Signed Hosting release %s was created locally but could not be durably published.", version)
+            return jsonify(
+                ok=False,
+                error=f"Release was signed but durable publication failed: {type(persist_exc).__name__}. Retry after checking Admin repository synchronization.",
+            ), 503
         return jsonify(ok=True, release=release)
     except Exception as exc:
         app.logger.warning("Rejected UMN update package: %s", type(exc).__name__)
