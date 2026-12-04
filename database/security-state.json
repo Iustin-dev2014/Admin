@@ -1,45 +1,10 @@
 {
-  "approved_at": "2026-12-04T16:35:34+00:00",
-  "approved_by": "authenticated DASHBIRD owner",
-  "pending_approval": false,
   "schema_version": 1,
   "status": "clear",
-  "unlocked_at_epoch": 1796402134.3992734,
-  "updated_at": "2026-12-04T16:35:34+00:00",
-  "violations": [
-    {
-      "actor": "Iustin-dev2014",
-      "event_name": "workflow_dispatch",
-      "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
-      "job_workflow_sha": "8a09a0c64178ebb5f7d166d35843895c7a0cadf2",
-      "observed_at": "2026-12-04T16:34:19+00:00",
-      "reason": "unapproved_job_unapproved_workflow_content",
-      "ref": "refs/heads/main",
-      "repository": "Iustin-dev2014/Minecraft-Hosting",
-      "repository_id": "1473573546",
-      "repository_owner": "Iustin-dev2014",
-      "repository_owner_id": "344413631",
-      "token_iat": 1796402048.0,
-      "triggering_actor": "",
-      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
-      "workflow_sha": "8a09a0c64178ebb5f7d166d35843895c7a0cadf2"
-    },
-    {
-      "actor": "Iustin-dev2014",
-      "event_name": "workflow_dispatch",
-      "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
-      "job_workflow_sha": "5bd574393a3d092f22f236392191b059e7d1489c",
-      "observed_at": "2026-12-04T16:35:31+00:00",
-      "reason": "unapproved_job_unapproved_workflow_content",
-      "ref": "refs/heads/main",
-      "repository": "Iustin-dev2014/Minecraft-Hosting",
-      "repository_id": "1473573546",
-      "repository_owner": "Iustin-dev2014",
-      "repository_owner_id": "344413631",
-      "token_iat": 1796402117.0,
-      "triggering_actor": "",
-      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
-      "workflow_sha": "5bd574393a3d092f22f236392191b059e7d1489c"
-    }
-  ]
+  "pending_approval": false,
+  "violations": [],
+  "unlocked_at_epoch": 1796402425,
+  "approved_by": "canonical repository identity policy maintenance",
+  "approved_at": "2026-12-04T16:40:25.363Z",
+  "updated_at": "2026-12-04T16:40:25.363Z"
 }
