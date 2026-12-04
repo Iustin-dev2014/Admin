@@ -34,10 +34,10 @@
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
-        "created_at": "2026-12-01T18:38:41+00:00",
+        "created_at": "2026-12-04T16:44:13+00:00",
         "device_id": "23071947096242",
-        "invite_id": "5714586816150127",
-        "registration_epoch": 2026120101
+        "invite_id": "1434170433111331",
+        "registration_epoch": 2026120102
       },
       "unregistered": false,
       "workflow": "Minecraft Hosting - Start UMN Instance",
@@ -46,5 +46,5 @@
   },
   "registration_epoch": 2026120102,
   "schema_version": 1,
-  "updated_at": "2026-12-04T16:44:09+00:00"
+  "updated_at": "2026-12-04T16:44:13+00:00"
 }
