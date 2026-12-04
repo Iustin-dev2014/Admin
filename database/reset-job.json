@@ -3,15 +3,15 @@
     "KdvEBR7XbXxEAoRH7ayfh2aN": {
       "created_at": "2026-12-04T16:33:15+00:00",
       "job_id": "KdvEBR7XbXxEAoRH7ayfh2aN",
-      "message": "Waiting for safe shutdown acknowledgements (0 active instances)\u2026",
+      "message": "Verifying preserved instances and cleared command queue\u2026",
       "ok": true,
       "phase": "shutdown_wait",
-      "progress": 72,
+      "progress": 92,
       "registration_epoch": 2026120102,
       "reset_applied": true,
       "shutdown_targets": {},
       "status": "running",
-      "updated_at": "2026-12-04T16:33:36+00:00"
+      "updated_at": "2026-12-04T16:33:39+00:00"
     }
   },
   "schema_version": 1
