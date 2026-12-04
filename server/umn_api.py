@@ -1203,8 +1203,11 @@ def approved_runner_workflow(claims):
         ".github/workflows/hosting-V1.19-umn.yml",
     }:
         return False, "unapproved_workflow"
-    if event_name == "push" and workflow_path != ".github/workflows/hosting-V1.19-umn.yml":
-        return False, "unapproved_push_workflow"
+    # A push-triggered caller is accepted only when it is the approved
+    # hosting-dispatch workflow AND it invokes the exact reusable Hosting
+    # workflow verified below through job_workflow_ref.
+    if event_name == "push" and workflow_path == ".github/workflows/hosting-dispatch.yml" and not job_workflow_ref:
+        return False, "missing_reusable_workflow_identity"
     if job_workflow_ref and job_path != ".github/workflows/hosting-V1.19-umn.yml":
         return False, "unapproved_job_workflow"
     if workflow_path == ".github/workflows/hosting-dispatch.yml" and not job_workflow_ref:
