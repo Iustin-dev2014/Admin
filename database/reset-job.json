@@ -3,15 +3,15 @@
     "KdvEBR7XbXxEAoRH7ayfh2aN": {
       "created_at": "2026-12-04T16:33:15+00:00",
       "job_id": "KdvEBR7XbXxEAoRH7ayfh2aN",
-      "message": "Saving RESETTED states and safe-shutdown targets\u2026",
+      "message": "RESETTED states and safe-shutdown requests saved.",
       "ok": true,
-      "phase": "publishing_reset",
-      "progress": 55,
+      "phase": "shutdown_wait",
+      "progress": 62,
       "registration_epoch": 2026120102,
       "reset_applied": true,
       "shutdown_targets": {},
       "status": "running",
-      "updated_at": "2026-12-04T16:33:26+00:00"
+      "updated_at": "2026-12-04T16:33:32+00:00"
     }
   },
   "schema_version": 1
