@@ -1,1 +1,10 @@
-
+{
+  "schema_version": 1,
+  "status": "clear",
+  "pending_approval": false,
+  "violations": [],
+  "unlocked_at_epoch": 1796401077,
+  "approved_at": "2026-12-04T16:17:57.061Z",
+  "approved_by": "authenticated DASHBIRD owner / recovery maintenance",
+  "updated_at": "2026-12-04T16:17:57.061Z"
+}
