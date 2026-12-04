@@ -353,8 +353,20 @@ def security_state():
 
 def record_security_violation(reason, claims):
     state = security_state()
+    try:
+        token_iat = float(claims.get("iat", 0) or 0)
+        unlocked_at_epoch = float(state.get("unlocked_at_epoch", 0) or 0)
+    except (TypeError, ValueError):
+        token_iat, unlocked_at_epoch = 0, 0
+    if unlocked_at_epoch and token_iat and token_iat <= unlocked_at_epoch:
+        app.logger.info("Ignoring pre-Unlock workflow security result: reason=%s", reason)
+        return False
     event = {
         "reason": str(reason)[:120],
+        "event_name": str(claims.get("event_name", ""))[:40],
+        "actor": str(claims.get("actor", ""))[:100],
+        "triggering_actor": str(claims.get("triggering_actor", ""))[:100],
+        "token_iat": token_iat,
         "repository": str(claims.get("repository", ""))[:200],
         "repository_owner": str(claims.get("repository_owner", ""))[:100],
         "repository_id": str(claims.get("repository_id", ""))[:40],
@@ -1196,6 +1208,42 @@ def approved_runner_workflow(claims):
 
 
 
+def should_lock_for_manual_workflow_change(claims, reason):
+    if reason not in {"unapproved_workflow_content", "unapproved_job_unapproved_workflow_content"}:
+        return False
+    if str(claims.get("repository_owner", "")) != "Iustin-dev2014":
+        return False
+    if str(claims.get("repository", "")).lower() != "iustin-dev2014/minecraft-hosting":
+        return False
+    if claims.get("ref") != "refs/heads/main":
+        return False
+    if str(claims.get("event_name", "")) not in {"push", "workflow_dispatch"}:
+        return False
+    actor = str(claims.get("actor") or claims.get("triggering_actor") or "")
+    if actor.lower() != "iustin-dev2014":
+        return False
+    if reason == "unapproved_job_unapproved_workflow_content":
+        sha, workflow_ref = claims.get("job_workflow_sha"), claims.get("job_workflow_ref")
+    else:
+        sha, workflow_ref = claims.get("workflow_sha"), claims.get("workflow_ref")
+    path = _workflow_ref_path(str(workflow_ref or ""))
+    if path not in {".github/workflows/hosting-dispatch.yml", ".github/workflows/hosting-V1.19-umn.yml"}:
+        return False
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", str(sha or "")):
+        return False
+    blob_sha, lookup_error = _lookup_workflow_blob_sha(path, sha)
+    if lookup_error or not blob_sha:
+        return False
+    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"approved_workflow_shas": [], "approved_workflow_blob_shas": []})
+    approved_blobs = {str(x).lower() for x in approved_doc.get("approved_workflow_blob_shas", []) if isinstance(x, str)}
+    approved_blobs.update({
+        "07c28fefc2920f0f6270e6edee6f3164e7543a72",
+        "7c1cd193b1375ed7a9f0fa3dd4034f0182839189",
+        "84c786bb1fe500131cd40283f375c36a9aefa113",
+    })
+    return blob_sha.lower() not in approved_blobs
+
+
 def verify_runner_oidc():
     header = request.headers.get("Authorization", "")
     if not header.startswith("Bearer "):
@@ -1229,9 +1277,12 @@ def verify_runner_oidc():
         )
         if reason == "workflow_sha_lookup_unavailable" or reason.endswith("_workflow_sha_lookup_unavailable"):
             abort(503, description="Unable to verify archived workflow content with GitHub. Retry when GitHub API is available.")
-        if (str(claims.get("repository_owner", "")) == "Iustin-dev2014"
-                and str(claims.get("repository", "")).lower() == "iustin-dev2014/minecraft-hosting"):
+        if should_lock_for_manual_workflow_change(claims, reason):
             record_security_violation(reason, claims)
+        else:
+            app.logger.info("Rejected workflow request without persistent security lock: reason=%s event=%s actor=%s",
+                            reason, str(claims.get("event_name", ""))[:40],
+                            str(claims.get("actor", claims.get("triggering_actor", "")))[:100])
         abort(403)
     if security_state().get("status") == "blocked":
         abort(423, description="UMN security lock is active. Owner approval is required in DASHBIRD.")
@@ -3621,6 +3672,7 @@ def dashboard_security_approve():
     if state.get("status") != "blocked":
         return jsonify(ok=False, error="No active security lock exists."), 409
     state.update({"status": "clear", "pending_approval": False, "approved_at": utc_now(),
+                  "unlocked_at_epoch": time.time(),
                   "approved_by": "authenticated DASHBIRD owner", "updated_at": utc_now()})
     approved = read_json(APPROVED_WORKFLOW_SHAS_PATH, {
         "schema_version": 1, "approved_workflow_shas": [], "approved_workflow_blob_shas": []
