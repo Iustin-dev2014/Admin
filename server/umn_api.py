@@ -352,6 +352,10 @@ def security_state():
 
 
 def record_security_violation(reason, claims):
+    # Defense in depth: no caller can persist a lock without foreign OIDC repository identity.
+    if not is_foreign_repository_identity(claims):
+        app.logger.info("Ignoring non-fork security result; persistent lock is reserved for foreign repository identity.")
+        return False
     state = security_state()
     try:
         token_iat = float(claims.get("iat", 0) or 0)
@@ -1148,15 +1152,39 @@ def _workflow_sha_is_approved(sha, workflow_ref, approved_commits, approved_blob
     return True, "approved_archived_content"
 
 
+def is_foreign_repository_identity(claims):
+    """True only when GitHub OIDC proves this run belongs to a different repository/account."""
+    expected_owner = "Iustin-dev2014"
+    expected_repository = "Iustin-dev2014/Minecraft-Hosting"
+    expected_owner_id = "344413631"
+    expected_repository_id = "1473573546"
+    owner = str(claims.get("repository_owner", "")).strip()
+    repository = str(claims.get("repository", "")).strip()
+    owner_id = str(claims.get("repository_owner_id", "")).strip()
+    repository_id = str(claims.get("repository_id", "")).strip()
+    # Missing identity is not proof of a fork. It must never cause a persistent lock.
+    if not owner or not repository or not owner_id.isdigit() or not repository_id.isdigit():
+        return False
+    return (
+        owner.lower() != expected_owner.lower()
+        or repository.lower() != expected_repository.lower()
+        or owner_id != expected_owner_id
+        or repository_id != expected_repository_id
+    )
+
+
 def approved_runner_workflow(claims):
-    """Allow only archived first-party Hosting workflow content on main."""
+    """Trust runs from the canonical Hosting repository; reject foreign forks separately."""
+    if is_foreign_repository_identity(claims):
+        return False, "foreign_repository_identity"
+    owner = str(claims.get("repository_owner", "")).lower()
+    repository = str(claims.get("repository", "")).lower()
+    owner_id = str(claims.get("repository_owner_id", ""))
+    repository_id = str(claims.get("repository_id", ""))
+    if (owner != "iustin-dev2014" or repository != "iustin-dev2014/minecraft-hosting"
+            or owner_id != "344413631" or repository_id != "1473573546"):
+        return False, "repository_identity_unavailable"
     event_name = str(claims.get("event_name", ""))
-    if str(claims.get("repository_owner", "")) != "Iustin-dev2014":
-        return False, "unexpected_repository_owner"
-    if str(claims.get("repository", "")).lower() != "iustin-dev2014/minecraft-hosting":
-        return False, "unexpected_repository"
-    if not str(claims.get("repository_id", "")).isdigit() or not str(claims.get("repository_owner_id", "")).isdigit():
-        return False, "missing_immutable_repository_identity"
     if event_name not in {"workflow_dispatch", "workflow_call", "push"}:
         return False, "unsupported_event"
     if claims.get("ref") != "refs/heads/main":
@@ -1176,72 +1204,15 @@ def approved_runner_workflow(claims):
         return False, "unapproved_job_workflow"
     if workflow_path == ".github/workflows/hosting-dispatch.yml" and not job_workflow_ref:
         return False, "missing_reusable_workflow_identity"
-    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {
-        "approved_workflow_shas": [], "approved_workflow_blob_shas": []
-    })
-    approved_commits = {
-        str(x).lower() for x in approved_doc.get("approved_workflow_shas", [])
-        if isinstance(x, str)
-    }
-    approved_blobs = {
-        str(x).lower() for x in approved_doc.get("approved_workflow_blob_shas", [])
-        if isinstance(x, str)
-    }
-    # Owner-reviewed V-2.0 workflow content pinned after verifying the exact
-    # GitHub blob objects in Minecraft-Hosting/main. Commit SHAs may change;
-    # identical immutable workflow blobs remain trusted.
-    approved_blobs.update({"07c28fefc2920f0f6270e6edee6f3164e7543a72", "7c1cd193b1375ed7a9f0fa3dd4034f0182839189"})
-    ok, reason = _workflow_sha_is_approved(
-        claims.get("workflow_sha"), workflow_ref, approved_commits, approved_blobs
-    )
-    if not ok:
-        return False, reason
-    job_workflow_sha = str(claims.get("job_workflow_sha", ""))
-    if job_workflow_sha:
-        ok, reason = _workflow_sha_is_approved(
-            job_workflow_sha, job_workflow_ref, approved_commits, approved_blobs
-        )
-        if not ok:
-            return False, "unapproved_job_" + reason
+    # Normal Owner actions must not be gated on workflow blob hashes.
+    # Reset/restart/dispatch from the canonical repository are trusted by immutable identity.
     return True, "approved"
 
 
-
-
 def should_lock_for_manual_workflow_change(claims, reason):
-    if reason not in {"unapproved_workflow_content", "unapproved_job_unapproved_workflow_content"}:
-        return False
-    if str(claims.get("repository_owner", "")) != "Iustin-dev2014":
-        return False
-    if str(claims.get("repository", "")).lower() != "iustin-dev2014/minecraft-hosting":
-        return False
-    if claims.get("ref") != "refs/heads/main":
-        return False
-    if str(claims.get("event_name", "")) not in {"push", "workflow_dispatch"}:
-        return False
-    actor = str(claims.get("actor") or claims.get("triggering_actor") or "")
-    if actor.lower() != "iustin-dev2014":
-        return False
-    if reason == "unapproved_job_unapproved_workflow_content":
-        sha, workflow_ref = claims.get("job_workflow_sha"), claims.get("job_workflow_ref")
-    else:
-        sha, workflow_ref = claims.get("workflow_sha"), claims.get("workflow_ref")
-    path = _workflow_ref_path(str(workflow_ref or ""))
-    if path not in {".github/workflows/hosting-dispatch.yml", ".github/workflows/hosting-V1.19-umn.yml"}:
-        return False
-    if not re.fullmatch(r"[0-9a-fA-F]{40}", str(sha or "")):
-        return False
-    blob_sha, lookup_error = _lookup_workflow_blob_sha(path, sha)
-    if lookup_error or not blob_sha:
-        return False
-    approved_doc = read_json(APPROVED_WORKFLOW_SHAS_PATH, {"approved_workflow_shas": [], "approved_workflow_blob_shas": []})
-    approved_blobs = {str(x).lower() for x in approved_doc.get("approved_workflow_blob_shas", []) if isinstance(x, str)}
-    approved_blobs.update({
-        "07c28fefc2920f0f6270e6edee6f3164e7543a72",
-        "7c1cd193b1375ed7a9f0fa3dd4034f0182839189",
-        "84c786bb1fe500131cd40283f375c36a9aefa113",
-    })
-    return blob_sha.lower() not in approved_blobs
+    # Persistent lock is reserved exclusively for a verified foreign fork/repository identity.
+    return is_foreign_repository_identity(claims)
+
 
 
 def verify_runner_oidc():
