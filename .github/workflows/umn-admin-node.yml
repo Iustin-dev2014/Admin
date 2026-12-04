@@ -668,6 +668,7 @@ jobs:
 
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
+        if: ${{ always() && !cancelled() && steps.umn-admin-tailscale-verify.outcome == 'success' && steps.umn-dashboard-health.outcome == 'success' }}
         continue-on-error: true
         shell: bash
         env:
