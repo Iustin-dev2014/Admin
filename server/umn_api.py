@@ -3728,10 +3728,20 @@ def dashboard_updates_upload():
         # before acknowledging success, otherwise the next workflow checkout
         # starts with an empty releases directory.
         try:
-            persist_paths(
-                [RELEASES_INDEX_PATH, target],
-                f"UMN: publish signed Hosting release {version}",
-            )
+            with PERSIST_LOCK:
+                _persist_paths(
+                    [RELEASES_INDEX_PATH, target],
+                    f"UMN: publish signed Hosting release {version}",
+                )
+                try:
+                    sync_admin_vault_snapshot()
+                except Exception:
+                    # Admin/main already contains the signed ZIP and index.
+                    # The independent Vault mirror retries on its normal cycle.
+                    app.logger.warning(
+                        "Hosting release %s is durable in Admin/main; Vault mirror is pending.",
+                        version, exc_info=True,
+                    )
         except Exception as persist_exc:
             app.logger.exception("Signed Hosting release %s was created locally but could not be durably published.", version)
             return jsonify(
