@@ -1,2 +1,3 @@
 UMN Admin restart after verified workflow trust pinning.
 release-channel-updater-refresh=2026-12-03T20:12:00Z
+security-manual-commit-only=2026-12-04T16:18:00Z
