@@ -1,10 +1,10 @@
 {
   "approved_at": "2026-12-04T16:13:14+00:00",
   "approved_by": "authenticated DASHBIRD owner",
-  "pending_approval": false,
+  "pending_approval": true,
   "schema_version": 1,
-  "status": "clear",
-  "updated_at": "2026-12-04T16:13:14+00:00",
+  "status": "blocked",
+  "updated_at": "2026-12-04T16:14:09+00:00",
   "violations": [
     {
       "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
@@ -70,6 +70,19 @@
       "repository_owner_id": "344413631",
       "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
       "workflow_sha": "ced5f3810c053dea0874e032ba7dca965f72b262"
+    },
+    {
+      "job_workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-V1.19-umn.yml@refs/heads/main",
+      "job_workflow_sha": "9812ac6fbd9662b205d477a88c69a60f54633dc7",
+      "observed_at": "2026-12-04T16:14:09+00:00",
+      "reason": "unapproved_job_unapproved_workflow_content",
+      "ref": "refs/heads/main",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "repository_id": "1473573546",
+      "repository_owner": "Iustin-dev2014",
+      "repository_owner_id": "344413631",
+      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main",
+      "workflow_sha": "9812ac6fbd9662b205d477a88c69a60f54633dc7"
     }
   ]
 }
