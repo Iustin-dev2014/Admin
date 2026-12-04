@@ -1,0 +1,63 @@
+name: UMN Signed Release Payload Inspection
+
+'on':
+  push:
+    branches:
+      - main
+    paths:
+      - .github/umn-release-inspect.trigger
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout release registry
+        uses: actions/checkout@v4
+      - name: Inspect alpha_v2.1 payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ast, hashlib, json, re, zipfile
+          from pathlib import Path
+          package = Path("database/releases/alpha_v2.1.zip")
+          out = Path("release-diagnostic")
+          out.mkdir(exist_ok=True)
+          with zipfile.ZipFile(package) as z:
+              names = z.namelist()
+              manifest = json.loads(z.read("manifest.json"))
+              source = z.read("payload/app.py")
+          text = source.decode("utf-8")
+          lines = text.splitlines()
+          ast.parse(text, filename="alpha_v2.1/app.py")
+          main_lines = [i for i, line in enumerate(lines) if re.search(r"if\\s+__name__\\s*==\\s*['\\\"]__main__['\\\"]", line)]
+          run_lines = [i for i, line in enumerate(lines) if re.search(r"app\\.run\\s*\\(", line)]
+          report = {
+              "zip_entries": names,
+              "manifest": manifest.get("manifest", {}),
+              "payload_bytes": len(source),
+              "payload_sha256": hashlib.sha256(source).hexdigest(),
+              "syntax_valid": True,
+              "has_main_guard": bool(main_lines),
+              "app_run_lines": [i + 1 for i in run_lines],
+              "main_context": ["\\n".join(lines[max(0, i-4):i+18]) for i in main_lines],
+              "run_context": ["\\n".join(lines[max(0, i-4):i+12]) for i in run_lines],
+              "has_update_routes": all(x in text for x in ("def umn_update_check", "def umn_update_download", "def umn_update_install")),
+              "has_health_route": "def health()" in text,
+              "has_loopback_8080": any("app.run(" in lines[i] and "127.0.0.1" in "\\n".join(lines[i:i+8]) and "8080" in "\\n".join(lines[i:i+8]) for i in run_lines),
+          }
+          (out / "report.json").write_text(json.dumps(report, indent=2) + "\\n")
+          (out / "alpha_v2.1-app.py").write_bytes(source)
+          print(json.dumps(report, indent=2))
+          PY
+      - name: Upload inspected payload
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-alpha-v2-1-payload-inspection
+          path: release-diagnostic/
+          if-no-files-found: error
+          retention-days: 3
