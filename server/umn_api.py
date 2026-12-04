@@ -728,6 +728,11 @@ def _vault_snapshot_files():
             if not path.is_file() or path.is_symlink() or path.name.endswith((".tmp", ".lock")):
                 continue
             relative = prefix if source.is_file() else path.relative_to(ROOT).as_posix()
+            # Signed Hosting release ZIPs are binary package assets stored in
+            # Admin/main itself. Keep them out of the UTF-8 JSON Vault snapshot;
+            # the small JSON release index remains snapshotted below.
+            if relative.startswith("database/releases/") and path.suffix.lower() == ".zip":
+                continue
             # hosts.umn.internal is derived from the live Tailscale IP and registry;
             # never restore a stale address from a previous Admin session.
             if relative == "database/hosts.umn.internal":
