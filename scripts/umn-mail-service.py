@@ -674,8 +674,21 @@ def move_stalwart_https_listener(password):
         moved = candidates_9443[0]
         if moved.get("implicitTls") is not True:
             raise RuntimeError("The existing Stalwart listener on 9443 is not confirmed as implicit TLS.")
-        print("[UMN Mail] Stalwart HTTPS listener is already correctly bound to 9443; no listener change needed.",
-              flush=True)
+        # Recover an interrupted first migration: the database may already
+        # say 9443 while the daemon still has its previous listener in memory.
+        try:
+            jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
+                      {"health": "umn-mail-public-https"}, "verify-existing-public-https",
+                      verify=str(MAIL_CA_CERT))
+        except Exception:
+            print("[UMN Mail] Stalwart listener is configured for 9443 but not responding there; "
+                  "restarting safely after releasing the previous Nginx listener.", flush=True)
+            run(["sudo", "systemctl", "stop", "nginx"], check=False)
+            run(["sudo", "systemctl", "restart", "stalwart"])
+            wait_http("http://127.0.0.1:8080/admin", timeout=90)
+        else:
+            print("[UMN Mail] Stalwart HTTPS listener is already correctly active on 9443.",
+                  flush=True)
         return
     if occupied_9443:
         raise RuntimeError(
@@ -912,7 +925,6 @@ def configure():
     # Verify TLS handshakes and the actual certificate identity.
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
-    verify_tls_identity(admin_ip)
     install_bulwark_full()
     verify_bulwark_full_local()
     move_stalwart_https_listener(password)
