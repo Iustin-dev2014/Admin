@@ -776,6 +776,14 @@ def renew_certificate():
     tls_dir = create_private_certificate()
     install_stalwart_certificate(password, tls_dir)
     run(["sudo", "systemctl", "restart", "stalwart"])
+    if Path("/etc/nginx/umn-mail-tls").is_dir():
+        run(["sudo", "install", "-o", "root", "-g", "www-data", "-m", "0644",
+             "/etc/stalwart/tls/fullchain.pem", "/etc/nginx/umn-mail-tls/fullchain.pem"])
+        run(["sudo", "install", "-o", "root", "-g", "www-data", "-m", "0640",
+             "/etc/stalwart/tls/privkey.pem", "/etc/nginx/umn-mail-tls/privkey.pem"])
+    run(["sudo", "install", "-m", "0644", str(MAIL_CA_CERT), "/etc/umn/umn-mail-ca.crt"], check=False)
+    run(["sudo", "systemctl", "reload", "nginx"], check=False)
+    run(["sudo", "docker", "restart", "umn-bulwark"], check=False)
     wait_http("http://127.0.0.1:8080/admin", timeout=90)
     jmap_call("http://127.0.0.1:8080/jmap/", password, "Core/echo",
               {"health": "umn-mail-certificate-renewal"}, "verify-renew")
@@ -795,7 +803,7 @@ def health():
     response = requests.get("http://127.0.0.1:8080/admin", timeout=5)
     if response.status_code >= 500:
         raise RuntimeError(f"Stalwart local management listener returned HTTP {response.status_code}.")
-    print("[UMN Mail] Health check passed: private IMAPS, POP3S and SMTPS listeners present hostname-valid TLS certificates.")
+    print("[UMN Mail] Health check passed: Stalwart client TLS plus Bulwark Full HTTPS/API are healthy.")
 
 
 def stop():
