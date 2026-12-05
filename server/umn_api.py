@@ -2430,6 +2430,134 @@ def create_instance_mailbox(instance_id):
                            message=str(exc)[:300]), 503
 
 
+
+def owner_stalwart_account(entry):
+    account_id = str(entry.get("stalwart_id", "")).strip()
+    if not account_id:
+        raise RuntimeError("The Owner mailbox has no verified Stalwart account ID.")
+    result = stalwart_jmap("x:Account/get", {"ids": [account_id]})
+    items = result.get("list", []) if isinstance(result, dict) else []
+    if len(items) != 1 or str(items[0].get("id", "")) != account_id:
+        raise RuntimeError("The Owner mailbox could not be located in Stalwart.")
+    return items[0]
+
+
+def owner_alias_entries(account):
+    aliases = account.get("aliases", {})
+    if not isinstance(aliases, dict):
+        raise RuntimeError("Stalwart returned an invalid mailbox alias map.")
+    return aliases
+
+
+def owner_selected_alias(aliases):
+    for index, alias in aliases.items():
+        if isinstance(alias, dict) and alias.get("description") == "UMN Owner selected address":
+            return str(index), alias
+    return None, None
+
+
+def owner_mail_alias_payload(instance_id, remote_ip):
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    data = load_mailboxes()
+    entry = data.get("mailboxes", {}).get(account_id)
+    if not isinstance(entry, dict) or entry.get("status") != "active":
+        abort(404, description="Create your UMN mailbox before choosing an address.")
+    account = owner_stalwart_account(entry)
+    aliases = owner_alias_entries(account)
+    index, alias = owner_selected_alias(aliases)
+    primary = str(entry.get("localpart", "")) + "@mail.umn.internal"
+    selected = (str(alias.get("name", "")) + "@mail.umn.internal") if alias else primary
+    entry["selected_email"] = selected
+    entry["selected_alias_index"] = index
+    data.setdefault("mailboxes", {})[account_id] = entry
+    data["updated_at"] = utc_now()
+    atomic_json(MAILBOXES_PATH, data)
+    return account_id, entry, primary, selected, index, alias, aliases
+
+
+@app.put("/api/v1/mail/<instance_id>/alias")
+def set_instance_mail_alias(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    address = str(payload.get("address", "")).strip().lower()
+    suffix = "@mail.umn.internal"
+    if not address.endswith(suffix):
+        return jsonify(ok=False, error="Use an address ending in @mail.umn.internal."), 400
+    localpart = address[:-len(suffix)]
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
+            or ".." in localpart or ".-" in localpart or "-." in localpart):
+        return jsonify(ok=False, error="Invalid address. Use 1–64 lowercase letters, digits, dots, underscores or hyphens."), 400
+    if localpart in {"admin", "postmaster", "abuse", "root", "security", "hostmaster", "mailer-daemon"}:
+        return jsonify(ok=False, error="This address is reserved by UMN."), 409
+    with LOCK:
+        try:
+            account_id, entry, primary, current, old_index, old_alias, aliases = owner_mail_alias_payload(instance_id, remote_ip)
+            if address == primary:
+                if old_index is not None:
+                    result = stalwart_jmap("x:Account/set", {
+                        "update": {str(entry["stalwart_id"]): {f"aliases/{old_index}": None}}
+                    })
+                    if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
+                        raise RuntimeError("Stalwart refused to remove the previous selected address.")
+                entry["selected_email"] = primary
+                entry.pop("selected_alias_index", None)
+            else:
+                numeric = [int(k) for k in aliases if str(k).isdigit()]
+                next_index = str(max(numeric, default=-1) + 1)
+                patch = {}
+                if old_index is not None:
+                    patch[f"aliases/{old_index}"] = None
+                patch[f"aliases/{next_index}"] = {
+                    "name": localpart, "domainId": find_stalwart_domain(),
+                    "enabled": True, "description": "UMN Owner selected address",
+                }
+                result = stalwart_jmap("x:Account/set", {
+                    "update": {str(entry["stalwart_id"]): patch}
+                })
+                if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
+                    detail = (result.get("notUpdated") or {}).get(str(entry["stalwart_id"]))
+                    raise RuntimeError("Stalwart rejected this address; it may already be assigned: " + json.dumps(detail)[:240])
+                entry["selected_email"] = address
+                entry["selected_alias_index"] = next_index
+            entry["updated_at"] = utc_now()
+            data = load_mailboxes()
+            data.setdefault("mailboxes", {})[account_id] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: change selected address for Owner {account_id}")
+            return jsonify(ok=True, email=entry["selected_email"], primary_email=primary,
+                           selected_alias=entry["selected_email"] != primary)
+        except Exception as exc:
+            app.logger.exception("UMN Owner mail alias update failed for instance %s", instance_id)
+            return jsonify(ok=False, error=str(exc)[:300]), 409
+
+
+@app.delete("/api/v1/mail/<instance_id>/alias")
+def delete_instance_mail_alias(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    with LOCK:
+        try:
+            account_id, entry, primary, current, old_index, old_alias, aliases = owner_mail_alias_payload(instance_id, remote_ip)
+            if old_index is not None:
+                result = stalwart_jmap("x:Account/set", {
+                    "update": {str(entry["stalwart_id"]): {f"aliases/{old_index}": None}}
+                })
+                if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
+                    raise RuntimeError("Stalwart refused to remove the selected address.")
+            entry["selected_email"] = primary
+            entry.pop("selected_alias_index", None)
+            entry["updated_at"] = utc_now()
+            data = load_mailboxes()
+            data.setdefault("mailboxes", {})[account_id] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: remove selected address for Owner {account_id}")
+            return jsonify(ok=True, email=primary, primary_email=primary, selected_alias=False)
+        except Exception as exc:
+            app.logger.exception("UMN Owner mail alias deletion failed for instance %s", instance_id)
+            return jsonify(ok=False, error=str(exc)[:300]), 409
+
+
 @app.get("/api/v1/domains/<instance_id>")
 def get_instance_domain(instance_id):
     remote_ip = require_tag("tag:umn-instance")
