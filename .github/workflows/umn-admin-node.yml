@@ -330,7 +330,7 @@ jobs:
           # job environment, and expose it only through the Tailscale SSH path.
           echo "::add-mask::$DASHBOARD_PASSWORD"
           sudo install -m 600 /dev/null /run/umn-admin-dashboard-password
-          printf '%s\\n' "$DASHBOARD_PASSWORD" | sudo tee /run/umn-admin-dashboard-password >/dev/null
+          printf '%s\n' "$DASHBOARD_PASSWORD" | sudo tee /run/umn-admin-dashboard-password >/dev/null
           {
             echo "UMN_DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"
           } >> "$GITHUB_ENV"
