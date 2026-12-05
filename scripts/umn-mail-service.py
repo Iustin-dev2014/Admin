@@ -37,7 +37,7 @@ SERVER_CERT = Path("runtime/umn-mail-server.crt")
 ROOT_CA_CONFIG = Path("database/umn-root-ca.json")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 ENV_PATH = Path("/etc/stalwart/stalwart.env")
-PORTS = "465,993,443,8080,995,4190,8181,8182,8443"
+PORTS = "465,993,443,8080,995,4190,8181,8182,9443"
 JMAP_CAPS = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
 
 
@@ -460,7 +460,7 @@ BULWARK_ADMIN_PASSWORD_FILE = Path("/var/lib/umn-bulwark-admin-password")
 
 
 def install_bulwark_full(admin_ip):
-    """Deploy the full Node.js/Docker edition behind private HTTPS on port 8443."""
+    """Deploy the full Node.js/Docker edition behind private HTTPS on port 9443."""
     if run(["sh", "-c", "command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1"], check=False).returncode:
         run(["sudo", "apt-get", "update"])
         run(["sudo", "apt-get", "install", "-y", "docker.io", "nginx"])
@@ -528,7 +528,7 @@ def install_bulwark_full(admin_ip):
             temporary_env.unlink(missing_ok=True)
 
     nginx_config = """server {
-    listen 8443 ssl;
+    listen 9443 ssl;
     server_name mail.umn.internal;
     ssl_certificate /etc/nginx/umn-mail-tls/fullchain.pem;
     ssl_certificate_key /etc/nginx/umn-mail-tls/privkey.pem;
@@ -587,7 +587,7 @@ def verify_bulwark_full(admin_ip):
     deadline = time.time() + 120
     while time.time() < deadline:
         try:
-            raw = socket.create_connection((admin_ip, 8443), timeout=8)
+            raw = socket.create_connection((admin_ip, 9443), timeout=8)
             with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
                 tls.sendall(
                     b"GET /api/health HTTP/1.1\r\n"
@@ -597,7 +597,7 @@ def verify_bulwark_full(admin_ip):
                 response = tls.makefile("rb").read()
                 status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
                 if b" 200 " in status_line and b"healthy" in response.lower():
-                    print("[UMN Mail] Bulwark Full HTTPS and /api/health verified on mail.umn.internal:8443.", flush=True)
+                    print("[UMN Mail] Bulwark Full HTTPS and /api/health verified on mail.umn.internal:9443.", flush=True)
                     return
                 last_status = status_line + " " + response[-500:].decode("utf-8", "replace")
         except Exception as exc:
