@@ -2366,7 +2366,10 @@ def create_instance_mailbox(instance_id):
                 except Exception:
                     app.logger.exception("Unable to recover encrypted UMN mailbox credential for Owner %s", account_id)
                     return jsonify(ok=False, error="mail_credential_recovery_failed"), 503
-                return jsonify(ok=True, created=False, recovered=True, email=entry.get("email"),
+                return jsonify(ok=True, created=False, recovered=True,
+                               email=entry.get("selected_email") or entry.get("email"),
+                               primary_email=entry.get("email"),
+                               selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
                                password=password, server="mail.umn.internal", imap_port=993, smtp_port=465)
             return jsonify(ok=True, created=False, active=True, email=entry.get("email"),
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
