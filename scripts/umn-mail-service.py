@@ -633,9 +633,12 @@ def configure():
         # once a config file already exists.
         print("[UMN Mail] Starting Stalwart without config.json so it enters bootstrap mode.", flush=True)
     ensure_database_password(database_password)
-    # Fail before systemd if the daemon cannot traverse /etc/stalwart and read config.json.
+    # The service account must traverse /etc/stalwart in every mode.
     run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
-    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
+    # config.json is intentionally absent during first-run bootstrap. Check
+    # readability only when restoring or reusing an existing configuration.
+    if not first_run:
+        run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
     start_result = run(["sudo", "systemctl", "start", "stalwart"], check=False)
     if start_result.returncode:
