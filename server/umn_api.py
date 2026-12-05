@@ -4039,6 +4039,10 @@ def ensure_stalwart_domain(domain_name):
         "create": {"umn-admin-domain": {
             "name": domain_name,
             "description": "UMN private Admin mailbox domain",
+            "aliases": {},
+            "certificateManagement": {"@type": "Manual"},
+            "dnsManagement": {"@type": "Manual"},
+            "subAddressing": {"@type": "Disabled"},
             "enable": True,
         }}
     })
