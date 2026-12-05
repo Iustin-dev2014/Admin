@@ -465,9 +465,6 @@ def backup():
         bulwark_admin_password_bytes = None
         if run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode == 0:
             bulwark_admin_password_bytes = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_PATH)]).stdout
-        bulwark_admin_password_bytes = None
-        if run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode == 0:
-            bulwark_admin_password_bytes = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_PATH)]).stdout.encode("utf-8")
         if managed_ca:
             if ca_key_bytes is not None or ca_cert_bytes is None:
                 raise RuntimeError("Managed UMN Root CA snapshot must contain its public certificate and no local private CA key.")
@@ -519,11 +516,6 @@ def backup():
                 info.size = len(bulwark_env_bytes)
                 info.mode = 0o600
                 archive.addfile(info, io.BytesIO(bulwark_env_bytes))
-            if bulwark_admin_password_bytes is not None:
-                info = tarfile.TarInfo("bulwark-admin-password")
-                info.size = len(bulwark_admin_password_bytes)
-                info.mode = 0o600
-                archive.addfile(info, io.BytesIO(bulwark_admin_password_bytes))
             if bulwark_admin_password_bytes is not None:
                 info = tarfile.TarInfo("bulwark-admin-password")
                 info.size = len(bulwark_admin_password_bytes)
