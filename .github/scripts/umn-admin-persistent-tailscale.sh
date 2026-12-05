@@ -5,27 +5,62 @@ STATE_FILE="database/admin-tailscale-state.json"
 STATE_PATH="/var/lib/tailscale/tailscaled.state"
 mkdir -p database runtime
 
-# Reuse an existing installation when available. On a fresh runner, wait for
-# public DNS and retry transient resolver/network failures before installing.
+# Reuse the runner's installed client. If a fresh install is required, prefer
+# the official install script, then fall back to Tailscale's official apt repo.
 if ! command -v tailscale >/dev/null 2>&1 || ! systemctl cat tailscaled.service >/dev/null 2>&1; then
   DNS_READY=0
   for attempt in $(seq 1 12); do
-    if getent ahostsv4 tailscale.com >/dev/null 2>&1; then
+    if getent ahostsv4 tailscale.com >/dev/null 2>&1 || getent ahostsv4 pkgs.tailscale.com >/dev/null 2>&1; then
       DNS_READY=1
       break
     fi
-    echo "[UMN Admin] Public DNS has not resolved tailscale.com yet (attempt $attempt/12); retrying..."
+    echo "[UMN Admin] Tailscale download hosts are not resolving yet (attempt $attempt/12); retrying..."
     sleep 5
   done
-  if [ "$DNS_READY" -ne 1 ]; then
-    echo "::error::Public DNS could not resolve tailscale.com after 60 seconds; Tailscale installation was not attempted."
-    echo "--- resolver configuration ---"
-    cat /etc/resolv.conf || true
+
+  if getent ahostsv4 tailscale.com >/dev/null 2>&1; then
+    echo "[UMN Admin] Installing Tailscale through its official install script."
+    curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 120 https://tailscale.com/install.sh | sh
+  elif getent ahostsv4 pkgs.tailscale.com >/dev/null 2>&1; then
+    echo "[UMN Admin] tailscale.com is unavailable; using Tailscale's official signed apt repository."
+    . /etc/os-release
+    DISTRO_ID="${ID:-}"
+    DISTRO_CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+    case "$DISTRO_ID" in
+      ubuntu|debian) ;;
+      *)
+        echo "::error::The official apt fallback supports Ubuntu/Debian runners only; detected: $DISTRO_ID."
+        exit 1
+        ;;
+    esac
+    if [ -z "$DISTRO_CODENAME" ]; then
+      echo "::error::Could not determine the Ubuntu/Debian release codename for the Tailscale repository."
+      exit 1
+    fi
+    sudo install -d -m 0755 /usr/share/keyrings
+    curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 120 \
+      "https://pkgs.tailscale.com/stable/$DISTRO_ID/$DISTRO_CODENAME.noarmor.gpg" \
+      | sudo tee /usr/share/keyrings/tailscale-archive-keyring.gpg >/dev/null
+    curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 120 \
+      "https://pkgs.tailscale.com/stable/$DISTRO_ID/$DISTRO_CODENAME.tailscale-keyring.list" \
+      | sudo tee /etc/apt/sources.list.d/tailscale.list >/dev/null
+    sudo apt-get update
+    sudo apt-get install -y tailscale
+  else
+    echo "::error::Neither tailscale.com nor pkgs.tailscale.com resolved after 60 seconds."
+    echo "--- resolver configuration (root-readable) ---"
+    sudo cat /etc/resolv.conf || true
     echo "--- resolver status ---"
     resolvectl status || true
+    if command -v dig >/dev/null 2>&1; then
+      for resolver in 168.63.129.16 1.1.1.1; do
+        echo "--- direct DNS probe via $resolver ---"
+        dig +time=2 +tries=1 "@$resolver" tailscale.com A || true
+        dig +time=2 +tries=1 "@$resolver" pkgs.tailscale.com A || true
+      done
+    fi
     exit 1
   fi
-  curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 120 https://tailscale.com/install.sh | sh
 else
   echo "[UMN Admin] Tailscale CLI and system service are already installed; reusing the existing installation."
 fi
