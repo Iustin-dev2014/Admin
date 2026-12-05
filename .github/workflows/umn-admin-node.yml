@@ -207,13 +207,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
-        run: |
-          set -euo pipefail
-          PYTHON_BIN="$(command -v python)"
-          # Run the restore process itself as root. The script's privileged
-          # filesystem operations then execute directly, without depending on
-          # sudo being discoverable from Python's PATH.
-          sudo --preserve-env=GITHUB_TOKEN,GITHUB_REPOSITORY,UMN_GH_APP_PRIVATE_KEY,STALWART_DATABASE_URL "$PYTHON_BIN" scripts/umn-mail-backup.py restore
+        run: python scripts/umn-mail-backup.py restore
 
       - name: Publish the initial signed UMN Mail database snapshot
         continue-on-error: true
