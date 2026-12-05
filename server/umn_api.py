@@ -3379,6 +3379,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
+<button data-page="admin-mail" onclick="showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -3474,6 +3475,16 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <p class="muted">ZIP must contain .umn-update-package with UMN-V2-UPDATE and payload/ files. Admin signs the manifest after validation. Use v2.1 for stable, beta_v2.1 for beta, or alpha_v2.1 for alpha. Beta releases show an instability warning; Alpha releases show a critical instability warning. Versions older than the current release are rejected.</p></section>
 <section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Release history</h2><button class="ghost" onclick="loadUmnReleases()">Refresh</button></div><div id="umnReleaseList" class="empty">Loading releases…</div></section></section>
 
+<section id="page-admin-mail" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">PRIVATE UMN CORRESPONDENCE</div><h1>Admin Mail</h1><p class="sub">Reserved administrator mailbox on the internal UMN mail domain.</p></div><span class="badge online">ADMIN ONLY</span></div>
+<section class="panel"><div class="panelhead"><h2>Reserved mailbox</h2><span class="muted">Persistent Stalwart account</span></div>
+<p><strong>Address:</strong> admin@admin.umn.internal</p>
+<p><strong>Webmail:</strong> https://mail.umn.internal/webmail/</p>
+<p class="muted">The mailbox is created once. Its password is stored encrypted in Admin's persistent state. Opening webmail requires an active Tailscale connection.</p>
+<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal/webmail/','_blank','noopener')">Open UMN Webmail ↗</button></div>
+<div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
+<div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div></div>
+</section></section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -3493,7 +3504,27 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='security')loadSecurityState();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail')loadAdminMailbox();if(name==='security')loadSecurityState();}
+async function loadAdminMailbox(){
+ const status=document.getElementById('adminMailStatus');
+ if(!status)return;
+ status.textContent='Connecting to the persistent Stalwart directory…';
+ try{
+  const response=await fetch('/dashboard/mail/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf})});
+  const d=await readApi(response);
+  if(!d.active||d.email!=='admin@admin.umn.internal'||!d.password)throw new Error('Admin mailbox identity or credentials were not confirmed.');
+  document.getElementById('adminMailAddress').value=d.email;
+  document.getElementById('adminMailPassword').value=d.password;
+  document.getElementById('adminMailCredentials').classList.remove('hidden');
+  status.textContent='ACTIVE · admin@admin.umn.internal is reserved and persistent. Webmail: '+d.webmail_url;
+ }catch(e){status.textContent='Admin Mail is unavailable: '+e.message;}
+}
+function toggleAdminMailPassword(){const el=document.getElementById('adminMailPassword');el.type=el.type==='password'?'text':'password';}
+async function copyAdminMailPassword(){
+ const el=document.getElementById('adminMailPassword');
+ try{await navigator.clipboard.writeText(el.value);document.getElementById('adminMailStatus').textContent='Admin mailbox password copied.';}
+ catch(e){el.type='text';el.select();document.execCommand('copy');el.type='password';document.getElementById('adminMailStatus').textContent='Password copied if clipboard access was permitted.';}
+}
 async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.0 updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";const del=node("button","danger","Delete published update");del.type="button";del.style.marginLeft="12px";del.onclick=()=>deleteUmnRelease(x.version);row.append(a,del);box.append(row);});}catch(e){box.textContent=e.message;}}
 async function deleteUmnRelease(version){const confirmation="DELETE UMN UPDATE "+version;if(!confirm("Permanently remove published update "+version+" from the Admin release feed and repository? Already installed copies are not affected."))return;const typed=prompt("Type exactly: "+confirmation);if(typed!==confirmation)return;try{const d=await api("/dashboard/updates/"+encodeURIComponent(version)+"/delete",{confirmation});toast("Published update "+d.deleted_version+" deleted.");await loadUmnReleases();}catch(e){toast("Could not delete update: "+e.message,true);}}
 async function uploadUmnRelease(event){event.preventDefault();const form=event.currentTarget;const version=String(new FormData(form).get("version")||"").trim();if(version.startsWith("alpha_")){if(!confirm("CRITICAL ALPHA WARNING: Alpha builds are experimental, may contain severe bugs, may fail to start and may require rollback. Publish this Alpha release anyway?"))return;}else if(version.startsWith("beta_")){if(!confirm("BETA WARNING: Beta builds may be unstable and can cause Minecraft Hosting interruptions or bugs. Publish this Beta release anyway?"))return;}try{const r=await fetch("/dashboard/updates/upload",{method:"POST",headers:{"X-CSRF-Token":csrf},body:new FormData(form)});const d=await readApi(r);toast("Signed release "+d.release.version+" published.");form.reset();loadUmnReleases();}catch(e){toast(e.message,true);}}
