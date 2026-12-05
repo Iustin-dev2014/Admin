@@ -481,6 +481,7 @@ def prepare_bulwark_webmail_package():
 
 def install_bulwark_webmail(password, resource_url):
     """Install or update the pinned JMAP webmail bundle inside Stalwart."""
+    run(["sudo", "install", "-d", "-o", "stalwart", "-g", "stalwart", "-m", "0750", "/var/lib/stalwart/apps/umn-webmail"])
     url = "http://127.0.0.1:8080/jmap/"
     query_payload = jmap_call(url, password, "x:Application/query", {}, "umn-webmail-query")
     query = jmap_method_result(query_payload, "x:Application/query")
@@ -497,6 +498,7 @@ def install_bulwark_webmail(password, resource_url):
         "description": "UMN Bulwark Webmail",
         "resourceUrl": resource_url,
         "urlPrefix": {"/webmail": True},
+        "unpackDirectory": "/var/lib/stalwart/apps/umn-webmail",
         "enable": True,
     }
     if matches:
