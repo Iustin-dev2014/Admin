@@ -3964,6 +3964,118 @@ def dashboard_updates_download(version):
     return send_file(target, mimetype="application/zip", as_attachment=True, download_name=target.name, conditional=True)
 
 
+
+def ensure_stalwart_domain(domain_name):
+    query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if ids:
+        result = stalwart_jmap("x:Domain/get", {"ids": ids})
+        matches = [item for item in result.get("list", [])
+                   if str(item.get("name", "")).lower() == domain_name.lower()]
+        if len(matches) != 1:
+            raise RuntimeError(f"Stalwart domain lookup for {domain_name} is ambiguous.")
+        return str(matches[0]["id"])
+    created = stalwart_jmap("x:Domain/set", {
+        "create": {"umn-admin-domain": {
+            "name": domain_name,
+            "description": "UMN private Admin mailbox domain",
+            "enable": True,
+        }}
+    })
+    item = (created.get("created") or {}).get("umn-admin-domain")
+    if not isinstance(item, dict) or not item.get("id"):
+        raise RuntimeError(f"Stalwart did not confirm creation of {domain_name}.")
+    return str(item["id"])
+
+
+def ensure_admin_mailbox():
+    """Create the reserved Admin mailbox once and keep its credential encrypted in Admin state."""
+    domain_id = ensure_stalwart_domain("admin.umn.internal")
+    account = find_stalwart_account("admin", domain_id)
+    with LOCK:
+        data = load_mailboxes()
+        entries = data.setdefault("mailboxes", {})
+        entry = entries.get("__admin_mailbox__")
+        if not isinstance(entry, dict):
+            password = secrets.token_urlsafe(36)
+            entry = {
+                "email": "admin@admin.umn.internal",
+                "localpart": "admin",
+                "domain": "admin.umn.internal",
+                "password_ciphertext": encrypt_mail_password(password),
+                "status": "pending",
+                "created_at": utc_now(),
+            }
+            entries["__admin_mailbox__"] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], "UMN Mail: reserve persistent Admin mailbox")
+        else:
+            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
+        if account is None:
+            created = stalwart_jmap("x:Account/set", {
+                "create": {"umn-admin-mailbox": {
+                    "@type": "User",
+                    "name": "admin",
+                    "domainId": domain_id,
+                    "description": "UMN Admin mailbox",
+                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                    "aliases": {},
+                    "roles": {"@type": "User"},
+                    "permissions": {"@type": "Inherit"},
+                    "quotas": {"maxDiskQuota": 2147483648},
+                    "encryptionAtRest": {"@type": "Disabled"},
+                }}
+            })
+            account = (created.get("created") or {}).get("umn-admin-mailbox")
+            if not isinstance(account, dict) or not account.get("id"):
+                raise RuntimeError("Stalwart did not confirm creation of admin@admin.umn.internal.")
+        elif not entry.get("stalwart_id"):
+            # A pre-existing account with no recoverable UMN credential record is adopted
+            # without touching its mailbox data; only its login secret is re-established.
+            result = stalwart_jmap("x:Account/set", {
+                "update": {str(account["id"]): {"credentials/0/secret": password}}
+            })
+            if (result.get("notUpdated") or {}).get(str(account["id"])):
+                raise RuntimeError("Stalwart refused to establish the persistent Admin mailbox credential.")
+        entry["stalwart_id"] = str(account.get("id"))
+        entry["status"] = "active"
+        entry["updated_at"] = utc_now()
+        data = load_mailboxes()
+        data.setdefault("mailboxes", {})["__admin_mailbox__"] = entry
+        data["updated_at"] = utc_now()
+        atomic_json(MAILBOXES_PATH, data)
+        persist_paths([MAILBOXES_PATH], "UMN Mail: activate persistent Admin mailbox")
+        return {
+            "ok": True,
+            "active": True,
+            "email": "admin@admin.umn.internal",
+            "password": decrypt_mail_password(str(entry["password_ciphertext"])),
+            "webmail_url": "https://mail.umn.internal/webmail/",
+            "server": "mail.umn.internal",
+            "imap_port": 993,
+            "smtp_port": 465,
+        }
+
+
+@app.post("/dashboard/mail/admin")
+def dashboard_admin_mail():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        result = ensure_admin_mailbox()
+        response = jsonify(result)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except Exception as exc:
+        app.logger.exception("Unable to provision or recover the reserved UMN Admin mailbox.")
+        return jsonify(ok=False, error=str(exc)[:300]), 503
+
+
 @app.get("/dashboard")
 def dashboard():
     if not _dashboard_password:
