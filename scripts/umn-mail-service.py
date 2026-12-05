@@ -499,9 +499,25 @@ def install_bulwark_webmail(password):
     action_result = jmap_method_result(action_payload, "x:Action/set")
     if not (action_result.get("created") or {}).get("umn-webmail-refresh"):
         raise RuntimeError("Stalwart did not confirm the webmail application update action.")
+    http_payload = jmap_call(
+        url, password, "x:Http/set",
+        {"update": {"singleton": {"redirectRoot": "/webmail"}}},
+        "umn-webmail-root-redirect",
+    )
+    http_result = jmap_method_result(http_payload, "x:Http/set")
+    if (http_result.get("notUpdated") or {}).get("singleton"):
+        raise RuntimeError("Stalwart refused to redirect the mail hostname root to Bulwark webmail.")
+    reload_payload = jmap_call(
+        url, password, "x:Action/set",
+        {"create": {"umn-http-reload": {"@type": "ReloadSettings"}}},
+        "umn-http-reload",
+    )
+    reload_result = jmap_method_result(reload_payload, "x:Action/set")
+    if not (reload_result.get("created") or {}).get("umn-http-reload"):
+        raise RuntimeError("Stalwart did not confirm the HTTP settings reload.")
     print(
         f"[UMN Mail] Bulwark Lite {BULWARK_WEBMAIL_VERSION} installed at "
-        "https://mail.umn.internal/webmail/; Stalwart serves the app and JMAP on the same origin.",
+        "https://mail.umn.internal (redirects to /webmail/); Stalwart serves the app and JMAP on the same origin.",
         flush=True,
     )
 
