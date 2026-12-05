@@ -323,8 +323,8 @@ def load_managed_root_ca():
         if not constraints.ca:
             raise ValueError("The configured root certificate is not a CA.")
         now = datetime.now(timezone.utc)
-        not_after = certificate.not_valid_after.replace(tzinfo=timezone.utc)
-        not_before = certificate.not_valid_before.replace(tzinfo=timezone.utc)
+        not_after = certificate.not_valid_after_utc
+        not_before = certificate.not_valid_before_utc
         if not_before > now or not_after <= now:
             raise ValueError("The configured Root CA is not currently valid.")
         return private_key, certificate
@@ -346,7 +346,7 @@ def install_mail_fullchain():
 
 def create_managed_mail_certificate(root_key, root_certificate):
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    root_expiry = root_certificate.not_valid_after.replace(tzinfo=None)
+    root_expiry = root_certificate.not_valid_after_utc.replace(tzinfo=None)
     leaf_expiry = min(now + timedelta(days=365), root_expiry - timedelta(minutes=5))
     if leaf_expiry <= now + timedelta(days=7):
         raise RuntimeError("UMN Root CA expires too soon to issue a valid mail server certificate.")
@@ -604,7 +604,7 @@ def verify_bulwark_full(admin_ip):
                 )
                 response = tls.makefile("rb").read()
                 status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
-                if b" 200 " in status_line and b"healthy" in response.lower():
+                if " 200 " in status_line and b"healthy" in response.lower():
                     print("[UMN Mail] Bulwark Full HTTPS and /api/health verified on mail.umn.internal:9443.", flush=True)
                     return
                 last_status = status_line + " " + response[-500:].decode("utf-8", "replace")
