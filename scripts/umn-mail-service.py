@@ -472,6 +472,11 @@ def install_bulwark_full(admin_ip):
     run(["sudo", "install", "-d", "-o", "1001", "-g", "1001", "-m", "0750", str(BULWARK_DATA_DIR)])
     run(["sudo", "install", "-d", "-m", "0750", "/etc/umn"])
     run(["sudo", "install", "-m", "0644", str(MAIL_CA_CERT), "/etc/umn/umn-mail-ca.crt"])
+    run(["sudo", "install", "-d", "-o", "root", "-g", "www-data", "-m", "0750", "/etc/nginx/umn-mail-tls"])
+    run(["sudo", "install", "-o", "root", "-g", "www-data", "-m", "0644",
+         "/etc/stalwart/tls/fullchain.pem", "/etc/nginx/umn-mail-tls/fullchain.pem"])
+    run(["sudo", "install", "-o", "root", "-g", "www-data", "-m", "0640",
+         "/etc/stalwart/tls/privkey.pem", "/etc/nginx/umn-mail-tls/privkey.pem"])
 
     # Keep secrets stable across workflow restarts. The admin password is
     # separately readable only by root until the authenticated UI is wired to it.
@@ -524,8 +529,8 @@ def install_bulwark_full(admin_ip):
     nginx_config = """server {
     listen 8443 ssl;
     server_name mail.umn.internal;
-    ssl_certificate /etc/stalwart/tls/fullchain.pem;
-    ssl_certificate_key /etc/stalwart/tls/privkey.pem;
+    ssl_certificate /etc/nginx/umn-mail-tls/fullchain.pem;
+    ssl_certificate_key /etc/nginx/umn-mail-tls/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:UMNMAIL:10m;
     ssl_session_timeout 10m;
