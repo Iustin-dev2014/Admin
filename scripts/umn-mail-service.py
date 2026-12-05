@@ -459,7 +459,7 @@ BULWARK_WEBMAIL_URL = (
 BULWARK_WEBMAIL_PACKAGE = Path("runtime/bulwark-lite-stalwart.zip")
 
 
-def prepare_bulwark_webmail_package(admin_ip):
+def prepare_bulwark_webmail_package():
     BULWARK_WEBMAIL_PACKAGE.parent.mkdir(parents=True, exist_ok=True)
     raw = BULWARK_WEBMAIL_PACKAGE.read_bytes() if BULWARK_WEBMAIL_PACKAGE.is_file() else b""
     digest = hashlib.sha256(raw).hexdigest() if raw else ""
@@ -473,13 +473,10 @@ def prepare_bulwark_webmail_package(admin_ip):
         temporary = BULWARK_WEBMAIL_PACKAGE.with_suffix(".zip.tmp")
         temporary.write_bytes(raw)
         os.replace(temporary, BULWARK_WEBMAIL_PACKAGE)
-    resource_url = f"http://{admin_ip}:8787/internal/umn-mail/bulwark-lite-stalwart.zip"
-    served = requests.get(resource_url, timeout=20)
-    served.raise_for_status()
-    if not hmac.compare_digest(hashlib.sha256(served.content).hexdigest(), BULWARK_WEBMAIL_SHA256):
-        raise RuntimeError("The private Admin webmail bundle endpoint did not return the verified release.")
     print(f"[UMN Mail] Verified Bulwark Lite {BULWARK_WEBMAIL_VERSION} SHA-256 {digest}.", flush=True)
-    return resource_url
+    # Stalwart requires application bundles to be fetched over HTTPS. The
+    # release URL is pinned and its published digest is checked before install.
+    return BULWARK_WEBMAIL_URL
 
 
 def install_bulwark_webmail(password, resource_url):
@@ -615,7 +612,7 @@ def configure():
         raise RuntimeError("Admin Tailscale IPv4 is not available; refusing to expose UMN Mail.")
     firewall()
     install_binary()
-    webmail_resource_url = prepare_bulwark_webmail_package(admin_ip)
+    webmail_resource_url = prepare_bulwark_webmail_package()
     run(["sudo", "systemctl", "stop", "stalwart"], check=False)
     write_service_environment(password)
     if CONFIG_BACKUP.is_file():
