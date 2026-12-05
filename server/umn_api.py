@@ -4150,7 +4150,10 @@ def serve_verified_bulwark_bundle():
     # Stalwart fetches this pinned, hash-verified bundle over the private
     # Tailscale address. It is not exposed to arbitrary clients.
     admin_ip = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
-    if request.remote_addr not in {"127.0.0.1", "::1", admin_ip}:
+    remote_ip = str(request.remote_addr or "")
+    if remote_ip.startswith("::ffff:"):
+        remote_ip = remote_ip.rsplit(":", 1)[-1]
+    if remote_ip not in {"127.0.0.1", "::1", admin_ip}:
         abort(404)
     target = ROOT / "runtime" / "bulwark-lite-stalwart.zip"
     if not target.is_file() or target.is_symlink():
