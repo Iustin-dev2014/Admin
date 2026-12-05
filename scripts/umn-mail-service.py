@@ -635,14 +635,21 @@ def remove_bulwark_lite(password):
     old = [str(item.get("id")) for item in apps
            if item.get("description") == "UMN Bulwark Webmail" and item.get("id")]
     # Clear the Lite-only root redirect before destroying its Stalwart app.
-    http = jmap_method_result(
-        jmap_call(url, password, "x:Http/set",
-                  {"update": {"singleton": {"redirectRoot": None}}},
-                  "umn-clear-lite-redirect"),
-        "x:Http/set",
+    http_state = jmap_method_result(
+        jmap_call(url, password, "x:Http/get", {"ids": ["singleton"]}, "umn-read-http-settings"),
+        "x:Http/get",
     )
-    if (http.get("notUpdated") or {}).get("singleton"):
-        raise RuntimeError("Stalwart refused to remove the old Lite root redirect; keeping Lite intact as a safe fallback.")
+    http_items = http_state.get("list", []) if isinstance(http_state, dict) else []
+    redirect_root = http_items[0].get("redirectRoot") if http_items else None
+    if redirect_root:
+        http = jmap_method_result(
+            jmap_call(url, password, "x:Http/set",
+                      {"update": {"singleton": {"redirectRoot": None}}},
+                      "umn-clear-lite-redirect"),
+            "x:Http/set",
+        )
+        if (http.get("notUpdated") or {}).get("singleton"):
+            raise RuntimeError("Stalwart refused to remove the old Lite root redirect; keeping Lite intact as a safe fallback.")
     if old:
         result = jmap_method_result(
             jmap_call(url, password, "x:Application/set", {"destroy": old}, "umn-remove-lite"),
