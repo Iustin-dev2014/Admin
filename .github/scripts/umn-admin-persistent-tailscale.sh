@@ -5,7 +5,30 @@ STATE_FILE="database/admin-tailscale-state.json"
 STATE_PATH="/var/lib/tailscale/tailscaled.state"
 mkdir -p database runtime
 
-curl -fsSL --retry 5 --retry-delay 2 https://tailscale.com/install.sh | sh
+# Reuse an existing installation when available. On a fresh runner, wait for
+# public DNS and retry transient resolver/network failures before installing.
+if ! command -v tailscale >/dev/null 2>&1 || ! systemctl cat tailscaled.service >/dev/null 2>&1; then
+  DNS_READY=0
+  for attempt in $(seq 1 12); do
+    if getent ahostsv4 tailscale.com >/dev/null 2>&1; then
+      DNS_READY=1
+      break
+    fi
+    echo "[UMN Admin] Public DNS has not resolved tailscale.com yet (attempt $attempt/12); retrying..."
+    sleep 5
+  done
+  if [ "$DNS_READY" -ne 1 ]; then
+    echo "::error::Public DNS could not resolve tailscale.com after 60 seconds; Tailscale installation was not attempted."
+    echo "--- resolver configuration ---"
+    cat /etc/resolv.conf || true
+    echo "--- resolver status ---"
+    resolvectl status || true
+    exit 1
+  fi
+  curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 --connect-timeout 10 --max-time 120 https://tailscale.com/install.sh | sh
+else
+  echo "[UMN Admin] Tailscale CLI and system service are already installed; reusing the existing installation."
+fi
 sudo systemctl stop tailscaled 2>/dev/null || true
 sudo install -d -m 0700 /var/lib/tailscale
 
