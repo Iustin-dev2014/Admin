@@ -2477,7 +2477,11 @@ def owner_alias_entries(account):
     return aliases
 
 
-def owner_selected_alias(aliases):
+def owner_selected_alias(aliases, entry=None):
+    selected_index = str((entry or {}).get("selected_alias_index", ""))
+    if selected_index and isinstance(aliases.get(selected_index), dict):
+        return selected_index, aliases[selected_index]
+    # Compatibility with an earlier staged alias record, if one exists.
     for index, alias in aliases.items():
         if isinstance(alias, dict) and alias.get("description") == "UMN Owner selected address":
             return str(index), alias
@@ -2492,7 +2496,7 @@ def owner_mail_alias_payload(instance_id, remote_ip):
         abort(404, description="Create your UMN mailbox before choosing an address.")
     account = owner_stalwart_account(entry)
     aliases = owner_alias_entries(account)
-    index, alias = owner_selected_alias(aliases)
+    index, alias = owner_selected_alias(aliases, entry)
     primary = str(entry.get("localpart", "")) + "@mail.umn.internal"
     selected = (str(alias.get("name", "")) + "@mail.umn.internal") if alias else primary
     entry["selected_email"] = selected
@@ -2537,7 +2541,6 @@ def set_instance_mail_alias(instance_id):
                     patch[f"aliases/{old_index}"] = None
                 patch[f"aliases/{next_index}"] = {
                     "name": localpart, "domainId": find_stalwart_domain(),
-                    "enabled": True, "description": "UMN Owner selected address",
                 }
                 result = stalwart_jmap("x:Account/set", {
                     "update": {str(entry["stalwart_id"]): patch}
