@@ -59,10 +59,10 @@ def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
         command[0] = sudo_path
     try:
         result = subprocess.run(
-        command,
-        stdout=stdout,
-        stderr=subprocess.PIPE,
-        env=env,
+            command,
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            env=env,
             check=False,
         )
     except PermissionError as exc:
