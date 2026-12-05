@@ -479,9 +479,16 @@ def install_bulwark_full(admin_ip):
          "/etc/stalwart/tls/privkey.pem", "/etc/nginx/umn-mail-tls/privkey.pem"])
 
     # Keep secrets stable across workflow restarts. The admin password is
-    # separately readable only by root until the authenticated UI is wired to it.
+    # stored with mode 0600 for the authenticated Admin Dashbird process.
     if not BULWARK_ADMIN_PASSWORD_FILE.is_file():
-        admin_password = secrets.token_urlsafe(36)
+        recovered_password = ""
+        if BULWARK_ENV_FILE.is_file():
+            existing_env_for_password = run(["sudo", "cat", str(BULWARK_ENV_FILE)]).stdout
+            for line in existing_env_for_password.splitlines():
+                if line.startswith("ADMIN_PASSWORD="):
+                    recovered_password = line.split("=", 1)[1].strip()
+                    break
+        admin_password = recovered_password or secrets.token_urlsafe(36)
         temporary_password = Path("/tmp/umn-bulwark-admin-password")
         temporary_password.write_text(admin_password + "\n", encoding="utf-8")
         os.chmod(temporary_password, 0o600)
@@ -606,7 +613,7 @@ def verify_bulwark_full(admin_ip):
     logs = run(["sudo", "docker", "logs", "--tail", "60", "umn-bulwark"], check=False)
     detail = (logs.stdout or "") + (logs.stderr or "")
     raise RuntimeError(
-        "Bulwark Full did not pass its trusted HTTPS health check on port 8443: "
+        "Bulwark Full did not pass its trusted HTTPS health check on port 9443: "
         + last_status + "\nContainer log:\n" + detail[-5000:]
     )
 
