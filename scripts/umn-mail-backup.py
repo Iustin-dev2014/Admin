@@ -46,17 +46,22 @@ def log(message):
 
 def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
     command = [str(x) for x in args]
-    # Resolve sudo by its canonical system path. A runner-local PATH entry named
-    # "sudo" must never shadow the privileged system executable.
+    sudo_executable = None
     if command and command[0] == "sudo":
-        sudo_path = next(
-            (path for path in ("/usr/bin/sudo", "/bin/sudo")
-             if os.path.isfile(path) and os.access(path, os.X_OK)),
-            None,
-        )
-        if sudo_path is None:
-            raise RuntimeError("The system sudo executable is missing or not executable.")
-        command[0] = sudo_path
+        # Some self-hosted runner images execute the job as root and do not
+        # install sudo. In that case run the requested system command directly.
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            command.pop(0)
+        else:
+            # Resolve through PATH rather than assuming /usr/bin or /bin.
+            sudo_executable = shutil.which("sudo")
+            if not sudo_executable:
+                raise RuntimeError(
+                    "The restore needs elevated filesystem access, but this runner "
+                    "is not root and no executable sudo was found on PATH. "
+                    "Install/configure sudo for the runner; no existing mail data was deleted."
+                )
+            command[0] = sudo_executable
     try:
         result = subprocess.run(
             command,
@@ -66,9 +71,9 @@ def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
             check=False,
         )
     except PermissionError as exc:
-        if command and command[0] in ("/usr/bin/sudo", "/bin/sudo"):
+        if sudo_executable and command and command[0] == sudo_executable:
             raise RuntimeError(
-                f"Cannot execute the system sudo binary ({command[0]}): {exc}. "
+                f"Cannot execute sudo at {sudo_executable}: {exc}. "
                 "The restore has not intentionally modified existing Bulwark or mail data."
             ) from exc
         raise
