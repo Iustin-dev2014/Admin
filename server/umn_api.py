@@ -54,7 +54,7 @@ SECURITY_STATE_PATH = ROOT / "database" / "security-state.json"
 APPROVED_WORKFLOW_SHAS_PATH = ROOT / "database" / "approved-workflow-shas.json"
 RELEASES_DIR = ROOT / "database" / "releases"
 RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
-CURRENT_UMN_VERSION = "beta_v2.0"
+CURRENT_UMN_VERSION = "beta_v2.2"
 PASSWORD_RESET_TTL_SECONDS = 1800
 RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
@@ -3463,7 +3463,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 </section>
 <section id="page-updates" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.0 releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.0</span></div>
+<div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.2+ releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.2</span></div>
 <section class="panel"><div class="panelhead"><h2>Publish a release</h2><span class="muted">RSA signed · SHA-256 verified</span></div>
 <form id="umnReleaseForm" onsubmit="uploadUmnRelease(event)" enctype="multipart/form-data">
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
