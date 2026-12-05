@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""UMN V-2.0 signed Hosting release package validation and signing."""
+"""UMN V-2.2 signed Hosting release package validation and signing."""
 import hashlib
 import io
 import json
@@ -128,7 +128,7 @@ def inspect_upload(data):
             or not re.search(rb"port\s*=\s*8080\b", run_args)):
         raise ValueError("Updated app.py must bind its dashboard to 127.0.0.1:8080 for UMN supervision.")
     if any(marker not in app_source for marker in REQUIRED_APP_MARKERS):
-        raise ValueError("Updated app.py must preserve the V-2.0 update agent and health endpoint.")
+        raise ValueError("Updated app.py must preserve the V-2.2 update agent and health endpoint.")
     return {"payload/app.py": app_source}
 
 
