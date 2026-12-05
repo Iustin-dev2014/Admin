@@ -651,14 +651,21 @@ def park_bulwark_lite(password):
         failed = result.get("notUpdated") or {}
         if any(app_id in failed for app_id in old):
             raise RuntimeError("Stalwart refused to park the old Bulwark Lite app; its files remain untouched.")
+    # Stalwart keeps serving JMAP and all mail protocols on its existing
+    # listeners. Only requests for the HTTP root path (/) are redirected to
+    # Bulwark Full; /jmap/, /.well-known/jmap and other Stalwart endpoints
+    # remain on this hostname and continue to serve the mail backend.
+    primary_webmail = "https://mail.umn.internal:9443/"
     http = jmap_method_result(
         jmap_call(url, password, "x:Http/set",
-                  {"update": {"singleton": {"redirectRoot": None}}},
-                  "umn-clear-lite-redirect"),
+                  {"update": {"singleton": {"redirectRoot": primary_webmail}}},
+                  "umn-set-bulwark-primary"),
         "x:Http/set",
     )
     if (http.get("notUpdated") or {}).get("singleton"):
-        raise RuntimeError("Stalwart refused to clear Lite's root redirect; Lite files remain untouched.")
+        raise RuntimeError("Stalwart refused to route the root URL to Bulwark Full; Lite files remain untouched.")
+    if (http.get("updated") or {}).get("singleton", {}).get("redirectRoot") != primary_webmail:
+        raise RuntimeError("Stalwart did not confirm the Bulwark Full root redirect; Lite files remain untouched.")
     reload_result = jmap_method_result(
         jmap_call(url, password, "x:Action/set",
                   {"create": {"umn-http-reload-full": {"@type": "ReloadSettings"}}},
