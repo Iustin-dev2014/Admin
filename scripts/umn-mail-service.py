@@ -169,14 +169,14 @@ def wait_http(url, timeout=90):
     ):
         result = run(command, check=False)
         detail = (result.stdout or "") + (result.stderr or "")
-        diagnostics.append(f"--- {label} ---\\n{detail[-5000:]}")
-    combined = "\\n".join(diagnostics)
+        diagnostics.append(f"--- {label} ---\n{detail[-5000:]}")
+    combined = "\n".join(diagnostics)
     for secret_name in ("STALWART_ADMIN_PASSWORD", "STALWART_DB_PASSWORD", "STALWART_DATABASE_URL", "STALWART_RECOVERY_ADMIN", "MAIL_ADMIN_PASSWORD", "MAIL_RECOVERY_PASSWORD", "DATABASE_URL", "DB_PASSWORD"):
         secret = os.environ.get(secret_name, "")
         if secret:
             combined = combined.replace(secret, "[REDACTED]")
     raise RuntimeError(
-        f"Stalwart did not open its local setup/API listener at {url}: {last}\\n"
+        f"Stalwart did not open its local setup/API listener at {url}: {last}\n"
         + combined[-12000:]
     )
 
@@ -289,7 +289,7 @@ def load_managed_root_ca():
     if not certificate_pem.startswith("-----BEGIN CERTIFICATE-----") or not isinstance(envelope, dict):
         raise RuntimeError("Persistent UMN Root CA record is incomplete; refusing to issue a mail certificate.")
     raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    raw = raw.replace("\\r\n", "\n").replace("\n", "\n")
     if not raw:
         raise RuntimeError("GitHub App private key is unavailable for Root CA decryption.")
     app_key = serialization.load_pem_private_key(raw.encode("utf-8"), password=None)
@@ -573,13 +573,13 @@ def install_bulwark_full():
         status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "nginx"], check=False)
         journal = run(["sudo", "journalctl", "-u", "nginx", "--no-pager", "-n", "60"], check=False)
         sockets = run(["sudo", "ss", "-ltnp"], check=False)
-        diagnostic = "\\n".join(filter(None, [
+        diagnostic = "\n".join(filter(None, [
             (nginx_start.stderr or nginx_start.stdout or "").strip(),
             (status.stdout or status.stderr or "").strip(),
             (journal.stdout or journal.stderr or "").strip(),
-            "--- Listening TCP sockets ---\\n" + (sockets.stdout or sockets.stderr or "").strip(),
+            "--- Listening TCP sockets ---\n" + (sockets.stdout or sockets.stderr or "").strip(),
         ]))
-        raise RuntimeError("Nginx failed to start; systemd/journal/socket diagnostics:\\n" + diagnostic[-12000:])
+        raise RuntimeError("Nginx failed to start; systemd/journal/socket diagnostics:\n" + diagnostic[-12000:])
     run(["sudo", "systemctl", "reload", "nginx"])
     print(
         f"[UMN Mail] Bulwark Full {BULWARK_FULL_VERSION} deployed on private HTTPS port "
