@@ -551,10 +551,11 @@ def verify_bulwark_webmail(admin_ip):
                                 b"Host: mail.umn.internal\r\n"
                                 b"Connection: close\r\n\r\n"
                             )
-                            root_status = root_tls.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+                            root_stream = root_tls.makefile("rb")
+                            root_status = root_stream.readline(4096).decode("ascii", "replace").strip()
                             root_headers = {}
                             while True:
-                                line = root_tls.makefile("rb").readline(4096)
+                                line = root_stream.readline(4096)
                                 if not line or line in (b"\r\n", b"\n"):
                                     break
                                 if b":" in line:
