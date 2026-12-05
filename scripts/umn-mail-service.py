@@ -834,14 +834,38 @@ def park_bulwark_lite(password):
                   "umn-set-bulwark-primary-and-cors"),
         "x:Http/set",
     )
-    failed = (http.get("notUpdated") or {}).get("singleton")
-    updated = (http.get("updated") or {}).get("singleton", {})
-    if failed:
-        raise RuntimeError("Stalwart refused the Bulwark root redirect/CORS settings; Lite files remain untouched.")
-    if updated.get("redirectRoot") != primary_webmail:
-        raise RuntimeError("Stalwart did not confirm the Bulwark Full root redirect; Lite files remain untouched.")
-    if updated.get("usePermissiveCors") is not True:
-        raise RuntimeError("Stalwart did not confirm permissive CORS for Bulwark's separate HTTPS port; Lite files remain untouched.")
+    not_updated = http.get("notUpdated") or {}
+    if not isinstance(not_updated, dict):
+        raise RuntimeError("Stalwart returned an invalid notUpdated map for the HTTP singleton.")
+    if "singleton" in not_updated:
+        detail = json.dumps(not_updated["singleton"], sort_keys=True, default=str)[:800]
+        raise RuntimeError("Stalwart refused the Bulwark root redirect/CORS settings: " + detail)
+
+    # Stalwart may acknowledge a singleton update with a null value in
+    # "updated". Never treat that patch response as the full object. Read the
+    # singleton back explicitly and verify the persisted settings instead.
+    http_readback = jmap_method_result(
+        jmap_call(url, password, "x:Http/get", {"ids": ["singleton"]},
+                  "umn-verify-bulwark-http-settings"),
+        "x:Http/get",
+    )
+    http_items = http_readback.get("list")
+    if (not isinstance(http_items, list) or not http_items
+            or not isinstance(http_items[0], dict)):
+        raise RuntimeError(
+            "Stalwart x:Http/get did not return the HTTP singleton as an object; "
+            "CORS/root settings could not be verified."
+        )
+    settings = http_items[0]
+    if settings.get("redirectRoot") != primary_webmail:
+        raise RuntimeError(
+            "Stalwart did not persist the Bulwark Full root redirect; Lite files remain untouched."
+        )
+    if settings.get("usePermissiveCors") is not True:
+        raise RuntimeError(
+            "Stalwart did not persist permissive CORS for Bulwark's separate HTTPS port; "
+            "Lite files remain untouched."
+        )
 
     reload_result = jmap_method_result(
         jmap_call(url, password, "x:Action/set",
