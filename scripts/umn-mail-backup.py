@@ -524,7 +524,7 @@ def backup():
         dump = archive_buffer.getvalue()
         if len(dump) > MAX_PAYLOAD_BYTES:
             raise RuntimeError(
-                f"Compressed PostgreSQL and Stalwart configuration archive is {len(dump)} bytes; GitHub's single-object limit requires this Git backup target to stay below {MAX_PAYLOAD_BYTES} bytes. The previous valid snapshot was left untouched."
+                f"Compressed PostgreSQL, Stalwart and Bulwark archive is {len(dump)} bytes; GitHub's single-object limit requires this Git backup target to stay below {MAX_PAYLOAD_BYTES} bytes. The previous valid snapshot was left untouched."
             )
         data_key = os.urandom(32)
         nonce = os.urandom(12)
