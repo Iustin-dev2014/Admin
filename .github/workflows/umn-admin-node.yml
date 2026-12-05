@@ -665,6 +665,7 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
