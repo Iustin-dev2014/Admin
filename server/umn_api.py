@@ -3523,10 +3523,10 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="pagehead"><div><div class="eyebrow">PRIVATE UMN CORRESPONDENCE</div><h1>Admin Mail</h1><p class="sub">Reserved administrator mailbox on the internal UMN mail domain.</p></div><span class="badge online">ADMIN ONLY</span></div>
 <section class="panel"><div class="panelhead"><h2>Reserved mailbox</h2><span class="muted">Persistent Stalwart account · Bulwark Full primary</span></div>
 <p><strong>Address:</strong> admin@admin.umn.internal</p>
-<p><strong>Primary Webmail:</strong> https://mail.umn.internal:9443</p>
+<p><strong>Primary Webmail:</strong> https://mail.umn.internal</p>
 <p><strong>Bulwark Admin Console:</strong> https://mail.umn.internal:9443/admin</p>
 <p class="muted">Bulwark Full is the primary webmail. Bulwark Lite remains installed but parked as a dormant fallback, with no active primary route. The Admin mailbox remains in Stalwart and is not reset.</p>
-<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal:9443','_blank','noopener')">Open Bulwark Full ↗</button></div>
+<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Open Bulwark Full ↗</button></div>
 <div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
 <div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal:9443/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
 </section></section>
@@ -4136,7 +4136,7 @@ def ensure_admin_mailbox():
             "active": True,
             "email": "admin@admin.umn.internal",
             "password": decrypt_mail_password(str(entry["password_ciphertext"])),
-            "webmail_url": "https://mail.umn.internal:9443",
+            "webmail_url": "https://mail.umn.internal",
             "webmail_admin_url": "https://mail.umn.internal:9443/admin",
             "server": "mail.umn.internal",
             "imap_port": 993,
