@@ -391,6 +391,8 @@ def restore():
                         with tarfile.open(fileobj=io.BytesIO(bulwark_data_bytes), mode="r:gz") as app_archive:
                             for member in app_archive.getmembers():
                                 relative = PurePosixPath(member.name)
+                                if member.isdir() and member.name in {".", "./"}:
+                                    continue
                                 if relative.is_absolute() or ".." in relative.parts or not relative.parts:
                                     raise RuntimeError("Bulwark backup contains an unsafe path.")
                                 if not (member.isdir() or member.isfile()):
@@ -459,7 +461,10 @@ def backup():
                 bulwark_archive_path.unlink(missing_ok=True)
         bulwark_env_bytes = None
         if run(["sudo", "test", "-s", str(BULWARK_ENV_PATH)], check=False).returncode == 0:
-            bulwark_env_bytes = run(["sudo", "cat", str(BULWARK_ENV_PATH)]).stdout.encode("utf-8")
+            bulwark_env_bytes = run(["sudo", "cat", str(BULWARK_ENV_PATH)]).stdout
+        bulwark_admin_password_bytes = None
+        if run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode == 0:
+            bulwark_admin_password_bytes = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_PATH)]).stdout
         bulwark_admin_password_bytes = None
         if run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode == 0:
             bulwark_admin_password_bytes = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_PATH)]).stdout.encode("utf-8")
@@ -514,6 +519,11 @@ def backup():
                 info.size = len(bulwark_env_bytes)
                 info.mode = 0o600
                 archive.addfile(info, io.BytesIO(bulwark_env_bytes))
+            if bulwark_admin_password_bytes is not None:
+                info = tarfile.TarInfo("bulwark-admin-password")
+                info.size = len(bulwark_admin_password_bytes)
+                info.mode = 0o600
+                archive.addfile(info, io.BytesIO(bulwark_admin_password_bytes))
             if bulwark_admin_password_bytes is not None:
                 info = tarfile.TarInfo("bulwark-admin-password")
                 info.size = len(bulwark_admin_password_bytes)
