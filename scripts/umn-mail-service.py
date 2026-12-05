@@ -563,6 +563,7 @@ def install_bulwark_full(admin_ip):
     run(["sudo", "install", "-m", "0644", str(temporary_nginx), str(BULWARK_NGINX_SITE)])
     temporary_nginx.unlink(missing_ok=True)
     run(["sudo", "ln", "-sfn", str(BULWARK_NGINX_SITE), "/etc/nginx/sites-enabled/umn-bulwark.conf"])
+    run(["sudo", "rm", "-f", "/etc/nginx/sites-enabled/default"], check=False)
     run(["sudo", "nginx", "-t"])
 
     # Host networking lets Bulwark reach Stalwart's private JMAP listener at
