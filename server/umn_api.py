@@ -2343,7 +2343,9 @@ def get_instance_mailbox(instance_id):
         if not isinstance(entry, dict):
             return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id)
         return jsonify(ok=True, active=entry.get("status") == "active",
-                       email=entry.get("email"), status=entry.get("status"),
+                       email=entry.get("selected_email") or entry.get("email"), primary_email=entry.get("email"),
+                       selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
+                       status=entry.get("status"),
                        created_at=entry.get("created_at"), instance_id=instance_id,
                        account_id=account_id, server="mail.umn.internal",
                        imap_port=993, smtp_port=465)
