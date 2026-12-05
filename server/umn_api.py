@@ -4142,32 +4142,6 @@ def dashboard_admin_mail():
 
 
 
-BULWARK_WEBMAIL_SHA256 = "d68149229275ee63bd0e9bd30bdb9cf9c349e454c7d34133c229ea6a6bbfe9bb"
-
-
-@app.get("/internal/umn-mail/bulwark-lite-stalwart.zip")
-def serve_verified_bulwark_bundle():
-    # Stalwart fetches this pinned, hash-verified bundle over the private
-    # Tailscale address. It is not exposed to arbitrary clients.
-    admin_ip = str(os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
-    remote_ip = str(request.remote_addr or "")
-    if remote_ip.startswith("::ffff:"):
-        remote_ip = remote_ip.rsplit(":", 1)[-1]
-    if remote_ip not in {"127.0.0.1", "::1", admin_ip}:
-        abort(404)
-    target = ROOT / "runtime" / "bulwark-lite-stalwart.zip"
-    if not target.is_file() or target.is_symlink():
-        abort(404)
-    digest = hashlib.sha256(target.read_bytes()).hexdigest()
-    if not hmac.compare_digest(digest, BULWARK_WEBMAIL_SHA256):
-        app.logger.error("Pinned Bulwark webmail bundle failed its SHA-256 verification.")
-        abort(503)
-    response = send_file(target, mimetype="application/zip", as_attachment=False, conditional=True)
-    response.headers["Cache-Control"] = "no-store"
-    response.headers["X-Content-Type-Options"] = "nosniff"
-    return response
-
-
 @app.get("/dashboard")
 def dashboard():
     if not _dashboard_password:
