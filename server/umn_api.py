@@ -2536,21 +2536,35 @@ def set_instance_mail_alias(instance_id):
             else:
                 numeric = [int(k) for k in aliases if str(k).isdigit()]
                 next_index = str(max(numeric, default=-1) + 1)
-                patch = {}
-                if old_index is not None:
-                    patch[f"aliases/{old_index}"] = None
-                patch[f"aliases/{next_index}"] = {
-                    "name": localpart, "domainId": find_stalwart_domain(),
-                }
+                account_id_for_update = str(entry["stalwart_id"])
                 result = stalwart_jmap("x:Account/set", {
-                    "update": {str(entry["stalwart_id"]): patch}
+                    "update": {account_id_for_update: {
+                        f"aliases/{next_index}": {
+                            "name": localpart, "domainId": find_stalwart_domain(),
+                        }
+                    }}
                 })
-                if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
-                    detail = (result.get("notUpdated") or {}).get(str(entry["stalwart_id"]))
+                if (result.get("notUpdated") or {}).get(account_id_for_update):
+                    detail = (result.get("notUpdated") or {}).get(account_id_for_update)
                     raise RuntimeError("Stalwart rejected this address; it may already be assigned: " + json.dumps(detail)[:240])
+                try:
+                    verify_stalwart_mail_login(address, decrypt_mail_password(str(entry["password_ciphertext"])))
+                except Exception:
+                    stalwart_jmap("x:Account/set", {
+                        "update": {account_id_for_update: {f"aliases/{next_index}": None}}
+                    })
+                    raise
+                if old_index is not None:
+                    removal = stalwart_jmap("x:Account/set", {
+                        "update": {account_id_for_update: {f"aliases/{old_index}": None}}
+                    })
+                    if (removal.get("notUpdated") or {}).get(account_id_for_update):
+                        stalwart_jmap("x:Account/set", {
+                            "update": {account_id_for_update: {f"aliases/{next_index}": None}}
+                        })
+                        raise RuntimeError("The previous selected address could not be replaced safely; it was retained.")
                 entry["selected_email"] = address
                 entry["selected_alias_index"] = next_index
-                verify_stalwart_mail_login(address, decrypt_mail_password(str(entry["password_ciphertext"])))
             entry["updated_at"] = utc_now()
             data = load_mailboxes()
             data.setdefault("mailboxes", {})[account_id] = entry
