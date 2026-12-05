@@ -486,6 +486,7 @@ def install_bulwark_full(admin_ip):
         temporary_password.write_text(admin_password + "\n", encoding="utf-8")
         os.chmod(temporary_password, 0o600)
         run(["sudo", "install", "-m", "0600", str(temporary_password), str(BULWARK_ADMIN_PASSWORD_FILE)])
+        run(["sudo", "chown", f"{os.getuid()}:{os.getgid()}", str(BULWARK_ADMIN_PASSWORD_FILE)])
         temporary_password.unlink(missing_ok=True)
     admin_password = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_FILE)]).stdout.strip()
     if len(admin_password) < 32:
