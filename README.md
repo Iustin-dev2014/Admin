@@ -1,10 +1,10 @@
 # Ultimate Minecraft Network — Admin
 
-Private control plane for UMN V1.0.
+Tailscale-only control plane for UMN V2.0.
 
 ## Components
 
-- **Admin Node** — persistent tagged Tailscale device, CoreDNS for `umn.internal`, central registry API, and authenticated private DASHBIRD Admin Dashboard. Its Tailscale device identity is restored across GitHub-hosted runner sessions; only its encrypted state is stored in this private repository. No public dashboard tunnel or public Gateway is started by the Admin repository.
+- **Admin Node** — persistent tagged Tailscale device, CoreDNS for `umn.internal`, central registry API, and authenticated private DASHBIRD Admin Dashboard. Its Tailscale device identity is restored across GitHub-hosted runner sessions. Admin does not start a public dashboard tunnel or Gateway.
 - **Super Admin** — lists registered instances and revokes an instance.
 - **Registry API** — verifies Tailscale peer tags, stores GitHub/run metadata, maintains heartbeats, and publishes internal DNS records.
 - **Central data** — `database/instances.json`, `database/commands.json`, and `database/hosts.umn.internal`.
@@ -13,7 +13,7 @@ Private control plane for UMN V1.0.
 
 1. Follow `docs/TAILSCALE-SETUP.md` once for the existing tailnet.
 2. Start `.github/workflows/umn-admin-node.yml` once manually. The self-healing watchdog then chains new 340-minute sessions automatically.
-3. Open `http://admin.umn.internal:8787/dashboard` over Tailscale and use the per-run password from the private Admin Node Actions log.
+3. Open `http://admin.umn.internal:8787/dashboard` over Tailscale. Retrieve the current per-run password through Tailscale SSH on `umn-admin` with `sudo cat /run/umn-admin-dashboard-password`; it is intentionally withheld from Actions logs.
 4. Configure each user repository to call the public reusable workflow described in `docs/REUSABLE-WORKFLOW.md`.
 5. Use `.github/workflows/umn-super-admin.yml` to list or revoke registered instances.
 
@@ -28,7 +28,7 @@ See `docs/UMN-ADMIN-DASHBOARD.md` for access and security details.
 
 - The Admin Node process is hosted on a temporary GitHub-hosted runner, not a permanent server. Its tagged Tailscale device identity is persistent: the device remains registered and appears offline when a runner session ends, then reconnects with the same device ID and Tailscale IP on the next session. Chained sessions consume GitHub Actions runner minutes continuously and remain subject to account quotas, billing limits, and GitHub availability.
 - GitHub-hosted runners cannot keep one job alive forever. Each Admin session runs for up to 340 minutes; the watchdog immediately requests a replacement when a session completes and also checks every five minutes as a fallback. GitHub may delay scheduled events or queue dispatches, so a brief interruption is possible.
-- The Admin dashboard password is generated for each session and printed in the private Actions log.
+- The Admin dashboard password is generated for each session, masked from Actions logs, and stored in `/run/umn-admin-dashboard-password` (mode `0600`) for retrieval over Tailscale SSH.
 - Instance agents retry registration while their Minecraft workflow remains active.
 - Heartbeat and command-poll activity is written locally on each request but persisted to GitHub on a throttled interval. A transient Git push failure is logged and retried later instead of generating an HTTP 500 on every poll.
 - Reset All job progress is stored in the private registry and automatically resumed after an Admin workflow restart. The registration epoch is applied idempotently, so a resumed job does not repeatedly reset instance identities.
@@ -42,10 +42,10 @@ See `docs/UMN-ADMIN-DASHBOARD.md` for access and security details.
 - The API accepts only Tailscale peer addresses and verifies the peer's UMN tag.
 - Dashboard login uses a random per-session password; command requests use CSRF protection. Dashboard HTTP traffic is carried only inside the encrypted Tailscale network; its session cookie is configured for this private HTTP endpoint.
 - Instance control is carried over Tailscale. The local V1.19 control endpoint requires a separate per-run random token and loopback access.
-- The private Admin repository owns the registry and credential records. Runner control uses the private Tailscale network; no public Gateway is exposed.
+- The Admin source repository is public, so tracked files and Actions logs must be treated as public. Admin Vault is the private persistent-state mirror; the live Admin runtime keeps a working copy. GitHub Actions secrets remain in repository Settings and must never be copied into source files or logs.
 - Revoked instance IDs cannot re-register; a new workflow run receives a new instance ID.
-- Admin and Minecraft Hosting Tailscale identity states are encrypted with AES-GCM and stored only in this private repository. Admin restores its own state before joining the tailnet; Hosting state is re-wrapped to a per-run RSA public key after validating GitHub Actions OIDC claims.
-- The temporary Cloudflare HTTPS bootstrap tunnel exposes only `/get/tailscale-state/...` through a path-restricted relay. Missing or invalid OIDC authorization is rejected; the dashboard and general Admin API are not exposed through that tunnel.
+- Admin and Minecraft Hosting Tailscale identity states are encrypted with AES-GCM. Admin keeps its runtime working copy and mirrors persistent state to private Admin Vault; Hosting state is re-wrapped to a per-run RSA public key after validating GitHub Actions OIDC claims.
+- The encrypted GitHub Contents state bridge carries Hosting state requests and responses. The Admin workflow does not start a Cloudflare tunnel or public listener.
 - The encryption root is derived from the existing Admin GitHub App private key; no new secret or variable is required in Minecraft Hosting. Rotating that App key requires a planned state re-encryption before the old key is retired.
 
 
@@ -57,7 +57,7 @@ Automatic sharing runs once per registration epoch (first registration and the f
 
 ### Required private credential
 
-Tailscale's device-invite creation endpoint does **not** accept OAuth client tokens. Configure a user-owned Tailscale API access key as the Actions secret `UMN_TS_USER_API_KEY` in the **private Admin repository only**. The key must belong to a Tailscale Owner, Admin, or IT admin. Do not put it in repository variables, source files, workflow logs, or the public Minecraft Hosting repository.
+Tailscale's device-invite creation endpoint does **not** accept OAuth client tokens. Configure a user-owned Tailscale API access key as the Actions secret `UMN_TS_USER_API_KEY` in the Admin repository's Actions Secrets. The key must belong to a Tailscale Owner, Admin, or IT admin. Do not put it in repository variables, source files, workflow logs, or the public Minecraft Hosting repository.
 
 Tailscale API access keys have a maximum configured lifetime of 90 days and must be rotated before expiry. Until the secret is configured, runner registration continues normally, but automatic sharing remains pending and the dashboard share actions fail closed. No fallback to a broader tailnet invite or public tunnel is used.
 
