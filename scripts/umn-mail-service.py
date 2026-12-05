@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import shutil
 import os
+import re
 import secrets
 import socket
 import ssl
