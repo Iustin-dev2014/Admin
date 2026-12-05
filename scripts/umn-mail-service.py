@@ -448,6 +448,64 @@ def install_stalwart_certificate(password, tls_dir):
         raise RuntimeError("Stalwart did not confirm installation of the UMN Mail TLS certificate.")
 
 
+
+BULWARK_WEBMAIL_VERSION = "1.22.2"
+BULWARK_WEBMAIL_URL = (
+    "https://github.com/bulwarkmail/webmail/releases/download/"
+    + BULWARK_WEBMAIL_VERSION + "/bulwark-lite-stalwart.zip"
+)
+
+
+def install_bulwark_webmail(password):
+    """Install or update the pinned JMAP webmail bundle inside Stalwart."""
+    url = "http://127.0.0.1:8080/jmap/"
+    query_payload = jmap_call(url, password, "x:Application/query", {}, "umn-webmail-query")
+    query = jmap_method_result(query_payload, "x:Application/query")
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    applications = []
+    if ids:
+        get_payload = jmap_call(url, password, "x:Application/get", {"ids": ids}, "umn-webmail-get")
+        applications = jmap_method_result(get_payload, "x:Application/get").get("list", [])
+    matches = [item for item in applications
+               if item.get("description") == "UMN Bulwark Webmail"]
+    if len(matches) > 1:
+        raise RuntimeError("More than one UMN Bulwark Webmail Application exists; refusing an ambiguous update.")
+    definition = {
+        "description": "UMN Bulwark Webmail",
+        "resourceUrl": BULWARK_WEBMAIL_URL,
+        "urlPrefix": {"/webmail": True},
+        "enable": True,
+    }
+    if matches:
+        app_id = str(matches[0].get("id", ""))
+        if not app_id:
+            raise RuntimeError("The existing UMN webmail Application has no Stalwart ID.")
+        payload = jmap_call(url, password, "x:Application/set",
+                            {"update": {app_id: definition}}, "umn-webmail-update")
+        result = jmap_method_result(payload, "x:Application/set")
+        if (result.get("notUpdated") or {}).get(app_id):
+            raise RuntimeError("Stalwart refused the UMN Bulwark Webmail Application update.")
+    else:
+        payload = jmap_call(url, password, "x:Application/set",
+                            {"create": {"umn-webmail": definition}}, "umn-webmail-create")
+        result = jmap_method_result(payload, "x:Application/set")
+        if not (result.get("created") or {}).get("umn-webmail"):
+            raise RuntimeError("Stalwart did not confirm creation of the UMN Bulwark Webmail Application.")
+    action_payload = jmap_call(
+        url, password, "x:Action/set",
+        {"create": {"umn-webmail-refresh": {"@type": "UpdateApps"}}},
+        "umn-webmail-refresh",
+    )
+    action_result = jmap_method_result(action_payload, "x:Action/set")
+    if not (action_result.get("created") or {}).get("umn-webmail-refresh"):
+        raise RuntimeError("Stalwart did not confirm the webmail application update action.")
+    print(
+        f"[UMN Mail] Bulwark Lite {BULWARK_WEBMAIL_VERSION} installed at "
+        "https://mail.umn.internal/webmail/; Stalwart serves the app and JMAP on the same origin.",
+        flush=True,
+    )
+
+
 def configure():
     password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
     database_password = os.environ.get("STALWART_DB_PASSWORD", "").strip()
@@ -510,6 +568,7 @@ def configure():
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
     verify_tls_identity(admin_ip)
+    install_bulwark_webmail(password)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
