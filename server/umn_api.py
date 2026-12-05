@@ -3423,7 +3423,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
-<button data-page="admin-mail" onclick="window.open('https://mail.umn.internal:9443','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
+<button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -3520,15 +3520,14 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Release history</h2><button class="ghost" onclick="loadUmnReleases()">Refresh</button></div><div id="umnReleaseList" class="empty">Loading releases…</div></section></section>
 
 <section id="page-admin-mail" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">PRIVATE UMN CORRESPONDENCE</div><h1>Admin Mail</h1><p class="sub">Reserved administrator mailbox and Bulwark Full webmail on the internal UMN mail domain.</p></div><span class="badge online">ADMIN ONLY</span></div>
-<section class="panel"><div class="panelhead"><h2>Reserved mailbox</h2><span class="muted">Persistent Stalwart account · Bulwark Full</span></div>
+<div class="pagehead"><div><div class="eyebrow">PRIVATE UMN CORRESPONDENCE</div><h1>Admin Mail</h1><p class="sub">Reserved administrator mailbox on the internal UMN mail domain.</p></div><span class="badge online">ADMIN ONLY</span></div>
+<section class="panel"><div class="panelhead"><h2>Reserved mailbox</h2><span class="muted">Persistent Stalwart account</span></div>
 <p><strong>Address:</strong> admin@admin.umn.internal</p>
-<p><strong>Webmail:</strong> https://mail.umn.internal:9443</p>
-<p><strong>Bulwark Admin Console:</strong> https://mail.umn.internal:9443/admin</p>
-<p class="muted">The mailbox is created once. Its password is stored encrypted in Admin's persistent state. Opening webmail requires an active Tailscale connection. Bulwark Full runs separately from Stalwart and keeps its admin configuration and plugins on persistent storage.</p>
-<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal:9443','_blank','noopener')">Open UMN Webmail ↗</button></div>
+<p><strong>Webmail:</strong> https://mail.umn.internal</p>
+<p class="muted">The mailbox is created once. Its password is stored encrypted in Admin's persistent state. Opening webmail requires an active Tailscale connection.</p>
+<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Open UMN Webmail ↗</button></div>
 <div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
-<div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal:9443/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
+<div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div></div>
 </section></section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
@@ -3560,14 +3559,11 @@ async function loadAdminMailbox(){
   if(!d.active||d.email!=='admin@admin.umn.internal'||!d.password)throw new Error('Admin mailbox identity or credentials were not confirmed.');
   document.getElementById('adminMailAddress').value=d.email;
   document.getElementById('adminMailPassword').value=d.password;
-  document.getElementById('bulwarkAdminPassword').value=d.webmail_admin_password||'Not provisioned yet';
   document.getElementById('adminMailCredentials').classList.remove('hidden');
   status.textContent='ACTIVE · admin@admin.umn.internal is reserved and persistent. Webmail: '+d.webmail_url;
  }catch(e){status.textContent='Admin Mail is unavailable: '+e.message;}
 }
 function toggleAdminMailPassword(){const el=document.getElementById('adminMailPassword');el.type=el.type==='password'?'text':'password';}
-function toggleBulwarkAdminPassword(){const el=document.getElementById('bulwarkAdminPassword');el.type=el.type==='password'?'text':'password';}
-async function copyBulwarkAdminPassword(){const el=document.getElementById('bulwarkAdminPassword');try{await navigator.clipboard.writeText(el.value);document.getElementById('adminMailStatus').textContent='Bulwark Admin Console password copied.';}catch(e){el.type='text';el.select();document.execCommand('copy');el.type='password';document.getElementById('adminMailStatus').textContent='Bulwark password copied if clipboard access was permitted.';}}
 async function copyAdminMailPassword(){
  const el=document.getElementById('adminMailPassword');
  try{await navigator.clipboard.writeText(el.value);document.getElementById('adminMailStatus').textContent='Admin mailbox password copied.';}
@@ -4131,28 +4127,16 @@ def ensure_admin_mailbox():
         data["updated_at"] = utc_now()
         atomic_json(MAILBOXES_PATH, data)
         persist_paths([MAILBOXES_PATH], "UMN Mail: activate persistent Admin mailbox")
-        result = {
+        return {
             "ok": True,
             "active": True,
             "email": "admin@admin.umn.internal",
             "password": decrypt_mail_password(str(entry["password_ciphertext"])),
-            "webmail_url": "https://mail.umn.internal:9443",
-            "webmail_admin_url": "https://mail.umn.internal:9443/admin",
+            "webmail_url": "https://mail.umn.internal",
             "server": "mail.umn.internal",
             "imap_port": 993,
             "smtp_port": 465,
         }
-        bulwark_password_file = Path("/var/lib/umn-bulwark-admin-password")
-        try:
-            if bulwark_password_file.is_file():
-                bulwark_admin_password = bulwark_password_file.read_text(encoding="utf-8").strip()
-                if len(bulwark_admin_password) >= 32:
-                    result["webmail_admin_password"] = bulwark_admin_password
-        except OSError:
-            # The webmail admin credential is optional until the full
-            # Bulwark container has been provisioned on this Admin node.
-            pass
-        return result
 
 
 @app.post("/dashboard/mail/admin")
