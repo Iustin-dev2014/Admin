@@ -460,16 +460,19 @@ BULWARK_WEBMAIL_PACKAGE = Path("runtime/bulwark-lite-stalwart.zip")
 
 
 def prepare_bulwark_webmail_package(admin_ip):
-    response = requests.get(BULWARK_WEBMAIL_URL, timeout=180)
-    response.raise_for_status()
-    raw = response.content
-    digest = hashlib.sha256(raw).hexdigest()
-    if not raw or len(raw) > 80 * 1024 * 1024 or not hmac.compare_digest(digest, BULWARK_WEBMAIL_SHA256):
-        raise RuntimeError("The pinned Bulwark Lite release failed its published SHA-256 verification.")
     BULWARK_WEBMAIL_PACKAGE.parent.mkdir(parents=True, exist_ok=True)
-    temporary = BULWARK_WEBMAIL_PACKAGE.with_suffix(".zip.tmp")
-    temporary.write_bytes(raw)
-    os.replace(temporary, BULWARK_WEBMAIL_PACKAGE)
+    raw = BULWARK_WEBMAIL_PACKAGE.read_bytes() if BULWARK_WEBMAIL_PACKAGE.is_file() else b""
+    digest = hashlib.sha256(raw).hexdigest() if raw else ""
+    if not raw or not hmac.compare_digest(digest, BULWARK_WEBMAIL_SHA256):
+        response = requests.get(BULWARK_WEBMAIL_URL, timeout=180)
+        response.raise_for_status()
+        raw = response.content
+        digest = hashlib.sha256(raw).hexdigest()
+        if not raw or len(raw) > 80 * 1024 * 1024 or not hmac.compare_digest(digest, BULWARK_WEBMAIL_SHA256):
+            raise RuntimeError("The pinned Bulwark Lite release failed its published SHA-256 verification.")
+        temporary = BULWARK_WEBMAIL_PACKAGE.with_suffix(".zip.tmp")
+        temporary.write_bytes(raw)
+        os.replace(temporary, BULWARK_WEBMAIL_PACKAGE)
     resource_url = f"http://{admin_ip}:8787/internal/umn-mail/bulwark-lite-stalwart.zip"
     served = requests.get(resource_url, timeout=20)
     served.raise_for_status()
@@ -479,9 +482,8 @@ def prepare_bulwark_webmail_package(admin_ip):
     return resource_url
 
 
-def install_bulwark_webmail(password, admin_ip):
+def install_bulwark_webmail(password, resource_url):
     """Install or update the pinned JMAP webmail bundle inside Stalwart."""
-    resource_url = prepare_bulwark_webmail_package(admin_ip)
     url = "http://127.0.0.1:8080/jmap/"
     query_payload = jmap_call(url, password, "x:Application/query", {}, "umn-webmail-query")
     query = jmap_method_result(query_payload, "x:Application/query")
@@ -613,6 +615,7 @@ def configure():
         raise RuntimeError("Admin Tailscale IPv4 is not available; refusing to expose UMN Mail.")
     firewall()
     install_binary()
+    webmail_resource_url = prepare_bulwark_webmail_package(admin_ip)
     run(["sudo", "systemctl", "stop", "stalwart"], check=False)
     write_service_environment(password)
     if CONFIG_BACKUP.is_file():
@@ -665,7 +668,7 @@ def configure():
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
     verify_tls_identity(admin_ip)
-    install_bulwark_webmail(password, admin_ip)
+    install_bulwark_webmail(password, webmail_resource_url)
     verify_bulwark_webmail(admin_ip)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
