@@ -501,6 +501,29 @@ jobs:
           fi
           echo "Private password-reset hostname verified: api.umn.internal -> $ADMIN_IP"
 
+          # The runner intentionally keeps Tailscale DNS disabled so public
+          # DNS remains unchanged. CoreDNS is verified directly above, but
+          # Python requests() uses the runner's system resolver. Add a
+          # runner-local mapping for the mail endpoint so its HTTPS SNI and
+          # certificate hostname remain mail.umn.internal without changing
+          # the runner's DNS servers or the tailnet DNS policy.
+          DNS_MAIL_RESULT="$(dig +time=3 +tries=1 +short @"$ADMIN_IP" mail.umn.internal A)"
+          if [ "$DNS_MAIL_RESULT" != "$ADMIN_IP" ]; then
+            echo "::error::CoreDNS did not resolve mail.umn.internal to the Admin node."
+            dig +time=3 +tries=1 @"$ADMIN_IP" mail.umn.internal A || true
+            docker logs umn-coredns || true
+            exit 1
+          fi
+          printf '%s mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          LOCAL_MAIL_RESULT="$(getent ahostsv4 mail.umn.internal | awk 'NR == 1 {print $1}')"
+          if [ "$LOCAL_MAIL_RESULT" != "$ADMIN_IP" ]; then
+            echo "::error::Runner-local mail.umn.internal mapping failed; expected $ADMIN_IP, got '$LOCAL_MAIL_RESULT'."
+            grep -n 'mail.umn.internal' /etc/hosts || true
+            cat /etc/resolv.conf || true
+            exit 1
+          fi
+          echo "Runner-local HTTPS hostname verified: mail.umn.internal -> $LOCAL_MAIL_RESULT (Tailscale IP)."
+
           export UMN_GH_APP_ID UMN_GH_APP_PRIVATE_KEY
           nohup python server/umn_api.py --host "$UMN_ADMIN_TAILSCALE_IP" --port 8787 > logs/umn-api.log 2>&1 &
           echo $! > runtime/umn-api.pid
