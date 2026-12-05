@@ -3295,6 +3295,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="runnerinfo"><span>Created at</span><b id="caCreatedAt">—</b><span>Last updated</span><b id="caUpdatedAt">—</b><span>Valid until</span><b id="caNotAfter">—</b><span>Serial number</span><b id="caSerial">—</b><span>Certificate format</span><b id="caVersion">X.509 v3</b><span>SHA-256 fingerprint</span><b id="caFingerprint" style="overflow-wrap:anywhere">—</b></div>
 <p class="muted" id="caSubject"></p>
 <p class="success">✓ Root CA certificate created. Only the public PEM certificate is distributed to Minecraft Hosting. The private key remains encrypted at rest.</p>
+<p><a href="/dashboard/certificates/download" style="display:inline-block;padding:10px 14px;border:1px solid var(--accent);border-radius:9px;color:var(--accent);font-weight:700;text-decoration:none">Download current UMN Root CA (.crt)</a></p>
 </div>
 <div id="caDraftNote" class="muted hidden">Configuration draft saved. The CA is not active until you press Create certificate.</div>
 </section>
@@ -4827,6 +4828,24 @@ def dashboard_certificates_status():
     except Exception as exc:
         app.logger.exception("Unable to read UMN Root CA configuration")
         return jsonify(ok=False, error=f"certificate_state_unavailable: {type(exc).__name__}"), 503
+
+
+@app.get("/dashboard/certificates/download")
+def dashboard_certificates_download():
+    if not dashboard_authenticated():
+        abort(401)
+    if not ROOT_CA_PATH.is_file():
+        abort(404)
+    record = read_json(ROOT_CA_PATH, {})
+    certificate_pem = str(record.get("certificate_pem", ""))
+    if record.get("state") != "created" or not certificate_pem.startswith("-----BEGIN CERTIFICATE-----"):
+        abort(404)
+    response = app.response_class(certificate_pem, mimetype="application/x-pem-file")
+    response.headers["Content-Disposition"] = 'attachment; filename="umn-root-ca.crt"'
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.post("/dashboard/certificates/config")
