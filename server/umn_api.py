@@ -2279,6 +2279,28 @@ def stalwart_jmap(method, arguments):
     raise RuntimeError(f"Stalwart did not return the expected {method} response.")
 
 
+
+def verify_stalwart_mail_login(email_address, password):
+    """Prove that the exact persisted mailbox username/password can open a JMAP session."""
+    response = requests.get(
+        "http://127.0.0.1:8080/jmap/session",
+        auth=(email_address, password),
+        headers={"Accept": "application/json"},
+        timeout=20,
+    )
+    if response.status_code in (401, 403):
+        raise RuntimeError("Stalwart rejected the mailbox credentials; refusing to publish them as valid.")
+    if response.status_code >= 400:
+        raise RuntimeError(f"Stalwart mailbox login verification returned HTTP {response.status_code}.")
+    try:
+        session_data = response.json()
+    except Exception as exc:
+        raise RuntimeError("Stalwart mailbox login did not return a valid JMAP session.") from exc
+    if not isinstance(session_data, dict) or not isinstance(session_data.get("accounts"), dict):
+        raise RuntimeError("Stalwart mailbox login returned an incomplete JMAP session.")
+    return True
+
+
 def find_stalwart_domain():
     query = stalwart_jmap("x:Domain/query", {"filter": {"name": "mail.umn.internal"}})
     ids = query.get("ids", []) if isinstance(query, dict) else []
@@ -2419,6 +2441,7 @@ def create_instance_mailbox(instance_id):
                 account = (created.get("created") or {}).get("owner")
                 if not isinstance(account, dict) or not account.get("id"):
                     raise RuntimeError("Stalwart did not confirm the new mailbox account.")
+            verify_stalwart_mail_login(email_address, password)
             entry["stalwart_id"] = str(account.get("id"))
             entry["status"] = "active"
             entry["updated_at"] = utc_now()
@@ -4072,6 +4095,7 @@ def ensure_admin_mailbox():
             })
             if (result.get("notUpdated") or {}).get(str(account["id"])):
                 raise RuntimeError("Stalwart refused to establish the persistent Admin mailbox credential.")
+        verify_stalwart_mail_login("admin@admin.umn.internal", password)
         entry["stalwart_id"] = str(account.get("id"))
         entry["status"] = "active"
         entry["updated_at"] = utc_now()
