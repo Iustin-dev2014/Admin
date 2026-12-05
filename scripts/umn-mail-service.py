@@ -138,10 +138,29 @@ def jmap_call(url, password, method, args, call_id="umn"):
 
 
 def jmap_method_result(payload, method):
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            f"Stalwart returned an invalid JMAP payload for {method}: "
+            f"expected an object, received {type(payload).__name__}."
+        )
     for item in payload.get("methodResponses", []):
         if isinstance(item, list) and len(item) >= 2 and item[0] == method:
-            return item[1]
-    raise RuntimeError(f"Stalwart did not return the expected {method} response.")
+            result = item[1]
+            if not isinstance(result, dict):
+                # Do not let a null/malformed extension response turn into a
+                # generic "'NoneType' object has no attribute 'get'" later.
+                # Include only the specific method result for diagnosis.
+                detail = json.dumps(result, sort_keys=True, default=str)[:1200]
+                raise RuntimeError(
+                    f"Stalwart returned an invalid {method} result: "
+                    f"expected an object, received {type(result).__name__}: {detail}"
+                )
+            return result
+    raise RuntimeError(
+        f"Stalwart did not return the expected {method} response; "
+        f"received method names: "
+        f"{[item[0] for item in payload.get('methodResponses', []) if isinstance(item, list) and item]}."
+    )
 
 
 def wait_http(url, timeout=90):
