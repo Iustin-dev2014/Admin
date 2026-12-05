@@ -544,7 +544,30 @@ def verify_bulwark_webmail(admin_ip):
                 if match:
                     code = int(match.group(1))
                     if code == 200:
-                        print("[UMN Mail] HTTPS webmail endpoint /webmail/ returned HTTP 200 with a verified certificate.", flush=True)
+                        raw_root = socket.create_connection((admin_ip, 443), timeout=8)
+                        with context.wrap_socket(raw_root, server_hostname="mail.umn.internal") as root_tls:
+                            root_tls.sendall(
+                                b"GET / HTTP/1.1\r\n"
+                                b"Host: mail.umn.internal\r\n"
+                                b"Connection: close\r\n\r\n"
+                            )
+                            root_status = root_tls.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+                            root_headers = {}
+                            while True:
+                                line = root_tls.makefile("rb").readline(4096)
+                                if not line or line in (b"\r\n", b"\n"):
+                                    break
+                                if b":" in line:
+                                    key, value = line.decode("ascii", "replace").split(":", 1)
+                                    root_headers[key.strip().lower()] = value.strip()
+                        root_match = re.match(r"^HTTP/\d(?:\.\d)?\s+(\d{3})", root_status)
+                        if (not root_match or int(root_match.group(1)) not in (301, 302, 307, 308)
+                                or not root_headers.get("location", "").rstrip("/").endswith("/webmail")):
+                            raise RuntimeError(
+                                "The mail hostname root did not redirect to Bulwark webmail: "
+                                + root_status + " " + str(root_headers.get("location", ""))
+                            )
+                        print("[UMN Mail] HTTPS webmail returned HTTP 200; https://mail.umn.internal redirects to /webmail/ with a verified certificate.", flush=True)
                         return
                     last_status = response
                 else:
