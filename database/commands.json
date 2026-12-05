@@ -16,10 +16,11 @@
       "command": "refresh_ca",
       "command_id": "cmd-1796486079-e51899fc",
       "created_at": "2026-12-05T15:54:39+00:00",
+      "delivered_at": "2026-12-05T15:57:26+00:00",
       "instance_id": "umn-1473573546",
-      "status": "queued"
+      "status": "delivered"
     }
   ],
   "schema_version": 1,
-  "updated_at": "2026-12-05T15:54:39+00:00"
+  "updated_at": "2026-12-05T15:57:26+00:00"
 }
