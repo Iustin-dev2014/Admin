@@ -68,7 +68,7 @@ def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
     except PermissionError as exc:
         if command and command[0] in ("/usr/bin/sudo", "/bin/sudo"):
             raise RuntimeError(
-                f"Cannot execute the system sudo binary ({command[0}): {exc}. "
+                f"Cannot execute the system sudo binary ({command[0]}): {exc}. "
                 "The restore has not intentionally modified existing Bulwark or mail data."
             ) from exc
         raise
