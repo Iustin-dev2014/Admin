@@ -456,7 +456,7 @@ BULWARK_WEBMAIL_URL = (
     "https://github.com/bulwarkmail/webmail/releases/download/"
     + BULWARK_WEBMAIL_VERSION + "/bulwark-lite-stalwart.zip"
 )
-BULWARK_WEBMAIL_PACKAGE = Path("runtime/bulwark-lite-stalwart.zip")
+BULWARK_WEBMAIL_PACKAGE = Path("/tmp/umn-bulwark-lite-stalwart.zip")
 
 
 def prepare_bulwark_webmail_package():
