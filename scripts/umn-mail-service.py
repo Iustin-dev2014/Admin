@@ -509,36 +509,33 @@ def configure():
     # Verify TLS handshakes and the actual certificate identity.
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    for port in (993, 995, 465):
-        raw = socket.create_connection((admin_ip, port), timeout=8)
-        with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
-            if tls.version() is None:
-                raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
-            cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
-            names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
-            if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
-                raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
+    verify_tls_identity(admin_ip)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
 
 
 def verify_tls_identity(admin_ip):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
+    if not MAIL_CA_CERT.is_file():
+        raise RuntimeError("The active UMN Mail trust certificate is missing; refusing an unverified TLS check.")
+    context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
     for port in (993, 995, 465):
-        raw = socket.create_connection((admin_ip, port), timeout=8)
-        with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
-            if tls.version() is None:
-                raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
-            cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
-            names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
-            if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
-                raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
+        try:
+            raw = socket.create_connection((admin_ip, port), timeout=8)
+            with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+                if tls.version() is None:
+                    raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
+                peer = tls.getpeercert()
+                if not peer:
+                    raise RuntimeError(f"UMN Mail did not present a verifiable certificate on port {port}.")
+        except ssl.SSLCertVerificationError as exc:
+            raise RuntimeError(
+                f"UMN Mail certificate verification failed on port {port}; "
+                "the presented chain must validate to the currently published UMN Mail trust CA "
+                "and cover mail.umn.internal."
+            ) from exc
 
 
 def renew_certificate():
