@@ -780,7 +780,8 @@ def renew_certificate():
     jmap_call("http://127.0.0.1:8080/jmap/", password, "Core/echo",
               {"health": "umn-mail-certificate-renewal"}, "verify-renew")
     verify_tls_identity(admin_ip)
-    print("[UMN Mail] Certificate renewal verified: authenticated JMAP plus hostname-valid IMAPS/SMTPS TLS.", flush=True)
+    verify_bulwark_full(admin_ip)
+    print("[UMN Mail] Certificate renewal verified: authenticated JMAP, Bulwark Full HTTPS and hostname-valid IMAPS/SMTPS TLS.", flush=True)
 
 
 def health():
