@@ -506,6 +506,39 @@ def install_bulwark_webmail(password):
     )
 
 
+
+def verify_bulwark_webmail(admin_ip):
+    """Check the webmail app over the same verified HTTPS hostname used by clients."""
+    context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    last_status = "no HTTP response"
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        try:
+            raw = socket.create_connection((admin_ip, 443), timeout=8)
+            with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+                tls.sendall(
+                    b"GET /webmail/ HTTP/1.1\r\n"
+                    b"Host: mail.umn.internal\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                response = tls.makefile("rb").readline(4096).decode("ascii", "replace").strip()
+                match = re.match(r"^HTTP/\\d(?:\\.\\d)?\\s+(\\d{3})", response)
+                if match:
+                    code = int(match.group(1))
+                    if code == 200:
+                        print("[UMN Mail] HTTPS webmail endpoint /webmail/ returned HTTP 200 with a verified certificate.", flush=True)
+                        return
+                    last_status = response
+                else:
+                    last_status = response or "empty HTTP status line"
+        except Exception as exc:
+            last_status = f"{type(exc).__name__}: {exc}"
+        time.sleep(3)
+    raise RuntimeError("Bulwark webmail did not become available at https://mail.umn.internal/webmail/ after 60 seconds: " + last_status)
+
+
 def configure():
     password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
     database_password = os.environ.get("STALWART_DB_PASSWORD", "").strip()
@@ -569,6 +602,7 @@ def configure():
     from cryptography.x509.oid import ExtensionOID
     verify_tls_identity(admin_ip)
     install_bulwark_webmail(password)
+    verify_bulwark_webmail(admin_ip)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
@@ -580,7 +614,7 @@ def verify_tls_identity(admin_ip):
     context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
-    for port in (993, 995, 465):
+    for port in (443, 993, 995, 465):
         try:
             raw = socket.create_connection((admin_ip, port), timeout=8)
             with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
