@@ -2550,6 +2550,7 @@ def set_instance_mail_alias(instance_id):
                     raise RuntimeError("Stalwart rejected this address; it may already be assigned: " + json.dumps(detail)[:240])
                 entry["selected_email"] = address
                 entry["selected_alias_index"] = next_index
+                verify_stalwart_mail_login(address, decrypt_mail_password(str(entry["password_ciphertext"])))
             entry["updated_at"] = utc_now()
             data = load_mailboxes()
             data.setdefault("mailboxes", {})[account_id] = entry
