@@ -450,14 +450,37 @@ def install_stalwart_certificate(password, tls_dir):
 
 
 BULWARK_WEBMAIL_VERSION = "1.22.2"
+BULWARK_WEBMAIL_SHA256 = "d68149229275ee63bd0e9bd30bdb9cf9c349e454c7d34133c229ea6a6bbfe9bb"
 BULWARK_WEBMAIL_URL = (
     "https://github.com/bulwarkmail/webmail/releases/download/"
     + BULWARK_WEBMAIL_VERSION + "/bulwark-lite-stalwart.zip"
 )
+BULWARK_WEBMAIL_PACKAGE = Path("runtime/bulwark-lite-stalwart.zip")
 
 
-def install_bulwark_webmail(password):
+def prepare_bulwark_webmail_package(admin_ip):
+    response = requests.get(BULWARK_WEBMAIL_URL, timeout=180)
+    response.raise_for_status()
+    raw = response.content
+    digest = hashlib.sha256(raw).hexdigest()
+    if not raw or len(raw) > 80 * 1024 * 1024 or not hmac.compare_digest(digest, BULWARK_WEBMAIL_SHA256):
+        raise RuntimeError("The pinned Bulwark Lite release failed its published SHA-256 verification.")
+    BULWARK_WEBMAIL_PACKAGE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = BULWARK_WEBMAIL_PACKAGE.with_suffix(".zip.tmp")
+    temporary.write_bytes(raw)
+    os.replace(temporary, BULWARK_WEBMAIL_PACKAGE)
+    resource_url = f"http://{admin_ip}:8787/internal/umn-mail/bulwark-lite-stalwart.zip"
+    served = requests.get(resource_url, timeout=20)
+    served.raise_for_status()
+    if not hmac.compare_digest(hashlib.sha256(served.content).hexdigest(), BULWARK_WEBMAIL_SHA256):
+        raise RuntimeError("The private Admin webmail bundle endpoint did not return the verified release.")
+    print(f"[UMN Mail] Verified Bulwark Lite {BULWARK_WEBMAIL_VERSION} SHA-256 {digest}.", flush=True)
+    return resource_url
+
+
+def install_bulwark_webmail(password, admin_ip):
     """Install or update the pinned JMAP webmail bundle inside Stalwart."""
+    resource_url = prepare_bulwark_webmail_package(admin_ip)
     url = "http://127.0.0.1:8080/jmap/"
     query_payload = jmap_call(url, password, "x:Application/query", {}, "umn-webmail-query")
     query = jmap_method_result(query_payload, "x:Application/query")
@@ -472,7 +495,7 @@ def install_bulwark_webmail(password):
         raise RuntimeError("More than one UMN Bulwark Webmail Application exists; refusing an ambiguous update.")
     definition = {
         "description": "UMN Bulwark Webmail",
-        "resourceUrl": BULWARK_WEBMAIL_URL,
+        "resourceUrl": resource_url,
         "urlPrefix": {"/webmail": True},
         "enable": True,
     }
@@ -641,7 +664,7 @@ def configure():
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
     verify_tls_identity(admin_ip)
-    install_bulwark_webmail(password)
+    install_bulwark_webmail(password, admin_ip)
     verify_bulwark_webmail(admin_ip)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
