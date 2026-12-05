@@ -3470,7 +3470,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Publish a release</h2><span class="muted">RSA signed · SHA-256 verified</span></div>
 <form id="umnReleaseForm" onsubmit="uploadUmnRelease(event)" enctype="multipart/form-data">
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
-<label>Version<input name="version" placeholder="v2.1" pattern="(alpha_|beta_)?v[0-9]+[.][0-9]+([.][0-9]+)?" required></label>
+<label>Version<input name="version" placeholder="beta_v2.3" pattern="(alpha_|beta_)?v[0-9]+[.][0-9]+([.][0-9]+)?" required></label>
 <label>Title<input name="title" maxlength="100" required></label>
 <label style="grid-column:1/-1">Description<input name="description" maxlength="2000" required></label>
 <label style="grid-column:1/-1">ZIP package<input name="package" type="file" accept=".zip,application/zip" required></label></div>
@@ -3887,7 +3887,7 @@ def dashboard_updates_upload():
         RELEASES_DIR.mkdir(parents=True, exist_ok=True)
         index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
         releases = index.setdefault("releases", [])
-        version_floor = max(releases, key=lambda item: version_tuple(item["version"])).get("version", CURRENT_UMN_VERSION) if releases else CURRENT_UMN_VERSION
+        version_floor = max([CURRENT_UMN_VERSION] + [str(item.get("version", "")) for item in releases], key=version_tuple)
         manifest, signature, signed_package = build_release(raw, version, title, description, version_floor)
         if any(item.get("version") == version for item in releases):
             return jsonify(ok=False, error="This version already exists."), 409
