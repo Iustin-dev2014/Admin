@@ -3364,7 +3364,8 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
 function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='security')loadSecurityState();}
-async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.0 updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";row.append(a);box.append(row);});}catch(e){box.textContent=e.message;}}
+async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.0 updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";const del=node("button","danger","Delete published update");del.type="button";del.style.marginLeft="12px";del.onclick=()=>deleteUmnRelease(x.version);row.append(a,del);box.append(row);});}catch(e){box.textContent=e.message;}}
+async function deleteUmnRelease(version){const confirmation="DELETE UMN UPDATE "+version;if(!confirm("Permanently remove published update "+version+" from the Admin release feed and repository? Already installed copies are not affected."))return;const typed=prompt("Type exactly: "+confirmation);if(typed!==confirmation)return;try{const d=await api("/dashboard/updates/"+encodeURIComponent(version)+"/delete",{confirmation});toast("Published update "+d.deleted_version+" deleted.");await loadUmnReleases();}catch(e){toast("Could not delete update: "+e.message,true);}}
 async function uploadUmnRelease(event){event.preventDefault();const form=event.currentTarget;const version=String(new FormData(form).get("version")||"").trim();if(version.startsWith("alpha_")){if(!confirm("CRITICAL ALPHA WARNING: Alpha builds are experimental, may contain severe bugs, may fail to start and may require rollback. Publish this Alpha release anyway?"))return;}else if(version.startsWith("beta_")){if(!confirm("BETA WARNING: Beta builds may be unstable and can cause Minecraft Hosting interruptions or bugs. Publish this Beta release anyway?"))return;}try{const r=await fetch("/dashboard/updates/upload",{method:"POST",headers:{"X-CSRF-Token":csrf},body:new FormData(form)});const d=await readApi(r);toast("Signed release "+d.release.version+" published.");form.reset();loadUmnReleases();}catch(e){toast(e.message,true);}}
 async function loadSecurityState(){try{const d=await readApi(await fetch('/dashboard/security'));const st=d.state||{};const blocked=st.status==='blocked';document.getElementById('securityBadge').textContent=blocked?'SECURITY LOCKED':'CLEAR';document.getElementById('securityBadge').className='badge '+(blocked?'offline':'online');document.getElementById('securityStateText').textContent=blocked?'Runner API access is blocked pending owner approval.':'No active security violation.';document.getElementById('securityDetails').textContent=JSON.stringify((st.violations||[]).slice(-5),null,2);document.getElementById('securityConfirmation').disabled=!blocked;}catch(e){document.getElementById('securityStateText').textContent=e.message;}}
 async function approveSecurityRecovery(){if(document.getElementById('securityConfirmation').value!=='APPROVE SECURITY RECOVERY'){toast('Enter the exact recovery phrase.',true);return;}if(!confirm('Unlock UMN runner API access? Verify the violation details first.'))return;try{await api('/dashboard/security/approve',{confirmation:document.getElementById('securityConfirmation').value});toast('Security lock cleared by owner approval.');document.getElementById('securityConfirmation').value='';loadSecurityState();}catch(e){toast(e.message,true);}}
@@ -3764,6 +3765,59 @@ def dashboard_updates_upload():
     except Exception as exc:
         app.logger.warning("Rejected UMN update package: %s", type(exc).__name__)
         return jsonify(ok=False, error=str(exc)[:300]), 400
+
+
+@app.post("/dashboard/updates/<version>/delete")
+def dashboard_updates_delete(version):
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        version_tuple(version)
+    except ValueError:
+        abort(404)
+    confirmation = "DELETE UMN UPDATE " + version
+    if str(payload.get("confirmation", "")) != confirmation:
+        return jsonify(ok=False, error="Exact update deletion confirmation is required."), 400
+
+    with LOCK:
+        index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+        releases = index.get("releases", [])
+        selected = next((item for item in releases if str(item.get("version", "")) == version), None)
+        if selected is None:
+            return jsonify(ok=False, error="Published update was not found."), 404
+        target = RELEASES_DIR / (version + ".zip")
+        if target.exists() and (target.is_symlink() or target.resolve().parent != RELEASES_DIR.resolve()):
+            return jsonify(ok=False, error="Release package path failed safety validation."), 400
+        previous_bytes = target.read_bytes() if target.is_file() else None
+        previous_index = copy.deepcopy(index)
+        index["releases"] = [item for item in releases if str(item.get("version", "")) != version]
+        index["updated_at"] = utc_now()
+        atomic_json(RELEASES_INDEX_PATH, index)
+        target.unlink(missing_ok=True)
+
+    try:
+        with PERSIST_LOCK:
+            _persist_paths([RELEASES_INDEX_PATH, target], f"UMN: delete published Hosting release {version}")
+            try:
+                sync_admin_vault_snapshot()
+            except Exception:
+                app.logger.warning(
+                    "Hosting release %s was deleted durably from Admin/main; Vault mirror is pending.",
+                    version, exc_info=True,
+                )
+        return jsonify(ok=True, deleted_version=version, remaining_releases=len(index["releases"]))
+    except Exception as exc:
+        app.logger.exception("Unable to persist deletion of Hosting release %s.", version)
+        with LOCK:
+            if previous_bytes is not None:
+                temporary = target.with_suffix(".zip.restore.tmp")
+                temporary.write_bytes(previous_bytes)
+                os.replace(temporary, target)
+            atomic_json(RELEASES_INDEX_PATH, previous_index)
+        return jsonify(ok=False, error=f"Release deletion could not be committed: {type(exc).__name__}."), 503
 
 
 @app.get("/dashboard/updates/<version>/download")
