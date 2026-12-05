@@ -80,6 +80,11 @@ app = Flask(__name__)
 # Reset tokens are bearer credentials in URL paths; suppress Werkzeug access logs so tokens never enter Actions logs.
 logging.getLogger("werkzeug").disabled = True
 _dashboard_password = os.environ.get("UMN_DASHBOARD_PASSWORD", "")
+_dashboard_recovery_password = os.environ.get("UMN_DASHBOARD_RECOVERY_PASSWORD", "")
+DASHBOARD_RECOVERY_ATTEMPTS = {}
+DASHBOARD_RECOVERY_ATTEMPTS_LOCK = threading.RLock()
+DASHBOARD_RECOVERY_WINDOW_SECONDS = 900
+DASHBOARD_RECOVERY_MAX_ATTEMPTS = 5
 app.secret_key = hashlib.sha256(("UMN-DASHBOARD:" + _dashboard_password).encode()).hexdigest()
 # Dashboard is served only over the encrypted Tailscale tailnet (private HTTP endpoint).
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=False, SESSION_COOKIE_SAMESITE="Lax")
@@ -3198,7 +3203,7 @@ def tailscale_peer_is_online(instance):
 
 DASHBOARD_LOGIN = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10172b">
-<title>DASHBIRD · Secure sign in</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 70% 0,#263d75,transparent 45%),#0b1020;color:#edf3ff;font:15px system-ui}.login{width:min(440px,92vw);padding:34px;border:1px solid #344968;border-radius:24px;background:linear-gradient(145deg,#182641,#111a2d);box-shadow:0 24px 80px #02061799}.mark{width:52px;height:52px;border-radius:17px;background:linear-gradient(135deg,#4de1d2,#6c8cff,#a78bfa);display:grid;place-items:center;color:#071426;font-size:25px;font-weight:950;margin-bottom:22px}h1{margin:0 0 8px;font-size:28px;letter-spacing:-.04em}p{color:#91a2c2;margin:0 0 22px}input,button{width:100%;padding:13px;border-radius:11px;font:inherit}input{background:#0b1427;color:white;border:1px solid #344968;margin:0 0 12px}button{background:linear-gradient(135deg,#577dff,#7665df);color:white;border:0;font-weight:800;cursor:pointer}.error{color:#ff9bad}</style></head><body><main class="login"><div class="mark">D</div><h1>DASHBIRD</h1><p>Master Admin · Private control plane</p><form method="post" action="/dashboard/login"><input type="password" name="password" placeholder="Admin session password" required autofocus><button type="submit">Secure sign in →</button></form>{error}</main></body></html>"""
+<title>DASHBIRD · Secure sign in</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 70% 0,#263d75,transparent 45%),#0b1020;color:#edf3ff;font:15px system-ui}.login{width:min(440px,92vw);padding:34px;border:1px solid #344968;border-radius:24px;background:linear-gradient(145deg,#182641,#111a2d);box-shadow:0 24px 80px #02061799}.mark{width:52px;height:52px;border-radius:17px;background:linear-gradient(135deg,#4de1d2,#6c8cff,#a78bfa);display:grid;place-items:center;color:#071426;font-size:25px;font-weight:950;margin-bottom:22px}h1{margin:0 0 8px;font-size:28px;letter-spacing:-.04em}p{color:#91a2c2;margin:0 0 22px}input,button{width:100%;padding:13px;border-radius:11px;font:inherit}input{background:#0b1427;color:white;border:1px solid #344968;margin:0 0 12px}button{background:linear-gradient(135deg,#577dff,#7665df);color:white;border:0;font-weight:800;cursor:pointer}.error{color:#ff9bad}.forgot{margin:13px 0 0;text-align:center;font-size:12px}.forgot a{color:#91a2c2;text-decoration:none}.forgot a:hover{color:#4de1d2;text-decoration:underline}.recovery{margin-top:16px;padding-top:16px;border-top:1px solid #344968}.recovery[hidden]{display:none}.recovery p{font-size:12px;margin-bottom:12px}.secondary{background:#263653;border:1px solid #3a5075}</style></head><body><main class="login"><div class="mark">D</div><h1>DASHBIRD</h1><p>Master Admin · Private control plane</p><form method="post" action="/dashboard/login"><input type="password" name="password" placeholder="Admin session password" required autofocus autocomplete="current-password"><button type="submit">Securely Login →</button></form>{error}<p class="forgot"><a href="#" id="forgotToggle">Forgot password?</a></p><section class="recovery" id="recoveryPanel" hidden><p>Enter your private recovery password to retrieve this session's temporary Admin password.</p><form method="post" action="/dashboard/recovery"><input type="password" name="recovery_password" placeholder="Recovery password" required autocomplete="off"><button type="submit" class="secondary">Continue →</button></form></section></main><script>document.getElementById("forgotToggle").addEventListener("click",function(event){event.preventDefault();const panel=document.getElementById("recoveryPanel");panel.hidden=!panel.hidden;if(!panel.hidden)panel.querySelector("input").focus();});</script></body></html>"""
 
 
 DASHBOARD_PAGE = """<!doctype html>
@@ -3789,6 +3794,67 @@ def dashboard_login():
     supplied = request.form.get("password", "")
     if not hmac.compare_digest(supplied, _dashboard_password):
         return DASHBOARD_LOGIN.replace("{error}", '<p class="error">Invalid password.</p>'), 401
+    session.clear()
+    session["umn_dashboard_authenticated"] = True
+    session["umn_dashboard_csrf"] = secrets.token_urlsafe(24)
+    return redirect("/dashboard", code=303)
+
+
+DASHBOARD_RECOVERY_RESULT = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>DASHBIRD · Password recovery</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 70% 0,#263d75,transparent 45%),#0b1020;color:#edf3ff;font:15px system-ui}.card{width:min(480px,92vw);padding:32px;border:1px solid #344968;border-radius:24px;background:linear-gradient(145deg,#182641,#111a2d);box-shadow:0 24px 80px #02061799}h1{margin:0 0 8px;font-size:25px}p{color:#91a2c2;line-height:1.55}.password{padding:14px;background:#0b1427;border:1px solid #344968;border-radius:11px;overflow-wrap:anywhere;font:13px ui-monospace,monospace;color:#7fe8d8;margin:18px 0}button{width:100%;padding:13px;border-radius:11px;font:inherit;font-weight:800;border:0;background:linear-gradient(135deg,#577dff,#7665df);color:white;cursor:pointer;margin-top:10px}.secondary{background:#263653;border:1px solid #3a5075}.hint{font-size:12px;margin-top:18px}</style></head><body><main class="card"><h1>DASHBIRD · Recovery complete</h1><p>Your current session password is ready. It changes whenever the Admin workflow starts again.</p><div class="password" id="sessionPassword">{password}</div><button type="button" id="copyPassword">Copy password</button><form method="post" action="/dashboard/recovery/sign-in"><button type="submit" class="secondary">Direct sign in →</button></form><p class="hint">This recovery page expires automatically. Keep the password private and do not share this page.</p></main><script>document.getElementById("copyPassword").addEventListener("click",async function(){const value=document.getElementById("sessionPassword").textContent;try{await navigator.clipboard.writeText(value);this.textContent="Copied ✓";}catch(e){this.textContent="Copy unavailable — select the password above";}});</script></body></html>"""
+
+
+def dashboard_recovery_attempts(ip_address):
+    now = time.time()
+    with DASHBOARD_RECOVERY_ATTEMPTS_LOCK:
+        attempts = [stamp for stamp in DASHBOARD_RECOVERY_ATTEMPTS.get(ip_address, [])
+                    if now - stamp < DASHBOARD_RECOVERY_WINDOW_SECONDS]
+        DASHBOARD_RECOVERY_ATTEMPTS[ip_address] = attempts
+        if len(attempts) >= DASHBOARD_RECOVERY_MAX_ATTEMPTS:
+            return max(1, int(DASHBOARD_RECOVERY_WINDOW_SECONDS - (now - attempts[0])))
+    return 0
+
+
+@app.post("/dashboard/recovery")
+def dashboard_recovery():
+    if not _dashboard_recovery_password:
+        return DASHBOARD_LOGIN.replace("{error}",
+            '<p class="error">Password recovery is not configured for this Admin session.</p>'), 503
+    ip_address = str(request.remote_addr or "unknown")
+    retry_after = dashboard_recovery_attempts(ip_address)
+    if retry_after:
+        response = app.make_response((DASHBOARD_LOGIN.replace("{error}",
+            '<p class="error">Too many attempts. Try again later.</p>'), 429))
+        response.headers["Retry-After"] = str(retry_after)
+        return response
+    supplied = request.form.get("recovery_password", "")
+    if not supplied or not hmac.compare_digest(supplied, _dashboard_recovery_password):
+        with DASHBOARD_RECOVERY_ATTEMPTS_LOCK:
+            attempts = DASHBOARD_RECOVERY_ATTEMPTS.setdefault(ip_address, [])
+            attempts.append(time.time())
+        app.logger.warning("Rejected DASHBIRD recovery attempt from the private Admin network.")
+        return DASHBOARD_LOGIN.replace("{error}",
+            '<p class="error">Recovery password was not accepted.</p>'), 401
+    with DASHBOARD_RECOVERY_ATTEMPTS_LOCK:
+        DASHBOARD_RECOVERY_ATTEMPTS.pop(ip_address, None)
+    session.clear()
+    session["umn_dashboard_recovery_ticket"] = secrets.token_urlsafe(32)
+    session["umn_dashboard_recovery_expires"] = int(time.time()) + 120
+    response = app.make_response(DASHBOARD_RECOVERY_RESULT.replace(
+        "{password}", html.escape(_dashboard_password, quote=True)))
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@app.post("/dashboard/recovery/sign-in")
+def dashboard_recovery_sign_in():
+    ticket = session.get("umn_dashboard_recovery_ticket", "")
+    expires = int(session.get("umn_dashboard_recovery_expires", 0) or 0)
+    if not ticket or expires < int(time.time()):
+        session.clear()
+        abort(403)
     session.clear()
     session["umn_dashboard_authenticated"] = True
     session["umn_dashboard_csrf"] = secrets.token_urlsafe(24)
