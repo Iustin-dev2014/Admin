@@ -121,13 +121,14 @@ def install_binary():
         raise RuntimeError("The official Stalwart installer completed without installing /usr/local/bin/stalwart.")
 
 
-def jmap_call(url, password, method, args, call_id="umn"):
+def jmap_call(url, password, method, args, call_id="umn", verify=True):
     response = requests.post(
         url,
         auth=("admin", password),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         json={"using": JMAP_CAPS, "methodCalls": [[method, args, call_id]]},
         timeout=30,
+        verify=verify,
     )
     try:
         data = response.json()
@@ -916,6 +917,9 @@ def configure():
     verify_bulwark_full_local()
     move_stalwart_https_listener(password)
     verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465))
+    jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
+              {"health": "umn-mail-public-https"}, "verify-public-https",
+              verify=str(MAIL_CA_CERT))
     start_bulwark_proxy()
     verify_bulwark_full(admin_ip)
     park_bulwark_lite(password)
