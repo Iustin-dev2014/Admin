@@ -1,0 +1,21 @@
+{
+  "config": {
+    "common_name": "UMN",
+    "country": "RO",
+    "email": "iustinmartac1234@outlook.com",
+    "locality": "Ia\u0219i",
+    "organization": "UMN Trust Services",
+    "organizational_unit": "Private Infrastructure",
+    "path_length": 0,
+    "permitted_dns_names": [
+      "umn.internal"
+    ],
+    "rsa_bits": 4096,
+    "signature_hash": "sha512",
+    "state": "Rom\u00e2nia",
+    "validity_days": 300
+  },
+  "schema_version": 1,
+  "state": "draft",
+  "updated_at": "2026-12-05T15:55:51+00:00"
+}
