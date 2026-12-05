@@ -549,6 +549,11 @@ def install_bulwark_full():
     run(["sudo", "install", "-m", "0644", str(temporary_nginx), str(BULWARK_NGINX_SITE)])
     temporary_nginx.unlink(missing_ok=True)
     run(["sudo", "ln", "-sfn", str(BULWARK_NGINX_SITE), "/etc/nginx/sites-enabled/umn-bulwark.conf"])
+    # The Debian/Ubuntu package enables a sample default site on port 80.
+    # UMN uses Nginx only as the private Bulwark reverse proxy on 9443; the
+    # sample listener is unnecessary and can collide with an existing Admin
+    # service. Remove only that package-provided symlink, never other sites.
+    run(["sudo", "rm", "-f", "/etc/nginx/sites-enabled/default"])
     run(["sudo", "nginx", "-t"])
 
     # The Full container uses host networking only for its private JMAP
@@ -562,7 +567,19 @@ def install_bulwark_full():
         "--volume", "/etc/umn/umn-mail-ca.crt:/etc/umn/umn-mail-ca.crt:ro",
         BULWARK_FULL_IMAGE,
     ])
-    run(["sudo", "systemctl", "enable", "--now", "nginx"])
+    run(["sudo", "systemctl", "enable", "nginx"])
+    nginx_start = run(["sudo", "systemctl", "start", "nginx"], check=False)
+    if nginx_start.returncode:
+        status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "nginx"], check=False)
+        journal = run(["sudo", "journalctl", "-u", "nginx", "--no-pager", "-n", "60"], check=False)
+        sockets = run(["sudo", "ss", "-ltnp"], check=False)
+        diagnostic = "\\n".join(filter(None, [
+            (nginx_start.stderr or nginx_start.stdout or "").strip(),
+            (status.stdout or status.stderr or "").strip(),
+            (journal.stdout or journal.stderr or "").strip(),
+            "--- Listening TCP sockets ---\\n" + (sockets.stdout or sockets.stderr or "").strip(),
+        ]))
+        raise RuntimeError("Nginx failed to start; systemd/journal/socket diagnostics:\\n" + diagnostic[-12000:])
     run(["sudo", "systemctl", "reload", "nginx"])
     print(
         f"[UMN Mail] Bulwark Full {BULWARK_FULL_VERSION} deployed on private HTTPS port "
