@@ -651,7 +651,7 @@ def park_bulwark_lite(password):
     """Keep the old Lite bundle and its files, but disable its Stalwart route."""
     url = "http://127.0.0.1:8080/jmap/"
     query = jmap_method_result(
-        jmap_call(url, password, "x:Application/query", {}, "umn-lite-query"),
+        jmap_call(url, password, "x:Application/query", {"filter": {}}, "umn-lite-query"),
         "x:Application/query",
     )
     ids = query.get("ids", []) if isinstance(query, dict) else []
