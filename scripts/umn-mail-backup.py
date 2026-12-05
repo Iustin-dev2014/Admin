@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import jwt
 import requests
@@ -34,9 +34,6 @@ CONFIG_PATH = Path(os.environ.get("STALWART_CONFIG_PATH", "runtime/stalwart-conf
 MAIL_CA_KEY_PATH = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT_PATH = Path("runtime/umn-mail-ca.crt")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
-BULWARK_DATA_PATH = Path("/var/lib/umn-bulwark")
-BULWARK_ENV_PATH = Path("/etc/umn-bulwark.env")
-BULWARK_ADMIN_PASSWORD_PATH = Path("/var/lib/umn-bulwark-admin-password")
 MAX_PAYLOAD_BYTES = 90 * 1024 * 1024
 
 
@@ -45,38 +42,13 @@ def log(message):
 
 
 def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
-    command = [str(x) for x in args]
-    sudo_executable = None
-    if command and command[0] == "sudo":
-        # Some self-hosted runner images execute the job as root and do not
-        # install sudo. In that case run the requested system command directly.
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
-            command.pop(0)
-        else:
-            # Resolve through PATH rather than assuming /usr/bin or /bin.
-            sudo_executable = shutil.which("sudo")
-            if not sudo_executable:
-                raise RuntimeError(
-                    "The restore needs elevated filesystem access, but this runner "
-                    "is not root and no executable sudo was found on PATH. "
-                    "Install/configure sudo for the runner; no existing mail data was deleted."
-                )
-            command[0] = sudo_executable
-    try:
-        result = subprocess.run(
-            command,
-            stdout=stdout,
-            stderr=subprocess.PIPE,
-            env=env,
-            check=False,
-        )
-    except PermissionError as exc:
-        if sudo_executable and command and command[0] == sudo_executable:
-            raise RuntimeError(
-                f"Cannot execute sudo at {sudo_executable}: {exc}. "
-                "The restore has not intentionally modified existing Bulwark or mail data."
-            ) from exc
-        raise
+    result = subprocess.run(
+        [str(x) for x in args],
+        stdout=stdout,
+        stderr=subprocess.PIPE,
+        env=env,
+        check=False,
+    )
     if check and result.returncode:
         detail = (result.stderr or b"").decode("utf-8", "replace").strip()
         raise RuntimeError(f"Command failed ({result.returncode}): {args[0]}: {detail[-1600:]}")
@@ -299,7 +271,7 @@ def restore():
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
             try:
                 with tarfile.open(fileobj=io.BytesIO(dump), mode="r:gz") as archive:
-                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "bulwark-data.tar.gz", "bulwark-env", "bulwark-admin-password"}
+                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed"}
                     members = {item.name: item for item in archive.getmembers() if item.isfile()}
                     if set(members) - allowed or "database.dump" not in members:
                         raise RuntimeError("Backup archive contains unexpected or missing files.")
@@ -322,18 +294,6 @@ def restore():
                     if "umn-mail-ca-managed" in members:
                         marker_file = archive.extractfile(members["umn-mail-ca-managed"])
                         managed_marker_bytes = marker_file.read() if marker_file else None
-                    bulwark_data_bytes = None
-                    if "bulwark-data.tar.gz" in members:
-                        item = archive.extractfile(members["bulwark-data.tar.gz"])
-                        bulwark_data_bytes = item.read() if item else None
-                    bulwark_env_bytes = None
-                    if "bulwark-env" in members:
-                        item = archive.extractfile(members["bulwark-env"])
-                        bulwark_env_bytes = item.read() if item else None
-                    bulwark_admin_password_bytes = None
-                    if "bulwark-admin-password" in members:
-                        item = archive.extractfile(members["bulwark-admin-password"])
-                        bulwark_admin_password_bytes = item.read() if item else None
             except (tarfile.TarError, OSError) as exc:
                 raise RuntimeError("Encrypted backup archive is corrupt.") from exc
             if bool(manifest.get("config_present")) != (config_bytes is not None):
@@ -363,17 +323,6 @@ def restore():
                     raise RuntimeError("Managed UMN Root CA certificate hash mismatch.")
             elif ca_key_bytes is not None or ca_cert_bytes is not None or managed_marker_bytes is not None:
                 raise RuntimeError("Unexpected UMN Mail CA files in a no-CA snapshot.")
-            optional_backup_parts = (
-                ("bulwark_present", bulwark_data_bytes, "bulwark_sha256"),
-                ("bulwark_env_present", bulwark_env_bytes, "bulwark_env_sha256"),
-                ("bulwark_admin_password_present", bulwark_admin_password_bytes, "bulwark_admin_password_sha256"),
-            )
-            for present_key, data_bytes, hash_key in optional_backup_parts:
-                expected_present = bool(manifest.get(present_key, False))
-                if expected_present != (data_bytes is not None):
-                    raise RuntimeError(f"Bulwark backup presence does not match the signed manifest ({present_key}).")
-                if data_bytes is not None and hashlib.sha256(data_bytes).hexdigest() != manifest.get(hash_key):
-                    raise RuntimeError(f"Bulwark backup integrity check failed ({hash_key}).")
         else:
             ca_key_bytes = None
             ca_cert_bytes = None
@@ -404,56 +353,7 @@ def restore():
             os.chmod(MAIL_CA_CERT_PATH, 0o644)
             MANAGED_CA_MARKER.write_bytes(managed_marker_bytes)
             os.chmod(MANAGED_CA_MARKER, 0o600)
-        # Restore Bulwark only when the persistent local state is absent or empty.
-        # A newer local installation always wins over an older remote snapshot.
-        if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
-            if bulwark_data_bytes is not None:
-                local_state = run(["sudo", "find", str(BULWARK_DATA_PATH), "-mindepth", "1", "-maxdepth", "1", "-print", "-quit"], check=False)
-                if local_state.returncode != 0 or not local_state.stdout.strip():
-                    stage = root / "bulwark-stage"
-                    stage.mkdir()
-                    try:
-                        with tarfile.open(fileobj=io.BytesIO(bulwark_data_bytes), mode="r:gz") as app_archive:
-                            for member in app_archive.getmembers():
-                                relative = PurePosixPath(member.name)
-                                if member.isdir() and member.name in {".", "./"}:
-                                    continue
-                                if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-                                    raise RuntimeError("Bulwark backup contains an unsafe path.")
-                                if not (member.isdir() or member.isfile()):
-                                    raise RuntimeError("Bulwark backup contains a link or unsupported file type.")
-                                target = stage.joinpath(*relative.parts)
-                                if member.isdir():
-                                    target.mkdir(parents=True, exist_ok=True)
-                                else:
-                                    target.parent.mkdir(parents=True, exist_ok=True)
-                                    source = app_archive.extractfile(member)
-                                    if source is None:
-                                        raise RuntimeError("Bulwark backup contains an unreadable file.")
-                                    target.write_bytes(source.read())
-                    except (tarfile.TarError, OSError) as exc:
-                        raise RuntimeError("Encrypted Bulwark application backup is corrupt.") from exc
-                    run(["sudo", "install", "-d", "-o", "1001", "-g", "1001", "-m", "0750", str(BULWARK_DATA_PATH)])
-                    run(["sudo", "cp", "-a", str(stage) + "/.", str(BULWARK_DATA_PATH) + "/"])
-                    run(["sudo", "chown", "-R", "1001:1001", str(BULWARK_DATA_PATH)])
-                    log("Restored Bulwark Full application data from the verified encrypted snapshot.")
-                else:
-                    log("Kept existing local Bulwark Full data; it takes precedence over the remote snapshot.")
-            if bulwark_env_bytes is not None and run(["sudo", "test", "-s", str(BULWARK_ENV_PATH)], check=False).returncode:
-                temp_env = root / "bulwark-env.restore"
-                temp_env.write_bytes(bulwark_env_bytes)
-                os.chmod(temp_env, 0o600)
-                run(["sudo", "install", "-d", "-m", "0750", "/etc"])
-                run(["sudo", "install", "-m", "0600", str(temp_env), str(BULWARK_ENV_PATH)])
-                log("Restored the encrypted-snapshot Bulwark runtime environment.")
-            if bulwark_admin_password_bytes is not None and run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode:
-                temp_password = root / "bulwark-admin-password.restore"
-                temp_password.write_bytes(bulwark_admin_password_bytes)
-                os.chmod(temp_password, 0o600)
-                run(["sudo", "install", "-m", "0600", str(temp_password), str(BULWARK_ADMIN_PASSWORD_PATH)])
-                run(["sudo", "chown", f"{os.getuid()}:{os.getgid()}", str(BULWARK_ADMIN_PASSWORD_PATH)])
-                log("Restored the protected Bulwark Admin Console credential.")
-        log("Restored and verified the signed PostgreSQL snapshot, Stalwart configuration, " + ca_mode + " mail CA state and optional Bulwark Full state from " + str(manifest.get("created_at", "unknown time")) + ".")
+        log("Restored and verified the signed PostgreSQL snapshot, Stalwart configuration and " + ca_mode + " mail CA state from " + str(manifest.get("created_at", "unknown time")) + ".")
 
 
 def backup():
@@ -474,22 +374,6 @@ def backup():
         ca_key_bytes = MAIL_CA_KEY_PATH.read_bytes() if MAIL_CA_KEY_PATH.is_file() else None
         ca_cert_bytes = MAIL_CA_CERT_PATH.read_bytes() if MAIL_CA_CERT_PATH.is_file() else None
         managed_ca = MANAGED_CA_MARKER.is_file()
-        bulwark_data_bytes = None
-        if run(["sudo", "test", "-d", str(BULWARK_DATA_PATH)], check=False).returncode == 0:
-            with tempfile.NamedTemporaryFile(prefix="umn-bulwark-backup-", suffix=".tar.gz", delete=False) as app_file:
-                bulwark_archive_path = Path(app_file.name)
-            try:
-                run(["sudo", "tar", "--numeric-owner", "-czf", str(bulwark_archive_path),
-                     "-C", str(BULWARK_DATA_PATH), "."])
-                bulwark_data_bytes = bulwark_archive_path.read_bytes()
-            finally:
-                bulwark_archive_path.unlink(missing_ok=True)
-        bulwark_env_bytes = None
-        if run(["sudo", "test", "-s", str(BULWARK_ENV_PATH)], check=False).returncode == 0:
-            bulwark_env_bytes = run(["sudo", "cat", str(BULWARK_ENV_PATH)]).stdout
-        bulwark_admin_password_bytes = None
-        if run(["sudo", "test", "-s", str(BULWARK_ADMIN_PASSWORD_PATH)], check=False).returncode == 0:
-            bulwark_admin_password_bytes = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_PATH)]).stdout
         if managed_ca:
             if ca_key_bytes is not None or ca_cert_bytes is None:
                 raise RuntimeError("Managed UMN Root CA snapshot must contain its public certificate and no local private CA key.")
@@ -531,25 +415,10 @@ def backup():
                 marker_info.size = len(marker_bytes)
                 marker_info.mode = 0o600
                 archive.addfile(marker_info, io.BytesIO(marker_bytes))
-            if bulwark_data_bytes is not None:
-                info = tarfile.TarInfo("bulwark-data.tar.gz")
-                info.size = len(bulwark_data_bytes)
-                info.mode = 0o600
-                archive.addfile(info, io.BytesIO(bulwark_data_bytes))
-            if bulwark_env_bytes is not None:
-                info = tarfile.TarInfo("bulwark-env")
-                info.size = len(bulwark_env_bytes)
-                info.mode = 0o600
-                archive.addfile(info, io.BytesIO(bulwark_env_bytes))
-            if bulwark_admin_password_bytes is not None:
-                info = tarfile.TarInfo("bulwark-admin-password")
-                info.size = len(bulwark_admin_password_bytes)
-                info.mode = 0o600
-                archive.addfile(info, io.BytesIO(bulwark_admin_password_bytes))
         dump = archive_buffer.getvalue()
         if len(dump) > MAX_PAYLOAD_BYTES:
             raise RuntimeError(
-                f"Compressed PostgreSQL, Stalwart and Bulwark archive is {len(dump)} bytes; GitHub's single-object limit requires this Git backup target to stay below {MAX_PAYLOAD_BYTES} bytes. The previous valid snapshot was left untouched."
+                f"Compressed PostgreSQL and Stalwart configuration archive is {len(dump)} bytes; GitHub's single-object limit requires this Git backup target to stay below {MAX_PAYLOAD_BYTES} bytes. The previous valid snapshot was left untouched."
             )
         data_key = os.urandom(32)
         nonce = os.urandom(12)
@@ -566,12 +435,6 @@ def backup():
             "mail_ca_mode": ca_mode,
             "mail_ca_key_sha256": hashlib.sha256(ca_key_bytes).hexdigest() if ca_key_bytes is not None else None,
             "mail_ca_cert_sha256": hashlib.sha256(ca_cert_bytes).hexdigest() if ca_cert_bytes is not None else None,
-            "bulwark_present": bulwark_data_bytes is not None,
-            "bulwark_sha256": hashlib.sha256(bulwark_data_bytes).hexdigest() if bulwark_data_bytes is not None else None,
-            "bulwark_env_present": bulwark_env_bytes is not None,
-            "bulwark_env_sha256": hashlib.sha256(bulwark_env_bytes).hexdigest() if bulwark_env_bytes is not None else None,
-            "bulwark_admin_password_present": bulwark_admin_password_bytes is not None,
-            "bulwark_admin_password_sha256": hashlib.sha256(bulwark_admin_password_bytes).hexdigest() if bulwark_admin_password_bytes is not None else None,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "database": "stalwart",
             "pg_dump_format": "custom",
