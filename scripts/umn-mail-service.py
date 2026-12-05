@@ -483,7 +483,7 @@ BULWARK_NGINX_SITE = Path("/etc/nginx/sites-available/umn-bulwark.conf")
 BULWARK_ADMIN_PASSWORD_FILE = Path("/var/lib/umn-bulwark-admin-password")
 
 
-def install_bulwark_full():
+def install_bulwark_full(admin_ip):
     """Prepare Bulwark Full and its Nginx site for the primary HTTPS port."""
     if run(["sh", "-c", "command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1"], check=False).returncode:
         run(["sudo", "apt-get", "update"])
@@ -601,6 +601,10 @@ def install_bulwark_full():
     run([
         "sudo", "docker", "run", "--detach", "--name", "umn-bulwark",
         "--restart", "unless-stopped", "--network", "host",
+        # Host networking shares sockets, not the host's custom /etc/hosts.
+        # Keep the canonical hostname for TLS/SNI while resolving it to the
+        # current Admin Tailscale IP inside the Bulwark container.
+        "--add-host", "mail.umn.internal:" + admin_ip,
         "--env-file", str(BULWARK_ENV_FILE),
         "--volume", str(BULWARK_DATA_DIR) + ":/app/data",
         "--volume", "/etc/umn/umn-mail-ca.crt:/etc/umn/umn-mail-ca.crt:ro",
@@ -925,7 +929,7 @@ def configure():
     # Verify TLS handshakes and the actual certificate identity.
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
-    install_bulwark_full()
+    install_bulwark_full(admin_ip)
     verify_bulwark_full_local()
     move_stalwart_https_listener(password)
     verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465))
