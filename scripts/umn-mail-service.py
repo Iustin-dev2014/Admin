@@ -483,7 +483,7 @@ BULWARK_ADMIN_PASSWORD_FILE = Path("/var/lib/umn-bulwark-admin-password")
 
 
 def install_bulwark_full():
-    """Run Bulwark Full on its own private HTTPS port, without touching Stalwart listeners."""
+    """Prepare Bulwark Full and its Nginx site for the primary HTTPS port."""
     if run(["sh", "-c", "command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1"], check=False).returncode:
         run(["sudo", "apt-get", "update"])
         run(["sudo", "apt-get", "install", "-y", "docker.io", "nginx"])
@@ -647,7 +647,8 @@ def move_stalwart_https_listener(password):
     listeners = result.get("list", [])
     if not isinstance(listeners, list):
         raise RuntimeError("Stalwart returned an invalid NetworkListener list.")
-    candidates = []
+    candidates_443 = []
+    candidates_9443 = []
     occupied_9443 = []
     for item in listeners:
         if not isinstance(item, dict):
@@ -656,23 +657,37 @@ def move_stalwart_https_listener(password):
         if not isinstance(bind, dict):
             continue
         addresses = list(bind.keys())
-        if any(str(address).rsplit(":", 1)[-1] == str(STALWART_HTTPS_PORT) for address in addresses):
-            occupied_9443.append(item.get("name") or item.get("id"))
-        if item.get("protocol") == "http" and any(
-            str(address).rsplit(":", 1)[-1] == "443" for address in addresses
-        ):
-            candidates.append(item)
+        uses_9443 = any(str(address).rsplit(":", 1)[-1] == str(STALWART_HTTPS_PORT)
+                        for address in addresses)
+        uses_443 = any(str(address).rsplit(":", 1)[-1] == "443" for address in addresses)
+        if uses_9443:
+            occupied_9443.append(item)
+        if item.get("protocol") == "http" and uses_443:
+            candidates_443.append(item)
+        if item.get("protocol") == "http" and uses_9443:
+            candidates_9443.append(item)
+
+    # The migration must be safe to run on every later workflow restart.
+    # Once the single HTTPS listener is already on 9443, leave it untouched.
+    if not candidates_443 and len(candidates_9443) == 1 and len(occupied_9443) == 1:
+        moved = candidates_9443[0]
+        if moved.get("implicitTls") is not True:
+            raise RuntimeError("The existing Stalwart listener on 9443 is not confirmed as implicit TLS.")
+        print("[UMN Mail] Stalwart HTTPS listener is already correctly bound to 9443; no listener change needed.",
+              flush=True)
+        return
     if occupied_9443:
         raise RuntimeError(
-            f"Stalwart already has a listener on port {STALWART_HTTPS_PORT}: {occupied_9443}; "
-            "refusing to overwrite it."
+            f"Stalwart port {STALWART_HTTPS_PORT} is already occupied by "
+            f"{[item.get('name') or item.get('id') for item in occupied_9443]}; "
+            "refusing an ambiguous listener migration."
         )
-    if len(candidates) != 1:
+    if len(candidates_443) != 1:
         raise RuntimeError(
-            f"Expected exactly one Stalwart HTTP listener on port 443, found {len(candidates)}; "
+            f"Expected exactly one Stalwart HTTP listener on port 443, found {len(candidates_443)}; "
             "refusing to change an ambiguous listener configuration."
         )
-    listener = candidates[0]
+    listener = candidates_443[0]
     if listener.get("implicitTls") is not True:
         raise RuntimeError("The Stalwart HTTP listener on port 443 is not confirmed as implicit TLS; refusing to move it.")
     listener_id = listener.get("id")
@@ -798,10 +813,8 @@ def park_bulwark_lite(password):
         failed = result.get("notUpdated") or {}
         if any(app_id in failed for app_id in old):
             raise RuntimeError("Stalwart refused to park the old Bulwark Lite app; its files remain untouched.")
-    # Stalwart keeps serving JMAP and all mail protocols on its existing
-    # listeners. Only requests for the HTTP root path (/) are redirected to
-    # Bulwark Full; /jmap/, /.well-known/jmap and other Stalwart endpoints
-    # remain on this hostname and continue to serve the mail backend.
+    # Stalwart's JMAP/API now lives on :9443. Its root path redirects back
+    # to Bulwark's primary HTTPS origin on :443.
     primary_webmail = BULWARK_PRIMARY_URL + "/"
     http = jmap_method_result(
         jmap_call(url, password, "x:Http/set",
@@ -829,8 +842,8 @@ def park_bulwark_lite(password):
     if not (reload_result.get("created") or {}).get("umn-http-reload-full"):
         raise RuntimeError("Stalwart did not confirm the Lite route was parked.")
     print(
-        "[UMN Mail] Bulwark Lite is parked: its application and files remain as a dormant fallback, "
-        "with no active root redirect or primary route.",
+        "[UMN Mail] Bulwark Lite is parked: its application and files remain as a dormant fallback; "
+        "the primary root route belongs to Bulwark Full.",
         flush=True,
     )
 
