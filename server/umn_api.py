@@ -77,6 +77,9 @@ RESET_ACTIVE_JOB = None
 NUCLEAR_PURGE_CHALLENGES = {}
 NUCLEAR_PURGE_CHALLENGES_LOCK = threading.RLock()
 app = Flask(__name__)
+ADMIN_TLS_SERVER = None
+ADMIN_TLS_SERVER_LOCK = threading.RLock()
+ADMIN_TLS_SERVER_HOST = None
 # Reset tokens are bearer credentials in URL paths; suppress Werkzeug access logs so tokens never enter Actions logs.
 logging.getLogger("werkzeug").disabled = True
 _dashboard_password = os.environ.get("UMN_DASHBOARD_PASSWORD", "")
@@ -4882,6 +4885,17 @@ def dashboard_certificates_create():
             else:
                 ROOT_CA_PATH.unlink(missing_ok=True)
             raise
+        admin_https_listener = "deferred"
+        try:
+            admin_https_listener = "updated" if reload_admin_tls_listener() else "disabled"
+        except Exception:
+            app.logger.exception("Root CA was created, but the Admin HTTPS listener could not be refreshed.")
+        admin_https_listener = "deferred"
+        try:
+            reload_admin_tls_listener()
+            admin_https_listener = "disabled"
+        except Exception:
+            app.logger.exception("Root CA was deleted, but the Admin HTTPS listener could not be disabled cleanly.")
         queued = 0
         notification_warning = None
         try:
@@ -4904,6 +4918,7 @@ def dashboard_certificates_create():
         status = root_ca_status_document()
         return jsonify(ok=True, **{k: v for k, v in status.items() if k != "ok"},
                        notified_runners=queued, mail_certificate=mail_refresh,
+                       admin_https_listener=admin_https_listener,
                        warning=notification_warning)
     except ValueError as exc:
         return jsonify(ok=False, error=str(exc)), 400
@@ -4953,6 +4968,7 @@ def dashboard_certificates_delete():
             app.logger.exception("Root CA deleted; private mail fallback certificate refresh deferred.")
         return jsonify(ok=True, created=False, state="not_created",
                        notified_runners=queued, mail_certificate=mail_refresh,
+                       admin_https_listener=admin_https_listener,
                        warning=notification_warning)
     except Exception as exc:
         app.logger.exception("Unable to delete UMN Root CA")
@@ -5356,6 +5372,54 @@ def ensure_admin_tls_certificate():
     return ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH
 
 
+def reload_admin_tls_listener(host=None):
+    """Regenerate and hot-reload Admin HTTPS whenever the persistent Root CA changes."""
+    global ADMIN_TLS_SERVER, ADMIN_TLS_SERVER_HOST
+    with ADMIN_TLS_SERVER_LOCK:
+        if host:
+            ADMIN_TLS_SERVER_HOST = host
+        previous = ADMIN_TLS_SERVER
+        ADMIN_TLS_SERVER = None
+        if previous is not None:
+            try:
+                previous.shutdown()
+            finally:
+                previous.server_close()
+
+        record = read_json(ROOT_CA_PATH, {}) if ROOT_CA_PATH.is_file() else {}
+        if record.get("state") != "created":
+            for path in (ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH, ROOT_CA_PUBLIC_PATH):
+                path.unlink(missing_ok=True)
+            app.config["SESSION_COOKIE_SECURE"] = False
+            app.logger.info("UMN Root CA is absent; Admin HTTPS listener is disabled.")
+            return False
+
+        try:
+            tls_files = ensure_admin_tls_certificate()
+            bind_host = ADMIN_TLS_SERVER_HOST or ADMIN_IP or "127.0.0.1"
+            server = make_server(
+                bind_host, 8443, app, threaded=True,
+                ssl_context=(str(tls_files[0]), str(tls_files[1])),
+            )
+            thread = threading.Thread(
+                target=server.serve_forever, daemon=True, name="umn-admin-https"
+            )
+            ADMIN_TLS_SERVER = server
+            app.config["SESSION_COOKIE_SECURE"] = True
+            thread.start()
+            app.logger.info(
+                "Admin HTTPS listener refreshed with the current UMN Root CA on %s:8443.",
+                bind_host,
+            )
+            return True
+        except Exception:
+            ADMIN_TLS_SERVER = None
+            app.config["SESSION_COOKIE_SECURE"] = False
+            for path in (ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH, ROOT_CA_PUBLIC_PATH):
+                path.unlink(missing_ok=True)
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
@@ -5407,15 +5471,7 @@ def main():
         return {"version": {"name": "UMN V-2.0", "protocol": -1}, "players": {"max": 20, "online": 0}, "description": {"text": message}}
     start_gateway(args.host, _resolve_mc_domain, _mc_online, dispatch_instance_start, _mc_status)
     app.logger.info("UMN V-2.0 Minecraft Java gateway listening on %s:25565.", args.host)
-    tls_files = ensure_admin_tls_certificate()
-    if tls_files:
-        app.config["SESSION_COOKIE_SECURE"] = True
-        tls_server = make_server(
-            args.host, 8443, app, threaded=True,
-            ssl_context=(str(tls_files[0]), str(tls_files[1])),
-        )
-        threading.Thread(target=tls_server.serve_forever, daemon=True,
-                         name="umn-admin-https").start()
+    if reload_admin_tls_listener(args.host):
         app.logger.info("UMN Admin HTTPS is listening on https://admin.umn.internal:8443 and https://api.umn.internal:8443")
     app.run(host=args.host, port=args.port, threaded=True)
 
