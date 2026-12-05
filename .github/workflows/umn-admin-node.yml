@@ -326,10 +326,15 @@ jobs:
           set -euo pipefail
           mkdir -p runtime logs
           DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
+          # This repository is public: mask the credential before it enters the
+          # job environment, and expose it only through the Tailscale SSH path.
+          echo "::add-mask::$DASHBOARD_PASSWORD"
+          sudo install -m 600 /dev/null /run/umn-admin-dashboard-password
+          printf '%s\\n' "$DASHBOARD_PASSWORD" | sudo tee /run/umn-admin-dashboard-password >/dev/null
           {
             echo "UMN_DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"
           } >> "$GITHUB_ENV"
-          echo "DASHBIRD Owner sign-in password generated for this Admin session."
+          echo "DASHBIRD Owner sign-in password generated, masked, and stored for Tailscale-SSH retrieval."
 
       - name: Restore monotonic signed-policy epoch floor
         shell: bash
@@ -541,8 +546,9 @@ jobs:
           echo "DASHBIRD PRIVATE ACCESS"
           echo "Dashboard URL       : http://admin.umn.internal:8787/dashboard"
           echo "Tailscale IPv4      : $ADMIN_IP"
-          echo "DASHBIRD OWNER LOGIN PASSWORD: $UMN_DASHBOARD_PASSWORD"
-          echo "Keep this password private. It changes on every Admin session."
+          echo "DASHBIRD OWNER LOGIN PASSWORD: withheld from public Actions logs."
+          echo "Retrieve securely over Tailscale SSH: sudo cat /run/umn-admin-dashboard-password"
+          echo "This password changes on every Admin session."
           echo "============================================================"
           RESET_INVALID_CODE="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://$ADMIN_IP:8787/reset/not-a-valid-token")"
           if [ "$RESET_INVALID_CODE" != "404" ]; then
