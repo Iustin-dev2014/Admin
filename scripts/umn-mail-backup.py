@@ -45,13 +45,33 @@ def log(message):
 
 
 def run(args, *, env=None, stdout=subprocess.PIPE, check=True):
-    result = subprocess.run(
-        [str(x) for x in args],
+    command = [str(x) for x in args]
+    # Resolve sudo by its canonical system path. A runner-local PATH entry named
+    # "sudo" must never shadow the privileged system executable.
+    if command and command[0] == "sudo":
+        sudo_path = next(
+            (path for path in ("/usr/bin/sudo", "/bin/sudo")
+             if os.path.isfile(path) and os.access(path, os.X_OK)),
+            None,
+        )
+        if sudo_path is None:
+            raise RuntimeError("The system sudo executable is missing or not executable.")
+        command[0] = sudo_path
+    try:
+        result = subprocess.run(
+        command,
         stdout=stdout,
         stderr=subprocess.PIPE,
         env=env,
-        check=False,
-    )
+            check=False,
+        )
+    except PermissionError as exc:
+        if command and command[0] in ("/usr/bin/sudo", "/bin/sudo"):
+            raise RuntimeError(
+                f"Cannot execute the system sudo binary ({command[0}): {exc}. "
+                "The restore has not intentionally modified existing Bulwark or mail data."
+            ) from exc
+        raise
     if check and result.returncode:
         detail = (result.stderr or b"").decode("utf-8", "replace").strip()
         raise RuntimeError(f"Command failed ({result.returncode}): {args[0]}: {detail[-1600:]}")
