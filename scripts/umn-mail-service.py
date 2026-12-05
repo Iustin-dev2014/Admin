@@ -940,7 +940,7 @@ def configure():
 
 
 
-def verify_tls_identity(admin_ip, ports=(443, 993, 995, 465)):
+def verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465)):
     if not MAIL_CA_CERT.is_file():
         raise RuntimeError("The active UMN Mail trust certificate is missing; refusing an unverified TLS check.")
     context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
@@ -975,9 +975,11 @@ def renew_certificate():
     install_stalwart_certificate(password, tls_dir)
     run(["sudo", "systemctl", "restart", "stalwart"])
     wait_http("http://127.0.0.1:8080/admin", timeout=90)
+    run(["sudo", "systemctl", "reload", "nginx"])
     jmap_call("http://127.0.0.1:8080/jmap/", password, "Core/echo",
               {"health": "umn-mail-certificate-renewal"}, "verify-renew")
     verify_tls_identity(admin_ip)
+    verify_bulwark_full(admin_ip)
     print("[UMN Mail] Certificate renewal verified: authenticated JMAP plus hostname-valid IMAPS/SMTPS TLS.", flush=True)
 
 
