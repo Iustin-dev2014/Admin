@@ -136,7 +136,19 @@ def jmap_call(url, password, method, args, call_id="umn", verify=True):
         raise RuntimeError(f"Stalwart JMAP returned non-JSON HTTP {response.status_code}: {response.text[:400]}") from exc
     if response.status_code >= 400:
         raise RuntimeError(f"Stalwart JMAP HTTP {response.status_code}: {str(data)[:800]}")
-    for item in data.get("methodResponses", []):
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            f"Stalwart JMAP {method} returned HTTP {response.status_code} "
+            f"with JSON type {type(data).__name__}, expected an object; "
+            f"body={response.text[:800]!r}"
+        )
+    method_responses = data.get("methodResponses", [])
+    if not isinstance(method_responses, list):
+        raise RuntimeError(
+            f"Stalwart JMAP {method} returned an invalid methodResponses value: "
+            f"{type(method_responses).__name__}; body={response.text[:800]!r}"
+        )
+    for item in method_responses:
         if isinstance(item, list) and item and item[0] == "error":
             raise RuntimeError("Stalwart JMAP error: " + json.dumps(item[1], sort_keys=True)[:800])
     return data
@@ -806,34 +818,13 @@ def verify_bulwark_full(admin_ip):
 
 
 def park_bulwark_lite(password):
-    """Keep the old Lite bundle and its files, but disable its Stalwart route."""
+    """Make Full's origin usable first, then disable Lite without deleting its data."""
     url = "http://127.0.0.1:8080/jmap/"
-    query = jmap_method_result(
-        jmap_call(url, password, "x:Application/query", {"filter": {}}, "umn-lite-query"),
-        "x:Application/query",
-    )
-    ids = query.get("ids", []) if isinstance(query, dict) else []
-    apps = []
-    if ids:
-        apps = jmap_method_result(
-            jmap_call(url, password, "x:Application/get", {"ids": ids}, "umn-lite-get"),
-            "x:Application/get",
-        ).get("list", [])
-    old = [str(item.get("id")) for item in apps
-           if item.get("description") == "UMN Bulwark Webmail" and item.get("id")]
-    if old:
-        result = jmap_method_result(
-            jmap_call(url, password, "x:Application/set",
-                      {"update": {app_id: {"enable": False} for app_id in old}},
-                      "umn-park-lite"),
-            "x:Application/set",
-        )
-        failed = result.get("notUpdated") or {}
-        if any(app_id in failed for app_id in old):
-            raise RuntimeError("Stalwart refused to park the old Bulwark Lite app; its files remain untouched.")
-    # Stalwart's JMAP/API now lives on :9443. Its root path redirects back
-    # to Bulwark's primary HTTPS origin on :443.
     primary_webmail = BULWARK_PRIMARY_URL + "/"
+
+    # CORS and the primary-root redirect are the critical Full login path.
+    # Apply and reload these before touching the dormant Lite application so
+    # a failure while querying the old app cannot leave Full unusable.
     http = jmap_method_result(
         jmap_call(url, password, "x:Http/set",
                   {"update": {"singleton": {
@@ -851,6 +842,7 @@ def park_bulwark_lite(password):
         raise RuntimeError("Stalwart did not confirm the Bulwark Full root redirect; Lite files remain untouched.")
     if updated.get("usePermissiveCors") is not True:
         raise RuntimeError("Stalwart did not confirm permissive CORS for Bulwark's separate HTTPS port; Lite files remain untouched.")
+
     reload_result = jmap_method_result(
         jmap_call(url, password, "x:Action/set",
                   {"create": {"umn-http-reload-full": {"@type": "ReloadSettings"}}},
@@ -858,7 +850,42 @@ def park_bulwark_lite(password):
         "x:Action/set",
     )
     if not (reload_result.get("created") or {}).get("umn-http-reload-full"):
-        raise RuntimeError("Stalwart did not confirm the Lite route was parked.")
+        raise RuntimeError("Stalwart did not confirm the Bulwark Full CORS/root settings reload.")
+    print("[UMN Mail] Bulwark Full CORS and primary-root redirect are active.", flush=True)
+
+    # Lite is only parked after Full's login path has been configured.
+    query = jmap_method_result(
+        jmap_call(url, password, "x:Application/query", {"filter": {}}, "umn-lite-query"),
+        "x:Application/query",
+    )
+    ids = query.get("ids", [])
+    if not isinstance(ids, list):
+        raise RuntimeError("Stalwart returned an invalid application ID list while parking Bulwark Lite.")
+    apps = []
+    if ids:
+        app_result = jmap_method_result(
+            jmap_call(url, password, "x:Application/get", {"ids": ids}, "umn-lite-get"),
+            "x:Application/get",
+        )
+        apps = app_result.get("list", [])
+        if not isinstance(apps, list):
+            raise RuntimeError("Stalwart returned an invalid application list while parking Bulwark Lite.")
+    old = [
+        str(item.get("id")) for item in apps
+        if isinstance(item, dict)
+        and item.get("description") == "UMN Bulwark Webmail"
+        and item.get("id")
+    ]
+    if old:
+        result = jmap_method_result(
+            jmap_call(url, password, "x:Application/set",
+                      {"update": {app_id: {"enable": False} for app_id in old}},
+                      "umn-park-lite"),
+            "x:Application/set",
+        )
+        failed = result.get("notUpdated") or {}
+        if any(app_id in failed for app_id in old):
+            raise RuntimeError("Stalwart refused to park the old Bulwark Lite app; its files remain untouched.")
     print(
         "[UMN Mail] Bulwark Lite is parked: its application and files remain as a dormant fallback; "
         "the primary root route belongs to Bulwark Full.",
