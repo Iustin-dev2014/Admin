@@ -11,18 +11,18 @@ Tailscale-only control plane for UMN V2.0.
 
 ## Setup
 
-1. Follow `docs/TAILSCALE-SETUP.md` once for the existing tailnet.
+1. Confirm the existing Tailscale policy permits the `tag:umn-admin` and `tag:umn-instance` devices to reach the Admin API.
 2. Start `.github/workflows/umn-admin-node.yml` once manually. The self-healing watchdog then chains new 340-minute sessions automatically.
 3. Open `http://admin.umn.internal:8787/dashboard` over Tailscale. Retrieve the current per-run password through Tailscale SSH on `umn-admin` with `sudo cat /run/umn-admin-dashboard-password`; it is intentionally withheld from Actions logs.
-4. Configure each user repository to call the public reusable workflow described in `docs/REUSABLE-WORKFLOW.md`.
-5. Use `.github/workflows/umn-super-admin.yml` to list or revoke registered instances.
+4. Keep the Minecraft Hosting entrypoint at `.github/workflows/hosting-dispatch.yml`; it registers with Admin over the private tailnet.
+5. Use the Super Admin section in DASHBIRD to list or revoke registered instances.
 
 
 ## Dashboard and controls
 
 The Admin Dashboard displays every registered instance with per-instance START and STOP controls. START persists a start command before dispatch, reuses an already-active Hosting workflow instead of creating duplicates, and delivers the command after a fresh runner registers. STOP gracefully stops Minecraft through the Tailscale agent or cancels the exact active Hosting workflow when the runner is disconnected. Runner connectivity is tracked separately from Minecraft server status and RESETTED policy state, so a connected agent is not mislabeled offline. Each instance has a live log console for Minecraft, UMN agent, dashboard, tunnel, and hosting-session output. The **Full Actions log** control downloads the complete GitHub job logs after the workflow finishes. Existing status, restart, server controls, and Minecraft console commands remain available for online instances.
 
-See `docs/UMN-ADMIN-DASHBOARD.md` for access and security details.
+See `docs/V2.0.md` for the current signed-update, domain-routing and security architecture.
 
 ## Runtime notes
 
