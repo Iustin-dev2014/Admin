@@ -524,7 +524,7 @@ def verify_bulwark_webmail(admin_ip):
                     b"Connection: close\r\n\r\n"
                 )
                 response = tls.makefile("rb").readline(4096).decode("ascii", "replace").strip()
-                match = re.match(r"^HTTP/\\d(?:\\.\\d)?\\s+(\\d{3})", response)
+                match = re.match(r"^HTTP/\d(?:\.\d)?\s+(\d{3})", response)
                 if match:
                     code = int(match.group(1))
                     if code == 200:
