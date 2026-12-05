@@ -599,16 +599,19 @@ def verify_bulwark_full(admin_ip):
         try:
             raw = socket.create_connection((admin_ip, BULWARK_HTTPS_PORT), timeout=8)
             with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+                # /api/ready is Bulwark's documented readiness endpoint:
+                # 200 means the instance can serve; 503 means it is not ready.
                 tls.sendall(
-                    b"GET /api/health HTTP/1.1\r\n"
+                    b"GET /api/ready HTTP/1.1\r\n"
                     b"Host: mail.umn.internal\r\n"
                     b"Connection: close\r\n\r\n"
                 )
                 response = tls.makefile("rb").read()
                 status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
-                if b" 200 " in status_line and b"healthy" in response.lower():
+                # status_line is text; response remains bytes.
+                if " 200 " in status_line:
                     print(
-                        f"[UMN Mail] Bulwark Full HTTPS and /api/health verified on "
+                        f"[UMN Mail] Bulwark Full trusted HTTPS and /api/ready verified on "
                         f"mail.umn.internal:{BULWARK_HTTPS_PORT}.",
                         flush=True,
                     )
@@ -658,14 +661,21 @@ def park_bulwark_lite(password):
     primary_webmail = "https://mail.umn.internal:9443/"
     http = jmap_method_result(
         jmap_call(url, password, "x:Http/set",
-                  {"update": {"singleton": {"redirectRoot": primary_webmail}}},
-                  "umn-set-bulwark-primary"),
+                  {"update": {"singleton": {
+                      "redirectRoot": primary_webmail,
+                      "usePermissiveCors": True,
+                  }}},
+                  "umn-set-bulwark-primary-and-cors"),
         "x:Http/set",
     )
-    if (http.get("notUpdated") or {}).get("singleton"):
-        raise RuntimeError("Stalwart refused to route the root URL to Bulwark Full; Lite files remain untouched.")
-    if (http.get("updated") or {}).get("singleton", {}).get("redirectRoot") != primary_webmail:
+    failed = (http.get("notUpdated") or {}).get("singleton")
+    updated = (http.get("updated") or {}).get("singleton", {})
+    if failed:
+        raise RuntimeError("Stalwart refused the Bulwark root redirect/CORS settings; Lite files remain untouched.")
+    if updated.get("redirectRoot") != primary_webmail:
         raise RuntimeError("Stalwart did not confirm the Bulwark Full root redirect; Lite files remain untouched.")
+    if updated.get("usePermissiveCors") is not True:
+        raise RuntimeError("Stalwart did not confirm permissive CORS for Bulwark's separate HTTPS port; Lite files remain untouched.")
     reload_result = jmap_method_result(
         jmap_call(url, password, "x:Action/set",
                   {"create": {"umn-http-reload-full": {"@type": "ReloadSettings"}}},
