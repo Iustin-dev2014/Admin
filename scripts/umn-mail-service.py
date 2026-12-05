@@ -628,11 +628,10 @@ def configure():
         print("[UMN Mail] No Stalwart configuration exists; performing first-run bootstrap against PostgreSQL.", flush=True)
     first_run = not config_exists()
     if first_run:
-        # Stalwart cannot start its recovery/JMAP listener without the
-        # DataStore config file. Provision the PostgreSQL-only bootstrap
-        # config before starting systemd; Bootstrap/set then fills the
-        # remaining singleton settings in PostgreSQL.
-        write_postgres_config(database_password)
+        # Do not create config.json before first start. Stalwart detects the
+        # missing file and enters bootstrap mode; x:Bootstrap/set is rejected
+        # once a config file already exists.
+        print("[UMN Mail] Starting Stalwart without config.json so it enters bootstrap mode.", flush=True)
     ensure_database_password(database_password)
     # Fail before systemd if the daemon cannot traverse /etc/stalwart and read config.json.
     run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
