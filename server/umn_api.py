@@ -4890,12 +4890,6 @@ def dashboard_certificates_create():
             admin_https_listener = "updated" if reload_admin_tls_listener() else "disabled"
         except Exception:
             app.logger.exception("Root CA was created, but the Admin HTTPS listener could not be refreshed.")
-        admin_https_listener = "deferred"
-        try:
-            reload_admin_tls_listener()
-            admin_https_listener = "disabled"
-        except Exception:
-            app.logger.exception("Root CA was deleted, but the Admin HTTPS listener could not be disabled cleanly.")
         queued = 0
         notification_warning = None
         try:
@@ -4949,6 +4943,12 @@ def dashboard_certificates_delete():
         except Exception:
             atomic_json(ROOT_CA_PATH, previous)
             raise
+        admin_https_listener = "deferred"
+        try:
+            reload_admin_tls_listener()
+            admin_https_listener = "disabled"
+        except Exception:
+            app.logger.exception("Root CA was deleted, but the Admin HTTPS listener could not be disabled cleanly.")
         queued = 0
         notification_warning = None
         try:
