@@ -4,22 +4,6 @@ on:
   push:
     branches:
       - main
-    paths:
-      - '.github/scripts/umn-admin-bootstrap-hosting.py'
-      - '.github/scripts/umn-admin-persistent-tailscale.sh'
-      - '.github/scripts/umn-admin-save-tailscale-state.sh'
-      - '.github/scripts/umn-admin-verify-tailscale.sh'
-      - '.github/umn-admin-node-v2.trigger'
-      - '.github/workflows/umn-admin-cancel-run.yml'
-      - '.github/workflows/umn-admin-node.yml'
-      - 'coredns/Corefile'
-      - 'scripts/build-umn-update-package.py'
-      - 'scripts/umn-mail-backup.py'
-      - 'scripts/umn-mail-service.py'
-      - 'server/umn_api.py'
-      - 'server/umn_mc_gateway.py'
-      - 'server/umn_state_github_bridge.py'
-      - 'server/umn_v2_updates.py'
 
 permissions:
   contents: write
@@ -36,6 +20,29 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Validate Admin runtime source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile \
+            server/umn_api.py \
+            server/umn_mc_gateway.py \
+            server/umn_state_github_bridge.py \
+            server/umn_v2_updates.py \
+            scripts/build-umn-update-package.py \
+            scripts/umn-mail-backup.py \
+            scripts/umn-mail-service.py \
+            .github/scripts/umn-admin-bootstrap-hosting.py
+          bash -n \
+            .github/scripts/umn-admin-persistent-tailscale.sh \
+            .github/scripts/umn-admin-save-tailscale-state.sh \
+            .github/scripts/umn-admin-verify-tailscale.sh
+          ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "[UMN] YAML syntax valid: #{file}" }' \
+            .github/workflows/umn-admin-node.yml \
+            .github/workflows/umn-admin-cancel-run.yml \
+            .github/workflows/sync-umn-runtime.yml
+          git diff --check
 
       - name: Mirror approved runtime files to umn-runtime
         shell: bash
