@@ -2413,7 +2413,7 @@ def ensure_umn_system_sender_inbound_guard():
 
     contents = str(scripts[0].get("contents", ""))
     includes = re.findall(
-        r'^\\s*include\\s+["\']([A-Za-z0-9._-]{1,128})["\']\\s*;\\s*$',
+        r'^\s*include\s+["\']([A-Za-z0-9._-]{1,128})["\']\s*;\s*$',
         contents, flags=re.MULTILINE
     )
     if len(includes) > 1:
@@ -2674,7 +2674,7 @@ def check_umn_welcome_message_in_inbox(recipient, instance_id):
     """Verify the welcome message by authenticating to the real recipient IMAP inbox."""
     recipient = str(recipient or "").strip()
     instance_id = str(instance_id or "").strip()
-    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", recipient):
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
         raise RuntimeError("Cannot verify a welcome message for an invalid UMN mailbox address.")
     if not INSTANCE_ID_RE.fullmatch(instance_id):
         raise RuntimeError("Cannot verify a welcome message with an invalid UMN instance ID.")
