@@ -246,8 +246,20 @@
       "nonce": "qpNGtDu1jB2YC-B8jpfqalZufUIv63oAgM_RqwBpjuc",
       "origin": "https://iustin.dashboard.umn.internal:8443",
       "username": "owner"
+    },
+    "ea37fd857b8c538eb76f4c6541f4baad867125e46f0cba42fd2cd45f5ae001fd": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796586144,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796586744,
+      "instance_id": "umn-1473573546",
+      "kind": "login",
+      "nonce": "c8mcdIBGZg3IKuGSKoUuKzJlQY1BhamWwO8fhIrIEZo",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "owner"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:41:59+00:00"
+  "updated_at": "2026-12-06T19:42:24+00:00"
 }
