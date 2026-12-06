@@ -1,0 +1,17 @@
+{
+  "accounts": {},
+  "challenges": {
+    "bb69ea0800650263dd4e2db8ff58e96b361ff181c5dca8a3e41fb0d84b602e52": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796578153,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796578753,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443"
+    }
+  },
+  "schema_version": 1,
+  "updated_at": "2026-12-06T17:29:13+00:00"
+}
