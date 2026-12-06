@@ -2628,14 +2628,14 @@ def _owner_2fa_deliver_email_code(email_address, code, purpose="login"):
         message["Reply-To"] = sender_email
         message["Auto-Submitted"] = "auto-generated"
         text_body = (
-            "UMN SECURITY · MINECRAFT HOSTING\\n"
-            + details["title"] + "\\n\\n"
-            + details["purpose"] + "\\n\\n"
-            + "CE AUTORIZEAZĂ ACEST COD\\n" + details["effect"] + "\\n\\n"
-            + "CODUL TĂU: " + code + "\\n\\n"
-            + "VALABILITATE: 5 minute de la emitere. Codul este de unică folosință și este asociat exclusiv acestei solicitări.\\n\\n"
-            + "IMPORTANT: Introdu codul numai în pagina oficială Minecraft Hosting pe care ai deschis-o tu. Echipa UMN nu îți va cere niciodată să îi trimiți codul prin e-mail, chat sau telefon.\\n"
-            + "Dacă nu ai inițiat acțiunea descrisă mai sus, nu introduce și nu comunica acest cod. Ignoră mesajul și verifică securitatea contului din adresa oficială a Dashboard-ului.\\n\\n"
+            "UMN SECURITY · MINECRAFT HOSTING\n"
+            + details["title"] + "\n\n"
+            + details["purpose"] + "\n\n"
+            + "CE AUTORIZEAZĂ ACEST COD\n" + details["effect"] + "\n\n"
+            + "CODUL TĂU: " + code + "\n\n"
+            + "VALABILITATE: 5 minute de la emitere. Codul este de unică folosință și este asociat exclusiv acestei solicitări.\n\n"
+            + "IMPORTANT: Introdu codul numai în pagina oficială Minecraft Hosting pe care ai deschis-o tu. Echipa UMN nu îți va cere niciodată să îi trimiți codul prin e-mail, chat sau telefon.\n"
+            + "Dacă nu ai inițiat acțiunea descrisă mai sus, nu introduce și nu comunica acest cod. Ignoră mesajul și verifică securitatea contului din adresa oficială a Dashboard-ului.\n\n"
             + "Acest mesaj este o notificare automată de securitate UMN."
         )
         html_body = (
