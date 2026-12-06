@@ -32,9 +32,8 @@
       "created_at": 1796580055,
       "email": "iustin@mail.umn.internal",
       "email_code_expires_at": 1796580681,
-      "email_code_hash": "9e62d0a062151461034adadcbac21de22082f686ec56ecc140878b57e275be4d",
       "email_sent_at": 1796580388,
-      "email_verified": false,
+      "email_verified": true,
       "expires_at": 1796580655,
       "instance_id": "umn-1473573546",
       "kind": "setup",
@@ -66,5 +65,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T18:06:28+00:00"
+  "updated_at": "2026-12-06T18:06:51+00:00"
 }
