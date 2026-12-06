@@ -7,7 +7,9 @@
       "instance_id": "umn-1473573546",
       "localpart": "martac",
       "password_ciphertext": "m5mKzzjugJ+RlZBAvWsjKqFMgqRXIJCIRuEvqH74WQ7rqNM9hGcIFIQcVuwT/G+XZ8QXSO9zqxhQCmTDpQ0qVuub3vmL2+ELqrm96wfH6WrFSDvw2rPpolqkMAyoWNyy+GPQGiQzRJ9HuxHkcVEyBrrS3iyaNxiwqUcLCstQQcSjms4b36owXL5mLn0TKyZJ1RUh3oqEtT7V1tU5jDjsgRSMl7/r+fXxChuG+LE05y7QeRhJpOcpJPacnv4p0rjpnoUav4bM3NICKbDXptwRZ/IzPNHfAz7FTIvSgkPPlPp8IlR1ELWa3DGIXOkxlJbNm5kY/rUk57l/2Wnjx4tD9w==",
-      "status": "pending"
+      "stalwart_id": "e",
+      "status": "active",
+      "updated_at": "2026-12-06T11:16:59+00:00"
     },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
@@ -31,5 +33,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T11:10:08+00:00"
   },
-  "updated_at": "2026-12-06T11:16:56+00:00"
+  "updated_at": "2026-12-06T11:16:59+00:00"
 }
