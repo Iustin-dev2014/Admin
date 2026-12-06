@@ -64,6 +64,7 @@ RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
 CURRENT_UMN_VERSION = "beta_v2.2"
 PASSWORD_RESET_TTL_SECONDS = 1800
 RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
+NEWSLETTER_PUBLIC_BASE_URL = os.environ.get("UMN_NEWSLETTER_PUBLIC_BASE_URL", RESET_BASE_URL).rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
 ADMIN_IP = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")
 BRANCH = os.environ.get("GITHUB_REF_NAME", "main")
@@ -5453,7 +5454,185 @@ def load_newsletter_campaigns():
     data = read_json(MAIL_NEWSLETTERS_PATH, {"schema_version": 1, "campaigns": []})
     if not isinstance(data.get("campaigns"), list):
         raise RuntimeError("Invalid UMN newsletter campaign registry.")
+    if not isinstance(data.get("unsubscribe_tokens", {}), dict):
+        raise RuntimeError("Invalid UMN newsletter unsubscribe-token registry.")
     return data
+
+
+def newsletter_unsubscribe_page(title, message, form_action=None, button_label="Confirmă dezabonarea", success=False):
+    safe_title = html.escape(str(title))
+    safe_message = html.escape(str(message))
+    if form_action:
+        safe_action = html.escape(str(form_action), quote=True)
+        action = (
+            '<form method="post" action="' + safe_action + '">'
+            '<input type="hidden" name="confirm" value="1">'
+            '<button type="submit">' + html.escape(button_label) + '</button></form>'
+        )
+    else:
+        action = '<a class="back" href="https://mail.umn.internal">Înapoi la UMN Mail</a>'
+    accent = "#16845b" if success else "#1762ad"
+    page = """<!doctype html><html lang="ro"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>UMN — Dezabonare newsletter</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px;background:#eef2f8;color:#172033;font-family:Arial,Helvetica,sans-serif;min-height:100vh;display:grid;place-items:center}
+main{width:100%;max-width:540px;background:#fff;border-radius:20px;padding:38px;box-shadow:0 14px 45px #17203318;text-align:center}
+.brand{font-size:13px;font-weight:800;letter-spacing:4px;color:#2879c7}
+h1{font-size:27px;margin:22px 0 12px;color:#142d49}
+p{font-size:15px;line-height:1.8;color:#536078;margin:0 0 24px}
+button,.back{display:inline-block;border:0;border-radius:10px;padding:14px 22px;background:ACCENT;color:#fff;text-decoration:none;font-weight:700;font-size:14px;cursor:pointer}
+small{display:block;margin-top:24px;color:#8793a6;line-height:1.6}
+</style></head><body><main><div class="brand">UMN · MAIL</div>
+<h1>TITLE</h1><p>MESSAGE</p>ACTION
+<small>Serviciu automat UMN · Dacă ai nevoie de ajutor, contactează admin@admin.umn.internal.</small>
+</main></body></html>"""
+    return (page.replace("TITLE", safe_title).replace("MESSAGE", safe_message)
+            .replace("ACTION", action).replace("ACCENT", accent))
+
+
+def newsletter_unsubscribe_lookup(token):
+    digest = hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+    data = load_newsletter_campaigns()
+    record = data.get("unsubscribe_tokens", {}).get(digest)
+    if not isinstance(record, dict) or record.get("status") != "pending":
+        return None, None, None
+    if int(record.get("expires_at", 0) or 0) < int(time.time()):
+        return None, data, digest
+    return record, data, digest
+
+
+@app.route("/newsletter/unsubscribe/<token>", methods=["GET", "POST"])
+def newsletter_unsubscribe(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,60}", str(token)):
+        page = newsletter_unsubscribe_page(
+            "Link indisponibil", "Acest link de dezabonare nu este valid sau nu mai este disponibil."
+        )
+        return page, 404, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                           "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff"}
+    try:
+        if request.method == "GET":
+            with LOCK:
+                record, data, digest = newsletter_unsubscribe_lookup(token)
+                if record is None:
+                    title = "Link expirat sau utilizat"
+                    message = "Linkul nu mai poate fi folosit. Dacă abonarea este încă activă, contactează administratorul UMN."
+                    status = 410
+                    form_action = None
+                else:
+                    title = "Dezabonare newsletter UMN"
+                    message = "Confirmă mai jos dacă dorești să oprești primirea newsletterelor UMN. Deschiderea acestui link nu te dezabonează încă."
+                    status = 200
+                    form_action = request.path
+            page = newsletter_unsubscribe_page(title, message, form_action=form_action)
+            return page, status, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                                  "Pragma": "no-cache", "Referrer-Policy": "no-referrer",
+                                  "X-Content-Type-Options": "nosniff",
+                                  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}
+
+        # The token is a bearer credential and acts as the CSRF protection for
+        # this narrowly scoped, one-time preference change.
+        with LOCK:
+            record, campaigns_data, digest = newsletter_unsubscribe_lookup(token)
+            if record is None:
+                page = newsletter_unsubscribe_page(
+                    "Link expirat sau utilizat",
+                    "Acest link a expirat sau a fost deja utilizat. Nu este necesară nicio altă acțiune."
+                )
+                return page, 410, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                                   "Referrer-Policy": "no-referrer"}
+            mailboxes_data = load_mailboxes()
+            account_id = str(record.get("account_id", ""))
+            entry = mailboxes_data.get("mailboxes", {}).get(account_id)
+            if not isinstance(entry, dict) or entry.get("status") != "active":
+                record["status"] = "revoked"
+                record["revoked_at"] = utc_now()
+                atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+                persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: revoke invalid unsubscribe token")
+                page = newsletter_unsubscribe_page(
+                    "Cont indisponibil", "Acest cont UMN nu mai este activ, deci linkul nu mai poate fi utilizat."
+                )
+                return page, 410, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                                   "Referrer-Policy": "no-referrer"}
+            entry["newsletter_subscribed"] = False
+            entry["newsletter_updated_at"] = utc_now()
+            entry["newsletter_unsubscribed_at"] = entry["newsletter_updated_at"]
+            entry["newsletter_consent_version"] = 1
+            mailboxes_data["updated_at"] = entry["newsletter_updated_at"]
+            record["status"] = "used"
+            record["used_at"] = utc_now()
+            for other_digest, other in campaigns_data.get("unsubscribe_tokens", {}).items():
+                if (other_digest != digest and isinstance(other, dict)
+                        and other.get("account_id") == account_id and other.get("status") == "pending"):
+                    other["status"] = "revoked"
+                    other["revoked_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, mailboxes_data)
+            atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+            persist_paths([MAILBOXES_PATH, MAIL_NEWSLETTERS_PATH],
+                          "UMN Newsletter: unsubscribe account " + account_id)
+
+        confirmation_sent = False
+        confirmation_error = None
+        try:
+            address = str(record.get("email", "")).strip().lower()
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", address):
+                raise RuntimeError("Stored newsletter recipient address is invalid.")
+            sender_email, sender_password = ensure_umn_welcome_sender()
+            confirmation = EmailMessage()
+            confirmation["Subject"] = "Dezabonare confirmată — Newsletter UMN"
+            confirmation["From"] = "noreply-system <" + sender_email + ">"
+            confirmation["To"] = address
+            confirmation["Reply-To"] = "admin@admin.umn.internal"
+            confirmation["Auto-Submitted"] = "auto-generated"
+            confirmation["X-UMN-Notification"] = "newsletter-unsubscribed"
+            confirmation.set_content(
+                "Bună!\n\n"
+                "Îți confirmăm că dezabonarea de la newsletterul UMN a fost efectuată cu succes. "
+                "Nu vei mai primi campanii newsletter la această adresă.\n\n"
+                "Această confirmare este un mesaj administrativ unic. Dacă dorești să te abonezi din nou, "
+                "poți modifica preferința din Minecraft Hosting → Mail.\n\n"
+                "Cu respect,\nEchipa UMN"
+            )
+            confirmation.add_alternative(
+                '<!doctype html><html lang="ro"><body style="margin:0;padding:28px;background:#eef2f8;font-family:Arial,sans-serif">'
+                '<div style="max-width:560px;margin:auto;padding:30px;background:#fff;border-radius:16px">'
+                '<div style="font-size:12px;font-weight:bold;letter-spacing:3px;color:#2879c7">UMN · MAIL</div>'
+                '<h1 style="font-size:24px;color:#173d75">Dezabonare confirmată ✓</h1>'
+                '<p style="font-size:15px;line-height:1.8;color:#526078">Dezabonarea de la newsletterul UMN a fost efectuată cu succes. Nu vei mai primi campanii newsletter la această adresă.</p>'
+                '<p style="font-size:13px;line-height:1.8;color:#718096">Dacă dorești să te abonezi din nou, poți modifica preferința din Minecraft Hosting → Mail.</p>'
+                '<p style="font-size:13px;color:#718096">Echipa UMN</p></div></body></html>',
+                subtype="html"
+            )
+            with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=30) as smtp:
+                smtp.ehlo()
+                smtp.login(sender_email, sender_password)
+                refused = smtp.sendmail(sender_email, [address], confirmation.as_bytes())
+                if refused:
+                    raise RuntimeError("SMTP recipient refused")
+            confirmation_sent = True
+        except Exception as exc:
+            confirmation_error = type(exc).__name__
+            app.logger.exception("UMN newsletter unsubscribe confirmation email failed.")
+
+        if confirmation_sent:
+            title = "Te-ai dezabonat cu succes!"
+            message = "Preferința ta a fost actualizată. Nu vei mai primi newslettere UMN. Ți-am trimis și un e-mail de confirmare."
+        else:
+            title = "Dezabonarea a fost efectuată"
+            message = "Preferința ta a fost actualizată și newsletterele au fost dezactivate. E-mailul de confirmare nu a putut fi trimis acum; dacă ai nevoie, contactează admin@admin.umn.internal."
+        page = newsletter_unsubscribe_page(title, message, success=True)
+        return page, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                           "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+                           "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"}
+    except Exception as exc:
+        app.logger.exception("UMN newsletter unsubscribe request failed.")
+        page = newsletter_unsubscribe_page(
+            "Nu am putut procesa solicitarea",
+            "A apărut o problemă temporară. Preferința ta nu a fost modificată dacă nu ai primit mesajul de succes."
+        )
+        return page, 503, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+                           "Referrer-Policy": "no-referrer"}
 
 
 @app.get("/dashboard/mail/newsletter")
@@ -5535,15 +5714,42 @@ def dashboard_newsletter_send():
             message["Reply-To"] = "admin@admin.umn.internal"
             message["Auto-Submitted"] = "auto-generated"
             message["X-UMN-Newsletter-ID"] = campaign_id
-            preference_text = "\n\n---\nPreferință newsletter: poți dezactiva abonarea oricând din Minecraft Hosting → Mail → Abonat la newsletterul UMN."
+            raw_unsubscribe_token = secrets.token_urlsafe(32)
+            unsubscribe_digest = hashlib.sha256(raw_unsubscribe_token.encode("utf-8")).hexdigest()
+            unsubscribe_url = NEWSLETTER_PUBLIC_BASE_URL + "/newsletter/unsubscribe/" + raw_unsubscribe_token
+            campaigns_data.setdefault("unsubscribe_tokens", {})[unsubscribe_digest] = {
+                "account_id": account_id, "email": address, "campaign_id": campaign_id,
+                "created_at": utc_now(), "expires_at": int(time.time()) + 180 * 24 * 60 * 60,
+                "status": "pending"
+            }
+            # Persist the token hash before sending so a delivered email never
+            # contains a link whose server-side record has not been committed.
+            atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+            persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: issue one-time unsubscribe token for " + campaign_id)
+            message["List-Unsubscribe"] = "<" + unsubscribe_url + ">"
+            message["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+            preference_text = (
+                "\n\n---\nDezabonare newsletter UMN: " + unsubscribe_url
+                + "\nLink individual, cu utilizare unică. Dacă nu ai solicitat această acțiune, ignoră-l."
+            )
             message.set_content((text_body or "Acest mesaj este disponibil în format HTML. Deschide-l într-un client compatibil.") + preference_text)
             if html_body:
-                preference_html = '<div style="margin-top:28px;padding-top:14px;border-top:1px solid #dce5ef;font:12px/1.6 Arial,sans-serif;color:#66758a">Preferință newsletter: poți dezactiva abonarea oricând din Minecraft Hosting → Mail → Abonat la newsletterul UMN.</div>'
-                if re.search(r"</body\s*>", html_body, flags=re.IGNORECASE):
-                    html_body = re.sub(r"</body\s*>", preference_html + "</body>", html_body, count=1, flags=re.IGNORECASE)
+                preference_html = (
+                    '<div style="margin-top:30px;padding:20px 0 0;border-top:1px solid #dce5ef;'
+                    'font:13px/1.7 Arial,sans-serif;color:#66758a;text-align:center">'
+                    '<p style="margin:0 0 12px">Nu mai dorești să primești newsletterul UMN?</p>'
+                    '<a href="' + html.escape(unsubscribe_url, quote=True) + '" '
+                    'style="display:inline-block;padding:12px 22px;border-radius:8px;'
+                    'background:#eef2f8;color:#29486b;text-decoration:none;font-weight:bold">'
+                    'Dezabonează-mă</a>'
+                    '<p style="margin:12px 0 0;font-size:11px">Link securizat, individual și cu utilizare unică.</p></div>'
+                )
+                recipient_html_body = html_body
+                if re.search(r"</body\s*>", recipient_html_body, flags=re.IGNORECASE):
+                    recipient_html_body = re.sub(r"</body\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
                 else:
-                    html_body += preference_html
-                message.add_alternative(html_body, subtype="html")
+                    recipient_html_body += preference_html
+                message.add_alternative(recipient_html_body, subtype="html")
             try:
                 with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=30) as smtp:
                     smtp.ehlo()
