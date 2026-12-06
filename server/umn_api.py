@@ -3152,6 +3152,7 @@ def create_instance_mailbox(instance_id):
                             newsletter_subscribed=entry.get("newsletter_subscribed") is True,
                                server="mail.umn.internal", imap_port=993, smtp_port=465)
             return jsonify(ok=True, created=False, active=True, email=entry.get("selected_email") or entry.get("email"),
+                           newsletter_subscribed=entry.get("newsletter_subscribed") is True,
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
 
         domain_id = find_stalwart_domain()
@@ -3220,6 +3221,9 @@ def create_instance_mailbox(instance_id):
                     raise RuntimeError("Stalwart did not confirm the new mailbox account.")
                 verify_stalwart_mail_login(email_address, password)
             entry["stalwart_id"] = str(account["id"])
+            entry["newsletter_subscribed"] = payload.get("newsletter_subscribed") is True
+            entry["newsletter_updated_at"] = utc_now()
+            entry["newsletter_consent_version"] = 1
             entry["status"] = "active"
             entry["updated_at"] = utc_now()
             data["updated_at"] = entry["updated_at"]
