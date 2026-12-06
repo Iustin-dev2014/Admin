@@ -2457,7 +2457,7 @@ def ensure_umn_system_sender_auto_reply(sender_id):
     reply_subject = "Cont intern UMN — răspuns automat"
     reply_body = (
         "Bună!\n\n"
-        "Ai contactat system@admin.umn.internal, un cont tehnic intern UMN. "
+        "Ai contactat noreply-system@admin.umn.internal, un cont tehnic intern UMN. "
         "Acest cont este folosit exclusiv pentru notificări automate și nu este "
         "monitorizat pentru conversații. Mesajul tău a fost primit, însă nu va "
         "fi preluat de o persoană și nu putem continua corespondența aici.\n\n"
@@ -2570,8 +2570,16 @@ def ensure_umn_welcome_sender():
             raise RuntimeError("Stalwart did not confirm the UMN system sender domain.")
         domain_id = str(domain["id"])
 
-    sender_email = "system@" + domain_name
-    sender = find_stalwart_account("system", domain_id)
+    sender_email = "noreply-system@" + domain_name
+    sender = find_stalwart_account("noreply-system", domain_id)
+    legacy_sender = find_stalwart_account("system", domain_id)
+    if sender is not None and legacy_sender is not None:
+        if str(sender.get("id", "")) != str(legacy_sender.get("id", "")):
+            raise RuntimeError(
+                "Both the new and legacy UMN system sender accounts exist; refusing to merge or delete either mailbox."
+            )
+    if sender is None:
+        sender = legacy_sender
     registry = load_mailboxes()
     sender_state = registry.get("system_sender", {})
     password = ""
@@ -2595,11 +2603,11 @@ def ensure_umn_welcome_sender():
             "create": {
                 "system_sender": {
                     "@type": "User",
-                    "name": "system",
+                    "name": "noreply-system",
                     "domainId": domain_id,
                     "description": "UMN Mail System — internal notifications with automatic reply",
                     "credentials": {"0": {"@type": "Password", "secret": password}},
-                    "aliases": {},
+                    "aliases": [{"name": "system", "domainId": domain_id, "enable": True}],
                     "roles": {"@type": "User"},
                     "permissions": system_permissions,
                     "quotas": {"maxDiskQuota": 268435456},
@@ -2631,12 +2639,34 @@ def ensure_umn_welcome_sender():
             "permissions": updated_permissions,
             "description": "UMN Mail System — internal notifications with automatic reply",
         }
-        if updated_permissions != old_permissions or sender.get("description") != update_payload["description"]:
+        if sender.get("name") != "noreply-system":
+            update_payload["name"] = "noreply-system"
+        aliases = sender.get("aliases") or []
+        if isinstance(aliases, dict):
+            aliases = list(aliases.values())
+        if not isinstance(aliases, list):
+            raise RuntimeError("The legacy UMN system sender aliases have an unsupported format.")
+        if not any(
+            isinstance(alias, dict)
+            and alias.get("name") == "system"
+            and str(alias.get("domainId", "")) == domain_id
+            for alias in aliases
+        ):
+            aliases = list(aliases) + [
+                {"name": "system", "domainId": domain_id, "enable": True}
+            ]
+        update_payload["aliases"] = aliases
+        if (updated_permissions != old_permissions
+                or sender.get("description") != update_payload["description"]
+                or sender.get("name") != "noreply-system"
+                or update_payload["aliases"] != (sender.get("aliases") or [])):
             update = stalwart_jmap("x:Account/set", {
                 "update": {sender_id: update_payload}
             })
             if (update.get("notUpdated") or {}).get(sender_id):
-                raise RuntimeError("Stalwart refused to enable send/receive for the UMN system sender.")
+                raise RuntimeError("Stalwart refused to migrate the UMN system sender address and permissions.")
+            sender["name"] = "noreply-system"
+            sender["aliases"] = update_payload["aliases"]
         if not password_loaded:
             update = stalwart_jmap("x:Account/set", {
                 "update": {sender_id: {"credentials/0/secret": password}}
@@ -2719,7 +2749,7 @@ def check_umn_welcome_message_in_inbox(recipient, instance_id):
         # Compatibility fallback: some IMAP implementations may not index
         # custom X- headers. Search the sender and inspect recent message headers.
         if not message_ids:
-            status, result = client.search(None, "FROM", "system@admin.umn.internal")
+            status, result = client.search(None, "FROM", "noreply-system@admin.umn.internal")
             if status != "OK":
                 raise RuntimeError("Stalwart IMAP could not search messages from the UMN system sender.")
             message_ids = (result[0] or b"").split() if result else []
@@ -2741,7 +2771,7 @@ def check_umn_welcome_message_in_inbox(recipient, instance_id):
             from_header = str(headers.get("From", "")).lower()
             subject = str(headers.get("Subject", ""))
             header_instance = str(headers.get("X-UMN-Instance", "")).strip()
-            if ("system@admin.umn.internal" in from_header
+            if ("noreply-system@admin.umn.internal" in from_header
                     and header_instance == instance_id
                     and "Bun venit la UMN Mail" in subject):
                 return True
@@ -2754,11 +2784,26 @@ def check_umn_welcome_message_in_inbox(recipient, instance_id):
                 pass
 
 
+# A mailbox-creation request and the background retry worker can observe the
+# same pending welcome notice. Serialize by recipient + instance so the second
+# caller re-checks IMAP after the first caller has completed delivery.
+_UMN_WELCOME_LOCKS = {}
+_UMN_WELCOME_LOCKS_GUARD = threading.Lock()
+
+
 def send_umn_welcome_email(recipient, instance_id):
+    key = (str(recipient or "").strip().lower(), str(instance_id or "").strip())
+    with _UMN_WELCOME_LOCKS_GUARD:
+        send_lock = _UMN_WELCOME_LOCKS.setdefault(key, threading.Lock())
+    with send_lock:
+        return _send_umn_welcome_email_locked(recipient, instance_id)
+
+
+def _send_umn_welcome_email_locked(recipient, instance_id):
     """Submit the onboarding guide and verify it is visible in the recipient inbox."""
     recipient = str(recipient or "").strip()
     if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient)
-            or recipient.lower() == "system@admin.umn.internal"):
+            or recipient.lower() == "noreply-system@admin.umn.internal"):
         raise RuntimeError("Refusing to submit a UMN welcome message to an invalid or reserved recipient.")
     sender_email, sender_password = ensure_umn_welcome_sender()
     # Avoid duplicate welcome messages after an SMTP acceptance followed by a
@@ -2849,10 +2894,10 @@ admin@admin.umn.internal
 
 Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. Raportează imediat mesajul suspect administratorului la admin@admin.umn.internal și apoi șterge-l numai după ce ai păstrat informațiile necesare raportării.
 
-EXCEPȚIE CLARĂ: system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate. Poate primi mesaje exclusiv pentru a trimite imediat un răspuns automat. Mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport.
+EXCEPȚIE CLARĂ: noreply-system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate. Poate primi mesaje exclusiv pentru a trimite imediat un răspuns automat. Mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport.
 
 6. DESPRE EXPEDITORUL AUTOMAT
-Acest mesaj a fost trimis de system@admin.umn.internal. Dacă răspunzi sau trimiți un mesaj către această adresă, vei primi automat un răspuns care explică faptul că este un cont tehnic intern UMN și nu este monitorizat pentru conversații. Pentru contact oficial, scrie la admin@admin.umn.internal.
+Acest mesaj a fost trimis de noreply-system@admin.umn.internal. Dacă răspunzi sau trimiți un mesaj către această adresă, vei primi automat un răspuns care explică faptul că este un cont tehnic intern UMN și nu este monitorizat pentru conversații. Pentru contact oficial, scrie la admin@admin.umn.internal.
 
 Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.
 
@@ -2931,12 +2976,12 @@ Acest mesaj conține informații generale de configurare. Nu include parola cont
           <div style="font-size:21px;font-weight:900;color:#ffffff;margin-top:8px;word-break:break-word">admin@admin.umn.internal</div>
         </div>
         <p style="font-size:14px;line-height:1.9;color:#fff0f2">Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca <b>SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ</b>. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. <b>Raportează imediat mesajul suspect la admin@admin.umn.internal.</b></p>
-        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>system@admin.umn.internal</b> este identitatea tehnică UMN pentru notificări automate. Poate primi mesaje doar pentru a trimite imediat un răspuns automat; mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport. Pentru contact oficial, folosește adresa de mai sus.</p>
+        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>noreply-system@admin.umn.internal</b> este identitatea tehnică UMN pentru notificări automate. Poate primi mesaje doar pentru a trimite imediat un răspuns automat; mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport. Pentru contact oficial, folosește adresa de mai sus.</p>
       </div>
 
       <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
         <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
-        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>system@admin.umn.internal</b>, o identitate tehnică internă UMN. Contul poate primi mesaje, dar nu este monitorizat de o persoană.</p>
+        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>noreply-system@admin.umn.internal</b>, o identitate tehnică internă UMN. Contul poate primi mesaje, dar nu este monitorizat de o persoană.</p>
         <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">La fiecare mesaj eligibil, Stalwart trimite automat un răspuns de la aceeași adresă, care te îndrumă către <b>admin@admin.umn.internal</b> pentru contact oficial.</p>
       </div>
 
@@ -6721,7 +6766,7 @@ def umn_system_sender_worker():
             with LOCK:
                 ensure_umn_welcome_sender()
             app.logger.info(
-                "UMN Mail internal sender is ready: system@admin.umn.internal "
+                "UMN Mail internal sender is ready: noreply-system@admin.umn.internal "
                 "(SMTP send/receive enabled; automatic reply configured and verified)."
             )
             break
