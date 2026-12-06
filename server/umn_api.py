@@ -2616,6 +2616,7 @@ def _owner_2fa_deliver_email_code(email_address, code):
 def owner_2fa_send_email_code(item, challenge_digest, data):
     code = f"{secrets.randbelow(1000000):06d}"
     item["email_code_hash"] = hashlib.sha256((challenge_digest + ":" + code).encode()).hexdigest()
+    item["email_code_binding"] = challenge_digest
     item["email_code_expires_at"] = int(time.time()) + 300
     item["email_verified"] = False
     item["email_sent_at"] = int(time.time())
@@ -2638,13 +2639,14 @@ def owner_2fa_consume_factor(data, account, challenge, payload):
     if payload.get("email_code") is not None:
         code = str(payload.get("email_code") or "").strip()
         expected = str(challenge.get("email_code_hash") or "")
-        actual = hashlib.sha256((hashlib.sha256(str(challenge.get("nonce", "")).encode()).hexdigest() + ":" + code).encode()).hexdigest()
-        # Email codes are bound to this one-time login challenge, not the mailbox alone.
+        actual = hashlib.sha256((str(challenge.get("email_code_binding") or "") + ":" + code).encode()).hexdigest()
+        # Email codes are bound to this one-time challenge, not the mailbox alone.
         if (not expected or int(challenge.get("email_code_expires_at", 0)) < now
                 or not re.fullmatch(r"[0-9]{6}", code) or not hmac.compare_digest(actual, expected)):
             challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
             raise ValueError("Codul trimis în UMN Mail este incorect sau a expirat.")
         challenge.pop("email_code_hash", None)
+        challenge.pop("email_code_binding", None)
         challenge.pop("email_code_expires_at", None)
         return "email"
     supplied = str(payload.get("code") or "").strip()
