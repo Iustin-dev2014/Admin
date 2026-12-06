@@ -50,6 +50,7 @@ DOMAINS_PATH = ROOT / "database" / "domains.json"
 CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
 MAIL_NEWSLETTERS_PATH = ROOT / "database" / "mail-newsletters.json"
+OWNER_2FA_PATH = ROOT / "database" / "owner-2fa.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
 ADMIN_TLS_CERT_PATH = ROOT / "runtime" / "umn-admin-tls.crt"
@@ -2418,6 +2419,352 @@ def get_instance_mailbox(instance_id):
                        imap_port=993, smtp_port=465,
                        newsletter_subscribed=entry.get("newsletter_subscribed") is True,
                        newsletter_updated_at=entry.get("newsletter_updated_at"))
+
+
+
+# Minecraft Hosting Owner TOTP: deliberately separate from the Dashbird Admin login.
+OWNER_2FA_TTL = 600
+OWNER_2FA_PUBLIC_BASE = "https://api.umn.internal:8443"
+
+def load_owner_2fa():
+    data = read_json(OWNER_2FA_PATH, {"schema_version": 1, "accounts": {}, "challenges": {}})
+    if data.get("schema_version") != 1 or not isinstance(data.get("accounts"), dict) or not isinstance(data.get("challenges"), dict):
+        raise RuntimeError("The Minecraft Hosting 2FA database has an invalid structure.")
+    return data
+
+
+def save_owner_2fa(data, message):
+    data["updated_at"] = utc_now()
+    atomic_json(OWNER_2FA_PATH, data)
+    persist_paths([OWNER_2FA_PATH], message)
+
+
+def owner_2fa_encrypt_secret(secret):
+    wrapping_key = secrets.token_bytes(32)
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(wrapping_key).encrypt(nonce, secret.encode("ascii"), b"UMN-HOSTING-TOTP-v1")
+    wrapped_key = stalwart_signing_key().public_key().encrypt(
+        wrapping_key,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-HOSTING-TOTP-WRAP-v1"),
+    )
+    return {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "nonce": base64.b64encode(nonce).decode("ascii"),
+        "ciphertext": base64.b64encode(ciphertext).decode("ascii"),
+        "wrapped_key": base64.b64encode(wrapped_key).decode("ascii"),
+    }
+
+
+def owner_2fa_decrypt_secret(envelope):
+    if not isinstance(envelope, dict) or envelope.get("algorithm") != "AES-256-GCM + RSA-OAEP-SHA256":
+        raise RuntimeError("Stored Hosting TOTP secret envelope is unsupported.")
+    nonce = base64.b64decode(envelope["nonce"], validate=True)
+    ciphertext = base64.b64decode(envelope["ciphertext"], validate=True)
+    wrapped_key = base64.b64decode(envelope["wrapped_key"], validate=True)
+    if len(nonce) != 12 or len(wrapped_key) > 2048 or len(ciphertext) > 256:
+        raise RuntimeError("Stored Hosting TOTP secret envelope is malformed.")
+    wrapping_key = stalwart_signing_key().decrypt(
+        wrapped_key,
+        padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                     algorithm=hashes.SHA256(), label=b"UMN-HOSTING-TOTP-WRAP-v1"),
+    )
+    return AESGCM(wrapping_key).decrypt(
+        nonce, ciphertext, b"UMN-HOSTING-TOTP-v1"
+    ).decode("ascii")
+
+
+def owner_totp_code(secret, counter):
+    key = base64.b32decode(secret + "=" * ((8 - len(secret) % 8) % 8), casefold=True)
+    digest = hmac.new(key, int(counter).to_bytes(8, "big"), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    binary = int.from_bytes(digest[offset:offset + 4], "big") & 0x7FFFFFFF
+    return f"{binary % 1000000:06d}"
+
+
+def owner_totp_verify(secret, supplied, last_counter=-1):
+    supplied = str(supplied or "").strip()
+    if not re.fullmatch(r"[0-9]{6}", supplied):
+        return None
+    current = int(time.time() // 30)
+    for counter in (current, current - 1, current + 1):
+        if counter <= int(last_counter):
+            continue
+        if hmac.compare_digest(owner_totp_code(secret, counter), supplied):
+            return counter
+    return None
+
+
+def owner_2fa_account_context(instance_id, remote_ip):
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    registry = load_registry()
+    instance = registry.get("instances", {}).get(instance_id) or {}
+    dashboard_url = str(instance.get("dashboard_url") or "").strip()
+    origin_match = re.match(r"^(https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?)", dashboard_url)
+    if not origin_match or not origin_match.group(1).lower().endswith(".dashboard.umn.internal"):
+        raise RuntimeError("The registered private Hosting Dashboard URL is unavailable; refusing cross-window authentication.")
+    mailboxes = load_mailboxes().get("mailboxes", {})
+    mailbox = mailboxes.get(account_id)
+    if not isinstance(mailbox, dict) or mailbox.get("status") != "active":
+        raise RuntimeError("The Owner's active UMN Mail address could not be verified.")
+    email_address = str(mailbox.get("email") or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", email_address):
+        raise RuntimeError("The registered Owner email address is invalid.")
+    return account_id, email_address, origin_match.group(1), instance
+
+
+def owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, kind, extra=None):
+    token = secrets.token_urlsafe(36)
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+    item = {
+        "kind": kind, "account_id": account_id, "instance_id": instance_id,
+        "email": email_address, "origin": origin, "created_at": int(time.time()),
+        "expires_at": int(time.time()) + OWNER_2FA_TTL, "attempts": 0,
+    }
+    if isinstance(extra, dict):
+        item.update(extra)
+    data["challenges"][digest] = item
+    save_owner_2fa(data, "UMN Hosting 2FA: create short-lived " + kind + " challenge")
+    return token
+
+
+def owner_2fa_challenge(token, expected_kind):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{40,80}", str(token or "")):
+        abort(404)
+    digest = hashlib.sha256(token.encode("ascii")).hexdigest()
+    data = load_owner_2fa()
+    item = data["challenges"].get(digest)
+    if not isinstance(item, dict) or item.get("kind") != expected_kind or int(item.get("expires_at", 0)) < int(time.time()):
+        data["challenges"].pop(digest, None)
+        save_owner_2fa(data, "UMN Hosting 2FA: expire invalid challenge")
+        abort(410, description="This security link has expired or has already been used. Start again from Minecraft Hosting Settings.")
+    return data, digest, item
+
+
+def owner_2fa_send_email_code(item, challenge_digest, data):
+    code = f"{secrets.randbelow(1000000):06d}"
+    item["email_code_hash"] = hashlib.sha256((challenge_digest + ":" + code).encode()).hexdigest()
+    item["email_code_expires_at"] = int(time.time()) + 300
+    item["email_verified"] = False
+    sender_email, sender_password = ensure_umn_welcome_sender()
+    message = EmailMessage()
+    message["Subject"] = "Confirmare activare 2FA — Minecraft Hosting UMN"
+    message["From"] = "UMN Security <" + sender_email + ">"
+    message["To"] = item["email"]
+    message["Reply-To"] = sender_email
+    message["Auto-Submitted"] = "auto-generated"
+    message.set_content(
+        "Ai solicitat activarea autentificării în doi pași pentru contul Owner Minecraft Hosting.\n\n"
+        f"Codul de confirmare este: {code}\n\n"
+        "Codul expiră în 5 minute. Nu îl comunica nimănui. Dacă nu ai solicitat această acțiune, ignoră mesajul."
+    )
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
+        smtp.ehlo()
+        smtp.login(sender_email, sender_password)
+        refused = smtp.sendmail(sender_email, [item["email"]], message.as_bytes())
+        if refused:
+            raise RuntimeError("Stalwart refused the UMN 2FA confirmation email.")
+    save_owner_2fa(data, "UMN Hosting 2FA: send verified-email confirmation code")
+
+
+def owner_2fa_consume_factor(data, account, challenge, payload):
+    if int(challenge.get("attempts", 0)) >= 8:
+        raise ValueError("Too many verification attempts. Start a new security link.")
+    supplied = str(payload.get("code") or "").strip()
+    secret = owner_2fa_decrypt_secret(account.get("secret"))
+    counter = owner_totp_verify(secret, supplied, account.get("last_counter", -1))
+    if counter is not None:
+        account["last_counter"] = counter
+        return "totp"
+    recovery_hash = hashlib.sha256(supplied.upper().encode()).hexdigest()
+    hashes = account.get("recovery_hashes", [])
+    if supplied and recovery_hash in hashes:
+        hashes.remove(recovery_hash)
+        account["recovery_hashes"] = hashes
+        return "recovery"
+    challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
+    raise ValueError("The authenticator code or recovery code is incorrect.")
+
+
+def owner_2fa_html_page(title, body, origin):
+    safe_origin = json.dumps(origin)
+    page = f"""<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>{html.escape(title)} · UMN Security</title>
+<style>
+*{{box-sizing:border-box}}body{{margin:0;min-height:100vh;background:radial-gradient(circle at 15% 10%,#153b59,#07111f 55%,#050914);color:#edf6ff;font:15px system-ui,Segoe UI,sans-serif;display:grid;place-items:center;padding:22px}}main{{width:min(720px,100%);background:rgba(13,27,46,.96);border:1px solid #31516c;border-radius:22px;padding:clamp(22px,5vw,42px);box-shadow:0 24px 80px #0008}}.brand{{color:#6ee7f5;font-weight:800;letter-spacing:2px;font-size:12px}}h1{{font-size:clamp(26px,5vw,38px);margin:12px 0}}p{{color:#bfd0e1;line-height:1.6}}label{{display:block;margin:14px 0 7px;font-weight:700}}input{{width:100%;padding:14px;border:1px solid #45617d;border-radius:10px;background:#081525;color:white;font-size:18px}}button{{padding:13px 18px;border:0;border-radius:10px;background:linear-gradient(120deg,#14b8a6,#2563eb);color:white;font-weight:800;margin:12px 8px 0 0;cursor:pointer}}button.secondary{{background:#253d58}}.panel{{padding:16px;border:1px solid #34516e;border-radius:14px;margin:18px 0;background:#091727}}.muted{{font-size:13px;color:#91a9c2}}.error{{color:#ff9eae}}.success{{color:#86efac}}#qr{{background:white;display:inline-block;padding:12px;border-radius:12px;min-height:24px}}code{{overflow-wrap:anywhere;user-select:all;color:#a5f3fc}}.hidden{{display:none}}.step{{border-left:3px solid #28c5d5;padding-left:14px;margin:20px 0}}
+</style></head><body><main><div class="brand">UMN · MINECRAFT HOSTING SECURITY</div><h1>{html.escape(title)}</h1>{body}<p class="muted">Această pagină este destinată exclusiv configurării contului Owner Minecraft Hosting. Autentificarea Dashbird Admin nu este modificată.</p><div id="status" role="status" aria-live="polite"></div></main>
+<script>const parentOrigin={safe_origin};async function post(data){{const r=await fetch(location.pathname,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(data),cache:'no-store'}});const d=await r.json().catch(()=>({{}}));if(!r.ok)throw new Error(d.error||'Cererea nu a putut fi confirmată.');return d;}}function report(t,bad=false){{const e=document.getElementById('status');e.textContent=t;e.className=bad?'error':'success';}}function notifyParent(message){{try{{if(window.opener&&!window.opener.closed)window.opener.postMessage(message,parentOrigin);}}catch(e){{}}}}</script></body></html>"""
+    response = app.response_class(page, mimetype="text/html")
+    response.headers.update({
+        "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+        "Pragma": "no-cache", "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    })
+    return response
+
+
+@app.get("/api/v1/owner-2fa/<instance_id>")
+def get_owner_2fa_status(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id, email_address, _, _ = owner_2fa_account_context(instance_id, remote_ip)
+    data = load_owner_2fa()
+    account = data["accounts"].get(account_id, {})
+    return jsonify(ok=True, enabled=bool(account.get("enabled")), email=email_address,
+                   updated_at=account.get("updated_at"))
+
+
+@app.post("/api/v1/owner-2fa/<instance_id>/<action>")
+def create_owner_2fa_challenge(instance_id, action):
+    if action not in {"setup", "login", "disable"}:
+        abort(404)
+    remote_ip = require_tag("tag:umn-instance")
+    account_id, email_address, origin, _ = owner_2fa_account_context(instance_id, remote_ip)
+    data = load_owner_2fa()
+    account = data["accounts"].get(account_id, {})
+    if action == "setup" and account.get("enabled"):
+        return jsonify(ok=False, error="2fa_already_enabled"), 409
+    if action in {"login", "disable"} and not account.get("enabled"):
+        return jsonify(ok=False, error="2fa_not_enabled"), 409
+    payload = request.get_json(silent=True) or {}
+    extra = {}
+    if action == "login":
+        nonce = str(payload.get("nonce") or "")
+        username = str(payload.get("username") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", nonce) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username):
+            return jsonify(ok=False, error="invalid_login_challenge"), 400
+        extra.update({"nonce": nonce, "username": username})
+    if action == "disable":
+        if payload.get("password_reauthenticated") is not True:
+            return jsonify(ok=False, error="owner_password_reauthentication_required"), 403
+    token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, action, extra)
+    return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'configure' if action == 'setup' else action}/{token}")
+
+
+@app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
+def owner_2fa_configure_page(token):
+    data, digest, challenge = owner_2fa_challenge(token, "setup")
+    account = data["accounts"].setdefault(challenge["account_id"], {"enabled": False, "last_counter": -1, "recovery_hashes": []})
+    if request.method == "GET":
+        if not challenge.get("secret"):
+            secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+            challenge["secret"] = owner_2fa_encrypt_secret(secret)
+            challenge["secret_created_at"] = int(time.time())
+            save_owner_2fa(data, "UMN Hosting 2FA: create encrypted TOTP enrollment secret")
+        secret = owner_2fa_decrypt_secret(challenge["secret"])
+        label = "UMN:" + challenge["email"]
+        uri = "otpauth://totp/" + __import__("urllib.parse", fromlist=["quote"]).quote(label) + "?secret=" + secret + "&issuer=UMN&algorithm=SHA1&digits=6&period=30"
+        body = f"""<p>Configurează o aplicație Authenticator (Google Authenticator, Microsoft Authenticator, Aegis sau altă aplicație compatibilă TOTP). Secretul este generat de Admin și păstrat criptat.</p>
+<div class="step"><h2>Pasul 1 · Adaugă contul</h2><p>Alege scanarea codului QR sau introdu manual cheia secretă.</p><div class="panel"><div id="qr"></div><p><strong>Cheie manuală</strong><br><code id="secret">{secret}</code></p><button class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('secret').textContent).then(()=>report('Cheia a fost copiată.'))">Copiază cheia</button></div><p class="muted">Dacă QR-ul nu se încarcă, cheia manuală este echivalentă. Nu fotografia și nu distribui această pagină.</p></div>
+<div class="step"><h2>Pasul 2 · Confirmă adresa UMN</h2><p>Vom trimite un cod de verificare la <strong>{html.escape(challenge['email'])}</strong>.</p><button onclick="sendEmail()">Trimite codul de confirmare</button><label for="emailCode">Cod primit pe e-mail</label><input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button class="secondary" onclick="verifyEmail()">Confirmă adresa</button></div>
+<div class="step"><h2>Pasul 3 · Verifică aplicația</h2><p>Introdu codul curent de 6 cifre afișat în Authenticator. Codurile se schimbă la fiecare 30 de secunde.</p><label for="totp">Cod Authenticator</label><input id="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="activate()">Activează 2FA</button></div>
+<div id="recovery" class="panel hidden"><h2>Coduri de recuperare</h2><p>Salvează aceste coduri acum. Fiecare poate fi folosit o singură dată. Nu le vom mai afișa.</p><pre id="recoveryCodes"></pre><button onclick="navigator.clipboard.writeText(document.getElementById('recoveryCodes').textContent).then(()=>report('Codurile au fost copiate.'))">Copiază codurile</button><button onclick="notifyParent({{type:'umn-hosting-2fa-enabled'}});window.close()">Am salvat codurile · Înapoi la dashboard</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>try{{new QRCode(document.getElementById('qr'),{{text:{json.dumps(uri)},width:190,height:190,correctLevel:QRCode.CorrectLevel.M}});}}catch(e){{document.getElementById('qr').textContent='QR indisponibil; folosește cheia manuală.';}}
+async function sendEmail(){{try{{await post({{action:'send_email'}});report('Cod trimis la adresa UMN verificată.');}}catch(e){{report(e.message,true);}}}}
+async function verifyEmail(){{try{{await post({{action:'verify_email',code:document.getElementById('emailCode').value}});report('Adresa de e-mail a fost confirmată.');}}catch(e){{report(e.message,true);}}}}
+async function activate(){{try{{const d=await post({{action:'activate',code:document.getElementById('totp').value}});document.querySelectorAll('.step').forEach(e=>e.classList.add('hidden'));document.getElementById('recoveryCodes').textContent=d.recovery_codes.join('\\n');document.getElementById('recovery').classList.remove('hidden');report('2FA a fost activată cu succes. Salvează codurile de recuperare.');}}catch(e){{report(e.message,true);}}}}</script>"""
+        return owner_2fa_html_page("Activează autentificarea în doi pași", body, challenge["origin"])
+    payload = request.get_json(silent=True) or {}
+    action = str(payload.get("action") or "")
+    try:
+        if action == "send_email":
+            if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
+                raise ValueError("Așteaptă 45 de secunde înainte de a solicita un alt cod.")
+            owner_2fa_send_email_code(challenge, digest, data)
+            challenge["email_sent_at"] = int(time.time())
+            save_owner_2fa(data, "UMN Hosting 2FA: record email verification delivery")
+            return jsonify(ok=True)
+        if action == "verify_email":
+            code = str(payload.get("code") or "").strip()
+            expected = str(challenge.get("email_code_hash") or "")
+            actual = hashlib.sha256((digest + ":" + code).encode()).hexdigest()
+            if (not expected or int(challenge.get("email_code_expires_at", 0)) < int(time.time())
+                    or not re.fullmatch(r"[0-9]{6}", code) or not hmac.compare_digest(actual, expected)):
+                challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
+                save_owner_2fa(data, "UMN Hosting 2FA: failed email verification attempt")
+                raise ValueError("Codul de e-mail este incorect sau a expirat.")
+            challenge["email_verified"] = True
+            challenge.pop("email_code_hash", None)
+            save_owner_2fa(data, "UMN Hosting 2FA: verify Owner email")
+            return jsonify(ok=True)
+        if action == "activate":
+            if challenge.get("email_verified") is not True:
+                raise ValueError("Confirmă mai întâi adresa de e-mail UMN.")
+            if not challenge.get("secret"):
+                raise ValueError("Secretul TOTP nu este disponibil. Repornește configurarea.")
+            counter = owner_totp_verify(owner_2fa_decrypt_secret(challenge["secret"]), payload.get("code"), -1)
+            if counter is None:
+                challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
+                save_owner_2fa(data, "UMN Hosting 2FA: rejected enrollment TOTP code")
+                raise ValueError("Codul Authenticator nu este valid. Verifică ora telefonului și încearcă din nou.")
+            recovery_codes = [secrets.token_urlsafe(12).replace("-", "X").replace("_", "Y").upper() for _ in range(10)]
+            account.update({
+                "enabled": True, "secret": challenge["secret"], "last_counter": counter,
+                "recovery_hashes": [hashlib.sha256(code.encode()).hexdigest() for code in recovery_codes],
+                "updated_at": utc_now(), "email": challenge["email"],
+            })
+            data["accounts"][challenge["account_id"]] = account
+            data["challenges"].pop(digest, None)
+            save_owner_2fa(data, "UMN Hosting 2FA: activate verified TOTP authenticator")
+            return jsonify(ok=True, recovery_codes=recovery_codes)
+        raise ValueError("Acțiune necunoscută.")
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+
+
+@app.route("/account/2fa/login/<token>", methods=["GET", "POST"])
+def owner_2fa_login_page(token):
+    data, digest, challenge = owner_2fa_challenge(token, "login")
+    account = data["accounts"].get(challenge["account_id"], {})
+    if request.method == "GET":
+        body = f"""<p>Parola a fost acceptată de Minecraft Hosting. Pentru a finaliza autentificarea, introdu codul curent din aplicația Authenticator.</p><div class="panel"><label for="code">Cod de 6 cifre</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><label for="recoveryCode">Cod de recuperare (numai dacă nu ai aplicația)</label><input id="recoveryCode" autocomplete="off" placeholder="Cod de recuperare"></div><button onclick="verify()">Verifică și continuă</button><script>async function verify(){{try{{const d=await post({{code:document.getElementById('code').value,recovery_code:document.getElementById('recoveryCode').value}});notifyParent({{type:'umn-hosting-2fa-login',assertion:d.assertion}});report('Verificare reușită. Fereastra se va închide…');setTimeout(()=>window.close(),1200);}}catch(e){{report(e.message,true);}}}}</script>"""
+        return owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge["origin"])
+    payload = request.get_json(silent=True) or {}
+    try:
+        factor_payload = {"code": payload.get("code") or payload.get("recovery_code")}
+        used = owner_2fa_consume_factor(data, account, challenge, factor_payload)
+        now = int(time.time())
+        private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip().replace("\r\n", "\n").replace("\\n", "\n")
+        if not private_key:
+            raise RuntimeError("Admin signing key is unavailable.")
+        assertion = jwt.encode({
+            "iss": "umn-admin-hosting-2fa", "aud": "umn-hosting-login",
+            "iat": now, "exp": now + 180, "jti": secrets.token_urlsafe(24),
+            "instance_id": challenge["instance_id"], "account_id": challenge["account_id"],
+            "username": challenge["username"], "nonce": challenge["nonce"],
+            "factor": used,
+        }, private_key, algorithm="RS256")
+        data["challenges"].pop(digest, None)
+        save_owner_2fa(data, "UMN Hosting 2FA: consume one-time login factor")
+        return jsonify(ok=True, assertion=assertion)
+    except ValueError as exc:
+        save_owner_2fa(data, "UMN Hosting 2FA: reject invalid login factor")
+        return jsonify(ok=False, error=str(exc)), 400
+    except Exception:
+        app.logger.exception("UMN Hosting 2FA login verification failed.")
+        return jsonify(ok=False, error="Admin could not complete the security verification."), 503
+
+
+@app.route("/account/2fa/disable/<token>", methods=["GET", "POST"])
+def owner_2fa_disable_page(token):
+    data, digest, challenge = owner_2fa_challenge(token, "disable")
+    account = data["accounts"].get(challenge["account_id"], {})
+    if request.method == "GET":
+        body = """<p>Dezactivarea elimină cheia Authenticator și codurile de recuperare pentru contul Owner Minecraft Hosting. Confirmă cu un cod TOTP sau cu un cod de recuperare.</p><label for="code">Cod Authenticator / cod de recuperare</label><input id="code" autocomplete="one-time-code" placeholder="Cod"><button class="secondary" onclick="if(confirm('Dezactivezi 2FA pentru Minecraft Hosting?'))disable()">Confirmă dezactivarea</button><script>async function disable(){try{await post({code:document.getElementById('code').value});report('2FA a fost dezactivată. Revenire la dashboard…');notifyParent({type:'umn-hosting-2fa-disabled'});setTimeout(()=>window.close(),1200);}catch(e){report(e.message,true);}}</script>"""
+        return owner_2fa_html_page("Dezactivează autentificarea în doi pași", body, challenge["origin"])
+    payload = request.get_json(silent=True) or {}
+    try:
+        owner_2fa_consume_factor(data, account, challenge, {"code": payload.get("code")})
+        data["accounts"][challenge["account_id"]] = {
+            "enabled": False, "last_counter": -1, "recovery_hashes": [],
+            "updated_at": utc_now(), "disabled_at": utc_now(),
+        }
+        data["challenges"].pop(digest, None)
+        save_owner_2fa(data, "UMN Hosting 2FA: disable after reauthentication and valid factor")
+        return jsonify(ok=True)
+    except ValueError as exc:
+        save_owner_2fa(data, "UMN Hosting 2FA: reject invalid disable factor")
+        return jsonify(ok=False, error=str(exc)), 400
+
 
 
 def ensure_umn_system_sender_inbound_guard():
