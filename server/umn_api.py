@@ -5468,7 +5468,7 @@ def dashboard_newsletter_list():
                     or entry.get("newsletter_subscribed") is not True):
                 continue
             email_address = str(entry.get("selected_email") or entry.get("email") or "").strip().lower()
-            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", email_address):
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", email_address):
                 continue
             subscribers.append({"account_id": str(account_id), "email": email_address,
                                 "subscribed_at": entry.get("newsletter_updated_at") or entry.get("created_at")})
@@ -5512,7 +5512,7 @@ def dashboard_newsletter_send():
                     or entry.get("newsletter_subscribed") is not True):
                 continue
             address = str(entry.get("selected_email") or entry.get("email") or "").strip().lower()
-            if re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", address):
+            if re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", address):
                 recipients.append((str(account_id), address))
         if not recipients:
             return jsonify(ok=False, error="There are no active, explicitly subscribed UMN Mail accounts."), 409
