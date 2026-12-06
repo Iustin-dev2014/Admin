@@ -1,5 +1,11 @@
 {
-  "accounts": {},
+  "accounts": {
+    "344413631": {
+      "enabled": false,
+      "last_counter": -1,
+      "recovery_hashes": []
+    }
+  },
   "challenges": {
     "bb69ea0800650263dd4e2db8ff58e96b361ff181c5dca8a3e41fb0d84b602e52": {
       "account_id": "344413631",
@@ -9,9 +15,16 @@
       "expires_at": 1796578753,
       "instance_id": "umn-1473573546",
       "kind": "setup",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "ben+iXY1YAdPyvWi0zwCLOhMNjIqg0Fp+d8061wjaKD/XhkxMcEydBp1xRZUbwxG",
+        "nonce": "XwM/8RidT6srgQis",
+        "wrapped_key": "r2TwLJNFwMP4Y42CnUKYMZRdbHt0ikDPX5fZ/0+s9BLVyros2fsxkhzvcAWrwepjv0G0tU9mKmkAfoMwTA1NVIrSYfwxwVIbUqYZ6PC8kizUDoPREWZW8CRXrX8oRJ6sf3NwNnn7L4bA1pyWcl/INvD5SZy7r2LYS8hkgpqy82WJcaRhyixwVMbybrgtoUuQZ922dO8ThRxiGvqL+wy69S2Ozg5B481j0ZX+JWbuJRUIAoShGY1158pbiaFHf3VCPc38AS16EQ2ZJKmUyV71KvFq/yYndQv1UbrjR+rWbEAMBaX+9iC0tS82Yv/Z8hWikDCtNeQzbqSXvRof+pYSEQ=="
+      },
+      "secret_created_at": 1796578157
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T17:29:13+00:00"
+  "updated_at": "2026-12-06T17:29:17+00:00"
 }
