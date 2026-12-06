@@ -2581,7 +2581,8 @@ def create_instance_mailbox(instance_id):
                                email=entry.get("selected_email") or entry.get("email"),
                                primary_email=entry.get("email"),
                                selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
-                               password=password, server="mail.umn.internal", imap_port=993, smtp_port=465)
+                               password=password, welcome_email_sent=entry.get("welcome_email_sent"),
+                               server="mail.umn.internal", imap_port=993, smtp_port=465)
             return jsonify(ok=True, created=False, active=True, email=entry.get("selected_email") or entry.get("email"),
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
 
@@ -2611,7 +2612,7 @@ def create_instance_mailbox(instance_id):
                     return jsonify(ok=False, error="email_address_taken",
                                    message="Această adresă este deja folosită. Încearcă alt nume."), 409
                 reserved_password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-                if not hmac.compare_digest(reserved_password, password):
+                if not hmac.compare_digest(reserved_password.encode("utf-8"), password.encode("utf-8")):
                     return jsonify(ok=False, error="pending_mailbox_password_mismatch",
                                    message="Există o creare întreruptă pentru această adresă. Reîncearcă folosind parola inițială sau alege altă adresă."), 409
                 verify_stalwart_mail_login(email_address, password)
