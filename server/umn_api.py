@@ -17,6 +17,9 @@ import re
 import subprocess
 import tempfile
 import shutil
+import smtplib
+import ssl
+from email.message import EmailMessage
 import threading
 import time
 from datetime import datetime, timezone, timedelta
@@ -2373,25 +2376,157 @@ def get_instance_mailbox(instance_id):
                        imap_port=993, smtp_port=465)
 
 
+def ensure_umn_welcome_sender():
+    """Ensure the internal system sender exists without exposing its password."""
+    domain_name = "admin.umn.internal"
+    query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if len(ids) > 1:
+        raise RuntimeError("The UMN system sender domain lookup is ambiguous.")
+    if ids:
+        domain_id = str(ids[0])
+    else:
+        created_domain = stalwart_jmap("x:Domain/set", {
+            "create": {
+                "welcome_domain": {
+                    "aliases": {},
+                    "certificateManagement": {"@type": "Manual"},
+                    "dnsManagement": {"@type": "Manual"},
+                    "name": domain_name,
+                    "subAddressing": {"@type": "Enabled"},
+                }
+            }
+        })
+        domain = (created_domain.get("created") or {}).get("welcome_domain")
+        if not isinstance(domain, dict) or not domain.get("id"):
+            raise RuntimeError("Stalwart did not confirm the UMN system sender domain.")
+        domain_id = str(domain["id"])
+
+    sender_email = "system@" + domain_name
+    sender = find_stalwart_account("system", domain_id)
+    registry = load_mailboxes()
+    sender_state = registry.get("system_sender", {})
+    password = ""
+    if isinstance(sender_state, dict) and sender_state.get("password_ciphertext"):
+        try:
+            password = decrypt_mail_password(str(sender_state["password_ciphertext"]))
+        except Exception:
+            password = ""
+    if not password:
+        password = secrets.token_urlsafe(36)
+        if sender is None:
+            created = stalwart_jmap("x:Account/set", {
+                "create": {
+                    "system_sender": {
+                        "@type": "User",
+                        "name": "system",
+                        "domainId": domain_id,
+                        "description": "UMN Mail System",
+                        "credentials": {"0": {"@type": "Password", "secret": password}},
+                        "aliases": {},
+                        "roles": {"@type": "User"},
+                        "permissions": {"@type": "Inherit"},
+                        "quotas": {"maxDiskQuota": 268435456},
+                        "encryptionAtRest": {"@type": "Disabled"},
+                    }
+                }
+            })
+            sender = (created.get("created") or {}).get("system_sender")
+            if not isinstance(sender, dict) or not sender.get("id"):
+                raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
+        else:
+            sender_id = str(sender.get("id", ""))
+            update = stalwart_jmap("x:Account/set", {
+                "update": {sender_id: {"credentials/0/secret": password}}
+            })
+            if (update.get("notUpdated") or {}).get(sender_id):
+                raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+    verify_stalwart_mail_login(sender_email, password)
+    registry["system_sender"] = {
+        "email": sender_email,
+        "account_id": str(sender.get("id", "")),
+        "password_ciphertext": encrypt_mail_password(password),
+        "updated_at": utc_now(),
+    }
+    registry["updated_at"] = utc_now()
+    atomic_json(MAILBOXES_PATH, registry)
+    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal welcome sender")
+    return sender_email, password
+
+
+def send_umn_welcome_email(recipient, instance_id):
+    """Send a one-time welcome message from the internal UMN system identity."""
+    sender_email, sender_password = ensure_umn_welcome_sender()
+    message = EmailMessage()
+    message["Subject"] = "Bun venit la UMN Mail! 🎉"
+    message["From"] = "UMN Mail <" + sender_email + ">"
+    message["To"] = recipient
+    message["X-UMN-Instance"] = instance_id
+    message.set_content(
+        "Bun venit la UMN Mail!\\n\\n"
+        "Căsuța ta de e-mail este pregătită. Te poți conecta oricând la "
+        "https://mail.umn.internal folosind adresa completă și parola aleasă de tine.\\n\\n"
+        "Câteva sfaturi utile:\\n"
+        "• Folosește căutarea pentru a găsi rapid mesaje.\\n"
+        "• Organizează mesajele în foldere și folosește stelele/flag-urile pentru cele importante.\\n"
+        "• Verifică expeditorul și linkurile înainte să deschizi atașamente sau să introduci parole.\\n"
+        "• Nu trimite parola nimănui; UMN nu ți-o va cere prin e-mail.\\n"
+        "• Pentru confidențialitate, conectează-te de pe un dispozitiv care îți aparține și păstrează-l securizat.\\n\\n"
+        "Webmail: https://mail.umn.internal\\n"
+        "IMAP: mail.umn.internal · 993 · SSL/TLS\\n"
+        "SMTP: mail.umn.internal · 465 · SSL/TLS\\n"
+        "Utilizator: adresa ta completă de e-mail\\n\\n"
+        "Bucură-te de noua ta căsuță!\\nEchipa UMN Mail"
+    )
+    message.add_alternative(
+        "<!doctype html><html lang='ro'><body style='margin:0;background:#0b1020;color:#eaf1ff;"
+        "font-family:Arial,sans-serif;padding:28px'><div style='max-width:640px;margin:auto;"
+        "background:#151e35;border:1px solid #344565;border-radius:18px;padding:30px'>"
+        "<div style='font-size:13px;letter-spacing:3px;color:#67e8f9'>UMN MAIL</div>"
+        "<h1 style='font-size:30px;margin:12px 0;color:#fff'>Bine ai venit! 🎉</h1>"
+        "<p style='font-size:17px;line-height:1.7'>Căsuța ta de e-mail este pregătită. "
+        "Acum ai propriul tău spațiu pentru mesaje, organizare și comunicare.</p>"
+        "<p style='text-align:center;margin:28px 0'><a href='https://mail.umn.internal' "
+        "style='display:inline-block;background:#36c6d9;color:#071321;text-decoration:none;"
+        "font-weight:bold;padding:14px 24px;border-radius:10px'>Deschide UMN Mail</a></p>"
+        "<h2 style='font-size:18px;color:#8ee8f5'>Sfaturi pentru început</h2><ul style='line-height:1.9'>"
+        "<li>Folosește căutarea pentru a găsi rapid mesaje.</li>"
+        "<li>Organizează mesajele în foldere și marchează-le pe cele importante.</li>"
+        "<li>Verifică expeditorii și linkurile înainte să deschizi atașamente.</li>"
+        "<li>Păstrează parola privată. UMN nu ți-o va cere prin e-mail.</li>"
+        "<li>Conectează-te doar de pe dispozitive pe care le controlezi.</li></ul>"
+        "<div style='background:#0d162a;border-radius:12px;padding:16px;line-height:1.8'>"
+        "<b>Webmail</b>: mail.umn.internal<br><b>IMAP</b>: 993 · SSL/TLS<br>"
+        "<b>SMTP</b>: 465 · SSL/TLS<br><b>Utilizator</b>: adresa completă de e-mail</div>"
+        "<p style='margin-top:28px;color:#aab8d2'>Bucură-te de noua ta căsuță!<br><b>Echipa UMN Mail</b></p>"
+        "</div></body></html>",
+        subtype="html",
+    )
+    context = ssl._create_unverified_context()
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=context, timeout=25) as smtp:
+        smtp.login(sender_email, sender_password)
+        smtp.send_message(message)
+
+
 @app.post("/api/v1/mail/<instance_id>")
 def create_instance_mailbox(instance_id):
     remote_ip = require_tag("tag:umn-instance")
     account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
     with LOCK:
         data = load_mailboxes()
         entries = data.setdefault("mailboxes", {})
         entry = entries.get(account_id)
         if isinstance(entry, dict) and entry.get("status") == "active":
-            if bool((request.get_json(silent=True) or {}).get("recover")):
+            if bool(payload.get("recover")):
                 try:
                     password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
                     domain_id = find_stalwart_domain()
-                    localpart = str(entry.get("localpart") or ("owner-" + account_id.lower()))
+                    stored_email = str(entry.get("email") or "")
+                    localpart = str(entry.get("localpart") or
+                                    (stored_email.split("@", 1)[0] if "@" in stored_email else "owner-" + instance_id.lower()))
                     account = find_stalwart_account(localpart, domain_id)
                     if account is None:
-                        # The registry can outlive a recreated Stalwart account store.
-                        # Recreate only this missing Owner account with its existing
-                        # encrypted credential; never rotate the password or touch other mailboxes.
                         created = stalwart_jmap("x:Account/set", {
                             "create": {
                                 "owner": {
@@ -2411,7 +2546,7 @@ def create_instance_mailbox(instance_id):
                         account = (created.get("created") or {}).get("owner")
                         if not isinstance(account, dict) or not account.get("id"):
                             raise RuntimeError("Stalwart did not confirm the restored Owner mailbox.")
-                    email_address = str(entry.get("email") or (localpart + "@mail.umn.internal"))
+                    email_address = stored_email or (localpart + "@mail.umn.internal")
                     verify_stalwart_mail_login(email_address, password)
                     entry["localpart"] = localpart
                     entry["email"] = email_address
@@ -2430,69 +2565,137 @@ def create_instance_mailbox(instance_id):
                                primary_email=entry.get("email"),
                                selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
                                password=password, server="mail.umn.internal", imap_port=993, smtp_port=465)
-            return jsonify(ok=True, created=False, active=True, email=entry.get("email"),
+            return jsonify(ok=True, created=False, active=True, email=entry.get("selected_email") or entry.get("email"),
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
+
         domain_id = find_stalwart_domain()
-        localpart = "owner-" + account_id.lower()
+        localpart = str(payload.get("localpart") or ("owner-" + instance_id.lower())).strip().lower()
+        password = str(payload.get("password") or "")
+        if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
+                or ".." in localpart or ".-" in localpart or "-." in localpart):
+            return jsonify(ok=False, error="invalid_email_address",
+                           message="Alege 1–64 caractere: litere mici, cifre, punct, underscore sau cratimă; fără puncte consecutive."), 400
+        if localpart in {"admin", "system", "postmaster", "abuse", "root", "security", "hostmaster", "mailer-daemon"}:
+            return jsonify(ok=False, error="reserved_email_address",
+                           message="Această adresă este rezervată de UMN."), 409
+        if len(password) < 12 or len(password) > 128:
+            return jsonify(ok=False, error="invalid_mail_password",
+                           message="Parola trebuie să aibă între 12 și 128 de caractere."), 400
         email_address = localpart + "@mail.umn.internal"
-        if not isinstance(entry, dict):
-            password = secrets.token_urlsafe(28)
+        try:
+            existing = find_stalwart_account(localpart, domain_id)
+            if existing is not None:
+                return jsonify(ok=False, error="email_address_taken",
+                               message="Această adresă este deja folosită. Încearcă alt nume."), 409
             entry = {
-                "instance_id": instance_id, "account_id": account_id,
-                "email": email_address, "localpart": localpart,
+                "instance_id": instance_id,
+                "account_id": account_id,
+                "email": email_address,
+                "localpart": localpart,
                 "password_ciphertext": encrypt_mail_password(password),
-                "status": "pending", "created_at": utc_now(),
+                "status": "pending",
+                "created_at": utc_now(),
             }
             entries[account_id] = entry
             data["updated_at"] = utc_now()
             atomic_json(MAILBOXES_PATH, data)
-            try:
-                persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve mailbox for Owner {account_id}")
-            except Exception:
-                app.logger.exception("Unable to persist pending UMN mailbox reservation for Owner %s", account_id)
-                return jsonify(ok=False, error="mailbox_persistence_unavailable"), 503
-        else:
-            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-            email_address = str(entry.get("email", email_address))
-            localpart = str(entry.get("localpart", localpart))
-        try:
-            account = find_stalwart_account(localpart, domain_id)
-            if account is None:
-                password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-                created = stalwart_jmap("x:Account/set", {
-                    "create": {
-                        "owner": {
-                            "@type": "User",
-                            "name": localpart,
-                            "domainId": domain_id,
-                            "description": "UMN Owner mailbox",
-                            "credentials": {"0": {"@type": "Password", "secret": password}},
-                            "aliases": {},
-                            "roles": {"@type": "User"},
-                            "permissions": {"@type": "Inherit"},
-                            "quotas": {"maxDiskQuota": 1073741824},
-                            "encryptionAtRest": {"@type": "Disabled"},
-                        }
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve {email_address} for Owner {account_id}")
+            created = stalwart_jmap("x:Account/set", {
+                "create": {
+                    "owner": {
+                        "@type": "User",
+                        "name": localpart,
+                        "domainId": domain_id,
+                        "description": "UMN Owner mailbox",
+                        "credentials": {"0": {"@type": "Password", "secret": password}},
+                        "aliases": {},
+                        "roles": {"@type": "User"},
+                        "permissions": {"@type": "Inherit"},
+                        "quotas": {"maxDiskQuota": 1073741824},
+                        "encryptionAtRest": {"@type": "Disabled"},
                     }
-                })
-                account = (created.get("created") or {}).get("owner")
-                if not isinstance(account, dict) or not account.get("id"):
-                    raise RuntimeError("Stalwart did not confirm the new mailbox account.")
+                }
+            })
+            account = (created.get("created") or {}).get("owner")
+            if not isinstance(account, dict) or not account.get("id"):
+                raise RuntimeError("Stalwart did not confirm the new mailbox account.")
             verify_stalwart_mail_login(email_address, password)
-            entry["stalwart_id"] = str(account.get("id"))
+            entry["stalwart_id"] = str(account["id"])
             entry["status"] = "active"
             entry["updated_at"] = utc_now()
             data["updated_at"] = entry["updated_at"]
             atomic_json(MAILBOXES_PATH, data)
-            persist_paths([MAILBOXES_PATH], f"UMN Mail: activate mailbox for Owner {account_id}")
-            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-            return jsonify(ok=True, created=True, active=True, email=email_address,
-                           password=password, server="mail.umn.internal",
-                           imap_port=993, smtp_port=465)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: activate {email_address} for Owner {account_id}")
         except Exception as exc:
             app.logger.exception("UMN mailbox provisioning failed for Owner %s", account_id)
+            if isinstance(entry, dict):
+                entry["status"] = "pending"
+                entry["last_error"] = str(exc)[:240]
+                entry["updated_at"] = utc_now()
+                data["updated_at"] = entry["updated_at"]
+                atomic_json(MAILBOXES_PATH, data)
+                try:
+                    persist_paths([MAILBOXES_PATH], f"UMN Mail: retain pending reservation for Owner {account_id}")
+                except Exception:
+                    app.logger.warning("Pending mailbox reservation persistence is delayed.", exc_info=True)
             return jsonify(ok=False, error="mailbox_provisioning_failed",
                            message=str(exc)[:300]), 503
+
+        welcome_sent = False
+        welcome_error = ""
+        try:
+            send_umn_welcome_email(email_address, instance_id)
+            welcome_sent = True
+        except Exception as exc:
+            welcome_error = str(exc)[:240]
+            app.logger.exception("UMN welcome message could not be delivered to %s", email_address)
+        entry["welcome_email_sent"] = welcome_sent
+        entry["welcome_email_updated_at"] = utc_now()
+        data["updated_at"] = utc_now()
+        atomic_json(MAILBOXES_PATH, data)
+        try:
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: record welcome delivery for {email_address}")
+        except Exception:
+            app.logger.warning("Welcome message delivery status persistence is delayed.", exc_info=True)
+        return jsonify(ok=True, created=True, active=True, email=email_address,
+                       password=password, welcome_email_sent=welcome_sent,
+                       welcome_email_error=welcome_error,
+                       server="mail.umn.internal", imap_port=993, smtp_port=465)
+
+
+@app.delete("/api/v1/mail/<instance_id>")
+def delete_instance_mailbox(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
+    with LOCK:
+        data = load_mailboxes()
+        entry = data.get("mailboxes", {}).get(account_id)
+        if not isinstance(entry, dict):
+            return jsonify(ok=True, active=False, deleted=False)
+        email_address = str(entry.get("email") or "")
+        if str(payload.get("confirmation") or "").strip().lower() != email_address.lower():
+            return jsonify(ok=False, error="confirmation_required",
+                           message="Confirmă ștergerea introducând adresa completă de e-mail."), 400
+        try:
+            domain_id = find_stalwart_domain()
+            localpart = str(entry.get("localpart") or email_address.split("@", 1)[0])
+            account = find_stalwart_account(localpart, domain_id)
+            if account is not None:
+                account_id_in_stalwart = str(entry.get("stalwart_id") or account.get("id") or "")
+                if str(account.get("id", "")) != account_id_in_stalwart:
+                    raise RuntimeError("Mailbox ownership verification failed; refusing to delete a different Stalwart account.")
+                destroyed = stalwart_jmap("x:Account/set", {"destroy": [account_id_in_stalwart]})
+                if account_id_in_stalwart in (destroyed.get("notDestroyed") or {}):
+                    raise RuntimeError("Stalwart refused to delete this Owner mailbox.")
+            data.get("mailboxes", {}).pop(account_id, None)
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: delete {email_address} for Owner {account_id}")
+        except Exception as exc:
+            app.logger.exception("UMN mailbox deletion failed for Owner %s", account_id)
+            return jsonify(ok=False, error="mailbox_deletion_failed", message=str(exc)[:260]), 503
+        return jsonify(ok=True, active=False, deleted=True, email=email_address)
 
 
 
