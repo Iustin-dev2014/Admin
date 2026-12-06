@@ -7,8 +7,10 @@ directions, while IMAPS and SMTPS are reachable only over tailscale0.
 import json
 import base64
 import hashlib
+import hmac
 import shutil
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -35,7 +37,11 @@ SERVER_CERT = Path("runtime/umn-mail-server.crt")
 ROOT_CA_CONFIG = Path("database/umn-root-ca.json")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 ENV_PATH = Path("/etc/stalwart/stalwart.env")
-PORTS = "465,993,443,8080,995,4190,8181,8182"
+PORTS = "465,993,443,8080,995,4190,8181,8182,9443"
+STALWART_HTTPS_PORT = 9443
+BULWARK_HTTPS_PORT = 443
+STALWART_JMAP_URL = "https://mail.umn.internal:9443"
+BULWARK_PRIMARY_URL = "https://mail.umn.internal"
 JMAP_CAPS = ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"]
 
 
@@ -115,13 +121,14 @@ def install_binary():
         raise RuntimeError("The official Stalwart installer completed without installing /usr/local/bin/stalwart.")
 
 
-def jmap_call(url, password, method, args, call_id="umn"):
+def jmap_call(url, password, method, args, call_id="umn", verify=True):
     response = requests.post(
         url,
         auth=("admin", password),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         json={"using": JMAP_CAPS, "methodCalls": [[method, args, call_id]]},
         timeout=30,
+        verify=verify,
     )
     try:
         data = response.json()
@@ -129,17 +136,48 @@ def jmap_call(url, password, method, args, call_id="umn"):
         raise RuntimeError(f"Stalwart JMAP returned non-JSON HTTP {response.status_code}: {response.text[:400]}") from exc
     if response.status_code >= 400:
         raise RuntimeError(f"Stalwart JMAP HTTP {response.status_code}: {str(data)[:800]}")
-    for item in data.get("methodResponses", []):
+    if not isinstance(data, dict):
+        raise RuntimeError(
+            f"Stalwart JMAP {method} returned HTTP {response.status_code} "
+            f"with JSON type {type(data).__name__}, expected an object; "
+            f"body={response.text[:800]!r}"
+        )
+    method_responses = data.get("methodResponses", [])
+    if not isinstance(method_responses, list):
+        raise RuntimeError(
+            f"Stalwart JMAP {method} returned an invalid methodResponses value: "
+            f"{type(method_responses).__name__}; body={response.text[:800]!r}"
+        )
+    for item in method_responses:
         if isinstance(item, list) and item and item[0] == "error":
             raise RuntimeError("Stalwart JMAP error: " + json.dumps(item[1], sort_keys=True)[:800])
     return data
 
 
 def jmap_method_result(payload, method):
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            f"Stalwart returned an invalid JMAP payload for {method}: "
+            f"expected an object, received {type(payload).__name__}."
+        )
     for item in payload.get("methodResponses", []):
         if isinstance(item, list) and len(item) >= 2 and item[0] == method:
-            return item[1]
-    raise RuntimeError(f"Stalwart did not return the expected {method} response.")
+            result = item[1]
+            if not isinstance(result, dict):
+                # Do not let a null/malformed extension response turn into a
+                # generic "'NoneType' object has no attribute 'get'" later.
+                # Include only the specific method result for diagnosis.
+                detail = json.dumps(result, sort_keys=True, default=str)[:1200]
+                raise RuntimeError(
+                    f"Stalwart returned an invalid {method} result: "
+                    f"expected an object, received {type(result).__name__}: {detail}"
+                )
+            return result
+    raise RuntimeError(
+        f"Stalwart did not return the expected {method} response; "
+        f"received method names: "
+        f"{[item[0] for item in payload.get('methodResponses', []) if isinstance(item, list) and item]}."
+    )
 
 
 def wait_http(url, timeout=90):
@@ -167,14 +205,14 @@ def wait_http(url, timeout=90):
     ):
         result = run(command, check=False)
         detail = (result.stdout or "") + (result.stderr or "")
-        diagnostics.append(f"--- {label} ---\\n{detail[-5000:]}")
-    combined = "\\n".join(diagnostics)
+        diagnostics.append(f"--- {label} ---\n{detail[-5000:]}")
+    combined = "\n".join(diagnostics)
     for secret_name in ("STALWART_ADMIN_PASSWORD", "STALWART_DB_PASSWORD", "STALWART_DATABASE_URL", "STALWART_RECOVERY_ADMIN", "MAIL_ADMIN_PASSWORD", "MAIL_RECOVERY_PASSWORD", "DATABASE_URL", "DB_PASSWORD"):
         secret = os.environ.get(secret_name, "")
         if secret:
             combined = combined.replace(secret, "[REDACTED]")
     raise RuntimeError(
-        f"Stalwart did not open its local setup/API listener at {url}: {last}\\n"
+        f"Stalwart did not open its local setup/API listener at {url}: {last}\n"
         + combined[-12000:]
     )
 
@@ -287,7 +325,7 @@ def load_managed_root_ca():
     if not certificate_pem.startswith("-----BEGIN CERTIFICATE-----") or not isinstance(envelope, dict):
         raise RuntimeError("Persistent UMN Root CA record is incomplete; refusing to issue a mail certificate.")
     raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    raw = raw.replace("\\r\n", "\n").replace("\n", "\n")
     if not raw:
         raise RuntimeError("GitHub App private key is unavailable for Root CA decryption.")
     app_key = serialization.load_pem_private_key(raw.encode("utf-8"), password=None)
@@ -448,6 +486,437 @@ def install_stalwart_certificate(password, tls_dir):
         raise RuntimeError("Stalwart did not confirm installation of the UMN Mail TLS certificate.")
 
 
+
+BULWARK_FULL_VERSION = "1.22.2"
+BULWARK_FULL_IMAGE = "ghcr.io/bulwarkmail/webmail:" + BULWARK_FULL_VERSION
+BULWARK_DATA_DIR = Path("/var/lib/umn-bulwark")
+BULWARK_ENV_FILE = Path("/etc/umn-bulwark.env")
+BULWARK_NGINX_SITE = Path("/etc/nginx/sites-available/umn-bulwark.conf")
+BULWARK_ADMIN_PASSWORD_FILE = Path("/var/lib/umn-bulwark-admin-password")
+
+
+def install_bulwark_full(admin_ip):
+    """Prepare Bulwark Full and its Nginx site for the primary HTTPS port."""
+    if run(["sh", "-c", "command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1"], check=False).returncode:
+        run(["sudo", "apt-get", "update"])
+        run(["sudo", "apt-get", "install", "-y", "docker.io", "nginx"])
+    run(["sudo", "systemctl", "enable", "--now", "docker"])
+    run(["sudo", "docker", "pull", BULWARK_FULL_IMAGE])
+
+    # The Full edition owns a dedicated data directory. Lite's Stalwart app
+    # and its files are intentionally left in place as a dormant fallback.
+    run(["sudo", "install", "-d", "-o", "1001", "-g", "1001", "-m", "0750", str(BULWARK_DATA_DIR)])
+    run(["sudo", "install", "-d", "-m", "0750", "/etc/umn"])
+    run(["sudo", "install", "-m", "0644", str(MAIL_CA_CERT), "/etc/umn/umn-mail-ca.crt"])
+
+    if not BULWARK_ADMIN_PASSWORD_FILE.is_file():
+        admin_password = secrets.token_urlsafe(36)
+        temporary_password = Path("/tmp/umn-bulwark-admin-password")
+        temporary_password.write_text(admin_password + "\n", encoding="utf-8")
+        os.chmod(temporary_password, 0o600)
+        run(["sudo", "install", "-m", "0600", str(temporary_password), str(BULWARK_ADMIN_PASSWORD_FILE)])
+        temporary_password.unlink(missing_ok=True)
+    admin_password = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_FILE)]).stdout.strip()
+    if len(admin_password) < 32:
+        raise RuntimeError("The persistent Bulwark administrator password is missing or too short.")
+
+    if not BULWARK_ENV_FILE.is_file():
+        session_secret = secrets.token_hex(32)
+        env_text = "\n".join([
+            "HOSTNAME=127.0.0.1",
+            "PORT=3000",
+            "APP_NAME=UMN Mail",
+            "APP_SHORT_NAME=UMN Mail",
+            "JMAP_SERVER_URL=" + STALWART_JMAP_URL,
+            "SESSION_SECRET=" + session_secret,
+            "SETTINGS_SYNC_ENABLED=true",
+            "ADMIN_PASSWORD=" + admin_password,
+            "EXTENSION_DIRECTORY_URL=https://extensions.bulwarkmail.org",
+            "BULWARK_TELEMETRY=off",
+            "NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt",
+            "",
+        ])
+    else:
+        env_text = run(["sudo", "cat", str(BULWARK_ENV_FILE)]).stdout
+        if "ADMIN_PASSWORD=" not in env_text or "SESSION_SECRET=" not in env_text:
+            raise RuntimeError("Persistent Bulwark environment is incomplete; refusing to overwrite its secrets.")
+        lines = [line for line in env_text.splitlines()
+                 if not line.startswith("JMAP_SERVER_URL=")
+                 and not line.startswith("NODE_EXTRA_CA_CERTS=")]
+        lines.extend([
+            "JMAP_SERVER_URL=" + STALWART_JMAP_URL,
+            "NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt",
+        ])
+        env_text = "\n".join(lines) + "\n"
+    temporary_env = Path("/tmp/umn-bulwark.env")
+    temporary_env.write_text(env_text, encoding="utf-8")
+    os.chmod(temporary_env, 0o600)
+    run(["sudo", "install", "-m", "0600", str(temporary_env), str(BULWARK_ENV_FILE)])
+    temporary_env.unlink(missing_ok=True)
+
+    # Admin-managed values override environment variables. Keep the existing
+    # Bulwark configuration intact while moving only its JMAP endpoint.
+    admin_config = BULWARK_DATA_DIR / "admin" / "config.json"
+    if run(["sudo", "test", "-f", str(admin_config)], check=False).returncode == 0:
+        config_text = run(["sudo", "cat", str(admin_config)]).stdout
+        try:
+            admin_settings = json.loads(config_text)
+        except Exception as exc:
+            raise RuntimeError("Persistent Bulwark admin/config.json is invalid; refusing to replace or reset it.") from exc
+        if not isinstance(admin_settings, dict):
+            raise RuntimeError("Persistent Bulwark admin/config.json is not an object; refusing to overwrite it.")
+        admin_settings["jmapServerUrl"] = STALWART_JMAP_URL
+        temporary_config = Path("/tmp/umn-bulwark-admin-config.json")
+        temporary_config.write_text(json.dumps(admin_settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        os.chmod(temporary_config, 0o600)
+        run(["sudo", "install", "-o", "1001", "-g", "1001", "-m", "0640",
+             str(temporary_config), str(admin_config)])
+        temporary_config.unlink(missing_ok=True)
+
+    nginx_config = """server {
+    listen 443 ssl;
+    server_name mail.umn.internal;
+    ssl_certificate /etc/stalwart/tls/fullchain.pem;
+    ssl_certificate_key /etc/stalwart/tls/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNBULWARK:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 50m;
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+        proxy_buffering off;
+    }
+}
+"""
+    temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
+    temporary_nginx.write_text(nginx_config, encoding="utf-8")
+    run(["sudo", "install", "-m", "0644", str(temporary_nginx), str(BULWARK_NGINX_SITE)])
+    temporary_nginx.unlink(missing_ok=True)
+    run(["sudo", "ln", "-sfn", str(BULWARK_NGINX_SITE), "/etc/nginx/sites-enabled/umn-bulwark.conf"])
+    # Do not start Nginx yet: Stalwart currently owns 443. Move its HTTPS
+    # listener to 9443 first, then Nginx takes 443 in start_bulwark_proxy().
+    run(["sudo", "rm", "-f", "/etc/nginx/sites-enabled/default"])
+    run(["sudo", "nginx", "-t"])
+
+    # The Full container listens only on 127.0.0.1:3000. Nginx will expose it
+    # on the standard HTTPS port 443 after Stalwart releases that port.
+    run(["sudo", "docker", "rm", "-f", "umn-bulwark"], check=False)
+    run([
+        "sudo", "docker", "run", "--detach", "--name", "umn-bulwark",
+        "--restart", "unless-stopped", "--network", "host",
+        # Host networking shares sockets, not the host's custom /etc/hosts.
+        # Keep the canonical hostname for TLS/SNI while resolving it to the
+        # current Admin Tailscale IP inside the Bulwark container.
+        "--add-host", "mail.umn.internal:" + admin_ip,
+        "--env-file", str(BULWARK_ENV_FILE),
+        "--volume", str(BULWARK_DATA_DIR) + ":/app/data",
+        "--volume", "/etc/umn/umn-mail-ca.crt:/etc/umn/umn-mail-ca.crt:ro",
+        BULWARK_FULL_IMAGE,
+    ])
+    print(
+        f"[UMN Mail] Bulwark Full {BULWARK_FULL_VERSION} container deployed; "
+        f"public HTTPS activation is pending the Stalwart listener move to {STALWART_HTTPS_PORT}.",
+        flush=True,
+    )
+
+
+def verify_bulwark_full_local():
+    """Verify the container directly before transferring public HTTPS port 443."""
+    deadline = time.time() + 120
+    last_status = "no HTTP response"
+    while time.time() < deadline:
+        try:
+            response = requests.get("http://127.0.0.1:3000/api/ready", timeout=5)
+            if response.status_code == 200:
+                print("[UMN Mail] Bulwark Full local /api/ready verified before HTTPS port transfer.", flush=True)
+                return
+            last_status = f"HTTP {response.status_code}: {response.text[:300]}"
+        except Exception as exc:
+            last_status = f"{type(exc).__name__}: {exc}"
+        time.sleep(3)
+    logs = run(["sudo", "docker", "logs", "--tail", "60", "umn-bulwark"], check=False)
+    raise RuntimeError("Bulwark Full local readiness failed: " + last_status + "\n" + (logs.stdout or "")[-5000:])
+
+
+def move_stalwart_https_listener(password):
+    """Move only Stalwart's implicit-TLS HTTP listener from 443 to 9443."""
+    url = "http://127.0.0.1:8080/jmap/"
+    query = jmap_method_result(
+        jmap_call(url, password, "x:NetworkListener/query", {"filter": {}}, "umn-listener-query"),
+        "x:NetworkListener/query",
+    )
+    ids = query.get("ids", [])
+    if not isinstance(ids, list) or not ids:
+        raise RuntimeError("Stalwart returned no NetworkListener IDs; refusing to guess which listener to move.")
+    result = jmap_method_result(
+        jmap_call(url, password, "x:NetworkListener/get", {"ids": ids}, "umn-listener-get"),
+        "x:NetworkListener/get",
+    )
+    listeners = result.get("list", [])
+    if not isinstance(listeners, list):
+        raise RuntimeError("Stalwart returned an invalid NetworkListener list.")
+    candidates_443 = []
+    candidates_9443 = []
+    occupied_9443 = []
+    for item in listeners:
+        if not isinstance(item, dict):
+            continue
+        bind = item.get("bind")
+        if not isinstance(bind, dict):
+            continue
+        addresses = list(bind.keys())
+        uses_9443 = any(str(address).rsplit(":", 1)[-1] == str(STALWART_HTTPS_PORT)
+                        for address in addresses)
+        uses_443 = any(str(address).rsplit(":", 1)[-1] == "443" for address in addresses)
+        if uses_9443:
+            occupied_9443.append(item)
+        if item.get("protocol") == "http" and uses_443:
+            candidates_443.append(item)
+        if item.get("protocol") == "http" and uses_9443:
+            candidates_9443.append(item)
+
+    # The migration must be safe to run on every later workflow restart.
+    # Once the single HTTPS listener is already on 9443, leave it untouched.
+    if not candidates_443 and len(candidates_9443) == 1 and len(occupied_9443) == 1:
+        moved = candidates_9443[0]
+        if moved.get("implicitTls") is not True:
+            raise RuntimeError("The existing Stalwart listener on 9443 is not confirmed as implicit TLS.")
+        # Recover an interrupted first migration: the database may already
+        # say 9443 while the daemon still has its previous listener in memory.
+        try:
+            jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
+                      {"health": "umn-mail-public-https"}, "verify-existing-public-https",
+                      verify=str(MAIL_CA_CERT))
+        except Exception:
+            print("[UMN Mail] Stalwart listener is configured for 9443 but not responding there; "
+                  "restarting safely after releasing the previous Nginx listener.", flush=True)
+            run(["sudo", "systemctl", "stop", "nginx"], check=False)
+            run(["sudo", "systemctl", "restart", "stalwart"])
+            wait_http("http://127.0.0.1:8080/admin", timeout=90)
+        else:
+            print("[UMN Mail] Stalwart HTTPS listener is already correctly active on 9443.",
+                  flush=True)
+        return
+    if occupied_9443:
+        raise RuntimeError(
+            f"Stalwart port {STALWART_HTTPS_PORT} is already occupied by "
+            f"{[item.get('name') or item.get('id') for item in occupied_9443]}; "
+            "refusing an ambiguous listener migration."
+        )
+    if len(candidates_443) != 1:
+        raise RuntimeError(
+            f"Expected exactly one Stalwart HTTP listener on port 443, found {len(candidates_443)}; "
+            "refusing to change an ambiguous listener configuration."
+        )
+    listener = candidates_443[0]
+    if listener.get("implicitTls") is not True:
+        raise RuntimeError("The Stalwart HTTP listener on port 443 is not confirmed as implicit TLS; refusing to move it.")
+    listener_id = listener.get("id")
+    old_bind = listener.get("bind")
+    if not listener_id or not isinstance(old_bind, dict):
+        raise RuntimeError("The Stalwart HTTPS listener is missing its ID or bind map.")
+    new_bind = {}
+    changed = 0
+    for address, enabled in old_bind.items():
+        address = str(address)
+        if address.rsplit(":", 1)[-1] == "443":
+            address = address.rsplit(":", 1)[0] + ":" + str(STALWART_HTTPS_PORT)
+            changed += 1
+        new_bind[address] = enabled
+    if not changed:
+        raise RuntimeError("No port-443 bind address could be safely transformed.")
+    update = jmap_method_result(
+        jmap_call(url, password, "x:NetworkListener/set",
+                  {"update": {listener_id: {"bind": new_bind}}},
+                  "umn-move-stalwart-https"),
+        "x:NetworkListener/set",
+    )
+    if listener_id in (update.get("notUpdated") or {}):
+        detail = json.dumps(update["notUpdated"][listener_id], sort_keys=True)[:800]
+        raise RuntimeError("Stalwart refused the HTTPS listener move: " + detail)
+    if listener_id not in (update.get("updated") or {}):
+        raise RuntimeError("Stalwart did not confirm the HTTPS listener move to port 9443.")
+    print(
+        f"[UMN Mail] Stalwart HTTPS listener updated from 443 to {STALWART_HTTPS_PORT}; "
+        "IMAPS/POP3S/SMTPS listeners are unchanged.",
+        flush=True,
+    )
+    # Nginx currently owns 9443 from the previous deployment. Release it
+    # before restarting Stalwart on that port.
+    run(["sudo", "systemctl", "stop", "nginx"], check=False)
+    run(["sudo", "systemctl", "restart", "stalwart"])
+    wait_http("http://127.0.0.1:8080/admin", timeout=90)
+
+
+def start_bulwark_proxy():
+    """Start Nginx on 443 only after Stalwart has moved to 9443."""
+    run(["sudo", "nginx", "-t"])
+    run(["sudo", "systemctl", "enable", "nginx"])
+    nginx_start = run(["sudo", "systemctl", "start", "nginx"], check=False)
+    if nginx_start.returncode:
+        status = run(["sudo", "systemctl", "status", "--no-pager", "-l", "nginx"], check=False)
+        journal = run(["sudo", "journalctl", "-u", "nginx", "--no-pager", "-n", "60"], check=False)
+        sockets = run(["sudo", "ss", "-ltnp"], check=False)
+        diagnostic = "\n".join(filter(None, [
+            (nginx_start.stderr or nginx_start.stdout or "").strip(),
+            (status.stdout or status.stderr or "").strip(),
+            (journal.stdout or journal.stderr or "").strip(),
+            "--- Listening TCP sockets ---\n" + (sockets.stdout or sockets.stderr or "").strip(),
+        ]))
+        raise RuntimeError("Nginx failed to start on the Bulwark primary HTTPS port 443:\n" + diagnostic[-12000:])
+    run(["sudo", "systemctl", "reload", "nginx"])
+    print("[UMN Mail] Bulwark Full is now the primary HTTPS site on mail.umn.internal:443.", flush=True)
+
+
+def verify_bulwark_full(admin_ip):
+    """Require a trusted TLS handshake and the Full edition's healthy API."""
+    context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    last_status = "no HTTP response"
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        try:
+            raw = socket.create_connection((admin_ip, BULWARK_HTTPS_PORT), timeout=8)
+            with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+                # /api/ready is Bulwark's documented readiness endpoint:
+                # 200 means the instance can serve; 503 means it is not ready.
+                tls.sendall(
+                    b"GET /api/ready HTTP/1.1\r\n"
+                    b"Host: mail.umn.internal\r\n"
+                    b"Connection: close\r\n\r\n"
+                )
+                response = tls.makefile("rb").read()
+                status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
+                # status_line is text; response remains bytes.
+                if " 200 " in status_line:
+                    print(
+                        f"[UMN Mail] Bulwark Full trusted HTTPS and /api/ready verified on "
+                        f"mail.umn.internal:{BULWARK_HTTPS_PORT}.",
+                        flush=True,
+                    )
+                    return
+                last_status = status_line + " " + response[-500:].decode("utf-8", "replace")
+        except Exception as exc:
+            last_status = f"{type(exc).__name__}: {exc}"
+        time.sleep(3)
+    logs = run(["sudo", "docker", "logs", "--tail", "60", "umn-bulwark"], check=False)
+    detail = (logs.stdout or "") + (logs.stderr or "")
+    raise RuntimeError(
+        f"Bulwark Full did not pass trusted HTTPS health check on port {BULWARK_HTTPS_PORT}: "
+        + last_status + "\nContainer log:\n" + detail[-5000:]
+    )
+
+
+def park_bulwark_lite(password):
+    """Make Full's origin usable first, then disable Lite without deleting its data."""
+    url = "http://127.0.0.1:8080/jmap/"
+    primary_webmail = BULWARK_PRIMARY_URL + "/"
+
+    # CORS and the primary-root redirect are the critical Full login path.
+    # Apply and reload these before touching the dormant Lite application so
+    # a failure while querying the old app cannot leave Full unusable.
+    http = jmap_method_result(
+        jmap_call(url, password, "x:Http/set",
+                  {"update": {"singleton": {
+                      "redirectRoot": primary_webmail,
+                      "usePermissiveCors": True,
+                  }}},
+                  "umn-set-bulwark-primary-and-cors"),
+        "x:Http/set",
+    )
+    not_updated = http.get("notUpdated") or {}
+    if not isinstance(not_updated, dict):
+        raise RuntimeError("Stalwart returned an invalid notUpdated map for the HTTP singleton.")
+    if "singleton" in not_updated:
+        detail = json.dumps(not_updated["singleton"], sort_keys=True, default=str)[:800]
+        raise RuntimeError("Stalwart refused the Bulwark root redirect/CORS settings: " + detail)
+
+    # Stalwart may acknowledge a singleton update with a null value in
+    # "updated". Never treat that patch response as the full object. Read the
+    # singleton back explicitly and verify the persisted settings instead.
+    http_readback = jmap_method_result(
+        jmap_call(url, password, "x:Http/get", {"ids": ["singleton"]},
+                  "umn-verify-bulwark-http-settings"),
+        "x:Http/get",
+    )
+    http_items = http_readback.get("list")
+    if (not isinstance(http_items, list) or not http_items
+            or not isinstance(http_items[0], dict)):
+        raise RuntimeError(
+            "Stalwart x:Http/get did not return the HTTP singleton as an object; "
+            "CORS/root settings could not be verified."
+        )
+    settings = http_items[0]
+    if settings.get("redirectRoot") != primary_webmail:
+        raise RuntimeError(
+            "Stalwart did not persist the Bulwark Full root redirect; Lite files remain untouched."
+        )
+    if settings.get("usePermissiveCors") is not True:
+        raise RuntimeError(
+            "Stalwart did not persist permissive CORS for Bulwark's separate HTTPS port; "
+            "Lite files remain untouched."
+        )
+
+    reload_result = jmap_method_result(
+        jmap_call(url, password, "x:Action/set",
+                  {"create": {"umn-http-reload-full": {"@type": "ReloadSettings"}}},
+                  "umn-http-reload-full"),
+        "x:Action/set",
+    )
+    if not (reload_result.get("created") or {}).get("umn-http-reload-full"):
+        raise RuntimeError("Stalwart did not confirm the Bulwark Full CORS/root settings reload.")
+    print("[UMN Mail] Bulwark Full CORS and primary-root redirect are active.", flush=True)
+
+    # Lite is only parked after Full's login path has been configured.
+    query = jmap_method_result(
+        jmap_call(url, password, "x:Application/query", {"filter": {}}, "umn-lite-query"),
+        "x:Application/query",
+    )
+    ids = query.get("ids", [])
+    if not isinstance(ids, list):
+        raise RuntimeError("Stalwart returned an invalid application ID list while parking Bulwark Lite.")
+    apps = []
+    if ids:
+        app_result = jmap_method_result(
+            jmap_call(url, password, "x:Application/get", {"ids": ids}, "umn-lite-get"),
+            "x:Application/get",
+        )
+        apps = app_result.get("list", [])
+        if not isinstance(apps, list):
+            raise RuntimeError("Stalwart returned an invalid application list while parking Bulwark Lite.")
+    old = [
+        str(item.get("id")) for item in apps
+        if isinstance(item, dict)
+        and item.get("description") == "UMN Bulwark Webmail"
+        and item.get("id")
+    ]
+    if old:
+        result = jmap_method_result(
+            jmap_call(url, password, "x:Application/set",
+                      {"update": {app_id: {"enable": False} for app_id in old}},
+                      "umn-park-lite"),
+            "x:Application/set",
+        )
+        failed = result.get("notUpdated") or {}
+        if any(app_id in failed for app_id in old):
+            raise RuntimeError("Stalwart refused to park the old Bulwark Lite app; its files remain untouched.")
+    print(
+        "[UMN Mail] Bulwark Lite is parked: its application and files remain as a dormant fallback; "
+        "the primary root route belongs to Bulwark Full.",
+        flush=True,
+    )
+
+
 def configure():
     password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
     database_password = os.environ.get("STALWART_DB_PASSWORD", "").strip()
@@ -470,15 +939,17 @@ def configure():
         print("[UMN Mail] No Stalwart configuration exists; performing first-run bootstrap against PostgreSQL.", flush=True)
     first_run = not config_exists()
     if first_run:
-        # Stalwart cannot start its recovery/JMAP listener without the
-        # DataStore config file. Provision the PostgreSQL-only bootstrap
-        # config before starting systemd; Bootstrap/set then fills the
-        # remaining singleton settings in PostgreSQL.
-        write_postgres_config(database_password)
+        # Do not create config.json before first start. Stalwart detects the
+        # missing file and enters bootstrap mode; x:Bootstrap/set is rejected
+        # once a config file already exists.
+        print("[UMN Mail] Starting Stalwart without config.json so it enters bootstrap mode.", flush=True)
     ensure_database_password(database_password)
-    # Fail before systemd if the daemon cannot traverse /etc/stalwart and read config.json.
+    # The service account must traverse /etc/stalwart in every mode.
     run(["sudo", "-u", "stalwart", "test", "-x", str(CONFIG_PATH.parent)])
-    run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
+    # config.json is intentionally absent during first-run bootstrap. Check
+    # readability only when restoring or reusing an existing configuration.
+    if not first_run:
+        run(["sudo", "-u", "stalwart", "test", "-r", str(CONFIG_PATH)])
     run(["sudo", "systemctl", "enable", "stalwart"], check=False)
     start_result = run(["sudo", "systemctl", "start", "stalwart"], check=False)
     if start_result.returncode:
@@ -509,36 +980,42 @@ def configure():
     # Verify TLS handshakes and the actual certificate identity.
     from cryptography import x509
     from cryptography.x509.oid import ExtensionOID
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    for port in (993, 995, 465):
-        raw = socket.create_connection((admin_ip, port), timeout=8)
-        with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
-            if tls.version() is None:
-                raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
-            cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
-            names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
-            if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
-                raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
+    install_bulwark_full(admin_ip)
+    verify_bulwark_full_local()
+    move_stalwart_https_listener(password)
+    verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465))
+    jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
+              {"health": "umn-mail-public-https"}, "verify-public-https",
+              verify=str(MAIL_CA_CERT))
+    start_bulwark_proxy()
+    verify_bulwark_full(admin_ip)
+    park_bulwark_lite(password)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
 
 
 
-def verify_tls_identity(admin_ip):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    for port in (993, 995, 465):
-        raw = socket.create_connection((admin_ip, port), timeout=8)
-        with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
-            if tls.version() is None:
-                raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
-            cert = x509.load_der_x509_certificate(tls.getpeercert(binary_form=True))
-            names = cert.extensions.get_extension_for_oid(ExtensionOID.SUBJECT_ALTERNATIVE_NAME).value
-            if "mail.umn.internal" not in names.get_values_for_type(x509.DNSName):
-                raise RuntimeError(f"UMN Mail certificate does not cover mail.umn.internal on port {port}.")
+def verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465)):
+    if not MAIL_CA_CERT.is_file():
+        raise RuntimeError("The active UMN Mail trust certificate is missing; refusing an unverified TLS check.")
+    context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    for port in ports:
+        try:
+            raw = socket.create_connection((admin_ip, port), timeout=8)
+            with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
+                if tls.version() is None:
+                    raise RuntimeError(f"UMN Mail TLS negotiation failed on port {port}.")
+                peer = tls.getpeercert()
+                if not peer:
+                    raise RuntimeError(f"UMN Mail did not present a verifiable certificate on port {port}.")
+        except ssl.SSLCertVerificationError as exc:
+            raise RuntimeError(
+                f"UMN Mail certificate verification failed on port {port}; "
+                "the presented chain must validate to the currently published UMN Mail trust CA "
+                "and cover mail.umn.internal."
+            ) from exc
 
 
 def renew_certificate():
@@ -553,9 +1030,11 @@ def renew_certificate():
     install_stalwart_certificate(password, tls_dir)
     run(["sudo", "systemctl", "restart", "stalwart"])
     wait_http("http://127.0.0.1:8080/admin", timeout=90)
+    run(["sudo", "systemctl", "reload", "nginx"])
     jmap_call("http://127.0.0.1:8080/jmap/", password, "Core/echo",
               {"health": "umn-mail-certificate-renewal"}, "verify-renew")
     verify_tls_identity(admin_ip)
+    verify_bulwark_full(admin_ip)
     print("[UMN Mail] Certificate renewal verified: authenticated JMAP plus hostname-valid IMAPS/SMTPS TLS.", flush=True)
 
 
@@ -566,6 +1045,7 @@ def health():
     if not admin_ip:
         raise RuntimeError("Admin Tailscale IP is missing from mail health check.")
     verify_tls_identity(admin_ip)
+    verify_bulwark_full(admin_ip)
     response = requests.get("http://127.0.0.1:8080/admin", timeout=5)
     if response.status_code >= 500:
         raise RuntimeError(f"Stalwart local management listener returned HTTP {response.status_code}.")
@@ -573,8 +1053,10 @@ def health():
 
 
 def stop():
+    run(["sudo", "docker", "stop", "umn-bulwark"], check=False)
+    run(["sudo", "systemctl", "stop", "nginx"], check=False)
     run(["sudo", "systemctl", "stop", "stalwart"], check=False)
-    print("[UMN Mail] Stalwart stopped before PostgreSQL shutdown.", flush=True)
+    print("[UMN Mail] Bulwark Full, Nginx and Stalwart stopped before PostgreSQL shutdown.", flush=True)
 
 
 def main():

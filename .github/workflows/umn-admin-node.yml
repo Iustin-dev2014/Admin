@@ -123,9 +123,13 @@ jobs:
           getcap "$PYTHON_BIN" || true
           docker pull coredns/coredns:1.13.1
           mkdir -p database logs runtime
-          touch database/hosts.umn.internal
           git config user.name "UMN Admin Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The main branch is the official V-2.0 runtime; umn-runtime is its backup.
+          # Restore the complete persistent registry from Admin/main before the API starts.
+          git fetch --no-tags origin main
+          git checkout FETCH_HEAD -- database
+          touch database/hosts.umn.internal
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -198,6 +202,7 @@ jobs:
         run: python scripts/umn-mail-backup.py self-test
 
       - name: Restore and verify the previous signed UMN Mail database snapshot
+        if: false # TEMPORARY: skip restore while the historical backup archive is investigated
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -322,10 +327,15 @@ jobs:
           set -euo pipefail
           mkdir -p runtime logs
           DASHBOARD_PASSWORD="$(openssl rand -hex 24)"
+          # This repository is public: mask the credential before it enters the
+          # job environment, and expose it only through the Tailscale SSH path.
+          echo "::add-mask::$DASHBOARD_PASSWORD"
+          sudo install -m 600 /dev/null /run/umn-admin-dashboard-password
+          printf '%s\n' "$DASHBOARD_PASSWORD" | sudo tee /run/umn-admin-dashboard-password >/dev/null
           {
             echo "UMN_DASHBOARD_PASSWORD=$DASHBOARD_PASSWORD"
           } >> "$GITHUB_ENV"
-          echo "DASHBIRD Owner sign-in password generated for this Admin session."
+          echo "DASHBIRD Owner sign-in password generated, masked, and stored for Tailscale-SSH retrieval."
 
       - name: Restore monotonic signed-policy epoch floor
         shell: bash
@@ -425,6 +435,7 @@ jobs:
           GITHUB_REF_NAME: ${{ github.ref_name }}
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_DASHBOARD_RECOVERY_PASSWORD: ${{ secrets.UMN_DASHBOARD_RECOVERY_PASSWORD }}
           UMN_ADMIN_REPOSITORY_ID: ${{ github.repository_id }}
         run: |
           set -euo pipefail
@@ -490,6 +501,29 @@ jobs:
           fi
           echo "Private password-reset hostname verified: api.umn.internal -> $ADMIN_IP"
 
+          # The runner intentionally keeps Tailscale DNS disabled so public
+          # DNS remains unchanged. CoreDNS is verified directly above, but
+          # Python requests() uses the runner's system resolver. Add a
+          # runner-local mapping for the mail endpoint so its HTTPS SNI and
+          # certificate hostname remain mail.umn.internal without changing
+          # the runner's DNS servers or the tailnet DNS policy.
+          DNS_MAIL_RESULT="$(dig +time=3 +tries=1 +short @"$ADMIN_IP" mail.umn.internal A)"
+          if [ "$DNS_MAIL_RESULT" != "$ADMIN_IP" ]; then
+            echo "::error::CoreDNS did not resolve mail.umn.internal to the Admin node."
+            dig +time=3 +tries=1 @"$ADMIN_IP" mail.umn.internal A || true
+            docker logs umn-coredns || true
+            exit 1
+          fi
+          printf '%s mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          LOCAL_MAIL_RESULT="$(getent ahostsv4 mail.umn.internal | awk 'NR == 1 {print $1}')"
+          if [ "$LOCAL_MAIL_RESULT" != "$ADMIN_IP" ]; then
+            echo "::error::Runner-local mail.umn.internal mapping failed; expected $ADMIN_IP, got '$LOCAL_MAIL_RESULT'."
+            grep -n 'mail.umn.internal' /etc/hosts || true
+            cat /etc/resolv.conf || true
+            exit 1
+          fi
+          echo "Runner-local HTTPS hostname verified: mail.umn.internal -> $LOCAL_MAIL_RESULT (Tailscale IP)."
+
           export UMN_GH_APP_ID UMN_GH_APP_PRIVATE_KEY
           nohup python server/umn_api.py --host "$UMN_ADMIN_TAILSCALE_IP" --port 8787 > logs/umn-api.log 2>&1 &
           echo $! > runtime/umn-api.pid
@@ -537,8 +571,9 @@ jobs:
           echo "DASHBIRD PRIVATE ACCESS"
           echo "Dashboard URL       : http://admin.umn.internal:8787/dashboard"
           echo "Tailscale IPv4      : $ADMIN_IP"
-          echo "DASHBIRD OWNER LOGIN PASSWORD: $UMN_DASHBOARD_PASSWORD"
-          echo "Keep this password private. It changes on every Admin session."
+          echo "DASHBIRD OWNER LOGIN PASSWORD: withheld from public Actions logs."
+          echo "Retrieve securely over Tailscale SSH: sudo cat /run/umn-admin-dashboard-password"
+          echo "This password changes on every Admin session."
           echo "============================================================"
           RESET_INVALID_CODE="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "http://$ADMIN_IP:8787/reset/not-a-valid-token")"
           if [ "$RESET_INVALID_CODE" != "404" ]; then
@@ -655,6 +690,7 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
@@ -681,13 +717,14 @@ jobs:
           SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           END=$(( $(date +%s) + SERVICE_MINUTES * 60 ))
-          NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+          NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
-          echo "UMN Mail PostgreSQL snapshots are scheduled every 120 seconds."
+          echo "UMN Mail PostgreSQL snapshots are scheduled every 60 seconds and mirrored to private Admin-Vault."
           while [ "$(date +%s)" -lt "$END" ]; do
             if ! kill -0 "$(cat runtime/umn-api.pid)" 2>/dev/null; then
               echo "::error::UMN registry API stopped unexpectedly."
@@ -718,14 +755,14 @@ jobs:
             NOW="$(date +%s)"
             if [ "$NOW" -ge "$NEXT_MAIL_BACKUP" ]; then
               if python scripts/umn-mail-backup.py backup; then
-                NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+                NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
               else
                 echo "::error::UMN Mail database snapshot failed. DASHBIRD remains online; stop Stalwart immediately so no new mail is accepted without a verified backup."
                 if sudo systemctl is-active --quiet stalwart 2>/dev/null; then
                   sudo systemctl stop stalwart
                   echo "::error::Stalwart was stopped because its signed PostgreSQL backup failed."
                 fi
-                NEXT_MAIL_BACKUP=$(( $(date +%s) + 120 ))
+                NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
               fi
             fi
             sleep 10

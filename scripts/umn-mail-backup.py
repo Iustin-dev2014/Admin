@@ -123,26 +123,55 @@ def vault_installation_token():
 
 
 def mirror_encrypted_snapshot_to_vault(workdir, env):
+    """Mirror the encrypted snapshot using the Vault repository's SHA-256 object format.
+
+    Admin and Admin-Vault intentionally use different Git object formats.
+    Never push the SHA-1 Admin backup worktree directly to the SHA-256 Vault.
+    """
     token = vault_installation_token()
     vault_env = env.copy()
     auth = base64.b64encode(("x-access-token:" + token).encode("utf-8")).decode("ascii")
     vault_env["GIT_CONFIG_COUNT"] = "1"
     vault_env["GIT_CONFIG_KEY_0"] = "http.https://github.com/.extraheader"
     vault_env["GIT_CONFIG_VALUE_0"] = "AUTHORIZATION: basic " + auth
+
     remote_url = "https://github.com/Iustin-dev2014/Admin-Vault.git"
-    run(["git", "-C", str(workdir), "remote", "add", "vault", remote_url], env=env)
-    push_args = ["git", "-C", str(workdir), "push", "--force", "vault", f"HEAD:refs/heads/{BRANCH}"]
-    last_error = None
-    for attempt in range(1, 4):
-        pushed = run(push_args, env=vault_env, check=False)
-        if pushed.returncode == 0:
-            log("Mirrored the encrypted, signed PostgreSQL snapshot to private Admin-Vault/mail-backups.")
-            return
-        last_error = (pushed.stderr or b"").decode("utf-8", "replace").strip()
-        log(f"Admin-Vault encrypted mail mirror attempt {attempt}/3 failed.")
-        if attempt < 3:
-            time.sleep(5)
-    raise RuntimeError("Unable to mirror the encrypted mail snapshot to Admin-Vault: " + (last_error or "unknown Git error")[-1200:])
+    with tempfile.TemporaryDirectory(prefix="umn-mail-vault-mirror-") as temp:
+        vault_workdir = Path(temp) / "repo"
+        run(["git", "init", "--quiet", "--object-format=sha256", str(vault_workdir)], env=vault_env)
+        run(["git", "-C", str(vault_workdir), "config", "user.name", "UMN Mail Backup Bot"], env=vault_env)
+        run(["git", "-C", str(vault_workdir), "config", "user.email",
+             "41898282+github-actions[bot]@users.noreply.github.com"], env=vault_env)
+
+        source = Path(workdir) / PREFIX
+        target = vault_workdir / PREFIX
+        if not source.is_dir():
+            raise RuntimeError("Encrypted UMN Mail backup bundle is missing before the Vault mirror.")
+        target.mkdir(parents=True, exist_ok=True)
+        for item in source.iterdir():
+            if not item.is_file() or item.is_symlink():
+                raise RuntimeError("Encrypted UMN Mail backup bundle contains an unexpected entry.")
+            shutil.copy2(item, target / item.name)
+
+        run(["git", "-C", str(vault_workdir), "add", "--all"], env=vault_env)
+        run(["git", "-C", str(vault_workdir), "commit", "-m",
+             "UMN Mail: encrypted signed PostgreSQL snapshot"], env=vault_env)
+        run(["git", "-C", str(vault_workdir), "remote", "add", "origin", remote_url], env=vault_env)
+
+        push_args = ["git", "-C", str(vault_workdir), "push", "--force",
+                     "origin", f"HEAD:refs/heads/{BRANCH}"]
+        last_error = None
+        for attempt in range(1, 4):
+            pushed = run(push_args, env=vault_env, check=False)
+            if pushed.returncode == 0:
+                log("Mirrored the encrypted, signed PostgreSQL snapshot to private Admin-Vault/mail-backups using Git SHA-256.")
+                return
+            last_error = (pushed.stderr or b"").decode("utf-8", "replace").strip()
+            log(f"Admin-Vault SHA-256 mirror attempt {attempt}/3 failed.")
+            if attempt < 3:
+                time.sleep(5)
+        raise RuntimeError("Unable to mirror the encrypted mail snapshot to Admin-Vault: "
+                           + (last_error or "unknown Git error")[-1200:])
 
 def repository():
     value = os.environ.get("GITHUB_REPOSITORY", "").strip()
