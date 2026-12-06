@@ -9,7 +9,12 @@
       "password_ciphertext": "HXS537432am/0MBKY6+gJcTLDrgqo7hLAXobsws9qhh0n4szSDZj1odhRZQ8ciMqKXinHfFKNmexeA9x7GrgeUvMC04WkcTPLdzZ6x1q8OEFZct9rbuYcS7lJuw1j3ER+X8OHIZQd5U3mQ7cfYTp1oJhwWWVej7PmJUw8+a48OL8Wcs0NCEef8SAaAZI7/SuC8EkDK/e/FvHk3fr6wr0ajgWxO4ak2M5d27ENfkDIuG29/4tEbMkDPTvBAdES+AY4viXaJ4RxqvN7Vxpn9T911g2Fkwflypozf0NDOnXu+Q0Kz82ur5mWRZa69BpcCdrO79tjyTsm/W4GffbX7HHdg==",
       "stalwart_id": "d",
       "status": "active",
-      "updated_at": "2026-12-06T11:21:43+00:00"
+      "updated_at": "2026-12-06T11:21:43+00:00",
+      "welcome_email_attempts": 1,
+      "welcome_email_sent": true,
+      "welcome_email_updated_at": "2026-12-06T11:21:50+00:00",
+      "welcome_email_verified": true,
+      "welcome_email_verified_at": "2026-12-06T11:21:50+00:00"
     },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
@@ -33,5 +38,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T11:21:46+00:00"
   },
-  "updated_at": "2026-12-06T11:21:46+00:00"
+  "updated_at": "2026-12-06T11:21:50+00:00"
 }
