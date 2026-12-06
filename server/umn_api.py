@@ -2866,175 +2866,416 @@ def _send_umn_welcome_email_locked(recipient, instance_id):
     message["Auto-Submitted"] = "auto-generated"
     message["X-UMN-Instance"] = instance_id
 
-    plain = f"""BUN VENIT LA UMN MAIL! 🎉
+    plain = f"""BINE AI VENIT ÎN UMN MAIL! 🎉
+GHIDUL TĂU COMPLET DE PORNIRE, CONFIGURARE ȘI SIGURANȚĂ
 
 Salut!
+Căsuța ta UMN Mail este activă. Acest ghid este manualul tău de referință: păstrează-l pentru a reveni la setările corecte, sfaturi, depanare și recomandări.
 
-Căsuța ta UMN Mail a fost creată și este pregătită pentru utilizare. Bine ai venit în serviciul intern de e-mail al UMN! Acest mesaj este ghidul tău de început: păstrează-l pentru a reveni la setările de conectare și la recomandările importante.
-
-ADRESA TA
-Adresa: {recipient}
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+DATELE CĂSUȚEI TALE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Adresă: {recipient}
 Instanță UMN: {instance_id}
+Webmail: https://mail.umn.internal
+Parola: parola aleasă de tine la creare; nu este inclusă în acest mesaj.
 
-Folosește întotdeauna adresa completă, inclusiv @mail.umn.internal, atunci când te conectezi sau configurezi o aplicație de e-mail. Parola este cea aleasă de tine în timpul creării căsuței. Din motive de securitate, parola nu este inclusă în acest mesaj.
+UMN Mail este un serviciu privat al infrastructurii UMN. Pentru acces, conectează dispozitivul la rețeaua Tailscale autorizată și folosește DNS-ul privat UMN. Nu distribui datele de conectare.
 
-1. ACCESAREA DIN BROWSER
-Deschide:
-https://mail.umn.internal
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+1. PORNIRE RAPIDĂ — PRIMUL MINUT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+1) Conectează dispozitivul la Tailscale și verifică faptul că este conectat la tailnetul UMN.
+2) Deschide https://mail.umn.internal.
+3) Introdu adresa completă {recipient}.
+4) Introdu parola pe care ai ales-o când ai creat căsuța.
+5) Trimite un mesaj de test către o adresă internă pe care o controlezi.
+6) Verifică Inbox, Sent și Spam/Junk.
+7) Configurează un al doilea dispozitiv numai după ce primul login funcționează.
 
-Conectează-te cu adresa completă de mai sus și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să scrii, să răspunzi și să organizezi mesajele din browser. Pentru acces, dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul UMN pentru domeniile interne.
+Dacă pagina nu se deschide, verifică mai întâi Tailscale și DNS-ul privat. Nu încerca să ocolești autentificarea și nu instala certificate primite din surse necunoscute.
 
-2. CONFIGURAREA UNEI APLICAȚII DE E-MAIL
-Poți folosi un client compatibil IMAP/SMTP pe telefon, tabletă sau calculator.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+2. ACCES DIN BROWSER — BULWARK FULL
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Adresă web: https://mail.umn.internal
+Utilizator: {recipient}
+Parolă: parola ta UMN Mail.
 
-IMAP — primirea și sincronizarea mesajelor:
-Server: mail.umn.internal
+Din interfața web poți citi, compune, răspunde, redirecționa, căuta și organiza mesaje. Înainte de a trimite, verifică destinatarul, subiectul și atașamentele. Folosește butonul de deconectare pe dispozitivele partajate.
+
+Sfaturi:
+• Adaugă pagina la favorite numai pe dispozitivele tale.
+• Nu salva parola într-un browser public sau pe un calculator comun.
+• Închide sesiunea când termini pe un dispozitiv care nu îți aparține.
+• Dacă pagina pare blocată, reîncarcă o singură dată după verificarea conexiunii.
+• Nu deschide linkuri din mesaje suspecte doar pentru a testa dacă funcționează.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+3. CONFIGURARE IMAP — RECOMANDAREA NOASTRĂ
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Server IMAP: mail.umn.internal
 Port: 993
-Securitate: SSL/TLS
+Criptare: SSL/TLS
 Autentificare: parolă normală
-Nume utilizator: adresa completă de e-mail ({recipient})
+Nume utilizator: adresa completă {recipient}
+Parolă: parola căsuței tale.
 
-SMTP — trimiterea mesajelor:
-Server: mail.umn.internal
+IMAP sincronizează mesajele și folderele cu serverul. Este alegerea potrivită dacă folosești telefonul, tableta și calculatorul în paralel. O acțiune făcută pe un dispozitiv se sincronizează cu celelalte, în funcție de client și de intervalul lui de sincronizare.
+
+Sfaturi IMAP:
+• Alege IMAP când configurezi un cont nou.
+• Nu configura același cont ca POP3 pe un dispozitiv și IMAP pe altul fără să înțelegi diferențele.
+• Păstrează folderele importante pe server, nu doar local.
+• Dacă un mesaj apare pe webmail, dar nu în aplicație, verifică folderele abonate și sincronizarea.
+• Dacă aplicația cere un tip de securitate, alege SSL/TLS, nu conexiune necriptată.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+4. CONFIGURARE SMTP — TRIMITEREA MESAJELOR
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Server SMTP: mail.umn.internal
 Port: 465
-Securitate: SSL/TLS
-Autentificare: activată
-Nume utilizator: adresa completă de e-mail ({recipient})
-Parolă: aceeași parolă aleasă la crearea căsuței
+Criptare: SSL/TLS
+Autentificare SMTP: activată
+Nume utilizator: adresa completă {recipient}
+Parolă: parola căsuței tale.
 
-POP3S — alternativă pentru descărcarea mesajelor:
-Server: mail.umn.internal
+SMTP este folosit pentru expedierea mesajelor. În aplicația de e-mail activează autentificarea pentru serverul de ieșire și folosește aceleași date de conectare ca la IMAP.
+
+Sfaturi SMTP:
+• Nu lăsa câmpul de autentificare gol.
+• Nu selecta „None” sau „No encryption”.
+• Dacă trimiterea eșuează, verifică portul 465 și parola înainte să ștergi contul.
+• Verifică dacă adresa expeditorului este chiar {recipient}.
+• Nu trimite repetat același mesaj dacă aplicația raportează timeout; verifică mai întâi folderul Sent.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+5. CONFIGURARE POP3S — ALTERNATIVĂ
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Server POP3: mail.umn.internal
 Port: 995
-Securitate: SSL/TLS
+Criptare: SSL/TLS
 Autentificare: parolă normală
-Nume utilizator: adresa completă de e-mail ({recipient})
+Nume utilizator: adresa completă {recipient}
+Parolă: parola căsuței tale.
 
-Recomandare: folosește IMAP dacă vrei ca mesajele, folderele și starea de citire să rămână sincronizate între mai multe dispozitive. POP3 este o alternativă pentru scenarii în care preferi descărcarea mesajelor într-un singur client.
+POP3 este potrivit numai dacă preferi un flux de descărcare locală. În funcție de setările clientului, mesajele pot fi descărcate pe un singur dispozitiv și pot să nu rămână sincronizate la fel ca în IMAP.
 
-3. CUM SĂ ÎȚI ORGANIZEZI CĂSUȚA
-• Folosește foldere pentru a separa conversațiile personale, proiectele și notificările.
-• Marchează mesajele importante cu stea sau flag, ca să le găsești ușor.
-• Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.
-• Verifică folderul Spam/Junk dacă lipsește un mesaj pe care îl aștepți.
-• Șterge periodic mesajele și atașamentele de care nu mai ai nevoie.
-• Înainte să trimiți un mesaj, verifică încă o dată destinatarul și atașamentele.
+Recomandare: folosește IMAP pentru utilizarea zilnică pe mai multe dispozitive. Alege POP3 numai dacă ai un motiv clar și știi cum gestionează clientul păstrarea copiilor pe server.
 
-4. SIGURANȚA CONTULUI
-• Alege o parolă unică, lungă și greu de ghicit. Nu o reutiliza pe alte servicii.
-• Nu comunica parola prin e-mail, chat sau capturi de ecran.
-• UMN nu îți va cere niciodată parola printr-un mesaj de bun venit sau printr-un link neașteptat.
-• Verifică atent adresa expeditorului și destinația linkurilor înainte să le deschizi.
-• Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent sau familiar.
-• Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează sistemul de operare actualizat.
-• Dacă suspectezi că parola a fost compromisă, schimb-o cât mai repede din fluxul disponibil în UMN și anunță administratorul.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+6. TELEFON, TABLETĂ ȘI CALCULATOR
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Pe Android, iPhone, iPad, Windows, macOS sau Linux, caută opțiunea de adăugare a unui cont de e-mail manual/IMAP. Introdu adresa completă și parola ta, apoi completează separat serverul de intrare și cel de ieșire cu setările din acest ghid.
 
-5. SERVICIU INTERN UMN
-Adresele care se termină în @mail.umn.internal sunt destinate comunicațiilor din infrastructura UMN. Pentru acces la mail.umn.internal, conectează-te la Tailscale și verifică dacă dispozitivul folosește rezoluția DNS internă UMN. Dacă pagina nu se deschide, verifică mai întâi conexiunea la rețeaua privată, apoi încearcă din nou.
+Dacă aplicația detectează automat setări greșite:
+• alege configurarea manuală;
+• verifică domeniul mail.umn.internal;
+• folosește porturile 993, 465 sau 995 exact cum sunt prezentate;
+• activează SSL/TLS;
+• folosește adresa completă ca nume de utilizator;
+• nu înlocui domeniul cu o adresă IP.
 
-⚠️⚠️⚠️ AVERTISMENT IMPORTANT DE SECURITATE — ATENȚIE LA PHISHING ȘI ESCROCHERII! ⚠️⚠️⚠️
-Administratorul UMN nu îți va cere NICIODATĂ parola, coduri de autentificare, coduri de verificare, chei, tokenuri, date de conectare sau alte informații secrete. Nu îți va cere niciodată să trimiți conținutul mesajelor tale, să îi redirecționezi e-mailurile, să îi dai acces la căsuța ta poștală ori să trimiți capturi de ecran sau fișiere care conțin informații private. Nu furniza aceste informații nimănui, indiferent cât de urgent, oficial sau convingător pare mesajul.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+7. ORGANIZAREA INBOX-ULUI
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Un Inbox organizat te ajută să găsești repede informațiile importante.
 
-SINGURA ADRESĂ OFICIALĂ DE CONTACT A ADMINISTRATORULUI UMN ESTE:
+Idei practice:
+• Creează foldere pentru proiecte, notificări, documente și conversații în lucru.
+• Folosește stele/flag-uri pentru mesajele la care trebuie să revii.
+• Arhivează mesajele pe care vrei să le păstrezi, dar nu mai trebuie să stea în Inbox.
+• Șterge mesajele inutile numai după ce verifici că nu conțin informații importante.
+• Folosește căutarea după expeditor, subiect sau expresii din mesaj.
+• Verifică Spam/Junk când lipsește un mesaj așteptat.
+• Nu muta automat toate mesajele într-un folder dacă nu înțelegi regula.
+• Păstrează un folder separat pentru confirmări și notificări automate.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+8. CUM SĂ SCRII UN E-MAIL CLAR
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Un mesaj bun are un subiect descriptiv, un salut potrivit, ideea principală la început și o încheiere clară.
+
+Model de structură:
+SUBIECT: acțiunea sau subiectul, nu doar „Salut”.
+SALUT: adresare scurtă și potrivită.
+CONTEXT: de ce scrii.
+CERERE/INFORMAȚIE: ce trebuie să știe sau să facă destinatarul.
+TERMEN: dacă există un termen real, menționează-l explicit.
+ÎNCHEIERE: mulțumire și semnătură.
+
+Înainte de trimitere:
+• verifică numele și adresa destinatarului;
+• verifică dacă ai răspuns tuturor persoanelor potrivite;
+• elimină atașamentele greșite;
+• recitește mesajul pentru ton și claritate;
+• nu include parole, tokenuri sau date secrete.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+9. ATAȘAMENTE ȘI FIȘIERE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Trimite numai fișierele necesare. Verifică numele, formatul și conținutul înainte de atașare. Pentru documente sensibile, confirmă destinatarul și canalul înainte de expediere.
+
+Sfaturi:
+• Nu deschide atașamente neașteptate.
+• Nu activa macro-uri sau conținut executabil doar pentru că un mesaj spune că este urgent.
+• Nu trimite arhive protejate cu parole prin același mesaj în care publici parola.
+• Nu atașa copii multiple ale aceluiași fișier.
+• Dacă un fișier este prea mare, folosește un canal de partajare aprobat, nu încerca să forțezi trimiterea.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+10. SECURITATE — REGULI CARE NU SE NEGOCIAZĂ
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+• Folosește o parolă unică, lungă și greu de ghicit.
+• Nu comunica parola prin e-mail, chat, capturi de ecran sau formulare trimise de necunoscuți.
+• Nu reutiliza parola UMN pe alte site-uri.
+• Nu instala certificate primite prin mesaje sau linkuri neconfirmate.
+• Verifică atent adresa reală a expeditorului, nu doar numele afișat.
+• Fii atent la presiune, amenințări, premii neașteptate și urgențe artificiale.
+• Nu deschide linkuri scurtate sau atașamente pe care nu le aștepți.
+• Actualizează sistemul de operare și aplicațiile de e-mail.
+• Deconectează dispozitivele pe care nu le mai folosești.
+• Raportează imediat mesajele suspecte.
+
+AVERTISMENT MAJOR ANTI-PHISHING:
+Administratorul UMN nu îți va cere NICIODATĂ parola, coduri de verificare, chei private, tokenuri, coduri de recuperare, acces la Inbox sau redirecționarea mesajelor tale. Nu trimite nimănui conținutul căsuței, date de autentificare sau capturi de ecran cu secrete.
+
+SINGURA ADRESĂ OFICIALĂ DE CONTACT A ADMINISTRATORULUI UMN:
 admin@admin.umn.internal
 
-Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. Raportează imediat mesajul suspect administratorului la admin@admin.umn.internal și apoi șterge-l numai după ce ai păstrat informațiile necesare raportării.
+Orice altă adresă care pretinde că este administratorul, suportul sau echipa de securitate și îți cere informații secrete trebuie tratată ca suspectă. Nu răspunde, nu deschide atașamente și nu apăsa pe linkuri. Raportează mesajul la admin@admin.umn.internal.
 
-EXCEPȚIE CLARĂ: noreply-system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate. Poate primi mesaje exclusiv pentru a trimite imediat un răspuns automat. Mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+11. EXPEDITORUL NOREPLY-SYSTEM
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+noreply-system@admin.umn.internal este contul tehnic folosit pentru mesaje automate și newslettere UMN. Acesta nu este un canal de conversație cu suportul. Dacă răspunzi, poți primi un mesaj automat care te îndrumă către admin@admin.umn.internal.
 
-6. DESPRE EXPEDITORUL AUTOMAT
-Acest mesaj a fost trimis de noreply-system@admin.umn.internal. Dacă răspunzi sau trimiți un mesaj către această adresă, vei primi automat un răspuns care explică faptul că este un cont tehnic intern UMN și nu este monitorizat pentru conversații. Pentru contact oficial, scrie la admin@admin.umn.internal.
+Newsletterul UMN este opțional. Îl primești numai dacă ai bifat explicit abonarea în pasul 3 la crearea căsuței. Îți poți schimba preferința oricând în Minecraft Hosting → Mail. Dacă nu ai bifat opțiunea, nu ești abonat.
 
-Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+12. DEPANARE — CE SĂ VERIFICI
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+PAGINA NU SE DESCHIDE:
+1) verifică Tailscale;
+2) verifică dacă dispozitivul este conectat la rețeaua UMN;
+3) verifică DNS-ul privat;
+4) redeschide https://mail.umn.internal;
+5) dacă problema persistă, contactează administratorul.
 
-ÎȚI DORIM SPOR ȘI COMUNICARE FĂRĂ BĂTĂI DE CAP!
+AUTENTIFICAREA ESTE RESPINSĂ:
+1) verifică adresa completă, inclusiv @mail.umn.internal;
+2) verifică parola și majusculele;
+3) verifică să nu existe spații copiate înainte sau după parolă;
+4) nu șterge căsuța pentru a rezolva o eroare de autentificare;
+5) folosește fluxul oficial de resetare a parolei dacă este disponibil.
+
+NU POȚI TRIMITE:
+1) verifică SMTP mail.umn.internal;
+2) verifică portul 465;
+3) confirmă SSL/TLS și autentificarea;
+4) confirmă numele de utilizator complet;
+5) verifică dacă destinatarul este corect.
+
+NU PRIMEȘTI UN MESAJ:
+1) verifică Inbox și Spam/Junk;
+2) verifică adresa destinatarului oferită expeditorului;
+3) verifică folderele și filtrele;
+4) reîncarcă webmailul după câteva momente;
+5) nu cere expeditorului să trimită zeci de copii ale aceluiași mesaj.
+
+CERTIFICATUL SAU CONEXIUNEA TLS:
+Folosește numai certificatul Root CA publicat de Admin în dashboardul UMN. Nu accepta certificate necunoscute și nu dezactiva verificarea TLS ca soluție permanentă.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+13. CONFIDENȚIALITATE ȘI BUNE PRACTICI
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+E-mailul este potrivit pentru comunicare, dar nu trebuie tratat ca un seif pentru secrete. Nu trimite parole, chei private, tokenuri, coduri de recuperare sau date de acces. Limitează destinatarii la persoanele care au nevoie de informație. Verifică destinatarii înainte de a folosi CC sau BCC.
+
+Nu redirecționa automat mesaje private către conturi pe care nu le controlezi. Nu partaja accesul la căsuță. Dacă ai trimis un mesaj persoanei greșite, anunță imediat administratorul și urmează instrucțiunile lui.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+14. CHECKLIST PENTRU CONFIGURAREA CORECTĂ
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+[ ] Tailscale este conectat.
+[ ] mail.umn.internal se deschide în browser.
+[ ] M-am autentificat cu adresa completă.
+[ ] Am păstrat parola într-un manager de parole sigur.
+[ ] Am configurat IMAP pe portul 993 cu SSL/TLS.
+[ ] Am configurat SMTP pe portul 465 cu SSL/TLS.
+[ ] Am verificat că pot trimite și primi un mesaj de test.
+[ ] Știu unde găsesc Spam/Junk și Sent.
+[ ] Nu am trimis parola sau alte secrete prin e-mail.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+15. ÎNTREBĂRI FRECVENTE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Pot folosi aceeași căsuță pe mai multe dispozitive?
+Da. Recomandarea este IMAP, pentru sincronizare.
+
+Trebuie să folosesc adresa completă la autentificare?
+Da. Folosește întotdeauna {recipient}.
+
+Este parola inclusă în mesaj?
+Nu. Parola nu este trimisă în mesajul de bun venit.
+
+Pot folosi POP3?
+Da, prin POP3S pe portul 995, dar IMAP este recomandat pentru sincronizare.
+
+Pot răspunde la noreply-system?
+Poți trimite un mesaj, dar contul este tehnic și nu este monitorizat pentru suport.
+
+Cum contactez administratorul?
+Scrie la admin@admin.umn.internal.
+
+Cum schimb preferința pentru newsletter?
+Minecraft Hosting → Mail → Abonat la newsletterul UMN.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+16. UN ULTIM SFAT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+Păstrează acest mesaj ca ghid de referință. Dacă ceva nu funcționează, verifică mai întâi setările exacte și conexiunea privată. Nu șterge căsuța și nu modifica setări avansate la întâmplare.
+
+Îți dorim comunicare plăcută, mesaje bine organizate și o experiență sigură în UMN Mail!
+
+Cu drag,
 Echipa UMN Mail
+Expeditor tehnic: noreply-system@admin.umn.internal
 
----
-Acest mesaj conține informații generale de configurare. Nu include parola contului tău și nu înlocuiește regulile de securitate ale organizației.
+Acesta este un mesaj automat de bun venit. Nu conține parola contului tău și nu înlocuiește regulile de securitate UMN.
 """
     message.set_content(plain)
 
     html_body = f"""<!doctype html>
 <html lang="ro">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;background:#0b1020;color:#eaf1ff;font-family:Arial,Helvetica,sans-serif;padding:24px 12px">
-  <div style="max-width:720px;margin:0 auto;background:#151e35;border:1px solid #344565;border-radius:20px;overflow:hidden">
-    <div style="padding:30px 32px;background:linear-gradient(135deg,#102b45,#17213b)">
-      <div style="font-size:12px;letter-spacing:4px;font-weight:bold;color:#67e8f9">UMN · MAIL SERVICE</div>
-      <h1 style="font-size:30px;line-height:1.2;margin:16px 0 8px;color:#ffffff">Bine ai venit! 🎉</h1>
-      <p style="font-size:16px;line-height:1.7;margin:0;color:#cbd8ef">Căsuța ta de e-mail este pregătită. Mai jos găsești tot ce ai nevoie pentru primul login și configurarea dispozitivelor.</p>
-    </div>
-    <div style="padding:28px 32px">
-      <p style="font-size:16px;line-height:1.8;margin-top:0">Salut! Ne bucurăm că te-ai alăturat UMN Mail. Acesta este spațiul tău intern pentru mesaje, conversații și organizarea comunicării din infrastructura UMN.</p>
-      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:22px 0">
-        <div style="font-size:11px;letter-spacing:2px;color:#8ee8f5;font-weight:bold">ADRESA TA UMN MAIL</div>
-        <div style="font-size:20px;font-weight:bold;color:#ffffff;margin-top:8px;overflow-wrap:anywhere">{safe_recipient}</div>
-        <div style="font-size:12px;color:#aab8d2;margin-top:8px">Instanță UMN: {safe_instance}</div>
-        <div style="font-size:13px;color:#aab8d2;margin-top:10px">Parola este cea aleasă de tine la creare și nu este inclusă în acest mesaj.</div>
-      </div>
-      <p style="text-align:center;margin:28px 0 34px">
-        <a href="https://mail.umn.internal" style="display:inline-block;background:#36c6d9;color:#071321;text-decoration:none;font-weight:bold;padding:15px 26px;border-radius:11px">Deschide UMN Mail</a>
-      </p>
-      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">1. Accesarea din browser</h2>
-      <p style="font-size:14px;line-height:1.8;color:#d4def0">Deschide <b>mail.umn.internal</b>, apoi autentifică-te cu adresa completă și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să compui, să răspunzi și să organizezi mesajele direct din browser. Dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul intern UMN.</p>
-
-      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">2. Configurarea aplicației de e-mail</h2>
-      <p style="font-size:14px;line-height:1.8;color:#d4def0">Poți configura un client compatibil pe telefon, tabletă sau calculator. Introdu exact următoarele valori:</p>
-      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:14px 0">
-        <div style="font-weight:bold;color:#ffffff;font-size:15px">IMAP · sincronizarea mesajelor</div>
-        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>993</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: parolă normală<br>Utilizator: adresa completă de e-mail</p>
-        <div style="font-weight:bold;color:#ffffff;font-size:15px">SMTP · trimiterea mesajelor</div>
-        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>465</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: activată<br>Utilizator: adresa completă de e-mail</p>
-        <div style="font-weight:bold;color:#ffffff;font-size:15px">POP3S · descărcarea mesajelor (opțional)</div>
-        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 0">Server: <b>mail.umn.internal</b><br>Port: <b>995</b><br>Securitate: <b>SSL/TLS</b><br>Utilizator: adresa completă de e-mail</p>
-      </div>
-      <p style="font-size:13px;line-height:1.8;color:#aab8d2">Recomandarea noastră este IMAP: păstrează mesajele, folderele și starea de citire sincronizate între dispozitive. POP3 este o alternativă pentru descărcarea mesajelor într-un singur client.</p>
-
-      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">3. Organizează-ți căsuța</h2>
-      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
-        <li>Separă conversațiile în foldere pentru proiecte și notificări.</li>
-        <li>Marchează mesajele importante cu stea sau flag.</li>
-        <li>Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.</li>
-        <li>Verifică folderul Spam/Junk dacă lipsește un mesaj așteptat.</li>
-        <li>Verifică destinatarii și atașamentele înainte să apeși Trimite.</li>
-      </ul>
-
-      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">4. Păstrează-ți contul în siguranță</h2>
-      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
-        <li>Alege o parolă unică, lungă și greu de ghicit.</li>
-        <li>Nu comunica parola prin e-mail, chat sau capturi de ecran.</li>
-        <li>UMN nu îți va cere niciodată parola printr-un mesaj sau link neașteptat.</li>
-        <li>Verifică adresa expeditorului și destinația linkurilor înainte să le deschizi.</li>
-        <li>Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent.</li>
-        <li>Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează-le actualizate.</li>
-        <li>Dacă suspectezi că parola a fost compromisă, schimb-o și anunță administratorul.</li>
-      </ul>
-
-      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">5. Un serviciu intern UMN</h2>
-      <p style="font-size:14px;line-height:1.8;color:#d4def0">Adresele <b>@mail.umn.internal</b> sunt destinate comunicațiilor din infrastructura UMN. Pentru acces, conectează-te la Tailscale și verifică rezoluția DNS internă. Dacă pagina nu se deschide, verifică mai întâi conexiunea privată și apoi încearcă din nou.</p>
-
-      <div style="background:#3a1720;border:2px solid #ff5268;border-radius:16px;padding:22px 22px;margin:30px 0;box-shadow:0 0 0 3px rgba(255,82,104,.12)">
-        <div style="font-size:18px;line-height:1.4;font-weight:900;color:#ffd2d8;letter-spacing:.4px">⚠️ AVERTISMENT MAJOR DE SECURITATE — ATENȚIE LA SCAM ȘI PHISHING! ⚠️</div>
-        <p style="font-size:14px;line-height:1.9;color:#fff0f2"><b>ADMINISTRATORUL UMN NU ÎȚI VA CERE NICIODATĂ</b> parola, coduri de autentificare sau verificare, chei, tokenuri, date de conectare ori alte informații secrete. Nu îți va cere niciodată să îi trimiți conținutul mesajelor tale, să îi redirecționezi e-mailurile, să îi dai acces la căsuța poștală sau să trimiți capturi de ecran ori fișiere cu informații private. Nu divulga asemenea informații nimănui, indiferent cât de urgent sau oficial pare mesajul.</p>
-        <div style="background:#1d263b;border:1px solid #ff8795;border-radius:12px;padding:15px 16px;margin:16px 0">
-          <div style="font-size:11px;letter-spacing:1.5px;font-weight:bold;color:#ffc2cb">SINGURA ADRESĂ OFICIALĂ DE CONTACT A ADMINISTRATORULUI UMN</div>
-          <div style="font-size:21px;font-weight:900;color:#ffffff;margin-top:8px;word-break:break-word">admin@admin.umn.internal</div>
-        </div>
-        <p style="font-size:14px;line-height:1.9;color:#fff0f2">Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca <b>SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ</b>. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. <b>Raportează imediat mesajul suspect la admin@admin.umn.internal.</b></p>
-        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>noreply-system@admin.umn.internal</b> este identitatea tehnică UMN pentru notificări automate. Poate primi mesaje doar pentru a trimite imediat un răspuns automat; mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport. Pentru contact oficial, folosește adresa de mai sus.</p>
-      </div>
-
-      <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
-        <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
-        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>noreply-system@admin.umn.internal</b>, o identitate tehnică internă UMN. Contul poate primi mesaje, dar nu este monitorizat de o persoană.</p>
-        <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">La fiecare mesaj eligibil, Stalwart trimite automat un răspuns de la aceeași adresă, care te îndrumă către <b>admin@admin.umn.internal</b> pentru contact oficial.</p>
-      </div>
-
-      <p style="font-size:14px;line-height:1.8;color:#d4def0">Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.</p>
-      <p style="font-size:16px;line-height:1.7;color:#ffffff;margin-top:28px">Îți dorim spor și comunicare fără bătăi de cap!<br><b style="color:#8ee8f5">Echipa UMN Mail</b></p>
-    </div>
-    <div style="border-top:1px solid #344565;padding:18px 32px;color:#91a1bc;font-size:11px;line-height:1.7">Mesaj automat UMN Mail · Instanță {safe_instance}<br>Acest mesaj nu conține parola contului tău și nu înlocuiește regulile de securitate ale organizației.</div>
-  </div>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Bine ai venit în UMN Mail</title>
+</head>
+<body style="margin:0;padding:0;background:#eef3f8;color:#18263b;font-family:Arial,Helvetica,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#eef3f8;padding:26px 10px">
+<tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:760px;background:#ffffff;border:1px solid #dce5ef;border-radius:22px;overflow:hidden">
+<tr><td style="padding:36px 34px;background:#101d35;background-image:linear-gradient(125deg,#10243e,#173c58 55%,#443c79);color:#ffffff">
+<div style="font-size:11px;letter-spacing:3px;font-weight:bold;color:#7ce7e2">UMN · PRIVATE MAIL SERVICE</div>
+<h1 style="font-size:34px;line-height:1.15;margin:18px 0 10px;color:#ffffff">Bine ai venit! 🎉</h1>
+<p style="font-size:16px;line-height:1.7;color:#dbe8f6;margin:0">Căsuța ta este activă. Acesta este ghidul complet pentru primul login, configurarea dispozitivelor, organizarea mesajelor și siguranța contului.</p>
+<div style="margin-top:24px;padding:13px 16px;border:1px solid #53718d;border-radius:12px;background:#ffffff12">
+<div style="font-size:10px;letter-spacing:2px;color:#a8e9e5;font-weight:bold">CONTUL TĂU UMN MAIL</div>
+<div style="font-size:21px;line-height:1.4;font-weight:bold;color:#ffffff;overflow-wrap:anywhere;margin-top:5px">{safe_recipient}</div>
+<div style="font-size:12px;color:#c5d5e8;margin-top:5px">Instanță: {safe_instance} · Parola este cea aleasă la creare și nu este inclusă aici.</div>
+</div>
+</td></tr>
+<tr><td style="padding:28px 34px 12px">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0"><tr><td align="center">
+<a href="https://mail.umn.internal" style="display:inline-block;background:#087f91;color:#ffffff;text-decoration:none;font-size:15px;font-weight:bold;padding:15px 25px;border-radius:12px">Deschide UMN Mail ↗</a>
+</td></tr></table>
+<p style="font-size:13px;line-height:1.8;color:#63748b;text-align:center;margin:15px 0 0">Acces privat · Conectează-te mai întâi la Tailscale și folosește DNS-ul UMN.</p>
+</td></tr>
+<tr><td style="padding:20px 34px 8px">
+<div style="padding:18px 20px;background:#f1f8fb;border:1px solid #d4e9ef;border-radius:15px">
+<div style="font-size:11px;letter-spacing:2px;color:#087f91;font-weight:bold">START ÎN 60 DE SECUNDE</div>
+<ol style="padding-left:20px;margin:10px 0 0;color:#263951;font-size:14px;line-height:1.9">
+<li>Conectează dispozitivul la Tailscale.</li>
+<li>Deschide <b>mail.umn.internal</b>.</li>
+<li>Autentifică-te cu adresa completă și parola ta.</li>
+<li>Trimite un mesaj de test și verifică Inbox și Sent.</li>
+<li>Configurează celelalte dispozitive folosind setările de mai jos.</li>
+</ol>
+</div>
+</td></tr>
+<tr><td style="padding:24px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">1. Setările oficiale de conectare</h2>
+<p style="font-size:14px;line-height:1.8;color:#53657c;margin:0 0 14px">Folosește valorile exacte. Numele de utilizator este întotdeauna adresa completă <b>{safe_recipient}</b>.</p>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:separate;border-spacing:0 9px">
+<tr><td style="padding:16px;background:#edf8f7;border:1px solid #cce8e4;border-radius:13px">
+<div style="font-size:15px;font-weight:bold;color:#086b68">IMAP · recomandat pentru primire și sincronizare</div>
+<div style="font-size:13px;line-height:1.9;color:#28455a;margin-top:8px">Server: <b>mail.umn.internal</b><br>Port: <b>993</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: <b>parolă normală</b><br>Utilizator: <b>{safe_recipient}</b></div>
+</td></tr>
+<tr><td style="padding:16px;background:#eef3ff;border:1px solid #d5def6;border-radius:13px">
+<div style="font-size:15px;font-weight:bold;color:#4058a2">SMTP · trimiterea mesajelor</div>
+<div style="font-size:13px;line-height:1.9;color:#28455a;margin-top:8px">Server: <b>mail.umn.internal</b><br>Port: <b>465</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: <b>activată</b><br>Utilizator: <b>{safe_recipient}</b><br>Parolă: <b>parola căsuței tale</b></div>
+</td></tr>
+<tr><td style="padding:16px;background:#fff7ec;border:1px solid #f1dfbf;border-radius:13px">
+<div style="font-size:15px;font-weight:bold;color:#98601c">POP3S · alternativă pentru descărcare</div>
+<div style="font-size:13px;line-height:1.9;color:#594a36;margin-top:8px">Server: <b>mail.umn.internal</b><br>Port: <b>995</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: <b>parolă normală</b><br>Utilizator: <b>{safe_recipient}</b></div>
+</td></tr>
+</table>
+<div style="padding:13px 15px;border-left:4px solid #087f91;background:#f5f8fb;color:#53657c;font-size:13px;line-height:1.8">Recomandarea UMN: alege IMAP dacă folosești mai multe dispozitive. POP3 poate descărca mesajele local și nu oferă aceeași experiență de sincronizare.</div>
+</td></tr>
+<tr><td style="padding:24px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">2. Organizează-ți căsuța ca un profesionist</h2>
+<p style="font-size:14px;line-height:1.8;color:#53657c;margin:0">Creează foldere pentru proiecte, notificări și conversații importante. Folosește stele sau flag-uri pentru mesajele la care trebuie să revii. Arhivează mesajele utile care nu mai au nevoie să stea în Inbox. Folosește căutarea după expeditor, subiect sau cuvinte din mesaj. Verifică Spam/Junk dacă lipsește un mesaj așteptat. Înainte să ștergi, confirmă că nu elimini documente de care vei avea nevoie.</p>
+<ul style="padding-left:20px;color:#53657c;font-size:13px;line-height:1.9">
+<li>Ține Inbox-ul pentru lucrurile care necesită atenție.</li>
+<li>Folosește subiecte clare și descriptive.</li>
+<li>Răspunde în firul conversației când contextul trebuie păstrat.</li>
+<li>Verifică folderul Sent după trimiterea unui mesaj important.</li>
+<li>Nu crea reguli automate pe care nu le înțelegi.</li>
+</ul>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">3. Scrie mesaje clare și ușor de urmărit</h2>
+<div style="background:#f5f8fb;border:1px solid #e0e8f0;border-radius:14px;padding:17px">
+<p style="font-size:13px;line-height:1.8;color:#40536a;margin:0"><b>Subiect:</b> spune concret despre ce este mesajul.<br><b>Salut:</b> folosește o adresare potrivită.<br><b>Context:</b> explică de ce scrii.<br><b>Mesaj:</b> pune ideea principală la început.<br><b>Acțiune:</b> spune clar ce răspuns sau pas aștepți.<br><b>Încheiere:</b> mulțumește și adaugă o semnătură potrivită.</p>
+</div>
+<p style="font-size:13px;line-height:1.8;color:#53657c">Verifică destinatarul, CC/BCC și atașamentele înainte să apeși Trimite. Nu include parole, tokenuri, chei private sau coduri de recuperare într-un e-mail.</p>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">4. Atașamente și documente</h2>
+<p style="font-size:14px;line-height:1.8;color:#53657c;margin:0">Trimite numai fișierele necesare. Verifică numele și conținutul lor. Nu deschide atașamente neașteptate, nu activa macro-uri la cererea unui expeditor necunoscut și nu trimite arhive sau documente private către destinatari neverificați. Dacă un fișier este prea mare, folosește un canal de partajare aprobat.</p>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">5. Siguranța contului — citește cu atenție</h2>
+<div style="padding:20px;background:#fff0f1;border:2px solid #e34d65;border-radius:15px">
+<div style="font-size:16px;font-weight:900;color:#a51e39">⚠️ AVERTISMENT ANTI-PHISHING</div>
+<p style="font-size:13px;line-height:1.9;color:#6b2635;margin:10px 0"><b>Administratorul UMN nu îți va cere NICIODATĂ</b> parola, coduri de verificare, chei private, tokenuri, coduri de recuperare, acces la Inbox sau redirecționarea mesajelor tale. Nu trimite nimănui conținutul căsuței ori capturi de ecran care conțin informații secrete.</p>
+<div style="background:#ffffff;border:1px solid #f0c4cb;border-radius:10px;padding:13px">
+<div style="font-size:10px;letter-spacing:1px;font-weight:bold;color:#9b3044">SINGURA ADRESĂ OFICIALĂ A ADMINISTRATORULUI</div>
+<div style="font-size:18px;font-weight:900;color:#3d2430;margin-top:6px;overflow-wrap:anywhere">admin@admin.umn.internal</div>
+</div>
+<p style="font-size:13px;line-height:1.8;color:#6b2635;margin:12px 0 0">Orice altă adresă care pretinde că este administratorul, suportul sau echipa de securitate și îți cere date secrete trebuie tratată ca suspectă. Nu răspunde, nu apăsa linkuri și nu deschide atașamente. Raportează mesajul la adresa oficială.</p>
+</div>
+<ul style="padding-left:20px;color:#53657c;font-size:13px;line-height:1.9">
+<li>Alege o parolă unică și păstreaz-o într-un manager de parole.</li>
+<li>Nu reutiliza parola UMN pe alte servicii.</li>
+<li>Verifică adresa reală a expeditorului, nu doar numele afișat.</li>
+<li>Nu instala certificate primite prin mesaje sau linkuri neconfirmate.</li>
+<li>Actualizează dispozitivele și aplicațiile de e-mail.</li>
+<li>Deconectează sesiunile de pe dispozitive care nu îți aparțin.</li>
+</ul>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">6. Despre noreply-system și newsletter</h2>
+<p style="font-size:14px;line-height:1.8;color:#53657c;margin:0"><b>noreply-system@admin.umn.internal</b> este identitatea tehnică UMN pentru notificări automate și newslettere. Nu este un canal de suport monitorizat. Dacă răspunzi, poți primi un mesaj automat care te îndrumă către admin@admin.umn.internal.</p>
+<div style="margin-top:12px;padding:15px;background:#f1f8fb;border:1px solid #d4e9ef;border-radius:13px;font-size:13px;line-height:1.8;color:#40566c">Newsletterul este opțional. Îl primești numai dacă ai bifat explicit abonarea în pasul 3 la crearea căsuței. Poți modifica alegerea oricând în Minecraft Hosting → Mail. Dacă nu ai bifat opțiunea, nu ești abonat.</div>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">7. Depanare rapidă</h2>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">
+<tr><td style="padding:12px 0;border-bottom:1px solid #e3eaf1"><b style="color:#203b58">Pagina nu se deschide</b><p style="font-size:13px;line-height:1.8;color:#617188;margin:5px 0 0">Verifică Tailscale, DNS-ul privat UMN și apoi redeschide mail.umn.internal.</p></td></tr>
+<tr><td style="padding:12px 0;border-bottom:1px solid #e3eaf1"><b style="color:#203b58">Autentificarea este respinsă</b><p style="font-size:13px;line-height:1.8;color:#617188;margin:5px 0 0">Verifică adresa completă, parola, majusculele și spațiile copiate. Nu șterge căsuța ca metodă de depanare.</p></td></tr>
+<tr><td style="padding:12px 0;border-bottom:1px solid #e3eaf1"><b style="color:#203b58">Nu poți trimite</b><p style="font-size:13px;line-height:1.8;color:#617188;margin:5px 0 0">Verifică SMTP mail.umn.internal, portul 465, SSL/TLS și autentificarea.</p></td></tr>
+<tr><td style="padding:12px 0;border-bottom:1px solid #e3eaf1"><b style="color:#203b58">Nu primești un mesaj</b><p style="font-size:13px;line-height:1.8;color:#617188;margin:5px 0 0">Verifică Inbox, Spam/Junk, adresa destinatarului și filtrele aplicației.</p></td></tr>
+<tr><td style="padding:12px 0"><b style="color:#203b58">Apare o problemă TLS</b><p style="font-size:13px;line-height:1.8;color:#617188;margin:5px 0 0">Folosește numai Root CA publicat de Admin. Nu dezactiva verificarea TLS și nu instala certificate din surse necunoscute.</p></td></tr>
+</table>
+</td></tr>
+<tr><td style="padding:22px 34px 4px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">8. Checklist pentru configurarea corectă</h2>
+<div style="padding:16px;background:#f5f8fb;border:1px solid #e0e8f0;border-radius:14px;color:#40536a;font-size:13px;line-height:2">
+☐ Tailscale este conectat.<br>☐ mail.umn.internal se deschide în browser.<br>☐ M-am autentificat cu adresa completă.<br>☐ Am păstrat parola în siguranță.<br>☐ IMAP este configurat pe 993 cu SSL/TLS.<br>☐ SMTP este configurat pe 465 cu SSL/TLS.<br>☐ Am trimis și primit un mesaj de test.<br>☐ Știu unde găsesc Spam/Junk și Sent.<br>☐ Nu am trimis parola sau alte secrete prin e-mail.
+</div>
+</td></tr>
+<tr><td style="padding:22px 34px 30px">
+<h2 style="font-size:21px;color:#152b45;margin:0 0 8px">9. Întrebări frecvente</h2>
+<p style="font-size:13px;line-height:1.9;color:#53657c;margin:0"><b>Pot folosi mai multe dispozitive?</b> Da. IMAP este recomandat.<br><b>Trebuie să folosesc adresa completă?</b> Da: {safe_recipient}.<br><b>Parola este în acest mesaj?</b> Nu.<br><b>Pot folosi POP3?</b> Da, prin POP3S pe portul 995, dar IMAP este recomandat.<br><b>Pot răspunde la noreply-system?</b> Poți, dar contul nu este monitorizat pentru suport.<br><b>Cum contactez administratorul?</b> admin@admin.umn.internal.<br><b>Cum schimb newsletterul?</b> Minecraft Hosting → Mail → Abonat la newsletterul UMN.</p>
+<p style="font-size:14px;line-height:1.8;color:#263d57;margin:22px 0 0">Păstrează acest mesaj ca ghid de referință. Dacă ceva nu funcționează, verifică mai întâi conexiunea privată și setările exacte. Nu șterge căsuța și nu modifica setări avansate la întâmplare.</p>
+<p style="font-size:17px;line-height:1.7;color:#142d49;margin:18px 0 0">Îți dorim comunicare plăcută, mesaje bine organizate și o experiență sigură!<br><b style="color:#087f91">Echipa UMN Mail</b></p>
+</td></tr>
+<tr><td style="padding:18px 34px;background:#101d35;color:#aabbd0;font-size:11px;line-height:1.8">Mesaj automat de bun venit · UMN Mail<br>Expeditor tehnic: noreply-system@admin.umn.internal<br>Instanță: {safe_instance}<br>Acest mesaj nu conține parola contului tău și nu înlocuiește regulile de securitate UMN.</td></tr>
+</table>
+</td></tr></table>
 </body></html>"""
     message.add_alternative(html_body, subtype="html")
 
