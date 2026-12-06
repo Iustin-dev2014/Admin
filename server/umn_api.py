@@ -2719,10 +2719,13 @@ def create_owner_2fa_challenge(instance_id, action):
     if action == "email-send":
         if not account.get("enabled"):
             return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
+        if int(account.get("email_factor_code_sent_at", 0)) > int(time.time()) - 45:
+            return jsonify(ok=False, error="Așteaptă 45 de secunde înainte de a solicita un alt cod."), 429
         code = f"{secrets.randbelow(1000000):06d}"
         account["email_factor_code_hash"] = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
         account["email_factor_code_expires_at"] = int(time.time()) + 300
         account["email_factor_code_sent_at"] = int(time.time())
+        account["email_factor_attempts"] = 0
         save_owner_2fa(data, "queue Owner email-factor enrollment code")
         threading.Thread(target=_owner_2fa_deliver_email_code, args=(email_address, code),
                          name="umn-owner-email-factor", daemon=True).start()
@@ -2731,18 +2734,24 @@ def create_owner_2fa_challenge(instance_id, action):
         code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
         expected = str(account.get("email_factor_code_hash") or "")
         actual = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
+        if int(account.get("email_factor_attempts", 0)) >= 8:
+            return jsonify(ok=False, error="Prea multe încercări. Solicită un cod nou mai târziu."), 429
         if (not expected or int(account.get("email_factor_code_expires_at", 0)) < int(time.time())
                 or not re.fullmatch(r"[0-9]{6}", code) or not hmac.compare_digest(actual, expected)):
+            account["email_factor_attempts"] = int(account.get("email_factor_attempts", 0)) + 1
+            save_owner_2fa(data, "reject invalid UMN Mail factor enrollment code")
             return jsonify(ok=False, error="Codul UMN Mail este incorect sau a expirat."), 400
         account["email_factor_enabled"] = True
         account.pop("email_factor_code_hash", None)
         account.pop("email_factor_code_expires_at", None)
+        account.pop("email_factor_attempts", None)
         save_owner_2fa(data, "enable verified UMN Mail second factor")
         return jsonify(ok=True, email_factor_enabled=True)
     if action == "email-disable":
         account["email_factor_enabled"] = False
         account.pop("email_factor_code_hash", None)
         account.pop("email_factor_code_expires_at", None)
+        account.pop("email_factor_attempts", None)
         save_owner_2fa(data, "disable UMN Mail second factor")
         return jsonify(ok=True, email_factor_enabled=False)
     if action == "passkey-options":
@@ -2992,6 +3001,8 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
                 require_user_verification=True,
             )
             stored["sign_count"] = int(verification.new_sign_count)
+            stored["device_type"] = str(verification.credential_device_type)
+            stored["backed_up"] = bool(verification.credential_backed_up)
             challenge.pop("passkey_auth_challenge", None)
             challenge.pop("passkey_auth_created_at", None)
             used = "passkey"
