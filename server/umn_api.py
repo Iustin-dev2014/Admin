@@ -2426,6 +2426,15 @@ def get_instance_mailbox(instance_id):
 # Minecraft Hosting Owner TOTP: deliberately separate from the Dashbird Admin login.
 OWNER_2FA_TTL = 600
 OWNER_2FA_PUBLIC_BASE = "https://api.umn.internal:8443"
+OWNER_2FA_LOCK = threading.RLock()
+
+def owner_2fa_serialized(function):
+    def wrapped(*args, **kwargs):
+        with OWNER_2FA_LOCK:
+            return function(*args, **kwargs)
+    wrapped.__name__ = function.__name__
+    return wrapped
+
 
 def load_owner_2fa():
     data = read_json(OWNER_2FA_PATH, {"schema_version": 1, "accounts": {}, "challenges": {}})
@@ -2626,6 +2635,7 @@ def get_owner_2fa_status(instance_id):
 
 
 @app.post("/api/v1/owner-2fa/<instance_id>/<action>")
+@owner_2fa_serialized
 def create_owner_2fa_challenge(instance_id, action):
     if action not in {"setup", "login", "disable"}:
         abort(404)
@@ -2655,6 +2665,7 @@ def create_owner_2fa_challenge(instance_id, action):
 
 
 @app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
+@owner_2fa_serialized
 def owner_2fa_configure_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "setup")
     account = data["accounts"].setdefault(challenge["account_id"], {"enabled": False, "last_counter": -1, "recovery_hashes": []})
@@ -2741,6 +2752,7 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
 
 
 @app.route("/account/2fa/login/<token>", methods=["GET", "POST"])
+@owner_2fa_serialized
 def owner_2fa_login_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "login")
     account = data["accounts"].get(challenge["account_id"], {})
@@ -2774,6 +2786,7 @@ def owner_2fa_login_page(token):
 
 
 @app.route("/account/2fa/disable/<token>", methods=["GET", "POST"])
+@owner_2fa_serialized
 def owner_2fa_disable_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "disable")
     account = data["accounts"].get(challenge["account_id"], {})
