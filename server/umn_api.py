@@ -2561,6 +2561,16 @@ def create_instance_mailbox(instance_id):
                     data["updated_at"] = entry["updated_at"]
                     atomic_json(MAILBOXES_PATH, data)
                     persist_paths([MAILBOXES_PATH], f"UMN Mail: verify/reconcile mailbox for Owner {account_id}")
+                    if entry.get("welcome_email_sent") is False:
+                        try:
+                            send_umn_welcome_email(email_address, instance_id)
+                            entry["welcome_email_sent"] = True
+                            entry["welcome_email_updated_at"] = utc_now()
+                            data["updated_at"] = entry["welcome_email_updated_at"]
+                            atomic_json(MAILBOXES_PATH, data)
+                            persist_paths([MAILBOXES_PATH], f"UMN Mail: retry welcome message for {email_address}")
+                        except Exception:
+                            app.logger.exception("UMN welcome message retry failed for %s", email_address)
                 except Exception as exc:
                     app.logger.exception("Unable to recover or verify UMN mailbox for Owner %s", account_id)
                     return jsonify(ok=False, error="mail_credential_recovery_failed",
@@ -2589,42 +2599,55 @@ def create_instance_mailbox(instance_id):
         email_address = localpart + "@mail.umn.internal"
         try:
             existing = find_stalwart_account(localpart, domain_id)
+            pending_match = (
+                isinstance(entry, dict)
+                and entry.get("status") == "pending"
+                and str(entry.get("localpart", "")) == localpart
+            )
             if existing is not None:
-                return jsonify(ok=False, error="email_address_taken",
-                               message="Această adresă este deja folosită. Încearcă alt nume."), 409
-            entry = {
-                "instance_id": instance_id,
-                "account_id": account_id,
-                "email": email_address,
-                "localpart": localpart,
-                "password_ciphertext": encrypt_mail_password(password),
-                "status": "pending",
-                "created_at": utc_now(),
-            }
-            entries[account_id] = entry
-            data["updated_at"] = utc_now()
-            atomic_json(MAILBOXES_PATH, data)
-            persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve {email_address} for Owner {account_id}")
-            created = stalwart_jmap("x:Account/set", {
-                "create": {
-                    "owner": {
-                        "@type": "User",
-                        "name": localpart,
-                        "domainId": domain_id,
-                        "description": "UMN Owner mailbox",
-                        "credentials": {"0": {"@type": "Password", "secret": password}},
-                        "aliases": {},
-                        "roles": {"@type": "User"},
-                        "permissions": {"@type": "Inherit"},
-                        "quotas": {"maxDiskQuota": 1073741824},
-                        "encryptionAtRest": {"@type": "Disabled"},
-                    }
+                if not pending_match:
+                    return jsonify(ok=False, error="email_address_taken",
+                                   message="Această adresă este deja folosită. Încearcă alt nume."), 409
+                reserved_password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
+                if not hmac.compare_digest(reserved_password, password):
+                    return jsonify(ok=False, error="pending_mailbox_password_mismatch",
+                                   message="Există o creare întreruptă pentru această adresă. Reîncearcă folosind parola inițială sau alege altă adresă."), 409
+                verify_stalwart_mail_login(email_address, password)
+                account = existing
+            else:
+                entry = {
+                    "instance_id": instance_id,
+                    "account_id": account_id,
+                    "email": email_address,
+                    "localpart": localpart,
+                    "password_ciphertext": encrypt_mail_password(password),
+                    "status": "pending",
+                    "created_at": utc_now(),
                 }
-            })
-            account = (created.get("created") or {}).get("owner")
-            if not isinstance(account, dict) or not account.get("id"):
-                raise RuntimeError("Stalwart did not confirm the new mailbox account.")
-            verify_stalwart_mail_login(email_address, password)
+                entries[account_id] = entry
+                data["updated_at"] = utc_now()
+                atomic_json(MAILBOXES_PATH, data)
+                persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve {email_address} for Owner {account_id}")
+                created = stalwart_jmap("x:Account/set", {
+                    "create": {
+                        "owner": {
+                            "@type": "User",
+                            "name": localpart,
+                            "domainId": domain_id,
+                            "description": "UMN Owner mailbox",
+                            "credentials": {"0": {"@type": "Password", "secret": password}},
+                            "aliases": {},
+                            "roles": {"@type": "User"},
+                            "permissions": {"@type": "Inherit"},
+                            "quotas": {"maxDiskQuota": 1073741824},
+                            "encryptionAtRest": {"@type": "Disabled"},
+                        }
+                    }
+                })
+                account = (created.get("created") or {}).get("owner")
+                if not isinstance(account, dict) or not account.get("id"):
+                    raise RuntimeError("Stalwart did not confirm the new mailbox account.")
+                verify_stalwart_mail_login(email_address, password)
             entry["stalwart_id"] = str(account["id"])
             entry["status"] = "active"
             entry["updated_at"] = utc_now()
