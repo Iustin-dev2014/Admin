@@ -46,6 +46,18 @@
     }
   },
   "challenges": {
+    "1feb7425f4e4e3f322f050d6a240761bcbda9a3a448959eb56c0ff36724d1927": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796585543,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796586143,
+      "instance_id": "umn-1473573546",
+      "kind": "login",
+      "nonce": "lQ8QrA_-goiFzz7ky2W7KVkj5t9smNniOzDlJVUhzio",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "owner"
+    },
     "281920a728dcbb9138f93d8f014aea1f2a4dee5d71a35e8d9f6d238e4769aeff": {
       "account_id": "344413631",
       "attempts": 0,
@@ -208,5 +220,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:32:03+00:00"
+  "updated_at": "2026-12-06T19:32:23+00:00"
 }
