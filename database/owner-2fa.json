@@ -80,6 +80,18 @@
       },
       "secret_created_at": 1796578442
     },
+    "34e7360d62042b814119d8688cd566b12142a4525c85e8b056d2560c4d7c4ceb": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796585640,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796586240,
+      "instance_id": "umn-1473573546",
+      "kind": "login",
+      "nonce": "wHC7GagRWA_CxjkC17aXV_8vwn3b_mqI-UXB64W6Bq8",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "owner"
+    },
     "4b1a50350c38f5d0aa0f591a0b3c47e585b25196e208aab7c658a19db100335e": {
       "account_id": "344413631",
       "attempts": 2,
@@ -237,5 +249,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:33:30+00:00"
+  "updated_at": "2026-12-06T19:34:00+00:00"
 }
