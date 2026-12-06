@@ -47,15 +47,22 @@ def write_state(path, value):
     os.replace(temporary, path)
 
 
-def process_alive(pid_file):
+def process_status(pid_file):
+    # Unknown is deliberately different from dead: a missing or malformed PID
+    # file must never authorize launching a second copy of a service.
     try:
         pid = int(pid_file.read_text(encoding="utf-8").strip())
         if pid <= 1:
-            return False, None
-        os.kill(pid, 0)
-        return True, pid
+            return "unknown", None
     except (OSError, ValueError):
-        return False, None
+        return "unknown", None
+    try:
+        os.kill(pid, 0)
+        return "alive", pid
+    except ProcessLookupError:
+        return "dead", pid
+    except PermissionError:
+        return "alive", pid
 
 
 def http_healthy(url):
@@ -68,10 +75,13 @@ def http_healthy(url):
 
 
 def docker_state(container):
-    result = subprocess.run(
-        ["docker", "inspect", "-f", "{{.State.Running}}", container],
-        text=True, capture_output=True, timeout=8, check=False,
-    )
+    try:
+        result = subprocess.run(
+            ["docker", "inspect", "-f", "{{.State.Running}}", container],
+            text=True, capture_output=True, timeout=8, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return "unknown"
     if result.returncode:
         return "missing"
     return "running" if result.stdout.strip().lower() == "true" else "stopped"
@@ -109,10 +119,10 @@ def main():
 
     api_url = f"http://{args.admin_host}:{args.admin_port}/health" if args.admin_host else ""
     api_ok = bool(api_url and http_healthy(api_url))
-    api_alive, api_pid = process_alive(runtime / "umn-api.pid")
+    api_process, api_pid = process_status(runtime / "umn-api.pid")
     if not api_ok:
-        log(audit_path, "health_failed", target="admin-api", process_alive=api_alive)
-        if args.apply and not api_alive and args.admin_host:
+        log(audit_path, "health_failed", target="admin-api", process_state=api_process)
+        if args.apply and api_process == "dead" and args.admin_host:
             allowed, history = permitted_action(state, "admin_api_relaunches")
             if allowed:
                 command = [sys.executable, "server/umn_api.py", "--host", args.admin_host, "--port", str(args.admin_port)]
@@ -169,7 +179,8 @@ def main():
 
     bridge_pid_file = runtime / "umn-state-github-bridge.pid"
     bridge_ready = runtime / "umn-state-github-bridge.ready"
-    bridge_alive, _ = process_alive(bridge_pid_file)
+    bridge_process, _ = process_status(bridge_pid_file)
+    bridge_alive = bridge_process == "alive"
     if not bridge_ready.is_file() or not bridge_alive:
         log(audit_path, "health_failed", target="state-bridge",
             ready=bridge_ready.is_file(), process_alive=bridge_alive,
