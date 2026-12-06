@@ -2635,6 +2635,18 @@ def owner_2fa_consume_factor(data, account, challenge, payload):
         raise ValueError("Too many failed attempts. The account's 2FA verification is temporarily locked; try again later.")
     if int(challenge.get("attempts", 0)) >= 8:
         raise ValueError("Too many verification attempts. Start a new security link.")
+    if payload.get("email_code") is not None:
+        code = str(payload.get("email_code") or "").strip()
+        expected = str(challenge.get("email_code_hash") or "")
+        actual = hashlib.sha256((hashlib.sha256(str(challenge.get("nonce", "")).encode()).hexdigest() + ":" + code).encode()).hexdigest()
+        # Email codes are bound to this one-time login challenge, not the mailbox alone.
+        if (not expected or int(challenge.get("email_code_expires_at", 0)) < now
+                or not re.fullmatch(r"[0-9]{6}", code) or not hmac.compare_digest(actual, expected)):
+            challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
+            raise ValueError("Codul trimis în UMN Mail este incorect sau a expirat.")
+        challenge.pop("email_code_hash", None)
+        challenge.pop("email_code_expires_at", None)
+        return "email"
     supplied = str(payload.get("code") or "").strip()
     secret = owner_2fa_decrypt_secret(account.get("secret"))
     counter = owner_totp_verify(secret, supplied, account.get("last_counter", -1))
@@ -2681,19 +2693,131 @@ def get_owner_2fa_status(instance_id):
     account_id, email_address, _, _ = owner_2fa_account_context(instance_id, remote_ip)
     data = load_owner_2fa()
     account = data["accounts"].get(account_id, {})
-    return jsonify(ok=True, enabled=bool(account.get("enabled")), email=email_address,
-                   updated_at=account.get("updated_at"))
+    return jsonify(
+        ok=True, enabled=bool(account.get("enabled")), email=email_address,
+        email_factor_enabled=bool(account.get("email_factor_enabled")),
+        passkeys=[{"id": item.get("id"), "name": item.get("name", "Passkey"),
+                   "created_at": item.get("created_at")} for item in account.get("passkeys", [])
+                  if isinstance(item, dict)],
+        updated_at=account.get("updated_at"),
+    )
 
 
 @app.post("/api/v1/owner-2fa/<instance_id>/<action>")
 @owner_2fa_serialized
 def create_owner_2fa_challenge(instance_id, action):
-    if action not in {"setup", "login", "disable"}:
+    if action not in {"setup", "login", "disable", "email-send", "email-verify", "email-disable",
+                       "passkey-options", "passkey-verify", "passkey-delete"}:
         abort(404)
     remote_ip = require_tag("tag:umn-instance")
-    account_id, email_address, origin, _ = owner_2fa_account_context(instance_id, remote_ip)
+    account_id, email_address, origin, instance = owner_2fa_account_context(instance_id, remote_ip)
     data = load_owner_2fa()
-    account = data["accounts"].get(account_id, {})
+    account = data["accounts"].setdefault(account_id, {"enabled": False, "last_counter": -1, "recovery_hashes": []})
+
+    if action == "email-send":
+        if not account.get("enabled"):
+            return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
+        code = f"{secrets.randbelow(1000000):06d}"
+        account["email_factor_code_hash"] = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
+        account["email_factor_code_expires_at"] = int(time.time()) + 300
+        account["email_factor_code_sent_at"] = int(time.time())
+        save_owner_2fa(data, "queue Owner email-factor enrollment code")
+        threading.Thread(target=_owner_2fa_deliver_email_code, args=(email_address, code),
+                         name="umn-owner-email-factor", daemon=True).start()
+        return jsonify(ok=True, delivery="queued", email=email_address)
+    if action == "email-verify":
+        code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
+        expected = str(account.get("email_factor_code_hash") or "")
+        actual = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
+        if (not expected or int(account.get("email_factor_code_expires_at", 0)) < int(time.time())
+                or not re.fullmatch(r"[0-9]{6}", code) or not hmac.compare_digest(actual, expected)):
+            return jsonify(ok=False, error="Codul UMN Mail este incorect sau a expirat."), 400
+        account["email_factor_enabled"] = True
+        account.pop("email_factor_code_hash", None)
+        account.pop("email_factor_code_expires_at", None)
+        save_owner_2fa(data, "enable verified UMN Mail second factor")
+        return jsonify(ok=True, email_factor_enabled=True)
+    if action == "email-disable":
+        account["email_factor_enabled"] = False
+        account.pop("email_factor_code_hash", None)
+        account.pop("email_factor_code_expires_at", None)
+        save_owner_2fa(data, "disable UMN Mail second factor")
+        return jsonify(ok=True, email_factor_enabled=False)
+    if action == "passkey-options":
+        if not account.get("enabled"):
+            return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
+        try:
+            from webauthn import generate_registration_options, options_to_json
+            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement
+            rp_id = "dashboard.umn.internal"
+            options = generate_registration_options(
+                rp_id=rp_id, rp_name="UMN Minecraft Hosting",
+                user_id=hashlib.sha256(account_id.encode()).digest()[:32],
+                user_name=email_address, user_display_name=email_address,
+                exclude_credentials=[
+                    PublicKeyCredentialDescriptor(id=__import__("webauthn", fromlist=["base64url_to_bytes"]).base64url_to_bytes(item["id"]))
+                    for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id")
+                ],
+                authenticator_selection=AuthenticatorSelectionCriteria(
+                    resident_key=ResidentKeyRequirement.PREFERRED,
+                    user_verification=UserVerificationRequirement.REQUIRED,
+                ),
+                timeout=60000,
+            )
+            options_json = json.loads(options_to_json(options))
+            account["passkey_registration_challenge"] = options_json["challenge"]
+            account["passkey_registration_origin"] = origin
+            account["passkey_registration_created_at"] = int(time.time())
+            save_owner_2fa(data, "create Owner passkey registration challenge")
+            return jsonify(ok=True, options=options_json)
+        except Exception as exc:
+            app.logger.exception("UMN Owner passkey registration options failed")
+            return jsonify(ok=False, error="Passkey registration is unavailable: " + str(exc)), 503
+    if action == "passkey-verify":
+        payload = request.get_json(silent=True) or {}
+        credential = payload.get("credential")
+        challenge = str(account.get("passkey_registration_challenge") or "")
+        created = int(account.get("passkey_registration_created_at", 0))
+        expected_origin = str(account.get("passkey_registration_origin") or "")
+        if not isinstance(credential, dict) or not challenge or created < int(time.time()) - 300 or expected_origin != origin:
+            return jsonify(ok=False, error="Cererea Passkey a expirat. Începe din nou."), 400
+        try:
+            from webauthn import verify_registration_response, base64url_to_bytes
+            verification = verify_registration_response(
+                credential=credential, expected_challenge=base64url_to_bytes(challenge),
+                expected_rp_id="dashboard.umn.internal", expected_origin=origin,
+                require_user_verification=True,
+            )
+            credential_id = __import__("base64").urlsafe_b64encode(verification.credential_id).rstrip(b"=").decode("ascii")
+            passkeys = account.setdefault("passkeys", [])
+            if any(item.get("id") == credential_id for item in passkeys if isinstance(item, dict)):
+                return jsonify(ok=False, error="Această Passkey este deja înregistrată."), 409
+            passkeys.append({
+                "id": credential_id,
+                "public_key": __import__("base64").urlsafe_b64encode(verification.credential_public_key).rstrip(b"=").decode("ascii"),
+                "sign_count": int(verification.sign_count),
+                "device_type": str(verification.credential_device_type),
+                "backed_up": bool(verification.credential_backed_up),
+                "transports": credential.get("response", {}).get("transports", []),
+                "name": str(payload.get("name") or "Passkey")[:48],
+                "created_at": utc_now(),
+            })
+            account.pop("passkey_registration_challenge", None)
+            account.pop("passkey_registration_origin", None)
+            account.pop("passkey_registration_created_at", None)
+            save_owner_2fa(data, "register verified WebAuthn passkey")
+            return jsonify(ok=True, passkey_id=credential_id)
+        except Exception:
+            app.logger.exception("UMN Owner passkey registration verification failed")
+            return jsonify(ok=False, error="Passkey-ul nu a putut fi verificat. Verifică domeniul, HTTPS și încearcă din nou."), 400
+    if action == "passkey-delete":
+        credential_id = str((request.get_json(silent=True) or {}).get("credential_id") or "")
+        before = account.get("passkeys", [])
+        account["passkeys"] = [item for item in before if not isinstance(item, dict) or item.get("id") != credential_id]
+        if len(account["passkeys"]) == len(before):
+            return jsonify(ok=False, error="Passkey-ul nu a fost găsit."), 404
+        save_owner_2fa(data, "remove Owner WebAuthn passkey")
+        return jsonify(ok=True)
     if action == "setup" and account.get("enabled"):
         return jsonify(ok=False, error="2fa_already_enabled"), 409
     if action in {"login", "disable"} and not account.get("enabled"):
@@ -2807,12 +2931,72 @@ def owner_2fa_login_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "login")
     account = data["accounts"].get(challenge["account_id"], {})
     if request.method == "GET":
-        body = f"""<p>Parola a fost acceptată de Minecraft Hosting. Pentru a finaliza autentificarea, introdu codul curent din aplicația Authenticator.</p><div class="panel"><label for="code">Cod de 6 cifre</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><label for="recoveryCode">Cod de recuperare (numai dacă nu ai aplicația)</label><input id="recoveryCode" autocomplete="off" placeholder="Cod de recuperare"></div><button onclick="verify()">Verifică și continuă</button><script>async function verify(){{try{{const d=await post({{code:document.getElementById('code').value,recovery_code:document.getElementById('recoveryCode').value}});notifyParent({{type:'umn-hosting-2fa-login',assertion:d.assertion}});report('Verificare reușită. Fereastra se va închide…');setTimeout(()=>window.close(),1200);}}catch(e){{report(e.message,true);}}}}</script>"""
+        body = f"""<p>Parola a fost acceptată. Alege metoda de verificare. Authenticator rămâne metoda implicită.</p>
+<div class="panel"><div id="totpPanel"><label for="code">Cod Authenticator (6 cifre)</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="verifyTotp()">Verifică și continuă</button></div>
+<button type="button" class="secondary" style="background:none;border:0;padding:8px;color:#8cecf4;text-decoration:underline" onclick="toggleMore()">Mai multe opțiuni</button>
+<div id="morePanel" class="hidden"><button type="button" class="secondary" onclick="showRecovery()">Cod de rezervă</button>{'<button type="button" class="secondary" onclick="sendEmail()">E-mail UMN</button>' if account.get('email_factor_enabled') else ''}{'<button type="button" class="secondary" onclick="verifyPasskey()">Passkey</button>' if account.get('passkeys') else ''}<div id="recoveryPanel" class="hidden"><label for="recoveryCode">Cod de rezervă</label><input id="recoveryCode" autocomplete="off"><button onclick="verifyRecovery()">Verifică și continuă</button></div><div id="emailPanel" class="hidden"><p>Vom trimite un cod la {html.escape(challenge['email'])}.</p><button onclick="sendEmail()">Trimite cod prin UMN Mail</button><label for="emailCode">Cod primit în căsuța poștală</label><input id="emailCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><button onclick="verifyEmail()">Verifică e-mailul</button></div></div></div>
+<script>
+function toggleMore(){{document.getElementById('morePanel').classList.toggle('hidden');}}
+function showRecovery(){{document.getElementById('recoveryPanel').classList.remove('hidden');document.getElementById('emailPanel').classList.add('hidden');}}
+async function finish(data){{notifyParent({{type:'umn-hosting-2fa-login',assertion:data.assertion}});report('Verificare reușită. Fereastra se va închide…');setTimeout(()=>window.close(),1200);}}
+async function verifyTotp(){{try{{await finish(await post({{code:document.getElementById('code').value}}));}}catch(e){{report(e.message,true);}}}}
+async function verifyRecovery(){{try{{await finish(await post({{recovery_code:document.getElementById('recoveryCode').value}}));}}catch(e){{report(e.message,true);}}}}
+async function sendEmail(){{try{{await post({{action:'send_login_email'}});document.getElementById('emailPanel').classList.remove('hidden');document.getElementById('recoveryPanel').classList.add('hidden');report('Codul a fost solicitat. Verifică UMN Mail.');}}catch(e){{report(e.message,true);}}}}
+async function verifyEmail(){{try{{await finish(await post({{action:'verify_login_email',email_code:document.getElementById('emailCode').value}}));}}catch(e){{report(e.message,true);}}}}
+async function verifyPasskey(){{try{{const opt=await post({{action:'passkey_options'}});const publicKey=opt.options;publicKey.challenge=decode(publicKey.challenge);if(publicKey.allowCredentials)publicKey.allowCredentials=publicKey.allowCredentials.map(x=>({{...x,id:decode(x.id)}}));const cred=await navigator.credentials.get({{publicKey}});const d=await post({{action:'passkey_verify',credential:serialize(cred)}});await finish(d);}}catch(e){{report(e.message||'Passkey verification failed.',true);}}}}
+function decode(s){{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));}}
+function encode(b){{return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}}
+function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,response:{{clientDataJSON:encode(c.response.clientDataJSON),authenticatorData:encode(c.response.authenticatorData),signature:encode(c.response.signature),userHandle:c.response.userHandle?encode(c.response.userHandle):null}} ,clientExtensionResults:c.getClientExtensionResults()}};}}
+</script>"""
         return owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge["origin"])
     payload = request.get_json(silent=True) or {}
     try:
-        factor_payload = {"code": payload.get("code") or payload.get("recovery_code")}
-        used = owner_2fa_consume_factor(data, account, challenge, factor_payload)
+        if payload.get("action") == "send_login_email":
+            if not account.get("email_factor_enabled"):
+                raise ValueError("Verificarea prin e-mail nu este activată.")
+            if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
+                raise ValueError("Așteaptă 45 de secunde înainte de a solicita alt cod.")
+            owner_2fa_send_email_code(challenge, digest, data)
+            return jsonify(ok=True, delivery="queued")
+        if payload.get("action") == "verify_login_email":
+            factor_payload = {"email_code": payload.get("email_code")}
+        elif payload.get("action") == "passkey_options":
+            from webauthn import generate_authentication_options, options_to_json
+            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
+            passkeys = [item for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id")]
+            if not passkeys:
+                raise ValueError("Nu există Passkey înregistrată.")
+            options = generate_authentication_options(
+                rp_id="dashboard.umn.internal",
+                allow_credentials=[PublicKeyCredentialDescriptor(id=__import__("webauthn", fromlist=["base64url_to_bytes"]).base64url_to_bytes(item["id"])) for item in passkeys],
+                user_verification=UserVerificationRequirement.REQUIRED, timeout=60000,
+            )
+            challenge["passkey_auth_challenge"] = json.loads(options_to_json(options))["challenge"]
+            challenge["passkey_auth_created_at"] = int(time.time())
+            save_owner_2fa(data, "create Owner passkey login challenge")
+            return jsonify(ok=True, options=json.loads(options_to_json(options)))
+        elif payload.get("action") == "passkey_verify":
+            from webauthn import verify_authentication_response, base64url_to_bytes
+            credential = payload.get("credential")
+            credential_id = str((credential or {}).get("id") or "")
+            stored = next((item for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id") == credential_id), None)
+            challenge_value = str(challenge.get("passkey_auth_challenge") or "")
+            if not stored or not challenge_value or int(challenge.get("passkey_auth_created_at", 0)) < int(time.time()) - 120:
+                raise ValueError("Cererea Passkey a expirat sau nu aparține acestui cont.")
+            verification = verify_authentication_response(
+                credential=credential, expected_challenge=base64url_to_bytes(challenge_value),
+                expected_rp_id="dashboard.umn.internal", expected_origin=challenge["origin"],
+                credential_public_key=base64url_to_bytes(stored["public_key"]),
+                credential_current_sign_count=int(stored.get("sign_count", 0)),
+                require_user_verification=True,
+            )
+            stored["sign_count"] = int(verification.new_sign_count)
+            challenge.pop("passkey_auth_challenge", None)
+            challenge.pop("passkey_auth_created_at", None)
+            used = "passkey"
+        else:
+            factor_payload = {"code": payload.get("code") or payload.get("recovery_code")}
+            used = owner_2fa_consume_factor(data, account, challenge, factor_payload)
         now = int(time.time())
         private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip().replace("\r\n", "\n").replace("\\r\\n", "\n").replace("\\n", "\n")
         if not private_key:
