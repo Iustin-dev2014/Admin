@@ -2765,7 +2765,7 @@ def owner_2fa_login_page(token):
         factor_payload = {"code": payload.get("code") or payload.get("recovery_code")}
         used = owner_2fa_consume_factor(data, account, challenge, factor_payload)
         now = int(time.time())
-        private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip().replace("\r\n", "\n").replace("\\n", "\n")
+        private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip().replace("\r\n", "\n").replace("\\r\\n", "\n").replace("\\n", "\n")
         if not private_key:
             raise RuntimeError("Admin signing key is unavailable.")
         assertion = jwt.encode({
