@@ -4,7 +4,7 @@
       "disabled_at": "2026-12-06T17:33:29+00:00",
       "email": "iustin@mail.umn.internal",
       "enabled": true,
-      "failed_attempts": 0,
+      "failed_attempts": 1,
       "last_counter": 59886027,
       "locked_until": 0,
       "recovery_hashes": [
@@ -95,7 +95,7 @@
     },
     "dc82d604485136a2e2f263445994a2b6aa4ec9f5a1bfac28eecc756ae4a0dbbe": {
       "account_id": "344413631",
-      "attempts": 0,
+      "attempts": 1,
       "created_at": 1796580875,
       "email": "iustin@mail.umn.internal",
       "expires_at": 1796581475,
@@ -107,5 +107,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T18:14:35+00:00"
+  "updated_at": "2026-12-06T18:14:47+00:00"
 }
