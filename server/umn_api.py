@@ -6373,6 +6373,28 @@ def reload_admin_tls_listener(host=None):
             raise
 
 
+def umn_system_sender_worker():
+    """Provision the outbound-only UMN system sender as soon as Stalwart is ready."""
+    attempt = 0
+    while True:
+        try:
+            ensure_umn_welcome_sender()
+            app.logger.info(
+                "UMN Mail internal sender is ready: system@admin.umn.internal "
+                "(outbound-only; inbound SMTP recipients are rejected)."
+            )
+            return
+        except Exception:
+            attempt += 1
+            delay = min(30 * attempt, 300)
+            app.logger.warning(
+                "UMN Mail internal sender bootstrap is waiting for Stalwart "
+                "(attempt %s; retry in %ss).",
+                attempt, delay, exc_info=True
+            )
+            time.sleep(delay)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
@@ -6387,6 +6409,8 @@ def main():
         app.logger.exception("Admin Vault startup synchronization is unavailable; background retry remains active.")
     threading.Thread(target=admin_vault_sync_worker, daemon=True,
                      name="umn-admin-vault-sync").start()
+    threading.Thread(target=umn_system_sender_worker, daemon=True,
+                     name="umn-mail-system-sender-bootstrap").start()
     active_reset = restore_reset_jobs()
     if active_reset:
         app.logger.warning("Resuming persisted Reset All job %s after Admin session restart.", active_reset)
