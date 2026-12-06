@@ -2998,7 +2998,7 @@ def owner_2fa_login_page(token):
     # The passkey RP ID is dashboard.umn.internal. Keep the WebAuthn ceremony
     # on the exact Hosting Dashboard origin, not api.umn.internal (the signed
     # entry point used by the login launcher).
-    if request.method == "GET":
+    if request.method == "GET" and request.headers.get("X-UMN-2FA-Proxy") != "1":
         dashboard_page = challenge["origin"].rstrip("/") + "/api/2fa/page/login/" + token
         return redirect(dashboard_page, code=302)
     account = data["accounts"].get(challenge["account_id"], {})
