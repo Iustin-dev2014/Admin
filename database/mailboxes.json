@@ -7,8 +7,8 @@
       "instance_id": "umn-1473573546",
       "localpart": "iustin",
       "newsletter_consent_version": 1,
-      "newsletter_subscribed": false,
-      "newsletter_updated_at": "2026-12-06T16:21:56+00:00",
+      "newsletter_subscribed": true,
+      "newsletter_updated_at": "2026-12-06T16:22:00+00:00",
       "password_ciphertext": "iKYGGHU/bsxy+YSaXc3LX7JspKugRHS8huC5ekc0VBzDAqUjqI3aQ1L9sD9PGdL9lcW3ZPgpwY/Ggo25vGNYMeJq7DJvcDNoHpfcq238Uigwpr8hfOKpEfE0bihZR3BwsudvDfuc7ybNxMmLIMdeeenfgneD8nkJQo1HqpRxkuypQzhi5QZnm+9wFyARXx5bin0QaHDcxhJx3uosRRwEGYPbASrRyV2VmkqnvOr1ydWNzB4OreKQmGmGhu5auCkfgCDvPpE1R4VCBQ6KQoYg9KxRpltnKixxf1Ipc2UwkJnbInI+8vwUTByMEiL5x024a5TDb+cDyD8yvhBVKaJHNQ==",
       "stalwart_id": "g",
       "status": "active",
@@ -41,5 +41,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T16:21:46+00:00"
   },
-  "updated_at": "2026-12-06T16:21:56+00:00"
+  "updated_at": "2026-12-06T16:22:00+00:00"
 }
