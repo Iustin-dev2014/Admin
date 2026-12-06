@@ -2970,6 +2970,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
             return jsonify(ok=True, delivery="queued")
         if payload.get("action") == "verify_login_email":
             factor_payload = {"email_code": payload.get("email_code")}
+            used = owner_2fa_consume_factor(data, account, challenge, factor_payload)
         elif payload.get("action") == "passkey_options":
             from webauthn import generate_authentication_options, options_to_json
             from webauthn.helpers.structs import PublicKeyCredentialDescriptor, UserVerificationRequirement
