@@ -5530,7 +5530,7 @@ def dashboard_newsletter_send():
         for recipient_index, (account_id, address) in enumerate(recipients, 1):
             message = EmailMessage()
             message["Subject"] = subject
-            message["From"] = "UMN Mail Newsletter <" + sender_email + ">"
+            message["From"] = "noreply-system <" + sender_email + ">"
             message["To"] = address
             message["Reply-To"] = "admin@admin.umn.internal"
             message["Auto-Submitted"] = "auto-generated"
