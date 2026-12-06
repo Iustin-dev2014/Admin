@@ -9,7 +9,7 @@
       "password_ciphertext": "Xb7pnM/nnxWNBfvV92j1ftiMR4Ne22gTb5T8NxPtRfv+s5Sogo2+n120xCdOSFdENp7t1I2vZ04M9N039/QHHVypJ62M9ybW6pXokGc6tuxaBiyPvUnworNJu8r7AzPKV130Clgfpm/gD+yf2yezMKNnujSSiUMR6ys2Ypzspq9LYDiE4XQgkVB6eoNyzPpyQFa+P8NpZTPD9ySDwRJBxiYg6aXDvNjO+G9yuAHX+tTWsU/QADuGTODLXdgJpr05+aXFF/qmxRybxmK+BlDBWIelMmrEAzLXOkz0gKAc/ZNfhUJ6tm6NJ7jYwLoDU9+zixBmVbmWmhlyZXNJzrn0VA==",
       "stalwart_id": "d",
       "status": "active",
-      "updated_at": "2026-12-06T15:04:34+00:00",
+      "updated_at": "2026-12-06T15:04:42+00:00",
       "welcome_email_attempts": 1,
       "welcome_email_sent": true,
       "welcome_email_updated_at": "2026-12-06T11:42:00+00:00",
@@ -38,5 +38,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T15:02:29+00:00"
   },
-  "updated_at": "2026-12-06T15:04:34+00:00"
+  "updated_at": "2026-12-06T15:04:42+00:00"
 }
