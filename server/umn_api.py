@@ -4380,6 +4380,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
+<button data-page="newsletter" onclick="showPage('newsletter')"><span class="ico">✉+</span><span class="navtxt">Newsletter</span><span class="badge online">OPT-IN</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -4486,6 +4487,24 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
 <div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
 </section></section>
+<section id="page-newsletter" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">CONSENT-BASED MAILING</div><h1>UMN Newsletter</h1><p class="sub">Trimite mesaje numai conturilor active care au ales explicit să se aboneze.</p></div><span class="badge online">OPT-IN ONLY</span></div>
+<section class="panel">
+ <div class="panelhead"><h2>Abonați activi</h2><button class="ghost" onclick="loadNewsletter()">Refresh</button></div>
+ <div class="stats"><div class="stat"><div class="statlabel">Abonați confirmați</div><div class="statvalue" id="newsletterCount">—</div><div class="statfoot">Consimțământ explicit, păstrat în registrul UMN Mail</div></div></div>
+ <div id="newsletterSubscribers" class="runnerlist" style="margin-top:14px"><div class="empty">Se încarcă abonații…</div></div>
+</section>
+<section class="panel" style="margin-top:16px">
+ <div class="panelhead"><h2>Compune newsletter</h2><span class="muted">Expeditor: noreply-system@admin.umn.internal</span></div>
+ <label for="newsletterSubject">Subiect</label><input id="newsletterSubject" maxlength="200" placeholder="Noutăți UMN — luna aceasta">
+ <label for="newsletterText">Versiune text simplu (fallback)</label><textarea id="newsletterText" style="width:100%;min-height:120px;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px" placeholder="Scrie conținutul newsletterului…"></textarea>
+ <label for="newsletterHtml">Conținut HTML complet</label><textarea id="newsletterHtml" style="width:100%;min-height:260px;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px;font-family:ui-monospace,monospace" placeholder="<!doctype html><html><body><h1>Bună!</h1><p>Noutăți UMN…</p></body></html>"></textarea>
+ <div class="actions"><button class="ghost" onclick="previewNewsletter()">Previzualizează HTML</button><button onclick="sendNewsletter(this)">Trimite către abonați</button></div>
+ <iframe id="newsletterPreview" title="Newsletter HTML preview" sandbox="" style="display:block;width:100%;height:330px;margin-top:14px;background:white;border:1px solid #344968;border-radius:12px"></iframe>
+ <p id="newsletterStatus" class="muted" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Istoric campanii</h2></div><div id="newsletterCampaigns" class="runnerlist"><div class="empty">Nicio campanie înregistrată.</div></div></section>
+</section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -4505,7 +4524,44 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail')loadAdminMailbox();if(name==='security')loadSecurityState();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail')loadAdminMailbox();if(name==='newsletter')loadNewsletter();if(name==='security')loadSecurityState();}
+async function loadNewsletter(){
+ const status=document.getElementById('newsletterStatus');
+ if(status)status.textContent='Se încarcă lista de abonați…';
+ try{
+  const d=await readApi(await fetch('/dashboard/mail/newsletter',{cache:'no-store'}));
+  document.getElementById('newsletterCount').textContent=String(d.subscriber_count||0);
+  const list=document.getElementById('newsletterSubscribers');list.replaceChildren();
+  if(!d.subscribers.length)list.append(node('div','empty','Nu există încă abonați. Utilizatorii aleg opțional în pasul 3 din crearea căsuței.'));
+  d.subscribers.forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',x.email),node('div','muted','Abonat din: '+(x.subscribed_at||'—')));list.append(row);});
+  const campaigns=document.getElementById('newsletterCampaigns');campaigns.replaceChildren();
+  (d.campaigns||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',x.subject||'(fără subiect)'),node('div','muted',String(x.created_at||'')+' · '+String(x.status||'')+' · trimise '+String(x.sent_count||0)+'/'+String(x.recipient_count||0)+' · erori '+String(x.failed_count||0)));campaigns.append(row);});
+  if(!(d.campaigns||[]).length)campaigns.append(node('div','empty','Nicio campanie înregistrată.'));
+  if(status)status.textContent='Listă actualizată. Sunt afișați numai abonații activi.';
+ }catch(e){if(status)status.textContent='Nu am putut încărca newsletterul: '+e.message;}
+}
+function previewNewsletter(){
+ const html=document.getElementById('newsletterHtml').value;
+ document.getElementById('newsletterPreview').srcdoc=html||'<p style="font:14px sans-serif;padding:20px">Previzualizarea HTML va apărea aici.</p>';
+}
+async function sendNewsletter(button){
+ const subject=document.getElementById('newsletterSubject').value.trim();
+ const textBody=document.getElementById('newsletterText').value;
+ const htmlBody=document.getElementById('newsletterHtml').value;
+ const status=document.getElementById('newsletterStatus');
+ if(!subject||(!textBody.trim()&&!htmlBody.trim())){status.textContent='Completează subiectul și cel puțin o versiune a mesajului.';return;}
+ if(!confirm('Trimiți newsletterul „'+subject+'” către toți abonații activi care au consimțit explicit?'))return;
+ if(button)button.disabled=true;
+ const bytes=crypto.getRandomValues(new Uint8Array(12));
+ const campaignId=Array.from(bytes).map(x=>x.toString(16).padStart(2,'0')).join('');
+ status.textContent='Se trimite newsletterul către abonații confirmați…';
+ try{
+  const d=await readApi(await fetch('/dashboard/mail/newsletter/send',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({csrf,campaign_id:campaignId,subject,text_body:textBody,html_body:htmlBody})}));
+  status.textContent='Campanie finalizată: '+d.sent_count+'/'+d.recipient_count+' mesaje trimise; '+d.failed_count+' erori.';
+  await loadNewsletter();
+ }catch(e){status.textContent='Trimiterea nu a fost confirmată: '+e.message;}
+ finally{if(button)button.disabled=false;}
+}
 async function loadAdminMailbox(){
  const status=document.getElementById('adminMailStatus');
  if(!status)return;
@@ -5126,6 +5182,124 @@ def dashboard_admin_mail():
         app.logger.exception("Unable to provision or recover the reserved UMN Admin mailbox.")
         return jsonify(ok=False, error=str(exc)[:300]), 503
 
+
+
+def load_newsletter_campaigns():
+    data = read_json(MAIL_NEWSLETTERS_PATH, {"schema_version": 1, "campaigns": []})
+    if not isinstance(data.get("campaigns"), list):
+        raise RuntimeError("Invalid UMN newsletter campaign registry.")
+    return data
+
+
+@app.get("/dashboard/mail/newsletter")
+def dashboard_newsletter_list():
+    if not dashboard_authenticated():
+        abort(401)
+    try:
+        data = load_mailboxes()
+        subscribers = []
+        for account_id, entry in data.get("mailboxes", {}).items():
+            if (not isinstance(entry, dict) or entry.get("status") != "active"
+                    or entry.get("newsletter_subscribed") is not True):
+                continue
+            email_address = str(entry.get("selected_email") or entry.get("email") or "").strip().lower()
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", email_address):
+                continue
+            subscribers.append({"account_id": str(account_id), "email": email_address,
+                                "subscribed_at": entry.get("newsletter_updated_at") or entry.get("created_at")})
+        campaigns = load_newsletter_campaigns().get("campaigns", [])
+        summary = [{k: item.get(k) for k in ("campaign_id", "subject", "created_at", "status",
+                                              "recipient_count", "sent_count", "failed_count")}
+                   for item in campaigns[-20:][::-1] if isinstance(item, dict)]
+        return jsonify(ok=True, subscriber_count=len(subscribers), subscribers=subscribers, campaigns=summary)
+    except Exception as exc:
+        app.logger.exception("Unable to load UMN newsletter subscribers.")
+        return jsonify(ok=False, error="newsletter_list_failed: " + type(exc).__name__), 503
+
+
+@app.post("/dashboard/mail/newsletter/send")
+def dashboard_newsletter_send():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    subject = str(payload.get("subject", "")).strip()
+    text_body = str(payload.get("text_body", "")).strip()
+    html_body = str(payload.get("html_body", "")).strip()
+    campaign_id = str(payload.get("campaign_id", "")).strip()
+    if not re.fullmatch(r"[a-f0-9]{24}", campaign_id):
+        return jsonify(ok=False, error="A valid campaign ID is required."), 400
+    if not subject or len(subject) > 200 or len(text_body) > 120000 or len(html_body) > 300000:
+        return jsonify(ok=False, error="Subject is required (max 200 chars); text and HTML are limited to 120 KB and 300 KB."), 400
+    if not text_body and not html_body:
+        return jsonify(ok=False, error="Provide plain text, HTML, or both."), 400
+    try:
+        campaigns_data = load_newsletter_campaigns()
+        campaigns = campaigns_data.setdefault("campaigns", [])
+        if any(item.get("campaign_id") == campaign_id for item in campaigns if isinstance(item, dict)):
+            return jsonify(ok=False, error="This campaign ID has already been accepted. Refresh history instead of resending it.",
+                           campaign_id=campaign_id), 409
+        mailboxes = load_mailboxes().get("mailboxes", {})
+        recipients = []
+        for account_id, entry in mailboxes.items():
+            if (not isinstance(entry, dict) or entry.get("status") != "active"
+                    or entry.get("newsletter_subscribed") is not True):
+                continue
+            address = str(entry.get("selected_email") or entry.get("email") or "").strip().lower()
+            if re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", address):
+                recipients.append((str(account_id), address))
+        if not recipients:
+            return jsonify(ok=False, error="There are no active, explicitly subscribed UMN Mail accounts."), 409
+        sender_email, sender_password = ensure_umn_welcome_sender()
+        campaign = {
+            "campaign_id": campaign_id, "subject": subject, "text_body": text_body,
+            "html_body": html_body, "sender": sender_email, "created_at": utc_now(),
+            "status": "sending", "recipient_count": len(recipients), "sent_count": 0,
+            "failed_count": 0, "results": [],
+        }
+        campaigns.append(campaign)
+        campaigns_data["campaigns"] = campaigns[-30:]
+        atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+        persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: reserve campaign " + campaign_id)
+        for account_id, address in recipients:
+            message = EmailMessage()
+            message["Subject"] = subject
+            message["From"] = "UMN Mail Newsletter <" + sender_email + ">"
+            message["To"] = address
+            message["Reply-To"] = "admin@admin.umn.internal"
+            message["Auto-Submitted"] = "auto-generated"
+            message["X-UMN-Newsletter-ID"] = campaign_id
+            message.set_content(text_body or "Acest mesaj este disponibil în format HTML. Deschide-l într-un client compatibil.")
+            if html_body:
+                message.add_alternative(html_body, subtype="html")
+            try:
+                with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=30) as smtp:
+                    smtp.ehlo()
+                    smtp.login(sender_email, sender_password)
+                    refused = smtp.sendmail(sender_email, [address], message.as_bytes())
+                    if refused:
+                        raise RuntimeError("SMTP recipient refused")
+                campaign["sent_count"] += 1
+                campaign["results"].append({"account_id": account_id, "email": address, "status": "sent", "at": utc_now()})
+            except Exception as exc:
+                campaign["failed_count"] += 1
+                campaign["results"].append({"account_id": account_id, "email": address, "status": "failed",
+                                            "error": type(exc).__name__ + ": " + str(exc)[:180], "at": utc_now()})
+            campaign["status"] = "sending"
+            campaigns_data["updated_at"] = utc_now()
+            atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+            persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: record delivery for campaign " + campaign_id)
+        campaign["status"] = "completed" if campaign["failed_count"] == 0 else "completed_with_errors"
+        campaign["completed_at"] = utc_now()
+        atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
+        persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: complete campaign " + campaign_id)
+        return jsonify(ok=True, campaign_id=campaign_id, recipient_count=campaign["recipient_count"],
+                       sent_count=campaign["sent_count"], failed_count=campaign["failed_count"],
+                       status=campaign["status"])
+    except Exception as exc:
+        app.logger.exception("UMN newsletter campaign failed.")
+        return jsonify(ok=False, error="newsletter_send_failed: " + type(exc).__name__ + ": " + str(exc)[:250]), 503
 
 
 @app.get("/dashboard")
