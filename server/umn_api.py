@@ -2548,7 +2548,7 @@ def ensure_umn_welcome_sender():
 
     system_permissions = {
         "@type": "Merge",
-        "enabledPermissions": {},
+        "enabledPermissions": {"emailSend": True},
         "disabledPermissions": {"emailReceive": True},
     }
     if sender is None:
@@ -2584,6 +2584,7 @@ def ensure_umn_welcome_sender():
             "enabledPermissions": dict(old_permissions.get("enabledPermissions") or {}),
             "disabledPermissions": dict(old_permissions.get("disabledPermissions") or {}),
         }
+        updated_permissions["enabledPermissions"]["emailSend"] = True
         updated_permissions["disabledPermissions"]["emailReceive"] = True
         if updated_permissions != old_permissions:
             update = stalwart_jmap("x:Account/set", {
@@ -2616,9 +2617,13 @@ def ensure_umn_welcome_sender():
 
 
 def send_umn_welcome_email(recipient, instance_id):
-    """Send the complete UMN Mail onboarding guide from the internal system identity."""
+    """Submit the onboarding guide explicitly from system@ to the Owner mailbox."""
+    recipient = str(recipient or "").strip()
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", recipient)
+            or recipient.lower() == "system@admin.umn.internal"):
+        raise RuntimeError("Refusing to submit a UMN welcome message to an invalid or reserved recipient.")
     sender_email, sender_password = ensure_umn_welcome_sender()
-    safe_recipient = html.escape(str(recipient))
+    safe_recipient = html.escape(recipient)
     safe_instance = html.escape(str(instance_id))
     message = EmailMessage()
     message["Subject"] = "Bun venit la UMN Mail — ghidul tău de început 🎉"
@@ -2803,8 +2808,15 @@ Acest mesaj conține informații generale de configurare. Nu include parola cont
 
     context = ssl._create_unverified_context()
     with smtplib.SMTP_SSL("127.0.0.1", 465, context=context, timeout=25) as smtp:
+        smtp.ehlo()
         smtp.login(sender_email, sender_password)
-        smtp.send_message(message)
+        refused = smtp.sendmail(sender_email, [recipient], message.as_bytes())
+        if refused:
+            raise smtplib.SMTPRecipientsRefused(refused)
+        app.logger.info(
+            "UMN welcome message accepted by Stalwart submission for recipient=%s envelope_from=%s",
+            recipient, sender_email
+        )
 
 
 @app.post("/api/v1/mail/<instance_id>")
@@ -2858,6 +2870,10 @@ def create_instance_mailbox(instance_id):
                     if entry.get("welcome_email_sent") is False:
                         try:
                             send_umn_welcome_email(email_address, instance_id)
+                            data = load_mailboxes()
+                            entry = data.get("mailboxes", {}).get(account_id)
+                            if not isinstance(entry, dict) or entry.get("status") != "active":
+                                raise RuntimeError("The recovered UMN mailbox disappeared before welcome-status persistence.")
                             entry["welcome_email_sent"] = True
                             entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
                             entry["welcome_email_updated_at"] = utc_now()
@@ -2975,6 +2991,12 @@ def create_instance_mailbox(instance_id):
         except Exception as exc:
             welcome_error = str(exc)[:240]
             app.logger.exception("UMN welcome message could not be delivered to %s", email_address)
+        # Sender bootstrap persists its encrypted credential in the same registry.
+        # Reload before recording delivery so this older request snapshot cannot erase it.
+        data = load_mailboxes()
+        entry = data.setdefault("mailboxes", {}).get(account_id)
+        if not isinstance(entry, dict) or entry.get("status") != "active":
+            raise RuntimeError("The newly activated UMN mailbox disappeared before welcome-status persistence.")
         entry["welcome_email_sent"] = welcome_sent
         entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
         entry["welcome_email_updated_at"] = utc_now()
