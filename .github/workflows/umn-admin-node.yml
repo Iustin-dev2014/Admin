@@ -202,7 +202,6 @@ jobs:
         run: python scripts/umn-mail-backup.py self-test
 
       - name: Restore and verify the previous signed UMN Mail database snapshot
-        if: false # TEMPORARY: skip restore while the historical backup archive is investigated
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -210,14 +209,6 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: python scripts/umn-mail-backup.py restore
 
-      - name: Publish the initial signed UMN Mail database snapshot
-        continue-on-error: true
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
-        run: python scripts/umn-mail-backup.py backup
 
       - name: Validate central Minecraft Hosting federation settings
         shell: bash
