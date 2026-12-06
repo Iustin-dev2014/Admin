@@ -2228,7 +2228,7 @@ def load_mailboxes():
 
 def stalwart_signing_key():
     raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    raw = raw.replace("\\r\n", "\n").replace("\n", "\n")
+    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
     if not raw:
         raise RuntimeError("UMN mail credential encryption key is unavailable.")
     key = serialization.load_pem_private_key(raw.encode("utf-8"), password=None)
