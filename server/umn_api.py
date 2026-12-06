@@ -2569,6 +2569,9 @@ def owner_2fa_send_email_code(item, challenge_digest, data):
 
 
 def owner_2fa_consume_factor(data, account, challenge, payload):
+    now = int(time.time())
+    if int(account.get("locked_until", 0)) > now:
+        raise ValueError("Too many failed attempts. The account's 2FA verification is temporarily locked; try again later.")
     if int(challenge.get("attempts", 0)) >= 8:
         raise ValueError("Too many verification attempts. Start a new security link.")
     supplied = str(payload.get("code") or "").strip()
@@ -2576,14 +2579,21 @@ def owner_2fa_consume_factor(data, account, challenge, payload):
     counter = owner_totp_verify(secret, supplied, account.get("last_counter", -1))
     if counter is not None:
         account["last_counter"] = counter
+        account["failed_attempts"] = 0
+        account["locked_until"] = 0
         return "totp"
     recovery_hash = hashlib.sha256(supplied.upper().encode()).hexdigest()
     hashes = account.get("recovery_hashes", [])
     if supplied and recovery_hash in hashes:
         hashes.remove(recovery_hash)
         account["recovery_hashes"] = hashes
+        account["failed_attempts"] = 0
+        account["locked_until"] = 0
         return "recovery"
     challenge["attempts"] = int(challenge.get("attempts", 0)) + 1
+    account["failed_attempts"] = int(account.get("failed_attempts", 0)) + 1
+    if account["failed_attempts"] >= 8:
+        account["locked_until"] = now + 900
     raise ValueError("The authenticator code or recovery code is incorrect.")
 
 
@@ -2626,6 +2636,8 @@ def create_owner_2fa_challenge(instance_id, action):
         return jsonify(ok=False, error="2fa_already_enabled"), 409
     if action in {"login", "disable"} and not account.get("enabled"):
         return jsonify(ok=False, error="2fa_not_enabled"), 409
+    if action in {"login", "disable"} and int(account.get("locked_until", 0)) > int(time.time()):
+        return jsonify(ok=False, error="2fa_temporarily_locked"), 429
     payload = request.get_json(silent=True) or {}
     extra = {}
     if action == "login":
@@ -2675,6 +2687,8 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
             save_owner_2fa(data, "UMN Hosting 2FA: record email verification delivery")
             return jsonify(ok=True)
         if action == "verify_email":
+            if int(challenge.get("attempts", 0)) >= 8:
+                raise ValueError("Prea multe încercări. Repornește configurarea 2FA.")
             code = str(payload.get("code") or "").strip()
             expected = str(challenge.get("email_code_hash") or "")
             actual = hashlib.sha256((digest + ":" + code).encode()).hexdigest()
@@ -2688,6 +2702,8 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
             save_owner_2fa(data, "UMN Hosting 2FA: verify Owner email")
             return jsonify(ok=True)
         if action == "activate":
+            if int(challenge.get("attempts", 0)) >= 8:
+                raise ValueError("Prea multe coduri greșite. Repornește configurarea 2FA.")
             if challenge.get("email_verified") is not True:
                 raise ValueError("Confirmă mai întâi adresa de e-mail UMN.")
             if not challenge.get("secret"):
