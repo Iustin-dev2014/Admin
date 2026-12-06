@@ -2443,10 +2443,46 @@ def load_owner_2fa():
     return data
 
 
+OWNER_2FA_PERSIST_LOCK = threading.RLock()
+OWNER_2FA_PERSIST_STATE = {"running": False, "pending": []}
+
+
+def _owner_2fa_persist_worker():
+    while True:
+        with OWNER_2FA_PERSIST_LOCK:
+            if not OWNER_2FA_PERSIST_STATE["pending"]:
+                OWNER_2FA_PERSIST_STATE["running"] = False
+                return
+            messages = OWNER_2FA_PERSIST_STATE["pending"][:]
+            OWNER_2FA_PERSIST_STATE["pending"].clear()
+        try:
+            # The atomic local snapshot is already available to the live Admin.
+            # Serialize/coalesce GitHub + Vault commits off the request thread.
+            persist_paths(
+                [OWNER_2FA_PATH],
+                "UMN Hosting 2FA: " + "; ".join(messages[-3:]),
+            )
+        except Exception:
+            app.logger.exception(
+                "UMN Owner 2FA persistence is delayed; the durable snapshot worker will retry."
+            )
+            with OWNER_2FA_PERSIST_LOCK:
+                OWNER_2FA_PERSIST_STATE["pending"] = messages + OWNER_2FA_PERSIST_STATE["pending"]
+            time.sleep(3)
+
+
 def save_owner_2fa(data, message):
     data["updated_at"] = utc_now()
     atomic_json(OWNER_2FA_PATH, data)
-    persist_paths([OWNER_2FA_PATH], message)
+    with OWNER_2FA_PERSIST_LOCK:
+        OWNER_2FA_PERSIST_STATE["pending"].append(str(message))
+        if not OWNER_2FA_PERSIST_STATE["running"]:
+            OWNER_2FA_PERSIST_STATE["running"] = True
+            threading.Thread(
+                target=_owner_2fa_persist_worker,
+                name="umn-owner-2fa-persist",
+                daemon=True,
+            ).start()
 
 
 def owner_2fa_encrypt_secret(secret):
@@ -2552,30 +2588,45 @@ def owner_2fa_challenge(token, expected_kind):
     return data, digest, item
 
 
+def _owner_2fa_deliver_email_code(email_address, code):
+    try:
+        sender_email, sender_password = ensure_umn_welcome_sender()
+        message = EmailMessage()
+        message["Subject"] = "Confirmare activare 2FA — Minecraft Hosting UMN"
+        message["From"] = "UMN Security <" + sender_email + ">"
+        message["To"] = email_address
+        message["Reply-To"] = sender_email
+        message["Auto-Submitted"] = "auto-generated"
+        message.set_content(
+            "Ai solicitat activarea autentificării în doi pași pentru contul Owner Minecraft Hosting.\n\n"
+            f"Codul de confirmare este: {code}\n\n"
+            "Codul expiră în 5 minute. Nu îl comunica nimănui. Dacă nu ai solicitat această acțiune, ignoră mesajul."
+        )
+        with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
+            smtp.ehlo()
+            smtp.login(sender_email, sender_password)
+            refused = smtp.sendmail(sender_email, [email_address], message.as_bytes())
+            if refused:
+                raise RuntimeError("Stalwart refused the UMN 2FA confirmation email.")
+        app.logger.info("UMN Owner 2FA confirmation email delivered to the registered mailbox.")
+    except Exception:
+        app.logger.exception("UMN Owner 2FA confirmation email delivery failed.")
+
+
 def owner_2fa_send_email_code(item, challenge_digest, data):
     code = f"{secrets.randbelow(1000000):06d}"
     item["email_code_hash"] = hashlib.sha256((challenge_digest + ":" + code).encode()).hexdigest()
     item["email_code_expires_at"] = int(time.time()) + 300
     item["email_verified"] = False
-    sender_email, sender_password = ensure_umn_welcome_sender()
-    message = EmailMessage()
-    message["Subject"] = "Confirmare activare 2FA — Minecraft Hosting UMN"
-    message["From"] = "UMN Security <" + sender_email + ">"
-    message["To"] = item["email"]
-    message["Reply-To"] = sender_email
-    message["Auto-Submitted"] = "auto-generated"
-    message.set_content(
-        "Ai solicitat activarea autentificării în doi pași pentru contul Owner Minecraft Hosting.\n\n"
-        f"Codul de confirmare este: {code}\n\n"
-        "Codul expiră în 5 minute. Nu îl comunica nimănui. Dacă nu ai solicitat această acțiune, ignoră mesajul."
-    )
-    with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
-        smtp.ehlo()
-        smtp.login(sender_email, sender_password)
-        refused = smtp.sendmail(sender_email, [item["email"]], message.as_bytes())
-        if refused:
-            raise RuntimeError("Stalwart refused the UMN 2FA confirmation email.")
-    save_owner_2fa(data, "UMN Hosting 2FA: send verified-email confirmation code")
+    item["email_sent_at"] = int(time.time())
+    save_owner_2fa(data, "queue verified-email confirmation code")
+    # Stalwart sender discovery and SMTP delivery must not hold the 2FA page request.
+    threading.Thread(
+        target=_owner_2fa_deliver_email_code,
+        args=(str(item["email"]), code),
+        name="umn-owner-2fa-email",
+        daemon=True,
+    ).start()
 
 
 def owner_2fa_consume_factor(data, account, challenge, payload):
@@ -2706,9 +2757,7 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
             if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
                 raise ValueError("Așteaptă 45 de secunde înainte de a solicita un alt cod.")
             owner_2fa_send_email_code(challenge, digest, data)
-            challenge["email_sent_at"] = int(time.time())
-            save_owner_2fa(data, "UMN Hosting 2FA: record email verification delivery")
-            return jsonify(ok=True)
+            return jsonify(ok=True, delivery="queued")
         if action == "verify_email":
             if int(challenge.get("attempts", 0)) >= 8:
                 raise ValueError("Prea multe încercări. Repornește configurarea 2FA.")
