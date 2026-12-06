@@ -9,7 +9,13 @@
       "password_ciphertext": "Xorks4GjfT+BJgO5NnB6zGmSXqf/8V/tjguODug7a2OFQQyS6xQsnELSc8i10FBbtSOM8lTLu5j7d/k19tGxrNL5KVaaA1x5WiId8lWFxFkPKMVG6X+PFURRlAlaezv1gmwJ2e2TjFACKoUp1XcBuq6CMDma6B1smwcxoNtPHGihGfdz4Kr+w2gX6WHgxZIcFpeVGx7bX7SVEIqrEMfhVdalYQHJ1OrsKvuEtqMJF9ZBCMhyq4jex2E2L37oOcqXnFmmU6kHDBCzEJ4n6c3sGi05wM6V/sKQ+UVr6LXGFNGlszyWQD3jDvohhiJ0IgCgEipztLuXKXZhvUflSty2UQ==",
       "stalwart_id": "e",
       "status": "active",
-      "updated_at": "2026-12-06T11:07:50+00:00"
+      "updated_at": "2026-12-06T11:07:50+00:00",
+      "welcome_email_attempts": 1,
+      "welcome_email_last_error": "Stalwart accepted the UMN welcome message, but an IMAP inbox check did not find it for recipient martac@mail.umn.internal",
+      "welcome_email_next_retry_at": "2026-12-06T11:08:42.628622+00:00",
+      "welcome_email_sent": false,
+      "welcome_email_updated_at": "2026-12-06T11:08:12+00:00",
+      "welcome_email_verified": false
     },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
@@ -33,5 +39,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T11:07:53+00:00"
   },
-  "updated_at": "2026-12-06T11:07:53+00:00"
+  "updated_at": "2026-12-06T11:08:12+00:00"
 }
