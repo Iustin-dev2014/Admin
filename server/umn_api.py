@@ -2376,6 +2376,8 @@ def get_instance_mailbox(instance_id):
                        status=entry.get("status"),
                        created_at=entry.get("created_at"), instance_id=instance_id,
                        account_id=account_id, server="mail.umn.internal",
+                       default_localpart="owner-" + instance_id.lower(),
+                       default_email="owner-" + instance_id.lower() + "@mail.umn.internal",
                        imap_port=993, smtp_port=465)
 
 
