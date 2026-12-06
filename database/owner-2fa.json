@@ -3,6 +3,10 @@
     "344413631": {
       "disabled_at": "2026-12-06T18:29:49+00:00",
       "email": "iustin@mail.umn.internal",
+      "email_factor_attempts": 0,
+      "email_factor_code_expires_at": 1796583797,
+      "email_factor_code_hash": "4f52feb838aaf9349b2e9110ae9ee8b412e149b1f322c6e946874549f473ce2e",
+      "email_factor_code_sent_at": 1796583497,
       "enabled": true,
       "failed_attempts": 0,
       "last_counter": 59886114,
@@ -134,5 +138,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T18:57:51+00:00"
+  "updated_at": "2026-12-06T18:58:17+00:00"
 }
