@@ -2902,7 +2902,7 @@ def create_owner_2fa_challenge(instance_id, action):
             return jsonify(ok=False, error="owner_password_reauthentication_required"), 403
     token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, action, extra)
     page_kind = "configure" if action == "setup" else action
-    return jsonify(ok=True, url=f"{origin}/api/2fa/page/{page_kind}/{token}")
+    return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{page_kind}/{token}")
 
 
 @app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
