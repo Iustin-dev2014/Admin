@@ -547,7 +547,7 @@ def admin_state_snapshot(instance):
 
 def signed_domain_assignment(instance, entry, registry):
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Domain authorization signing key is not configured.")
     now = int(time.time())
@@ -569,7 +569,7 @@ def signed_policy_token(instance, registry):
     # GitHub Actions secrets may be stored either as a real multiline PEM or
     # as a single string containing literal "\n" sequences. Normalize both.
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Policy signing key is not configured.")
     now = int(time.time())
@@ -663,7 +663,7 @@ def commit_registry(message, include_hosts=True):
 def github_installation_token(repository, required_permission="actions"):
     app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not app_id.isdigit() or not private_key:
         raise RuntimeError("GitHub App credentials are not configured in the existing Admin environment.")
     now = int(time.time())
@@ -1305,7 +1305,7 @@ def validate_state_identity(instance_id, payload, require_record):
 
 def tailscale_state_encryption_key():
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Admin state-encryption root is unavailable.")
     return hashlib.sha256(b"UMN-TAILSCALE-STATE-V1\0" + private_key.encode("utf-8")).digest()
