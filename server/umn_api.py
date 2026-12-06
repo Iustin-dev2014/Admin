@@ -2607,7 +2607,7 @@ def ensure_umn_welcome_sender():
                     "domainId": domain_id,
                     "description": "UMN Mail System — internal notifications with automatic reply",
                     "credentials": {"0": {"@type": "Password", "secret": password}},
-                    "aliases": [{"name": "system", "domainId": domain_id, "enable": True}],
+                    "aliases": {"0": {"name": "system", "domainId": domain_id}},
                     "roles": {"@type": "User"},
                     "permissions": system_permissions,
                     "quotas": {"maxDiskQuota": 268435456},
@@ -2617,7 +2617,11 @@ def ensure_umn_welcome_sender():
         })
         sender = (created.get("created") or {}).get("system_sender")
         if not isinstance(sender, dict) or not sender.get("id"):
-            raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
+            detail = (created.get("notCreated") or {}).get("system_sender")
+            raise RuntimeError(
+                "Stalwart did not confirm the UMN system sender account: "
+                + json.dumps(detail, sort_keys=True)[:500]
+            )
     else:
         sender_id = str(sender.get("id", ""))
         if not sender_id:
@@ -2641,32 +2645,40 @@ def ensure_umn_welcome_sender():
         }
         if sender.get("name") != "noreply-system":
             update_payload["name"] = "noreply-system"
-        aliases = sender.get("aliases") or []
-        if isinstance(aliases, dict):
-            aliases = list(aliases.values())
-        if not isinstance(aliases, list):
+        aliases = sender.get("aliases") or {}
+        if isinstance(aliases, list):
+            aliases = {str(index): value for index, value in enumerate(aliases)}
+        if not isinstance(aliases, dict):
             raise RuntimeError("The legacy UMN system sender aliases have an unsupported format.")
-        if not any(
+        has_legacy_alias = any(
             isinstance(alias, dict)
             and alias.get("name") == "system"
             and str(alias.get("domainId", "")) == domain_id
-            for alias in aliases
-        ):
-            aliases = list(aliases) + [
-                {"name": "system", "domainId": domain_id, "enable": True}
+            for alias in aliases.values()
+        )
+        if not has_legacy_alias:
+            numeric_keys = [
+                int(key) for key in aliases
+                if isinstance(key, str) and key.isdigit()
             ]
-        update_payload["aliases"] = aliases
+            next_alias_index = str(max(numeric_keys, default=-1) + 1)
+            update_payload["aliases/" + next_alias_index] = {
+                "name": "system",
+                "domainId": domain_id,
+            }
         if (updated_permissions != old_permissions
                 or sender.get("description") != update_payload["description"]
                 or sender.get("name") != "noreply-system"
-                or update_payload["aliases"] != (sender.get("aliases") or [])):
+                or any(key.startswith("aliases/") for key in update_payload)):
             update = stalwart_jmap("x:Account/set", {
                 "update": {sender_id: update_payload}
             })
             if (update.get("notUpdated") or {}).get(sender_id):
                 raise RuntimeError("Stalwart refused to migrate the UMN system sender address and permissions.")
             sender["name"] = "noreply-system"
-            sender["aliases"] = update_payload["aliases"]
+            if any(key.startswith("aliases/") for key in update_payload):
+                aliases[next_alias_index] = update_payload["aliases/" + next_alias_index]
+            sender["aliases"] = aliases
         if not password_loaded:
             update = stalwart_jmap("x:Account/set", {
                 "update": {sender_id: {"credentials/0/secret": password}}
