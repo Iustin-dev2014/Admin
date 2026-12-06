@@ -3020,6 +3020,8 @@ def create_instance_mailbox(instance_id):
                             if not isinstance(entry, dict) or entry.get("status") != "active":
                                 raise RuntimeError("The recovered UMN mailbox disappeared before welcome-status persistence.")
                             entry["welcome_email_sent"] = True
+                            entry["welcome_email_verified"] = True
+                            entry["welcome_email_verified_at"] = utc_now()
                             entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
                             entry["welcome_email_updated_at"] = utc_now()
                             entry.pop("welcome_email_next_retry_at", None)
@@ -3143,6 +3145,11 @@ def create_instance_mailbox(instance_id):
         if not isinstance(entry, dict) or entry.get("status") != "active":
             raise RuntimeError("The newly activated UMN mailbox disappeared before welcome-status persistence.")
         entry["welcome_email_sent"] = welcome_sent
+        entry["welcome_email_verified"] = welcome_sent
+        if welcome_sent:
+            entry["welcome_email_verified_at"] = utc_now()
+        else:
+            entry["welcome_email_verified"] = False
         entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
         entry["welcome_email_updated_at"] = utc_now()
         if welcome_sent:
@@ -6585,11 +6592,38 @@ def retry_pending_umn_welcome_emails():
         for owner_id, entry in entries.items():
             if not isinstance(entry, dict) or entry.get("status") != "active":
                 continue
-            if entry.get("welcome_email_sent") is not False:
-                continue
             recipient = str(entry.get("email") or "").strip()
             instance_id = str(entry.get("instance_id") or "").strip()
             if not recipient or not instance_id:
+                continue
+
+            # Older releases marked SMTP acceptance as "sent" without checking
+            # the real mailbox. Reconcile those records once against IMAP before
+            # deciding whether a welcome message must be retried.
+            if (entry.get("welcome_email_sent") is True
+                    and entry.get("welcome_email_verified") is not True):
+                try:
+                    already_in_inbox = check_umn_welcome_message_in_inbox(recipient, instance_id)
+                except Exception:
+                    app.logger.warning(
+                        "Unable to verify legacy UMN welcome status for %s; will check again next cycle.",
+                        recipient, exc_info=True
+                    )
+                    continue
+                if already_in_inbox:
+                    entry["welcome_email_verified"] = True
+                    entry["welcome_email_verified_at"] = utc_now()
+                    changed = True
+                    continue
+                entry["welcome_email_sent"] = False
+                entry["welcome_email_verified"] = False
+                entry["welcome_email_last_error"] = (
+                    "Previous SMTP acceptance was not confirmed in the recipient inbox."
+                )
+                entry["welcome_email_next_retry_at"] = now.isoformat()
+                changed = True
+
+            if entry.get("welcome_email_sent") is not False:
                 continue
             retry_at = str(entry.get("welcome_email_next_retry_at") or "").strip()
             if retry_at:
@@ -6636,6 +6670,8 @@ def retry_pending_umn_welcome_emails():
                 )
             else:
                 entry["welcome_email_sent"] = True
+                entry["welcome_email_verified"] = True
+                entry["welcome_email_verified_at"] = utc_now()
                 entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
                 entry["welcome_email_updated_at"] = utc_now()
                 entry["welcome_email_delivered_at"] = entry["welcome_email_updated_at"]
