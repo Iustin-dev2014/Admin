@@ -2740,6 +2740,7 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
             account.update({
                 "enabled": True, "secret": challenge["secret"], "last_counter": counter,
                 "recovery_hashes": [hashlib.sha256(code.encode()).hexdigest() for code in recovery_codes],
+                "failed_attempts": 0, "locked_until": 0,
                 "updated_at": utc_now(), "email": challenge["email"],
             })
             data["accounts"][challenge["account_id"]] = account
