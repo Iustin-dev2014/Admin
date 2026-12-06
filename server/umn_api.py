@@ -17,6 +17,9 @@ import re
 import subprocess
 import tempfile
 import shutil
+import smtplib
+import ssl
+from email.message import EmailMessage
 import threading
 import time
 from datetime import datetime, timezone, timedelta
@@ -54,7 +57,7 @@ SECURITY_STATE_PATH = ROOT / "database" / "security-state.json"
 APPROVED_WORKFLOW_SHAS_PATH = ROOT / "database" / "approved-workflow-shas.json"
 RELEASES_DIR = ROOT / "database" / "releases"
 RELEASES_INDEX_PATH = ROOT / "database" / "releases" / "index.json"
-CURRENT_UMN_VERSION = "beta_v2.0"
+CURRENT_UMN_VERSION = "beta_v2.2"
 PASSWORD_RESET_TTL_SECONDS = 1800
 RESET_BASE_URL = os.environ.get("UMN_RESET_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
 DOMAIN = os.environ.get("UMN_DOMAIN", "umn.internal").strip(".")
@@ -77,6 +80,9 @@ RESET_ACTIVE_JOB = None
 NUCLEAR_PURGE_CHALLENGES = {}
 NUCLEAR_PURGE_CHALLENGES_LOCK = threading.RLock()
 app = Flask(__name__)
+ADMIN_TLS_SERVER = None
+ADMIN_TLS_SERVER_LOCK = threading.RLock()
+ADMIN_TLS_SERVER_HOST = None
 # Reset tokens are bearer credentials in URL paths; suppress Werkzeug access logs so tokens never enter Actions logs.
 logging.getLogger("werkzeug").disabled = True
 _dashboard_password = os.environ.get("UMN_DASHBOARD_PASSWORD", "")
@@ -541,7 +547,7 @@ def admin_state_snapshot(instance):
 
 def signed_domain_assignment(instance, entry, registry):
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Domain authorization signing key is not configured.")
     now = int(time.time())
@@ -561,9 +567,9 @@ def signed_domain_assignment(instance, entry, registry):
 
 def signed_policy_token(instance, registry):
     # GitHub Actions secrets may be stored either as a real multiline PEM or
-    # as a single string containing literal "\\n" sequences. Normalize both.
+    # as a single string containing literal "\n" sequences. Normalize both.
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Policy signing key is not configured.")
     now = int(time.time())
@@ -657,7 +663,7 @@ def commit_registry(message, include_hosts=True):
 def github_installation_token(repository, required_permission="actions"):
     app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not app_id.isdigit() or not private_key:
         raise RuntimeError("GitHub App credentials are not configured in the existing Admin environment.")
     now = int(time.time())
@@ -1067,7 +1073,7 @@ def dispatch_instance_start(instance):
         timeout=20
     )
     if dispatched.status_code not in (200, 201, 204):
-        detail = dispatched.text[:500].replace("\\n", " ")
+        detail = dispatched.text[:500].replace("\n", " ")
         raise RuntimeError(f"GitHub workflow dispatch failed (HTTP {dispatched.status_code}): {detail}")
     try:
         result = dispatched.json() if dispatched.content else {}
@@ -1299,7 +1305,7 @@ def validate_state_identity(instance_id, payload, require_record):
 
 def tailscale_state_encryption_key():
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\\n", "\n")
     if not private_key:
         raise RuntimeError("Admin state-encryption root is unavailable.")
     return hashlib.sha256(b"UMN-TAILSCALE-STATE-V1\0" + private_key.encode("utf-8")).digest()
@@ -2276,6 +2282,28 @@ def stalwart_jmap(method, arguments):
     raise RuntimeError(f"Stalwart did not return the expected {method} response.")
 
 
+
+def verify_stalwart_mail_login(email_address, password):
+    """Prove that the exact persisted mailbox username/password can open a JMAP session."""
+    response = requests.get(
+        "http://127.0.0.1:8080/jmap/session",
+        auth=(email_address, password),
+        headers={"Accept": "application/json"},
+        timeout=20,
+    )
+    if response.status_code in (401, 403):
+        raise RuntimeError("Stalwart rejected the mailbox credentials; refusing to publish them as valid.")
+    if response.status_code >= 400:
+        raise RuntimeError(f"Stalwart mailbox login verification returned HTTP {response.status_code}.")
+    try:
+        session_data = response.json()
+    except Exception as exc:
+        raise RuntimeError("Stalwart mailbox login did not return a valid JMAP session.") from exc
+    if not isinstance(session_data, dict) or not isinstance(session_data.get("accounts"), dict):
+        raise RuntimeError("Stalwart mailbox login returned an incomplete JMAP session.")
+    return True
+
+
 def find_stalwart_domain():
     query = stalwart_jmap("x:Domain/query", {"filter": {"name": "mail.umn.internal"}})
     ids = query.get("ids", []) if isinstance(query, dict) else []
@@ -2338,60 +2366,542 @@ def get_instance_mailbox(instance_id):
         data = load_mailboxes()
         entry = data.get("mailboxes", {}).get(account_id)
         if not isinstance(entry, dict):
-            return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id)
+            default_localpart = "owner-" + instance_id.lower()
+            return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id,
+                           default_localpart=default_localpart,
+                           default_email=default_localpart + "@mail.umn.internal")
         return jsonify(ok=True, active=entry.get("status") == "active",
-                       email=entry.get("email"), status=entry.get("status"),
+                       email=entry.get("selected_email") or entry.get("email"), primary_email=entry.get("email"),
+                       selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
+                       status=entry.get("status"),
                        created_at=entry.get("created_at"), instance_id=instance_id,
                        account_id=account_id, server="mail.umn.internal",
+                       default_localpart="owner-" + instance_id.lower(),
+                       default_email="owner-" + instance_id.lower() + "@mail.umn.internal",
                        imap_port=993, smtp_port=465)
+
+
+def ensure_umn_system_sender_inbound_guard():
+    """Reject every message addressed to the internal system sender during SMTP RCPT TO."""
+    script_name = "umn-system-sender-inbound-guard"
+    sender_address = "system@admin.umn.internal"
+    base_script = (
+        'require ["envelope", "reject"];\n'
+        'if envelope :is "to" "' + sender_address + '" {\n'
+        '    reject "550 5.1.1 adresa interna!";\n'
+        '}\n'
+    )
+
+    query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": script_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if len(ids) > 1:
+        raise RuntimeError("The UMN internal-address guard script lookup is ambiguous.")
+
+    script_id = ""
+    if ids:
+        result = stalwart_jmap("x:SieveSystemScript/get", {"ids": ids})
+        scripts = result.get("list", []) if isinstance(result, dict) else []
+        if len(scripts) != 1 or str(scripts[0].get("id", "")) != str(ids[0]):
+            raise RuntimeError("Stalwart did not return the expected UMN internal-address guard script.")
+        script_id = str(scripts[0]["id"])
+    else:
+        scripts = []
+
+    stage_result = stalwart_jmap("x:MtaStageRcpt/get", {"ids": ["singleton"]})
+    stages = stage_result.get("list", []) if isinstance(stage_result, dict) else []
+    if len(stages) != 1:
+        raise RuntimeError("Stalwart did not return its singleton RCPT TO stage.")
+    stage = stages[0]
+    current_expression = stage.get("script")
+    old_script_name = ""
+
+    if isinstance(current_expression, dict) and current_expression == {"else": "false"}:
+        current_expression = None
+    if current_expression in (None, False, "false"):
+        pass
+    elif (isinstance(current_expression, dict)
+          and set(current_expression.keys()) == {"else"}
+          and isinstance(current_expression.get("else"), str)):
+        match = re.fullmatch(r"""['"]([A-Za-z0-9._-]{1,128})['"]""",
+                             current_expression["else"].strip())
+        if not match:
+            raise RuntimeError(
+                "The existing RCPT TO Sieve selection is conditional or non-standard; "
+                "refusing to overwrite it while installing the UMN internal-address guard."
+            )
+        old_script_name = match.group(1)
+        if old_script_name.lower() == script_name.lower():
+            old_script_name = ""
+    else:
+        raise RuntimeError(
+            "The existing RCPT TO Sieve selection is conditional or non-standard; "
+            "refusing to overwrite it while installing the UMN internal-address guard."
+        )
+
+    contents = base_script
+    if old_script_name:
+        old_query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": old_script_name}})
+        old_ids = old_query.get("ids", []) if isinstance(old_query, dict) else []
+        if len(old_ids) != 1:
+            raise RuntimeError(
+                "The existing RCPT TO script could not be verified; refusing to replace the current mail policy."
+            )
+        contents = (
+            'require ["include", "envelope", "reject"];\n'
+            'if envelope :is "to" "' + sender_address + '" {\n'
+            '    reject "550 5.1.1 adresa interna!";\n'
+            '}\n'
+            'include "' + old_script_name + '";\n'
+        )
+
+    if scripts:
+        current_script = scripts[0]
+        if (current_script.get("contents") != contents
+                or current_script.get("isActive") is not True):
+            update = stalwart_jmap("x:SieveSystemScript/set", {
+                "update": {
+                    script_id: {
+                        "name": script_name,
+                        "description": "Reject inbound mail to UMN internal system sender",
+                        "contents": contents,
+                        "isActive": True,
+                    }
+                }
+            })
+            if (update.get("notUpdated") or {}).get(script_id):
+                raise RuntimeError("Stalwart refused to update the UMN internal-address guard script.")
+    else:
+        created = stalwart_jmap("x:SieveSystemScript/set", {
+            "create": {
+                "umn_internal_guard": {
+                    "name": script_name,
+                    "description": "Reject inbound mail to UMN internal system sender",
+                    "contents": contents,
+                    "isActive": True,
+                }
+            }
+        })
+        created_script = (created.get("created") or {}).get("umn_internal_guard")
+        if not isinstance(created_script, dict) or not created_script.get("id"):
+            raise RuntimeError("Stalwart did not confirm creation of the UMN internal-address guard script.")
+
+    desired_expression = {"else": "'" + script_name + "'"}
+    if current_expression is None or current_expression != desired_expression:
+        updated_stage = stalwart_jmap("x:MtaStageRcpt/set", {
+            "update": {"singleton": {"script": desired_expression}}
+        })
+        if (updated_stage.get("notUpdated") or {}).get("singleton"):
+            raise RuntimeError("Stalwart refused to attach the UMN internal-address guard to RCPT TO.")
+
+    if (current_expression is None or current_expression != desired_expression
+            or not scripts or scripts[0].get("contents") != contents
+            or scripts[0].get("isActive") is not True):
+        reloaded = stalwart_jmap("x:Action/set", {
+            "create": {"umn_reload": {"@type": "ReloadSettings"}}
+        })
+        if (reloaded.get("notCreated") or {}).get("umn_reload"):
+            raise RuntimeError("Stalwart refused to reload the UMN internal-address guard policy.")
+
+    return True
+
+
+def ensure_umn_welcome_sender():
+    """Ensure the internal system sender exists and cannot receive inbound mail."""
+    domain_name = "admin.umn.internal"
+    query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if len(ids) > 1:
+        raise RuntimeError("The UMN system sender domain lookup is ambiguous.")
+    if ids:
+        domain_id = str(ids[0])
+    else:
+        created_domain = stalwart_jmap("x:Domain/set", {
+            "create": {
+                "welcome_domain": {
+                    "aliases": {},
+                    "certificateManagement": {"@type": "Manual"},
+                    "dnsManagement": {"@type": "Manual"},
+                    "name": domain_name,
+                    "subAddressing": {"@type": "Enabled"},
+                }
+            }
+        })
+        domain = (created_domain.get("created") or {}).get("welcome_domain")
+        if not isinstance(domain, dict) or not domain.get("id"):
+            raise RuntimeError("Stalwart did not confirm the UMN system sender domain.")
+        domain_id = str(domain["id"])
+
+    sender_email = "system@" + domain_name
+    sender = find_stalwart_account("system", domain_id)
+    registry = load_mailboxes()
+    sender_state = registry.get("system_sender", {})
+    password = ""
+    password_loaded = False
+    if isinstance(sender_state, dict) and sender_state.get("password_ciphertext"):
+        try:
+            password = decrypt_mail_password(str(sender_state["password_ciphertext"]))
+            password_loaded = bool(password)
+        except Exception:
+            password = ""
+    if not password:
+        password = secrets.token_urlsafe(36)
+
+    system_permissions = {
+        "@type": "Merge",
+        "enabledPermissions": {},
+        "disabledPermissions": {"emailReceive": True},
+    }
+    if sender is None:
+        created = stalwart_jmap("x:Account/set", {
+            "create": {
+                "system_sender": {
+                    "@type": "User",
+                    "name": "system",
+                    "domainId": domain_id,
+                    "description": "UMN Mail System — outbound notifications only",
+                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                    "aliases": {},
+                    "roles": {"@type": "User"},
+                    "permissions": system_permissions,
+                    "quotas": {"maxDiskQuota": 268435456},
+                    "encryptionAtRest": {"@type": "Disabled"},
+                }
+            }
+        })
+        sender = (created.get("created") or {}).get("system_sender")
+        if not isinstance(sender, dict) or not sender.get("id"):
+            raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
+    else:
+        sender_id = str(sender.get("id", ""))
+        if not sender_id:
+            raise RuntimeError("The UMN system sender account has no verified Stalwart ID.")
+        old_permissions = sender.get("permissions") or {"@type": "Inherit"}
+        mode = str(old_permissions.get("@type", "Inherit"))
+        if mode not in ("Inherit", "Merge", "Replace"):
+            raise RuntimeError("The UMN system sender has an unsupported permission mode.")
+        updated_permissions = {
+            "@type": "Merge" if mode == "Inherit" else mode,
+            "enabledPermissions": dict(old_permissions.get("enabledPermissions") or {}),
+            "disabledPermissions": dict(old_permissions.get("disabledPermissions") or {}),
+        }
+        updated_permissions["disabledPermissions"]["emailReceive"] = True
+        if updated_permissions != old_permissions:
+            update = stalwart_jmap("x:Account/set", {
+                "update": {sender_id: {"permissions": updated_permissions}}
+            })
+            if (update.get("notUpdated") or {}).get(sender_id):
+                raise RuntimeError("Stalwart refused to disable inbound mail for the UMN system sender.")
+        if not password_loaded:
+            update = stalwart_jmap("x:Account/set", {
+                "update": {sender_id: {"credentials/0/secret": password}}
+            })
+            if (update.get("notUpdated") or {}).get(sender_id):
+                raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+
+    ensure_umn_system_sender_inbound_guard()
+    verify_stalwart_mail_login(sender_email, password)
+    registry["system_sender"] = {
+        "email": sender_email,
+        "account_id": str(sender.get("id", "")),
+        "password_ciphertext": encrypt_mail_password(password),
+        "updated_at": utc_now(),
+        "purpose": "outbound-only",
+    }
+    registry["updated_at"] = utc_now()
+    atomic_json(MAILBOXES_PATH, registry)
+    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal outbound-only welcome sender")
+    return sender_email, password
+
+
+
+
+def send_umn_welcome_email(recipient, instance_id):
+    """Send the complete UMN Mail onboarding guide from the internal system identity."""
+    sender_email, sender_password = ensure_umn_welcome_sender()
+    safe_recipient = html.escape(str(recipient))
+    safe_instance = html.escape(str(instance_id))
+    message = EmailMessage()
+    message["Subject"] = "Bun venit la UMN Mail — ghidul tău de început 🎉"
+    message["From"] = "UMN Mail · Mesaj automat <" + sender_email + ">"
+    message["To"] = recipient
+    message["Reply-To"] = sender_email
+    message["Auto-Submitted"] = "auto-generated"
+    message["X-UMN-Instance"] = instance_id
+
+    plain = f"""BUN VENIT LA UMN MAIL! 🎉
+
+Salut!
+
+Căsuța ta UMN Mail a fost creată și este pregătită pentru utilizare. Bine ai venit în serviciul intern de e-mail al UMN! Acest mesaj este ghidul tău de început: păstrează-l pentru a reveni la setările de conectare și la recomandările importante.
+
+ADRESA TA
+Adresa: {recipient}
+Instanță UMN: {instance_id}
+
+Folosește întotdeauna adresa completă, inclusiv @mail.umn.internal, atunci când te conectezi sau configurezi o aplicație de e-mail. Parola este cea aleasă de tine în timpul creării căsuței. Din motive de securitate, parola nu este inclusă în acest mesaj.
+
+1. ACCESAREA DIN BROWSER
+Deschide:
+https://mail.umn.internal
+
+Conectează-te cu adresa completă de mai sus și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să scrii, să răspunzi și să organizezi mesajele din browser. Pentru acces, dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul UMN pentru domeniile interne.
+
+2. CONFIGURAREA UNEI APLICAȚII DE E-MAIL
+Poți folosi un client compatibil IMAP/SMTP pe telefon, tabletă sau calculator.
+
+IMAP — primirea și sincronizarea mesajelor:
+Server: mail.umn.internal
+Port: 993
+Securitate: SSL/TLS
+Autentificare: parolă normală
+Nume utilizator: adresa completă de e-mail ({recipient})
+
+SMTP — trimiterea mesajelor:
+Server: mail.umn.internal
+Port: 465
+Securitate: SSL/TLS
+Autentificare: activată
+Nume utilizator: adresa completă de e-mail ({recipient})
+Parolă: aceeași parolă aleasă la crearea căsuței
+
+POP3S — alternativă pentru descărcarea mesajelor:
+Server: mail.umn.internal
+Port: 995
+Securitate: SSL/TLS
+Autentificare: parolă normală
+Nume utilizator: adresa completă de e-mail ({recipient})
+
+Recomandare: folosește IMAP dacă vrei ca mesajele, folderele și starea de citire să rămână sincronizate între mai multe dispozitive. POP3 este o alternativă pentru scenarii în care preferi descărcarea mesajelor într-un singur client.
+
+3. CUM SĂ ÎȚI ORGANIZEZI CĂSUȚA
+• Folosește foldere pentru a separa conversațiile personale, proiectele și notificările.
+• Marchează mesajele importante cu stea sau flag, ca să le găsești ușor.
+• Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.
+• Verifică folderul Spam/Junk dacă lipsește un mesaj pe care îl aștepți.
+• Șterge periodic mesajele și atașamentele de care nu mai ai nevoie.
+• Înainte să trimiți un mesaj, verifică încă o dată destinatarul și atașamentele.
+
+4. SIGURANȚA CONTULUI
+• Alege o parolă unică, lungă și greu de ghicit. Nu o reutiliza pe alte servicii.
+• Nu comunica parola prin e-mail, chat sau capturi de ecran.
+• UMN nu îți va cere niciodată parola printr-un mesaj de bun venit sau printr-un link neașteptat.
+• Verifică atent adresa expeditorului și destinația linkurilor înainte să le deschizi.
+• Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent sau familiar.
+• Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează sistemul de operare actualizat.
+• Dacă suspectezi că parola a fost compromisă, schimb-o cât mai repede din fluxul disponibil în UMN și anunță administratorul.
+
+5. SERVICIU INTERN UMN
+Adresele care se termină în @mail.umn.internal sunt destinate comunicațiilor din infrastructura UMN. Pentru acces la mail.umn.internal, conectează-te la Tailscale și verifică dacă dispozitivul folosește rezoluția DNS internă UMN. Dacă pagina nu se deschide, verifică mai întâi conexiunea la rețeaua privată, apoi încearcă din nou.
+
+6. DESPRE ACEST MESAJ AUTOMAT
+Acest mesaj a fost trimis de system@admin.umn.internal, o identitate tehnică UMN folosită exclusiv pentru notificări automate. Adresa este internă și nu acceptă mesaje primite sau răspunsuri. Dacă încerci să trimiți un mesaj către ea, serverul îl va refuza cu răspunsul:
+550 5.1.1 adresa interna!
+
+Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.
+
+ÎȚI DORIM SPOR ȘI COMUNICARE FĂRĂ BĂTĂI DE CAP!
+Echipa UMN Mail
+
+---
+Acest mesaj conține informații generale de configurare. Nu include parola contului tău și nu înlocuiește regulile de securitate ale organizației.
+"""
+    message.set_content(plain)
+
+    html_body = f"""<!doctype html>
+<html lang="ro">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#0b1020;color:#eaf1ff;font-family:Arial,Helvetica,sans-serif;padding:24px 12px">
+  <div style="max-width:720px;margin:0 auto;background:#151e35;border:1px solid #344565;border-radius:20px;overflow:hidden">
+    <div style="padding:30px 32px;background:linear-gradient(135deg,#102b45,#17213b)">
+      <div style="font-size:12px;letter-spacing:4px;font-weight:bold;color:#67e8f9">UMN · MAIL SERVICE</div>
+      <h1 style="font-size:30px;line-height:1.2;margin:16px 0 8px;color:#ffffff">Bine ai venit! 🎉</h1>
+      <p style="font-size:16px;line-height:1.7;margin:0;color:#cbd8ef">Căsuța ta de e-mail este pregătită. Mai jos găsești tot ce ai nevoie pentru primul login și configurarea dispozitivelor.</p>
+    </div>
+    <div style="padding:28px 32px">
+      <p style="font-size:16px;line-height:1.8;margin-top:0">Salut! Ne bucurăm că te-ai alăturat UMN Mail. Acesta este spațiul tău intern pentru mesaje, conversații și organizarea comunicării din infrastructura UMN.</p>
+      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:22px 0">
+        <div style="font-size:11px;letter-spacing:2px;color:#8ee8f5;font-weight:bold">ADRESA TA UMN MAIL</div>
+        <div style="font-size:20px;font-weight:bold;color:#ffffff;margin-top:8px;overflow-wrap:anywhere">{safe_recipient}</div>
+        <div style="font-size:12px;color:#aab8d2;margin-top:8px">Instanță UMN: {safe_instance}</div>
+        <div style="font-size:13px;color:#aab8d2;margin-top:10px">Parola este cea aleasă de tine la creare și nu este inclusă în acest mesaj.</div>
+      </div>
+      <p style="text-align:center;margin:28px 0 34px">
+        <a href="https://mail.umn.internal" style="display:inline-block;background:#36c6d9;color:#071321;text-decoration:none;font-weight:bold;padding:15px 26px;border-radius:11px">Deschide UMN Mail</a>
+      </p>
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">1. Accesarea din browser</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Deschide <b>mail.umn.internal</b>, apoi autentifică-te cu adresa completă și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să compui, să răspunzi și să organizezi mesajele direct din browser. Dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul intern UMN.</p>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">2. Configurarea aplicației de e-mail</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Poți configura un client compatibil pe telefon, tabletă sau calculator. Introdu exact următoarele valori:</p>
+      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:14px 0">
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">IMAP · sincronizarea mesajelor</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>993</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: parolă normală<br>Utilizator: adresa completă de e-mail</p>
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">SMTP · trimiterea mesajelor</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>465</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: activată<br>Utilizator: adresa completă de e-mail</p>
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">POP3S · descărcarea mesajelor (opțional)</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 0">Server: <b>mail.umn.internal</b><br>Port: <b>995</b><br>Securitate: <b>SSL/TLS</b><br>Utilizator: adresa completă de e-mail</p>
+      </div>
+      <p style="font-size:13px;line-height:1.8;color:#aab8d2">Recomandarea noastră este IMAP: păstrează mesajele, folderele și starea de citire sincronizate între dispozitive. POP3 este o alternativă pentru descărcarea mesajelor într-un singur client.</p>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">3. Organizează-ți căsuța</h2>
+      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
+        <li>Separă conversațiile în foldere pentru proiecte și notificări.</li>
+        <li>Marchează mesajele importante cu stea sau flag.</li>
+        <li>Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.</li>
+        <li>Verifică folderul Spam/Junk dacă lipsește un mesaj așteptat.</li>
+        <li>Verifică destinatarii și atașamentele înainte să apeși Trimite.</li>
+      </ul>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">4. Păstrează-ți contul în siguranță</h2>
+      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
+        <li>Alege o parolă unică, lungă și greu de ghicit.</li>
+        <li>Nu comunica parola prin e-mail, chat sau capturi de ecran.</li>
+        <li>UMN nu îți va cere niciodată parola printr-un mesaj sau link neașteptat.</li>
+        <li>Verifică adresa expeditorului și destinația linkurilor înainte să le deschizi.</li>
+        <li>Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent.</li>
+        <li>Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează-le actualizate.</li>
+        <li>Dacă suspectezi că parola a fost compromisă, schimb-o și anunță administratorul.</li>
+      </ul>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">5. Un serviciu intern UMN</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Adresele <b>@mail.umn.internal</b> sunt destinate comunicațiilor din infrastructura UMN. Pentru acces, conectează-te la Tailscale și verifică rezoluția DNS internă. Dacă pagina nu se deschide, verifică mai întâi conexiunea privată și apoi încearcă din nou.</p>
+
+      <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
+        <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
+        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>system@admin.umn.internal</b>, o identitate tehnică folosită exclusiv pentru notificări automate. Adresa nu primește mesaje și nu acceptă răspunsuri.</p>
+        <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">Dacă trimiți un mesaj către ea, serverul îl va refuza cu răspunsul SMTP:<br><b>550 5.1.1 adresa interna!</b></p>
+      </div>
+
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.</p>
+      <p style="font-size:16px;line-height:1.7;color:#ffffff;margin-top:28px">Îți dorim spor și comunicare fără bătăi de cap!<br><b style="color:#8ee8f5">Echipa UMN Mail</b></p>
+    </div>
+    <div style="border-top:1px solid #344565;padding:18px 32px;color:#91a1bc;font-size:11px;line-height:1.7">Mesaj automat UMN Mail · Instanță {safe_instance}<br>Acest mesaj nu conține parola contului tău și nu înlocuiește regulile de securitate ale organizației.</div>
+  </div>
+</body></html>"""
+    message.add_alternative(html_body, subtype="html")
+
+    context = ssl._create_unverified_context()
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=context, timeout=25) as smtp:
+        smtp.login(sender_email, sender_password)
+        smtp.send_message(message)
 
 
 @app.post("/api/v1/mail/<instance_id>")
 def create_instance_mailbox(instance_id):
     remote_ip = require_tag("tag:umn-instance")
     account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
     with LOCK:
         data = load_mailboxes()
         entries = data.setdefault("mailboxes", {})
         entry = entries.get(account_id)
         if isinstance(entry, dict) and entry.get("status") == "active":
-            if bool((request.get_json(silent=True) or {}).get("recover")):
+            if bool(payload.get("recover")):
                 try:
                     password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-                except Exception:
-                    app.logger.exception("Unable to recover encrypted UMN mailbox credential for Owner %s", account_id)
-                    return jsonify(ok=False, error="mail_credential_recovery_failed"), 503
-                return jsonify(ok=True, created=False, recovered=True, email=entry.get("email"),
-                               password=password, server="mail.umn.internal", imap_port=993, smtp_port=465)
-            return jsonify(ok=True, created=False, active=True, email=entry.get("email"),
+                    domain_id = find_stalwart_domain()
+                    stored_email = str(entry.get("email") or "")
+                    localpart = str(entry.get("localpart") or
+                                    (stored_email.split("@", 1)[0] if "@" in stored_email else "owner-" + instance_id.lower()))
+                    account = find_stalwart_account(localpart, domain_id)
+                    if account is None:
+                        created = stalwart_jmap("x:Account/set", {
+                            "create": {
+                                "owner": {
+                                    "@type": "User",
+                                    "name": localpart,
+                                    "domainId": domain_id,
+                                    "description": "UMN Owner mailbox",
+                                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                                    "aliases": {},
+                                    "roles": {"@type": "User"},
+                                    "permissions": {"@type": "Inherit"},
+                                    "quotas": {"maxDiskQuota": 1073741824},
+                                    "encryptionAtRest": {"@type": "Disabled"},
+                                }
+                            }
+                        })
+                        account = (created.get("created") or {}).get("owner")
+                        if not isinstance(account, dict) or not account.get("id"):
+                            raise RuntimeError("Stalwart did not confirm the restored Owner mailbox.")
+                    email_address = stored_email or (localpart + "@mail.umn.internal")
+                    verify_stalwart_mail_login(email_address, password)
+                    entry["localpart"] = localpart
+                    entry["email"] = email_address
+                    entry["stalwart_id"] = str(account.get("id"))
+                    entry["status"] = "active"
+                    entry["updated_at"] = utc_now()
+                    data["updated_at"] = entry["updated_at"]
+                    atomic_json(MAILBOXES_PATH, data)
+                    persist_paths([MAILBOXES_PATH], f"UMN Mail: verify/reconcile mailbox for Owner {account_id}")
+                    if entry.get("welcome_email_sent") is False:
+                        try:
+                            send_umn_welcome_email(email_address, instance_id)
+                            entry["welcome_email_sent"] = True
+                            entry["welcome_email_updated_at"] = utc_now()
+                            data["updated_at"] = entry["welcome_email_updated_at"]
+                            atomic_json(MAILBOXES_PATH, data)
+                            persist_paths([MAILBOXES_PATH], f"UMN Mail: retry welcome message for {email_address}")
+                        except Exception:
+                            app.logger.exception("UMN welcome message retry failed for %s", email_address)
+                except Exception as exc:
+                    app.logger.exception("Unable to recover or verify UMN mailbox for Owner %s", account_id)
+                    return jsonify(ok=False, error="mail_credential_recovery_failed",
+                                   message=str(exc)[:240]), 503
+                return jsonify(ok=True, active=True, created=False, recovered=True,
+                               email=entry.get("selected_email") or entry.get("email"),
+                               primary_email=entry.get("email"),
+                               selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
+                               password=password, welcome_email_sent=entry.get("welcome_email_sent"),
+                               server="mail.umn.internal", imap_port=993, smtp_port=465)
+            return jsonify(ok=True, created=False, active=True, email=entry.get("selected_email") or entry.get("email"),
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
+
         domain_id = find_stalwart_domain()
-        localpart = "owner-" + account_id.lower()
+        localpart = str(payload.get("localpart") or ("owner-" + instance_id.lower())).strip().lower()
+        password = str(payload.get("password") or "")
+        if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
+                or ".." in localpart or ".-" in localpart or "-." in localpart):
+            return jsonify(ok=False, error="invalid_email_address",
+                           message="Alege 1–64 caractere: litere mici, cifre, punct, underscore sau cratimă; fără puncte consecutive."), 400
+        if localpart in {"admin", "system", "postmaster", "abuse", "root", "security", "hostmaster", "mailer-daemon"}:
+            return jsonify(ok=False, error="reserved_email_address",
+                           message="Această adresă este rezervată de UMN."), 409
+        if len(password) < 12 or len(password) > 128:
+            return jsonify(ok=False, error="invalid_mail_password",
+                           message="Parola trebuie să aibă între 12 și 128 de caractere."), 400
         email_address = localpart + "@mail.umn.internal"
-        if not isinstance(entry, dict):
-            password = secrets.token_urlsafe(28)
-            entry = {
-                "instance_id": instance_id, "account_id": account_id,
-                "email": email_address, "localpart": localpart,
-                "password_ciphertext": encrypt_mail_password(password),
-                "status": "pending", "created_at": utc_now(),
-            }
-            entries[account_id] = entry
-            data["updated_at"] = utc_now()
-            atomic_json(MAILBOXES_PATH, data)
-            try:
-                persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve mailbox for Owner {account_id}")
-            except Exception:
-                app.logger.exception("Unable to persist pending UMN mailbox reservation for Owner %s", account_id)
-                return jsonify(ok=False, error="mailbox_persistence_unavailable"), 503
-        else:
-            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-            email_address = str(entry.get("email", email_address))
-            localpart = str(entry.get("localpart", localpart))
         try:
-            account = find_stalwart_account(localpart, domain_id)
-            if account is None:
-                password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
+            existing = find_stalwart_account(localpart, domain_id)
+            pending_match = (
+                isinstance(entry, dict)
+                and entry.get("status") == "pending"
+                and str(entry.get("localpart", "")) == localpart
+            )
+            if existing is not None:
+                if not pending_match:
+                    return jsonify(ok=False, error="email_address_taken",
+                                   message="Această adresă este deja folosită. Încearcă alt nume."), 409
+                reserved_password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
+                if not hmac.compare_digest(reserved_password.encode("utf-8"), password.encode("utf-8")):
+                    return jsonify(ok=False, error="pending_mailbox_password_mismatch",
+                                   message="Există o creare întreruptă pentru această adresă. Reîncearcă folosind parola inițială sau alege altă adresă."), 409
+                verify_stalwart_mail_login(email_address, password)
+                account = existing
+            else:
+                entry = {
+                    "instance_id": instance_id,
+                    "account_id": account_id,
+                    "email": email_address,
+                    "localpart": localpart,
+                    "password_ciphertext": encrypt_mail_password(password),
+                    "status": "pending",
+                    "created_at": utc_now(),
+                }
+                entries[account_id] = entry
+                data["updated_at"] = utc_now()
+                atomic_json(MAILBOXES_PATH, data)
+                persist_paths([MAILBOXES_PATH], f"UMN Mail: reserve {email_address} for Owner {account_id}")
                 created = stalwart_jmap("x:Account/set", {
                     "create": {
                         "owner": {
@@ -2411,20 +2921,229 @@ def create_instance_mailbox(instance_id):
                 account = (created.get("created") or {}).get("owner")
                 if not isinstance(account, dict) or not account.get("id"):
                     raise RuntimeError("Stalwart did not confirm the new mailbox account.")
-            entry["stalwart_id"] = str(account.get("id"))
+                verify_stalwart_mail_login(email_address, password)
+            entry["stalwart_id"] = str(account["id"])
             entry["status"] = "active"
             entry["updated_at"] = utc_now()
             data["updated_at"] = entry["updated_at"]
             atomic_json(MAILBOXES_PATH, data)
-            persist_paths([MAILBOXES_PATH], f"UMN Mail: activate mailbox for Owner {account_id}")
-            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-            return jsonify(ok=True, created=True, active=True, email=email_address,
-                           password=password, server="mail.umn.internal",
-                           imap_port=993, smtp_port=465)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: activate {email_address} for Owner {account_id}")
         except Exception as exc:
             app.logger.exception("UMN mailbox provisioning failed for Owner %s", account_id)
+            if isinstance(entry, dict):
+                entry["status"] = "pending"
+                entry["last_error"] = str(exc)[:240]
+                entry["updated_at"] = utc_now()
+                data["updated_at"] = entry["updated_at"]
+                atomic_json(MAILBOXES_PATH, data)
+                try:
+                    persist_paths([MAILBOXES_PATH], f"UMN Mail: retain pending reservation for Owner {account_id}")
+                except Exception:
+                    app.logger.warning("Pending mailbox reservation persistence is delayed.", exc_info=True)
             return jsonify(ok=False, error="mailbox_provisioning_failed",
                            message=str(exc)[:300]), 503
+
+        welcome_sent = False
+        welcome_error = ""
+        try:
+            send_umn_welcome_email(email_address, instance_id)
+            welcome_sent = True
+        except Exception as exc:
+            welcome_error = str(exc)[:240]
+            app.logger.exception("UMN welcome message could not be delivered to %s", email_address)
+        entry["welcome_email_sent"] = welcome_sent
+        entry["welcome_email_updated_at"] = utc_now()
+        data["updated_at"] = utc_now()
+        atomic_json(MAILBOXES_PATH, data)
+        try:
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: record welcome delivery for {email_address}")
+        except Exception:
+            app.logger.warning("Welcome message delivery status persistence is delayed.", exc_info=True)
+        return jsonify(ok=True, created=True, active=True, email=email_address,
+                       password=password, welcome_email_sent=welcome_sent,
+                       welcome_email_error=welcome_error,
+                       server="mail.umn.internal", imap_port=993, smtp_port=465)
+
+
+@app.delete("/api/v1/mail/<instance_id>")
+def delete_instance_mailbox(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
+    with LOCK:
+        data = load_mailboxes()
+        entry = data.get("mailboxes", {}).get(account_id)
+        if not isinstance(entry, dict):
+            return jsonify(ok=True, active=False, deleted=False)
+        email_address = str(entry.get("email") or "")
+        if str(payload.get("confirmation") or "").strip().lower() != email_address.lower():
+            return jsonify(ok=False, error="confirmation_required",
+                           message="Confirmă ștergerea introducând adresa completă de e-mail."), 400
+        try:
+            domain_id = find_stalwart_domain()
+            localpart = str(entry.get("localpart") or email_address.split("@", 1)[0])
+            account = find_stalwart_account(localpart, domain_id)
+            if account is not None:
+                account_id_in_stalwart = str(entry.get("stalwart_id") or account.get("id") or "")
+                if str(account.get("id", "")) != account_id_in_stalwart:
+                    raise RuntimeError("Mailbox ownership verification failed; refusing to delete a different Stalwart account.")
+                destroyed = stalwart_jmap("x:Account/set", {"destroy": [account_id_in_stalwart]})
+                if account_id_in_stalwart in (destroyed.get("notDestroyed") or {}):
+                    raise RuntimeError("Stalwart refused to delete this Owner mailbox.")
+            data.get("mailboxes", {}).pop(account_id, None)
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: delete {email_address} for Owner {account_id}")
+        except Exception as exc:
+            app.logger.exception("UMN mailbox deletion failed for Owner %s", account_id)
+            return jsonify(ok=False, error="mailbox_deletion_failed", message=str(exc)[:260]), 503
+        return jsonify(ok=True, active=False, deleted=True, email=email_address)
+
+
+
+def owner_stalwart_account(entry):
+    account_id = str(entry.get("stalwart_id", "")).strip()
+    if not account_id:
+        raise RuntimeError("The Owner mailbox has no verified Stalwart account ID.")
+    result = stalwart_jmap("x:Account/get", {"ids": [account_id]})
+    items = result.get("list", []) if isinstance(result, dict) else []
+    if len(items) != 1 or str(items[0].get("id", "")) != account_id:
+        raise RuntimeError("The Owner mailbox could not be located in Stalwart.")
+    return items[0]
+
+
+def owner_alias_entries(account):
+    aliases = account.get("aliases", {})
+    if not isinstance(aliases, dict):
+        raise RuntimeError("Stalwart returned an invalid mailbox alias map.")
+    return aliases
+
+
+def owner_selected_alias(aliases, entry=None):
+    selected_index = str((entry or {}).get("selected_alias_index", ""))
+    if selected_index and isinstance(aliases.get(selected_index), dict):
+        return selected_index, aliases[selected_index]
+    # Compatibility with an earlier staged alias record, if one exists.
+    for index, alias in aliases.items():
+        if isinstance(alias, dict) and alias.get("description") == "UMN Owner selected address":
+            return str(index), alias
+    return None, None
+
+
+def owner_mail_alias_payload(instance_id, remote_ip):
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    data = load_mailboxes()
+    entry = data.get("mailboxes", {}).get(account_id)
+    if not isinstance(entry, dict) or entry.get("status") != "active":
+        abort(404, description="Create your UMN mailbox before choosing an address.")
+    account = owner_stalwart_account(entry)
+    aliases = owner_alias_entries(account)
+    index, alias = owner_selected_alias(aliases, entry)
+    primary = str(entry.get("localpart", "")) + "@mail.umn.internal"
+    selected = (str(alias.get("name", "")) + "@mail.umn.internal") if alias else primary
+    entry["selected_email"] = selected
+    entry["selected_alias_index"] = index
+    data.setdefault("mailboxes", {})[account_id] = entry
+    data["updated_at"] = utc_now()
+    atomic_json(MAILBOXES_PATH, data)
+    return account_id, entry, primary, selected, index, alias, aliases
+
+
+@app.put("/api/v1/mail/<instance_id>/alias")
+def set_instance_mail_alias(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    address = str(payload.get("address", "")).strip().lower()
+    suffix = "@mail.umn.internal"
+    if not address.endswith(suffix):
+        return jsonify(ok=False, error="Use an address ending in @mail.umn.internal."), 400
+    localpart = address[:-len(suffix)]
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
+            or ".." in localpart or ".-" in localpart or "-." in localpart):
+        return jsonify(ok=False, error="Invalid address. Use 1–64 lowercase letters, digits, dots, underscores or hyphens."), 400
+    if localpart in {"admin", "postmaster", "abuse", "root", "security", "hostmaster", "mailer-daemon"}:
+        return jsonify(ok=False, error="This address is reserved by UMN."), 409
+    with LOCK:
+        try:
+            account_id, entry, primary, current, old_index, old_alias, aliases = owner_mail_alias_payload(instance_id, remote_ip)
+            if address == primary:
+                if old_index is not None:
+                    result = stalwart_jmap("x:Account/set", {
+                        "update": {str(entry["stalwart_id"]): {f"aliases/{old_index}": None}}
+                    })
+                    if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
+                        raise RuntimeError("Stalwart refused to remove the previous selected address.")
+                entry["selected_email"] = primary
+                entry.pop("selected_alias_index", None)
+            else:
+                numeric = [int(k) for k in aliases if str(k).isdigit()]
+                next_index = str(max(numeric, default=-1) + 1)
+                account_id_for_update = str(entry["stalwart_id"])
+                result = stalwart_jmap("x:Account/set", {
+                    "update": {account_id_for_update: {
+                        f"aliases/{next_index}": {
+                            "name": localpart, "domainId": find_stalwart_domain(),
+                        }
+                    }}
+                })
+                if (result.get("notUpdated") or {}).get(account_id_for_update):
+                    detail = (result.get("notUpdated") or {}).get(account_id_for_update)
+                    raise RuntimeError("Stalwart rejected this address; it may already be assigned: " + json.dumps(detail)[:240])
+                try:
+                    verify_stalwart_mail_login(address, decrypt_mail_password(str(entry["password_ciphertext"])))
+                except Exception:
+                    stalwart_jmap("x:Account/set", {
+                        "update": {account_id_for_update: {f"aliases/{next_index}": None}}
+                    })
+                    raise
+                if old_index is not None:
+                    removal = stalwart_jmap("x:Account/set", {
+                        "update": {account_id_for_update: {f"aliases/{old_index}": None}}
+                    })
+                    if (removal.get("notUpdated") or {}).get(account_id_for_update):
+                        stalwart_jmap("x:Account/set", {
+                            "update": {account_id_for_update: {f"aliases/{next_index}": None}}
+                        })
+                        raise RuntimeError("The previous selected address could not be replaced safely; it was retained.")
+                entry["selected_email"] = address
+                entry["selected_alias_index"] = next_index
+            entry["updated_at"] = utc_now()
+            data = load_mailboxes()
+            data.setdefault("mailboxes", {})[account_id] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: change selected address for Owner {account_id}")
+            return jsonify(ok=True, email=entry["selected_email"], primary_email=primary,
+                           selected_alias=entry["selected_email"] != primary)
+        except Exception as exc:
+            app.logger.exception("UMN Owner mail alias update failed for instance %s", instance_id)
+            return jsonify(ok=False, error=str(exc)[:300]), 409
+
+
+@app.delete("/api/v1/mail/<instance_id>/alias")
+def delete_instance_mail_alias(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    with LOCK:
+        try:
+            account_id, entry, primary, current, old_index, old_alias, aliases = owner_mail_alias_payload(instance_id, remote_ip)
+            if old_index is not None:
+                result = stalwart_jmap("x:Account/set", {
+                    "update": {str(entry["stalwart_id"]): {f"aliases/{old_index}": None}}
+                })
+                if (result.get("notUpdated") or {}).get(str(entry["stalwart_id"])):
+                    raise RuntimeError("Stalwart refused to remove the selected address.")
+            entry["selected_email"] = primary
+            entry.pop("selected_alias_index", None)
+            entry["updated_at"] = utc_now()
+            data = load_mailboxes()
+            data.setdefault("mailboxes", {})[account_id] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], f"UMN Mail: remove selected address for Owner {account_id}")
+            return jsonify(ok=True, email=primary, primary_email=primary, selected_alias=False)
+        except Exception as exc:
+            app.logger.exception("UMN Owner mail alias deletion failed for instance %s", instance_id)
+            return jsonify(ok=False, error=str(exc)[:300]), 409
 
 
 @app.get("/api/v1/domains/<instance_id>")
@@ -3246,6 +3965,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
+<button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -3292,6 +4012,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="runnerinfo"><span>Created at</span><b id="caCreatedAt">—</b><span>Last updated</span><b id="caUpdatedAt">—</b><span>Valid until</span><b id="caNotAfter">—</b><span>Serial number</span><b id="caSerial">—</b><span>Certificate format</span><b id="caVersion">X.509 v3</b><span>SHA-256 fingerprint</span><b id="caFingerprint" style="overflow-wrap:anywhere">—</b></div>
 <p class="muted" id="caSubject"></p>
 <p class="success">✓ Root CA certificate created. Only the public PEM certificate is distributed to Minecraft Hosting. The private key remains encrypted at rest.</p>
+<p><a href="/dashboard/certificates/download" style="display:inline-block;padding:10px 14px;border:1px solid var(--accent);border-radius:9px;color:var(--accent);font-weight:700;text-decoration:none">Download current UMN Root CA (.crt)</a></p>
 </div>
 <div id="caDraftNote" class="muted hidden">Configuration draft saved. The CA is not active until you press Create certificate.</div>
 </section>
@@ -3328,18 +4049,29 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 </section>
 <section id="page-updates" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.0 releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.0</span></div>
+<div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.2+ releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.2</span></div>
 <section class="panel"><div class="panelhead"><h2>Publish a release</h2><span class="muted">RSA signed · SHA-256 verified</span></div>
 <form id="umnReleaseForm" onsubmit="uploadUmnRelease(event)" enctype="multipart/form-data">
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
-<label>Version<input name="version" placeholder="v2.1" pattern="(alpha_|beta_)?v[0-9]+[.][0-9]+([.][0-9]+)?" required></label>
+<label>Version<input name="version" placeholder="beta_v2.3" pattern="(alpha_|beta_)?v[0-9]+[.][0-9]+([.][0-9]+)?" required></label>
 <label>Title<input name="title" maxlength="100" required></label>
 <label style="grid-column:1/-1">Description<input name="description" maxlength="2000" required></label>
 <label style="grid-column:1/-1">ZIP package<input name="package" type="file" accept=".zip,application/zip" required></label></div>
 <input type="hidden" name="csrf" value="{{csrf}}"><div class="actions" style="margin-top:14px"><button type="submit">Validate, sign & publish</button></div></form>
-<p class="muted">ZIP must contain .umn-update-package with UMN-V2-UPDATE and payload/ files. Admin signs the manifest after validation. Use v2.1 for stable, beta_v2.1 for beta, or alpha_v2.1 for alpha. Beta releases show an instability warning; Alpha releases show a critical instability warning. Versions older than the current release are rejected.</p></section>
+<p class="muted">ZIP must contain .umn-update-package with UMN-V2-UPDATE and payload/ files. Admin signs the manifest after validation. Use v2.3 for stable, beta_v2.3 for beta, or alpha_v2.3 for alpha. Beta releases show an instability warning; Alpha releases show a critical instability warning. Versions older than the current release are rejected.</p></section>
 <section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Release history</h2><button class="ghost" onclick="loadUmnReleases()">Refresh</button></div><div id="umnReleaseList" class="empty">Loading releases…</div></section></section>
 
+<section id="page-admin-mail" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">PRIVATE UMN CORRESPONDENCE</div><h1>Admin Mail</h1><p class="sub">Reserved administrator mailbox on the internal UMN mail domain.</p></div><span class="badge online">ADMIN ONLY</span></div>
+<section class="panel"><div class="panelhead"><h2>Reserved mailbox</h2><span class="muted">Persistent Stalwart account · Bulwark Full primary</span></div>
+<p><strong>Address:</strong> admin@admin.umn.internal</p>
+<p><strong>Primary Webmail:</strong> https://mail.umn.internal</p>
+<p><strong>Bulwark Admin Console:</strong> https://mail.umn.internal/admin</p>
+<p class="muted">Bulwark Full is the primary webmail. Bulwark Lite remains installed but parked as a dormant fallback, with no active primary route. The Admin mailbox remains in Stalwart and is not reset.</p>
+<div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Open Bulwark Full ↗</button></div>
+<div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
+<div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
+</section></section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -3359,8 +4091,32 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='security')loadSecurityState();}
-async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.0 updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";row.append(a);box.append(row);});}catch(e){box.textContent=e.message;}}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail')loadAdminMailbox();if(name==='security')loadSecurityState();}
+async function loadAdminMailbox(){
+ const status=document.getElementById('adminMailStatus');
+ if(!status)return;
+ status.textContent='Connecting to the persistent Stalwart directory…';
+ try{
+  const response=await fetch('/dashboard/mail/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({csrf})});
+  const d=await readApi(response);
+  if(!d.active||d.email!=='admin@admin.umn.internal'||!d.password)throw new Error('Admin mailbox identity or credentials were not confirmed.');
+  document.getElementById('adminMailAddress').value=d.email;
+  document.getElementById('adminMailPassword').value=d.password;
+  document.getElementById('bulwarkAdminPassword').value=d.webmail_admin_password||'Not provisioned yet';
+  document.getElementById('adminMailCredentials').classList.remove('hidden');
+  status.textContent='ACTIVE · admin@admin.umn.internal is reserved and persistent. Primary Bulwark Full: '+d.webmail_url;
+ }catch(e){status.textContent='Admin Mail is unavailable: '+e.message;}
+}
+function toggleAdminMailPassword(){const el=document.getElementById('adminMailPassword');el.type=el.type==='password'?'text':'password';}
+function toggleBulwarkAdminPassword(){const el=document.getElementById('bulwarkAdminPassword');el.type=el.type==='password'?'text':'password';}
+async function copyBulwarkAdminPassword(){const el=document.getElementById('bulwarkAdminPassword');try{await navigator.clipboard.writeText(el.value);document.getElementById('adminMailStatus').textContent='Bulwark Admin Console password copied.';}catch(e){el.type='text';el.select();document.execCommand('copy');el.type='password';document.getElementById('adminMailStatus').textContent='Bulwark password copied if clipboard access was permitted.';}}
+async function copyAdminMailPassword(){
+ const el=document.getElementById('adminMailPassword');
+ try{await navigator.clipboard.writeText(el.value);document.getElementById('adminMailStatus').textContent='Admin mailbox password copied.';}
+ catch(e){el.type='text';el.select();document.execCommand('copy');el.type='password';document.getElementById('adminMailStatus').textContent='Password copied if clipboard access was permitted.';}
+}
+async function loadUmnReleases(){const box=document.getElementById("umnReleaseList");if(!box)return;try{const d=await readApi(await fetch("/dashboard/updates"));box.replaceChildren();if(!d.releases.length){box.textContent="No V-2.2+ updates published yet.";return;}d.releases.slice().reverse().forEach(x=>{const row=node("div","event");row.append(node("strong","",x.version+" · "+x.title),node("span","muted",x.description+" · SHA-256 "+x.sha256));const a=node("a","","Download ZIP");a.href="/dashboard/updates/"+encodeURIComponent(x.version)+"/download";a.style.color="var(--accent)";const del=node("button","danger","Delete published update");del.type="button";del.style.marginLeft="12px";del.onclick=()=>deleteUmnRelease(x.version);row.append(a,del);box.append(row);});}catch(e){box.textContent=e.message;}}
+async function deleteUmnRelease(version){const confirmation="DELETE UMN UPDATE "+version;if(!confirm("Permanently remove published update "+version+" from the Admin release feed and repository? Already installed copies are not affected."))return;const typed=prompt("Type exactly: "+confirmation);if(typed!==confirmation)return;try{const d=await api("/dashboard/updates/"+encodeURIComponent(version)+"/delete",{confirmation});toast("Published update "+d.deleted_version+" deleted.");await loadUmnReleases();}catch(e){toast("Could not delete update: "+e.message,true);}}
 async function uploadUmnRelease(event){event.preventDefault();const form=event.currentTarget;const version=String(new FormData(form).get("version")||"").trim();if(version.startsWith("alpha_")){if(!confirm("CRITICAL ALPHA WARNING: Alpha builds are experimental, may contain severe bugs, may fail to start and may require rollback. Publish this Alpha release anyway?"))return;}else if(version.startsWith("beta_")){if(!confirm("BETA WARNING: Beta builds may be unstable and can cause Minecraft Hosting interruptions or bugs. Publish this Beta release anyway?"))return;}try{const r=await fetch("/dashboard/updates/upload",{method:"POST",headers:{"X-CSRF-Token":csrf},body:new FormData(form)});const d=await readApi(r);toast("Signed release "+d.release.version+" published.");form.reset();loadUmnReleases();}catch(e){toast(e.message,true);}}
 async function loadSecurityState(){try{const d=await readApi(await fetch('/dashboard/security'));const st=d.state||{};const blocked=st.status==='blocked';document.getElementById('securityBadge').textContent=blocked?'SECURITY LOCKED':'CLEAR';document.getElementById('securityBadge').className='badge '+(blocked?'offline':'online');document.getElementById('securityStateText').textContent=blocked?'Runner API access is blocked pending owner approval.':'No active security violation.';document.getElementById('securityDetails').textContent=JSON.stringify((st.violations||[]).slice(-5),null,2);document.getElementById('securityConfirmation').disabled=!blocked;}catch(e){document.getElementById('securityStateText').textContent=e.message;}}
 async function approveSecurityRecovery(){if(document.getElementById('securityConfirmation').value!=='APPROVE SECURITY RECOVERY'){toast('Enter the exact recovery phrase.',true);return;}if(!confirm('Unlock UMN runner API access? Verify the violation details first.'))return;try{await api('/dashboard/security/approve',{confirmation:document.getElementById('securityConfirmation').value});toast('Security lock cleared by owner approval.');document.getElementById('securityConfirmation').value='';loadSecurityState();}catch(e){toast(e.message,true);}}
@@ -3429,19 +4185,19 @@ async function connectSsh(targetId,label){
  const terminal=document.getElementById('sshTerminal');terminal.classList.remove('hidden');
  const output=document.getElementById('sshTerminalOutput');
  const isAdmin=targetId==='admin-node';
- output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':'Establishing encrypted Tailscale SSH connection…')+'\\n[UMN] Verifying target identity and online status…\\n';
+ output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':'Establishing encrypted Tailscale SSH connection…')+'\n[UMN] Verifying target identity and online status…\n';
  document.getElementById('sshTerminalTitle').textContent='CONNECTING · '+label+' · ROOT';
  document.getElementById('sshTerminalCommand').disabled=true;
  try{
   const result=await api('/dashboard/ssh/connect',{target_id:targetId});
   sshSessionId=result.session_id;
-  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':'Encrypted Tailscale SSH connection established.')+'\\n[OK] Target identity verified.\\n[OK] Root shell started. Linux terminal output follows.\\n\\n',alive:true};
+  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':'Encrypted Tailscale SSH connection established.')+'\n[OK] Target identity verified.\n[OK] Root shell started. Linux terminal output follows.\n\n',alive:true};
   selectSshSession(sshSessionId);
   document.getElementById('sshTerminalCommand').focus();
   if(!sshPollHandle)sshPollHandle=setInterval(pollSshOutput,300);
   await pollSshOutput();
  }catch(e){
-  output.textContent+='[FAILED] '+(e.message||'SSH connection could not be established.')+'\\n';
+  output.textContent+='[FAILED] '+(e.message||'SSH connection could not be established.')+'\n';
   document.getElementById('sshTerminalTitle').textContent='CONNECTION FAILED · '+label;
   document.getElementById('sshTerminalCommand').disabled=true;
  }
@@ -3454,7 +4210,7 @@ async function pollSshOutput(){
    try{const r=await fetch('/dashboard/ssh/session/'+encodeURIComponent(id)+'/output',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||'SSH session unavailable');
     if(d.output){const bytes=Uint8Array.from(atob(d.output),ch=>ch.charCodeAt(0));s.output+=cleanSshOutput(new TextDecoder().decode(bytes));if(s.output.length>500000)s.output=s.output.slice(-500000);}
     if(!d.alive)s.alive=false;
-   }catch(e){s.alive=false;s.output+='\\n[SESSION DISCONNECTED]\\n';}
+   }catch(e){s.alive=false;s.output+='\n[SESSION DISCONNECTED]\n';}
   }
   if(sshSessionId&&sshSessions[sshSessionId]){const s=sshSessions[sshSessionId];const out=document.getElementById('sshTerminalOutput');if(out){const wasAtBottom=(out.scrollHeight-out.scrollTop-out.clientHeight)<32;const previousTop=out.scrollTop;const previousHeight=out.scrollHeight;const nextText=s.output;if(out.textContent!==nextText){out.textContent=nextText;if(wasAtBottom)out.scrollTop=out.scrollHeight;else out.scrollTop=Math.max(0,previousTop+(out.scrollHeight-previousHeight));}}document.getElementById('sshTerminalCommand').disabled=!s.alive;document.getElementById('sshTerminalTitle').textContent=(s.alive?'CONNECTED':'SESSION ENDED')+' · '+s.label+' · ROOT';}
   renderSshSessionTabs();
@@ -3464,7 +4220,7 @@ async function pollSshOutput(){
 async function sendSshCommand(){
  if(!sshSessionId||!sshSessions[sshSessionId]?.alive)return;
  const input=document.getElementById('sshTerminalCommand');const value=input.value;if(!value)return;input.value='';
- try{await api('/dashboard/ssh/session/'+encodeURIComponent(sshSessionId)+'/input',{data:value+'\\n'});}catch(e){toast('SSH input failed: '+e.message,true);}
+ try{await api('/dashboard/ssh/session/'+encodeURIComponent(sshSessionId)+'/input',{data:value+'\n'});}catch(e){toast('SSH input failed: '+e.message,true);}
 }
 async function closeSshTerminal(hide=true){
  const id=sshSessionId;if(!id)return;
@@ -3476,8 +4232,8 @@ document.addEventListener('keydown',event=>{const input=document.getElementById(
 
 function renderActivity(){const root=document.getElementById('activityList');root.replaceChildren();const q=(document.getElementById('activitySearch')?.value||'').toLowerCase();const f=document.getElementById('activityFilter')?.value||'all';const items=snapshot.commands.filter(x=>(f==='all'||x.status===f)&&(!q||[x.instance_id,x.command,x.result,x.status].join(' ').toLowerCase().includes(q))).slice().reverse();document.getElementById('queueCount').textContent=items.length+' events';if(!items.length){root.append(node('div','empty','No matching command activity.'));return;}items.forEach(x=>{const row=node('div','event');const main=node('div','eventmain');main.append(node('b','',String(x.command||'COMMAND').toUpperCase()+' · '+(x.instance_id||'unknown')));main.append(node('div','muted',(x.result||x.reason||'Command '+(x.status||'queued'))));const right=node('div','eventtime',(x.created_at||'')+' · '+(x.status||'queued').toUpperCase());row.append(main,right);root.append(row);});}
 function renderOverview(){document.getElementById('total').textContent=snapshot.total;document.getElementById('online').textContent=snapshot.connected;document.getElementById('offline').textContent=snapshot.total-snapshot.connected;document.getElementById('locked').textContent=snapshot.instances.filter(x=>x.locked).length;document.getElementById('sideUpdated').textContent='Updated '+(snapshot.updated_at||'—');document.getElementById('systemUpdated').textContent=snapshot.updated_at||'—';document.getElementById('systemTotal').textContent=snapshot.total;document.getElementById('systemEpoch').textContent=snapshot.registration_epoch||1;const a=document.getElementById('overviewRunners');a.replaceChildren();if(!snapshot.instances.length)a.append(node('div','empty','No runners registered yet.'));snapshot.instances.slice().sort((x,y)=>Number(y.locked)-Number(x.locked)).slice(0,4).forEach(x=>a.append(renderRunner(x,true)));const c=document.getElementById('overviewActivity');c.replaceChildren();if(!snapshot.commands.length)c.append(node('div','empty','No command activity yet.'));snapshot.commands.slice().reverse().slice(0,6).forEach(x=>{const row=node('div','event');row.append(node('div','eventmain',(x.instance_id||'runner')+' · '+(x.command||'command')+' · '+(x.status||'queued')),node('div','eventtime',x.created_at||''));c.append(row);});}
-async function refreshLiveLogs(){if(currentPage!=='management')return;for(const x of snapshot.instances){const id=x.instance_id;if(!id)continue;const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:'',run_id:''});try{let r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after='+state.seq,{cache:'no-store'});if(!r.ok)continue;let d=await r.json();if(state.run_id&&state.run_id!==d.run_id){state.seq=0;state.text='';state.archive=false;r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after=0',{cache:'no-store'});if(!r.ok)continue;d=await r.json();}state.run_id=d.run_id||'';for(const event of (d.events||[])){state.seq=Math.max(state.seq,Number(event.seq)||0);state.text+='\\n['+(event.time||'')+'] ['+(event.source||'runner')+'] '+(event.text||'');}const textLimit=state.archive?10000000:8000000;if(state.text.length>textLimit)state.text=state.text.slice(-textLimit);const pre=document.getElementById('live-log-'+id);if(pre&&d.events&&d.events.length){const atBottom=pre.scrollHeight-pre.scrollTop-pre.clientHeight<45;pre.textContent=state.text.trimStart();if(atBottom)pre.scrollTop=pre.scrollHeight;}}catch(e){}}}
-async function loadFullActionsLogs(id){try{const r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'/github',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('GitHub log download failed ('+r.status+')'));const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:''});state.archive=true;state.run_id=d.run_id||state.run_id;state.text+='\\n\\n===== COMPLETE GITHUB ACTIONS LOG ARCHIVE · RUN '+d.run_id+' =====\\n'+(d.text||'(No job logs returned.)');if(state.text.length>10000000)state.text=state.text.slice(-10000000);const pre=document.getElementById('live-log-'+id);if(pre){pre.textContent=state.text;pre.scrollTop=pre.scrollHeight;}toast('Complete GitHub Actions logs loaded · '+id);}catch(e){toast(e.message,true);}}
+async function refreshLiveLogs(){if(currentPage!=='management')return;for(const x of snapshot.instances){const id=x.instance_id;if(!id)continue;const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:'',run_id:''});try{let r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after='+state.seq,{cache:'no-store'});if(!r.ok)continue;let d=await r.json();if(state.run_id&&state.run_id!==d.run_id){state.seq=0;state.text='';state.archive=false;r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after=0',{cache:'no-store'});if(!r.ok)continue;d=await r.json();}state.run_id=d.run_id||'';for(const event of (d.events||[])){state.seq=Math.max(state.seq,Number(event.seq)||0);state.text+='\n['+(event.time||'')+'] ['+(event.source||'runner')+'] '+(event.text||'');}const textLimit=state.archive?10000000:8000000;if(state.text.length>textLimit)state.text=state.text.slice(-textLimit);const pre=document.getElementById('live-log-'+id);if(pre&&d.events&&d.events.length){const atBottom=pre.scrollHeight-pre.scrollTop-pre.clientHeight<45;pre.textContent=state.text.trimStart();if(atBottom)pre.scrollTop=pre.scrollHeight;}}catch(e){}}}
+async function loadFullActionsLogs(id){try{const r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'/github',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('GitHub log download failed ('+r.status+')'));const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:''});state.archive=true;state.run_id=d.run_id||state.run_id;state.text+='\n\n===== COMPLETE GITHUB ACTIONS LOG ARCHIVE · RUN '+d.run_id+' =====\n'+(d.text||'(No job logs returned.)');if(state.text.length>10000000)state.text=state.text.slice(-10000000);const pre=document.getElementById('live-log-'+id);if(pre){pre.textContent=state.text;pre.scrollTop=pre.scrollHeight;}toast('Complete GitHub Actions logs loaded · '+id);}catch(e){toast(e.message,true);}}
 async function load(manual=false){if(refreshInFlight)return;refreshInFlight=true;try{const r=await fetch('/dashboard/data',{cache:'no-store'});if(!r.ok)throw new Error('Dashboard session expired or registry unavailable');const d=await r.json();snapshot=d;renderOverview();if(manual&&currentPage==='management')renderManagement();if(manual&&currentPage==='activity')renderActivity();if(currentPage==='management')refreshManagementStates();if(currentPage==='ssh')renderSshManagement();await refreshLiveLogs();document.getElementById('connectionBadge').textContent='● LIVE';document.getElementById('connectionBadge').className='badge online';document.getElementById('healthBadge').textContent='CONNECTED';if(manual)toast('Registry refreshed.');}catch(e){document.getElementById('connectionBadge').textContent='● DISCONNECTED';document.getElementById('connectionBadge').className='badge offline';document.getElementById('healthBadge').textContent='UNAVAILABLE';if(manual)toast(e.message,true);}finally{refreshInFlight=false;}}
 async function setLock(id,locked){if(!confirm((locked?'Lock ':'Unlock ')+id+'? '+(locked?'Minecraft will stop and future starts will be denied.':'Master policy will permit future starts.')))return;try{await api('/dashboard/'+(locked?'lock':'unlock'),{instance_id:id});toast(locked?'ACCESS DENIED policy enabled for '+id:'Runner unlocked: '+id);await load(true);}catch(e){toast(e.message,true);}}
 async function waitForRunnerStart(id,previousSeen,workflowUrl){const deadline=Date.now()+360000;let runnerConnected=false;let lastState='not registered';while(Date.now()<deadline){await new Promise(resolve=>setTimeout(resolve,3000));const response=await fetch('/dashboard/data',{cache:'no-store'});if(!response.ok)throw new Error('GitHub accepted START, but DASHBIRD lost its registry connection while waiting for the runner.');const data=await response.json();const item=(data.instances||[]).find(x=>x.instance_id===id);if(!item)continue;if(item.revoked||item.locked)throw new Error('GitHub accepted START, but Admin policy blocked the runner: '+(item.lock_reason||'ACCESS DENIED'));if(item.online&&item.last_seen&&item.last_seen!==previousSeen){runnerConnected=true;lastState=item.status||'unknown';if(lastState==='online')return {item,ready:true};}}if(runnerConnected)throw new Error('The runner connected, but Minecraft did not report READY within 6 minutes (last state: '+lastState+'). Check the live console and workflow logs: '+(workflowUrl||'GitHub Actions'));throw new Error('GitHub accepted START, but the runner never checked in within 6 minutes. Check the workflow logs: '+(workflowUrl||'GitHub Actions'));}
@@ -3519,9 +4275,9 @@ function rootCaConfigFromForm(){return {
  rsa_bits:Number(document.getElementById('caRsaBits').value),
  signature_hash:document.getElementById('caSignatureHash').value,
  path_length:Number(document.getElementById('caPathLength').value),
- permitted_dns_names:document.getElementById('caDnsNames').value.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean)
+ permitted_dns_names:document.getElementById('caDnsNames').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)
 };}
-function fillRootCaConfig(config){if(!config)return;const map={caCommonName:'common_name',caOrganization:'organization',caOrganizationalUnit:'organizational_unit',caCountry:'country',caState:'state',caLocality:'locality',caEmail:'email',caValidity:'validity_days',caRsaBits:'rsa_bits',caSignatureHash:'signature_hash',caPathLength:'path_length',caDnsNames:'permitted_dns_names'};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(!el)continue;const value=config[key];if(value!==undefined&&value!==null)el.value=Array.isArray(value)?value.join('\\n'):String(value);}}
+function fillRootCaConfig(config){if(!config)return;const map={caCommonName:'common_name',caOrganization:'organization',caOrganizationalUnit:'organizational_unit',caCountry:'country',caState:'state',caLocality:'locality',caEmail:'email',caValidity:'validity_days',caRsaBits:'rsa_bits',caSignatureHash:'signature_hash',caPathLength:'path_length',caDnsNames:'permitted_dns_names'};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(!el)continue;const value=config[key];if(value!==undefined&&value!==null)el.value=Array.isArray(value)?value.join('\n'):String(value);}}
 async function loadCertificates(){
  const badge=document.getElementById('caStateBadge');const waiting=document.getElementById('caWaiting');const details=document.getElementById('caDetails');const draft=document.getElementById('caDraftNote');
  if(!badge)return;badge.textContent='CHECKING';badge.className='badge';waiting.classList.remove('hidden');
@@ -3718,7 +4474,7 @@ def dashboard_updates_upload():
         RELEASES_DIR.mkdir(parents=True, exist_ok=True)
         index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
         releases = index.setdefault("releases", [])
-        version_floor = max(releases, key=lambda item: version_tuple(item["version"])).get("version", CURRENT_UMN_VERSION) if releases else CURRENT_UMN_VERSION
+        version_floor = max([CURRENT_UMN_VERSION] + [str(item.get("version", "")) for item in releases], key=version_tuple)
         manifest, signature, signed_package = build_release(raw, version, title, description, version_floor)
         if any(item.get("version") == version for item in releases):
             return jsonify(ok=False, error="This version already exists."), 409
@@ -3762,6 +4518,59 @@ def dashboard_updates_upload():
         return jsonify(ok=False, error=str(exc)[:300]), 400
 
 
+@app.post("/dashboard/updates/<version>/delete")
+def dashboard_updates_delete(version):
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        version_tuple(version)
+    except ValueError:
+        abort(404)
+    confirmation = "DELETE UMN UPDATE " + version
+    if str(payload.get("confirmation", "")) != confirmation:
+        return jsonify(ok=False, error="Exact update deletion confirmation is required."), 400
+
+    with LOCK:
+        index = read_json(RELEASES_INDEX_PATH, {"schema_version": 1, "releases": []})
+        releases = index.get("releases", [])
+        selected = next((item for item in releases if str(item.get("version", "")) == version), None)
+        if selected is None:
+            return jsonify(ok=False, error="Published update was not found."), 404
+        target = RELEASES_DIR / (version + ".zip")
+        if target.exists() and (target.is_symlink() or target.resolve().parent != RELEASES_DIR.resolve()):
+            return jsonify(ok=False, error="Release package path failed safety validation."), 400
+        previous_bytes = target.read_bytes() if target.is_file() else None
+        previous_index = copy.deepcopy(index)
+        index["releases"] = [item for item in releases if str(item.get("version", "")) != version]
+        index["updated_at"] = utc_now()
+        atomic_json(RELEASES_INDEX_PATH, index)
+        target.unlink(missing_ok=True)
+
+    try:
+        with PERSIST_LOCK:
+            _persist_paths([RELEASES_INDEX_PATH, target], f"UMN: delete published Hosting release {version}")
+            try:
+                sync_admin_vault_snapshot()
+            except Exception:
+                app.logger.warning(
+                    "Hosting release %s was deleted durably from Admin/main; Vault mirror is pending.",
+                    version, exc_info=True,
+                )
+        return jsonify(ok=True, deleted_version=version, remaining_releases=len(index["releases"]))
+    except Exception as exc:
+        app.logger.exception("Unable to persist deletion of Hosting release %s.", version)
+        with LOCK:
+            if previous_bytes is not None:
+                temporary = target.with_suffix(".zip.restore.tmp")
+                temporary.write_bytes(previous_bytes)
+                os.replace(temporary, target)
+            atomic_json(RELEASES_INDEX_PATH, previous_index)
+        return jsonify(ok=False, error=f"Release deletion could not be committed: {type(exc).__name__}."), 503
+
+
 @app.get("/dashboard/updates/<version>/download")
 def dashboard_updates_download(version):
     if not dashboard_authenticated():
@@ -3774,6 +4583,135 @@ def dashboard_updates_download(version):
     if not target.is_file():
         abort(404)
     return send_file(target, mimetype="application/zip", as_attachment=True, download_name=target.name, conditional=True)
+
+
+
+def ensure_stalwart_domain(domain_name):
+    query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if ids:
+        result = stalwart_jmap("x:Domain/get", {"ids": ids})
+        matches = [item for item in result.get("list", [])
+                   if str(item.get("name", "")).lower() == domain_name.lower()]
+        if len(matches) != 1:
+            raise RuntimeError(f"Stalwart domain lookup for {domain_name} is ambiguous.")
+        return str(matches[0]["id"])
+    created = stalwart_jmap("x:Domain/set", {
+        "create": {"umn-admin-domain": {
+            "name": domain_name,
+            "description": "UMN private Admin mailbox domain",
+            "aliases": {},
+            "certificateManagement": {"@type": "Manual"},
+            "dkimManagement": {"@type": "Manual"},
+            "dnsManagement": {"@type": "Manual"},
+            "subAddressing": {"@type": "Disabled"},
+            "enable": True,
+        }}
+    })
+    item = (created.get("created") or {}).get("umn-admin-domain")
+    if not isinstance(item, dict) or not item.get("id"):
+        raise RuntimeError(f"Stalwart did not confirm creation of {domain_name}.")
+    return str(item["id"])
+
+
+def ensure_admin_mailbox():
+    """Create the reserved Admin mailbox once and keep its credential encrypted in Admin state."""
+    domain_id = ensure_stalwart_domain("admin.umn.internal")
+    account = find_stalwart_account("admin", domain_id)
+    with LOCK:
+        data = load_mailboxes()
+        entries = data.setdefault("mailboxes", {})
+        entry = entries.get("__admin_mailbox__")
+        if not isinstance(entry, dict):
+            password = secrets.token_urlsafe(36)
+            entry = {
+                "email": "admin@admin.umn.internal",
+                "localpart": "admin",
+                "domain": "admin.umn.internal",
+                "password_ciphertext": encrypt_mail_password(password),
+                "status": "pending",
+                "created_at": utc_now(),
+            }
+            entries["__admin_mailbox__"] = entry
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            persist_paths([MAILBOXES_PATH], "UMN Mail: reserve persistent Admin mailbox")
+        else:
+            password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
+        if account is None:
+            created = stalwart_jmap("x:Account/set", {
+                "create": {"umn-admin-mailbox": {
+                    "@type": "User",
+                    "name": "admin",
+                    "domainId": domain_id,
+                    "description": "UMN Admin mailbox",
+                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                    "aliases": {},
+                    "roles": {"@type": "User"},
+                    "permissions": {"@type": "Inherit"},
+                    "quotas": {"maxDiskQuota": 2147483648},
+                    "encryptionAtRest": {"@type": "Disabled"},
+                }}
+            })
+            account = (created.get("created") or {}).get("umn-admin-mailbox")
+            if not isinstance(account, dict) or not account.get("id"):
+                raise RuntimeError("Stalwart did not confirm creation of admin@admin.umn.internal.")
+        elif not entry.get("stalwart_id"):
+            # A pre-existing account with no recoverable UMN credential record is adopted
+            # without touching its mailbox data; only its login secret is re-established.
+            result = stalwart_jmap("x:Account/set", {
+                "update": {str(account["id"]): {"credentials/0/secret": password}}
+            })
+            if (result.get("notUpdated") or {}).get(str(account["id"])):
+                raise RuntimeError("Stalwart refused to establish the persistent Admin mailbox credential.")
+        verify_stalwart_mail_login("admin@admin.umn.internal", password)
+        entry["stalwart_id"] = str(account.get("id"))
+        entry["status"] = "active"
+        entry["updated_at"] = utc_now()
+        data = load_mailboxes()
+        data.setdefault("mailboxes", {})["__admin_mailbox__"] = entry
+        data["updated_at"] = utc_now()
+        atomic_json(MAILBOXES_PATH, data)
+        persist_paths([MAILBOXES_PATH], "UMN Mail: activate persistent Admin mailbox")
+        result = {
+            "ok": True,
+            "active": True,
+            "email": "admin@admin.umn.internal",
+            "password": decrypt_mail_password(str(entry["password_ciphertext"])),
+            "webmail_url": "https://mail.umn.internal",
+            "webmail_admin_url": "https://mail.umn.internal/admin",
+            "server": "mail.umn.internal",
+            "imap_port": 993,
+            "smtp_port": 465,
+        }
+        bulwark_password_file = Path("/var/lib/umn-bulwark-admin-password")
+        try:
+            if bulwark_password_file.is_file():
+                bulwark_admin_password = bulwark_password_file.read_text(encoding="utf-8").strip()
+                if len(bulwark_admin_password) >= 32:
+                    result["webmail_admin_password"] = bulwark_admin_password
+        except OSError:
+            pass
+        return result
+
+
+@app.post("/dashboard/mail/admin")
+def dashboard_admin_mail():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        result = ensure_admin_mailbox()
+        response = jsonify(result)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except Exception as exc:
+        app.logger.exception("Unable to provision or recover the reserved UMN Admin mailbox.")
+        return jsonify(ok=False, error=str(exc)[:300]), 503
+
 
 
 @app.get("/dashboard")
@@ -4076,12 +5014,12 @@ def dashboard_github_logs(instance_id):
                 headers=headers, timeout=45, allow_redirects=True
             )
             if log_response.status_code == 200:
-                sections.append(f"===== JOB: {job.get('name', job_id)} ({job.get('conclusion', job.get('status', 'unknown'))}) =====\\n{log_response.text}")
+                sections.append(f"===== JOB: {job.get('name', job_id)} ({job.get('conclusion', job.get('status', 'unknown'))}) =====\n{log_response.text}")
             else:
-                sections.append(f"===== JOB: {job.get('name', job_id)} =====\\nLog download unavailable (HTTP {log_response.status_code}).")
-        full_text = "\\n\\n".join(sections)
+                sections.append(f"===== JOB: {job.get('name', job_id)} =====\nLog download unavailable (HTTP {log_response.status_code}).")
+        full_text = "\n\n".join(sections)
         if len(full_text) > 1500000:
-            full_text = "[Earlier log content trimmed to fit the dashboard response.]\\n" + full_text[-1500000:]
+            full_text = "[Earlier log content trimmed to fit the dashboard response.]\n" + full_text[-1500000:]
         return jsonify(ok=True, run_id=run_id, status=run_data.get("conclusion", "completed"), text=full_text)
     except Exception as exc:
         app.logger.exception("Unable to download completed GitHub Actions logs for %s", instance_id)
@@ -4826,6 +5764,24 @@ def dashboard_certificates_status():
         return jsonify(ok=False, error=f"certificate_state_unavailable: {type(exc).__name__}"), 503
 
 
+@app.get("/dashboard/certificates/download")
+def dashboard_certificates_download():
+    if not dashboard_authenticated():
+        abort(401)
+    if not ROOT_CA_PATH.is_file():
+        abort(404)
+    record = read_json(ROOT_CA_PATH, {})
+    certificate_pem = str(record.get("certificate_pem", ""))
+    if record.get("state") != "created" or not certificate_pem.startswith("-----BEGIN CERTIFICATE-----"):
+        abort(404)
+    response = app.response_class(certificate_pem, mimetype="application/x-pem-file")
+    response.headers["Content-Disposition"] = 'attachment; filename="umn-root-ca.crt"'
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @app.post("/dashboard/certificates/config")
 def dashboard_certificates_save_config():
     if not dashboard_authenticated():
@@ -4882,6 +5838,11 @@ def dashboard_certificates_create():
             else:
                 ROOT_CA_PATH.unlink(missing_ok=True)
             raise
+        admin_https_listener = "deferred"
+        try:
+            admin_https_listener = "updated" if reload_admin_tls_listener() else "disabled"
+        except Exception:
+            app.logger.exception("Root CA was created, but the Admin HTTPS listener could not be refreshed.")
         queued = 0
         notification_warning = None
         try:
@@ -4904,6 +5865,7 @@ def dashboard_certificates_create():
         status = root_ca_status_document()
         return jsonify(ok=True, **{k: v for k, v in status.items() if k != "ok"},
                        notified_runners=queued, mail_certificate=mail_refresh,
+                       admin_https_listener=admin_https_listener,
                        warning=notification_warning)
     except ValueError as exc:
         return jsonify(ok=False, error=str(exc)), 400
@@ -4934,6 +5896,12 @@ def dashboard_certificates_delete():
         except Exception:
             atomic_json(ROOT_CA_PATH, previous)
             raise
+        admin_https_listener = "deferred"
+        try:
+            reload_admin_tls_listener()
+            admin_https_listener = "disabled"
+        except Exception:
+            app.logger.exception("Root CA was deleted, but the Admin HTTPS listener could not be disabled cleanly.")
         queued = 0
         notification_warning = None
         try:
@@ -4953,6 +5921,7 @@ def dashboard_certificates_delete():
             app.logger.exception("Root CA deleted; private mail fallback certificate refresh deferred.")
         return jsonify(ok=True, created=False, state="not_created",
                        notified_runners=queued, mail_certificate=mail_refresh,
+                       admin_https_listener=admin_https_listener,
                        warning=notification_warning)
     except Exception as exc:
         app.logger.exception("Unable to delete UMN Root CA")
@@ -5356,6 +6325,54 @@ def ensure_admin_tls_certificate():
     return ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH
 
 
+def reload_admin_tls_listener(host=None):
+    """Regenerate and hot-reload Admin HTTPS whenever the persistent Root CA changes."""
+    global ADMIN_TLS_SERVER, ADMIN_TLS_SERVER_HOST
+    with ADMIN_TLS_SERVER_LOCK:
+        if host:
+            ADMIN_TLS_SERVER_HOST = host
+        previous = ADMIN_TLS_SERVER
+        ADMIN_TLS_SERVER = None
+        if previous is not None:
+            try:
+                previous.shutdown()
+            finally:
+                previous.server_close()
+
+        record = read_json(ROOT_CA_PATH, {}) if ROOT_CA_PATH.is_file() else {}
+        if record.get("state") != "created":
+            for path in (ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH, ROOT_CA_PUBLIC_PATH):
+                path.unlink(missing_ok=True)
+            app.config["SESSION_COOKIE_SECURE"] = False
+            app.logger.info("UMN Root CA is absent; Admin HTTPS listener is disabled.")
+            return False
+
+        try:
+            tls_files = ensure_admin_tls_certificate()
+            bind_host = ADMIN_TLS_SERVER_HOST or ADMIN_IP or "127.0.0.1"
+            server = make_server(
+                bind_host, 8443, app, threaded=True,
+                ssl_context=(str(tls_files[0]), str(tls_files[1])),
+            )
+            thread = threading.Thread(
+                target=server.serve_forever, daemon=True, name="umn-admin-https"
+            )
+            ADMIN_TLS_SERVER = server
+            app.config["SESSION_COOKIE_SECURE"] = True
+            thread.start()
+            app.logger.info(
+                "Admin HTTPS listener refreshed with the current UMN Root CA on %s:8443.",
+                bind_host,
+            )
+            return True
+        except Exception:
+            ADMIN_TLS_SERVER = None
+            app.config["SESSION_COOKIE_SECURE"] = False
+            for path in (ADMIN_TLS_CERT_PATH, ADMIN_TLS_KEY_PATH, ROOT_CA_PUBLIC_PATH):
+                path.unlink(missing_ok=True)
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
@@ -5407,15 +6424,7 @@ def main():
         return {"version": {"name": "UMN V-2.0", "protocol": -1}, "players": {"max": 20, "online": 0}, "description": {"text": message}}
     start_gateway(args.host, _resolve_mc_domain, _mc_online, dispatch_instance_start, _mc_status)
     app.logger.info("UMN V-2.0 Minecraft Java gateway listening on %s:25565.", args.host)
-    tls_files = ensure_admin_tls_certificate()
-    if tls_files:
-        app.config["SESSION_COOKIE_SECURE"] = True
-        tls_server = make_server(
-            args.host, 8443, app, threaded=True,
-            ssl_context=(str(tls_files[0]), str(tls_files[1])),
-        )
-        threading.Thread(target=tls_server.serve_forever, daemon=True,
-                         name="umn-admin-https").start()
+    if reload_admin_tls_listener(args.host):
         app.logger.info("UMN Admin HTTPS is listening on https://admin.umn.internal:8443 and https://api.umn.internal:8443")
     app.run(host=args.host, port=args.port, threaded=True)
 
