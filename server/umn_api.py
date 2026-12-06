@@ -5752,7 +5752,7 @@ def dashboard_newsletter_send():
                     'font-size:14px;line-height:1.8;color:#26384d">' + safe_text_html
                 )
             if re.search(r"</body\s*>", recipient_html_body, flags=re.IGNORECASE):
-                recipient_html_body = re.sub(r"</body\\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
+                recipient_html_body = re.sub(r"</body\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
             else:
                 recipient_html_body += preference_html + "</body></html>"
             message.add_alternative(recipient_html_body, subtype="html")
