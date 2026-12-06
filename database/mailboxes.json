@@ -10,11 +10,11 @@
       "stalwart_id": "e",
       "status": "active",
       "updated_at": "2026-12-06T11:07:50+00:00",
-      "welcome_email_attempts": 2,
+      "welcome_email_attempts": 3,
       "welcome_email_last_error": "Stalwart accepted the UMN welcome message, but an IMAP inbox check did not find it for recipient martac@mail.umn.internal",
-      "welcome_email_next_retry_at": "2026-12-06T11:10:05.304850+00:00",
+      "welcome_email_next_retry_at": "2026-12-06T11:12:28.182921+00:00",
       "welcome_email_sent": false,
-      "welcome_email_updated_at": "2026-12-06T11:09:05+00:00",
+      "welcome_email_updated_at": "2026-12-06T11:10:28+00:00",
       "welcome_email_verified": false
     },
     "__admin_mailbox__": {
@@ -39,5 +39,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T11:10:08+00:00"
   },
-  "updated_at": "2026-12-06T11:10:08+00:00"
+  "updated_at": "2026-12-06T11:10:28+00:00"
 }
