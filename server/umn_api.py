@@ -49,6 +49,7 @@ HOSTS_PATH = ROOT / "database" / "hosts.umn.internal"
 DOMAINS_PATH = ROOT / "database" / "domains.json"
 CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
+MAIL_NEWSLETTERS_PATH = ROOT / "database" / "mail-newsletters.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
 ADMIN_TLS_CERT_PATH = ROOT / "runtime" / "umn-admin-tls.crt"
@@ -599,6 +600,15 @@ def signed_policy_token(instance, registry):
     return jwt.encode(payload, private_key, algorithm="RS256")
 
 
+def default_dashboard_fqdn(instance_id):
+    label = str(instance_id or "").strip().lower()
+    if len(label) > 63:
+        label = label[:54].rstrip("-") + "-" + hashlib.sha256(label.encode()).hexdigest()[:8]
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label):
+        raise ValueError("The UMN instance cannot be converted into a valid Dashboard DNS label.")
+    return f"{label}.dashboard.{DOMAIN.lower()}"
+
+
 def write_hosts(registry):
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
@@ -635,6 +645,29 @@ def write_hosts(registry):
         if ADMIN_IP:
             slug = fqdn.split(".", 1)[0]
             lines.append(f"{ADMIN_IP} {slug}.mc-gateway.{DOMAIN.lower()}")
+
+    # Each active Hosting runner receives one private Dashboard DNS name.
+    for instance_id, instance in instances.items():
+        if instance.get("revoked") or instance.get("resetted") or instance.get("unregistered"):
+            continue
+        fqdn = str(instance.get("dashboard_fqdn") or default_dashboard_fqdn(instance_id)).strip().lower()
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.dashboard\." + re.escape(DOMAIN.lower()), fqdn):
+            app.logger.warning("Ignoring invalid Dashboard DNS assignment for %s", instance_id)
+            continue
+        target_ip = ADMIN_IP
+        try:
+            candidate = str(instance.get("tailscale_ip", ""))
+            address = ipaddress.ip_address(candidate)
+            last = datetime.fromisoformat(str(instance.get("last_seen", "")).replace("Z", "+00:00"))
+            fresh = (now - last).total_seconds() <= 45
+            if (fresh and isinstance(address, ipaddress.IPv4Address)
+                    and address in ipaddress.ip_network("100.64.0.0/10")
+                    and instance.get("status") in {"starting", "online"}):
+                target_ip = candidate
+        except Exception:
+            pass
+        if target_ip:
+            lines.append(f"{target_ip} {fqdn}")
 
     for instance_id, instance in instances.items():
         if instance.get("status") not in {"starting", "online"}:
@@ -3043,6 +3076,13 @@ def create_instance_mailbox(instance_id):
         entries = data.setdefault("mailboxes", {})
         entry = entries.get(account_id)
         if isinstance(entry, dict) and entry.get("status") == "active":
+            if "newsletter_subscribed" in payload and not bool(payload.get("recover")):
+                entry["newsletter_subscribed"] = payload.get("newsletter_subscribed") is True
+                entry["newsletter_updated_at"] = utc_now()
+                entry["newsletter_consent_version"] = 1
+                data["updated_at"] = entry["newsletter_updated_at"]
+                atomic_json(MAILBOXES_PATH, data)
+                persist_paths([MAILBOXES_PATH], f"UMN Mail: update newsletter consent for {account_id}")
             if bool(payload.get("recover")):
                 try:
                     password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
@@ -3109,6 +3149,7 @@ def create_instance_mailbox(instance_id):
                                primary_email=entry.get("email"),
                                selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
                                password=password, welcome_email_sent=entry.get("welcome_email_sent"),
+                            newsletter_subscribed=entry.get("newsletter_subscribed") is True,
                                server="mail.umn.internal", imap_port=993, smtp_port=465)
             return jsonify(ok=True, created=False, active=True, email=entry.get("selected_email") or entry.get("email"),
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
@@ -3420,6 +3461,103 @@ def delete_instance_mail_alias(instance_id):
         except Exception as exc:
             app.logger.exception("UMN Owner mail alias deletion failed for instance %s", instance_id)
             return jsonify(ok=False, error=str(exc)[:300]), 409
+
+
+@app.get("/api/v1/mail/<instance_id>/newsletter")
+def get_instance_newsletter_consent(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    with LOCK:
+        entry = load_mailboxes().get("mailboxes", {}).get(account_id)
+        if not isinstance(entry, dict) or entry.get("status") != "active":
+            return jsonify(ok=False, error="mailbox_not_active"), 409
+        return jsonify(ok=True, subscribed=entry.get("newsletter_subscribed") is True,
+                       updated_at=entry.get("newsletter_updated_at"))
+
+
+@app.post("/api/v1/mail/<instance_id>/newsletter")
+def set_instance_newsletter_consent(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
+    if not isinstance(payload.get("subscribed"), bool):
+        return jsonify(ok=False, error="explicit_boolean_consent_required"), 400
+    with LOCK:
+        data = load_mailboxes()
+        entry = data.get("mailboxes", {}).get(account_id)
+        if not isinstance(entry, dict) or entry.get("status") != "active":
+            return jsonify(ok=False, error="mailbox_not_active"), 409
+        entry["newsletter_subscribed"] = payload["subscribed"]
+        entry["newsletter_updated_at"] = utc_now()
+        entry["newsletter_consent_version"] = 1
+        data["updated_at"] = entry["newsletter_updated_at"]
+        atomic_json(MAILBOXES_PATH, data)
+        persist_paths([MAILBOXES_PATH], "UMN Mail: update Owner newsletter consent")
+        return jsonify(ok=True, subscribed=entry["newsletter_subscribed"],
+                       updated_at=entry["newsletter_updated_at"])
+
+
+@app.get("/api/v1/dashboard-url/<instance_id>")
+def get_instance_dashboard_url(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        fqdn = str(instance.get("dashboard_fqdn") or default_dashboard_fqdn(instance_id))
+        default_fqdn = default_dashboard_fqdn(instance_id)
+        return jsonify(ok=True, instance_id=instance_id, fqdn=fqdn,
+                       url="https://" + fqdn + ":8443", is_custom=fqdn != default_fqdn,
+                       default_fqdn=default_fqdn)
+
+
+@app.post("/api/v1/dashboard-url/<instance_id>")
+def set_instance_dashboard_url(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    use_generic = payload.get("use_generic") is True
+    label = str(payload.get("label", "")).strip().lower()
+    if not use_generic and not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label):
+        return jsonify(ok=False, error="invalid_dashboard_label",
+                       message="Use 1–63 lowercase letters, digits or hyphens; the name cannot start or end with a hyphen."), 400
+    fqdn = default_dashboard_fqdn(instance_id) if use_generic else label + ".dashboard." + DOMAIN.lower()
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        if not str(instance.get("account_id", "")).strip():
+            return jsonify(ok=False, error="owner_identity_missing"), 409
+        for other_id, other in registry.get("instances", {}).items():
+            if other_id != instance_id and str(other.get("dashboard_fqdn", "")).lower() == fqdn:
+                return jsonify(ok=False, error="dashboard_url_taken",
+                               message="That Dashboard URL is already assigned to another UMN instance."), 409
+        previous = copy.deepcopy(instance)
+        instance["dashboard_fqdn"] = fqdn
+        instance["dashboard_url"] = "https://" + fqdn + ":8443"
+        instance["dashboard_url_custom"] = not use_generic
+        instance["dashboard_url_updated_at"] = utc_now()
+        registry["updated_at"] = instance["dashboard_url_updated_at"]
+        atomic_json(DB_PATH, registry)
+        write_hosts(registry)
+        try:
+            persist_paths([DB_PATH, HOSTS_PATH], f"UMN: assign Dashboard URL {fqdn} to {instance_id}")
+        except Exception:
+            registry["instances"][instance_id] = previous
+            atomic_json(DB_PATH, registry)
+            write_hosts(registry)
+            raise
+    return jsonify(ok=True, instance_id=instance_id, fqdn=fqdn,
+                   url="https://" + fqdn + ":8443", is_custom=not use_generic,
+                   default_fqdn=default_dashboard_fqdn(instance_id),
+                   message="Private Dashboard DNS assignment saved. The Hosting runner must refresh its HTTPS certificate on its next workflow start.")
 
 
 @app.get("/api/v1/domains/<instance_id>")
@@ -3754,7 +3892,7 @@ def issue_instance_tls_certificate(instance_id):
     if (instance.get("locked") or instance.get("resetted") or instance.get("unregistered")
             or instance.get("revoked") or instance.get("status") not in {"starting", "online"}):
         return jsonify(ok=False, error="runner_not_authorized_for_tls"), 423
-    expected_name = str(instance.get("dns_name", "")).strip().lower().rstrip(".")
+    expected_name = str(instance.get("dashboard_fqdn") or default_dashboard_fqdn(instance_id)).strip().lower().rstrip(".")
     if (not expected_name or len(expected_name) > 253
             or not expected_name.endswith(".umn.internal")
             or "*" in expected_name
