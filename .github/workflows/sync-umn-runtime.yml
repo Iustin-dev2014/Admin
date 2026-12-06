@@ -1,0 +1,101 @@
+name: Sync UMN runtime branch
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/scripts/umn-admin-bootstrap-hosting.py'
+      - '.github/scripts/umn-admin-persistent-tailscale.sh'
+      - '.github/scripts/umn-admin-save-tailscale-state.sh'
+      - '.github/scripts/umn-admin-verify-tailscale.sh'
+      - '.github/umn-admin-node-v2.trigger'
+      - '.github/workflows/umn-admin-cancel-run.yml'
+      - '.github/workflows/umn-admin-node.yml'
+      - 'coredns/Corefile'
+      - 'scripts/build-umn-update-package.py'
+      - 'scripts/umn-mail-backup.py'
+      - 'scripts/umn-mail-service.py'
+      - 'server/umn_api.py'
+      - 'server/umn_mc_gateway.py'
+      - 'server/umn_state_github_bridge.py'
+      - 'server/umn_v2_updates.py'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: umn-runtime-branch-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Admin source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Mirror approved runtime files to umn-runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          files=(
+            ".github/scripts/umn-admin-bootstrap-hosting.py"
+            ".github/scripts/umn-admin-persistent-tailscale.sh"
+            ".github/scripts/umn-admin-save-tailscale-state.sh"
+            ".github/scripts/umn-admin-verify-tailscale.sh"
+            ".github/umn-admin-node-v2.trigger"
+            ".github/workflows/umn-admin-cancel-run.yml"
+            ".github/workflows/umn-admin-node.yml"
+            "coredns/Corefile"
+            "scripts/build-umn-update-package.py"
+            "scripts/umn-mail-backup.py"
+            "scripts/umn-mail-service.py"
+            "server/umn_api.py"
+            "server/umn_mc_gateway.py"
+            "server/umn_state_github_bridge.py"
+            "server/umn_v2_updates.py"
+          )
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch --no-tags origin umn-runtime
+          git switch -C umn-runtime --track origin/umn-runtime
+
+          for file in "${files[@]}"; do
+            if git cat-file -e "${GITHUB_SHA}:${file}" 2>/dev/null; then
+              git checkout "${GITHUB_SHA}" -- "${file}"
+            else
+              git rm -f --ignore-unmatch -- "${file}"
+            fi
+          done
+
+          git add -A -- "${files[@]}"
+          if git diff --cached --quiet; then
+            echo "[UMN] umn-runtime already matches the approved runtime files."
+            exit 0
+          fi
+
+          git commit -m "UMN: synchronize approved runtime files from main"
+
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:refs/heads/umn-runtime; then
+              git fetch --no-tags origin umn-runtime
+              git diff --exit-code FETCH_HEAD -- "${files[@]}"
+              echo "[UMN] All approved runtime files were verified on umn-runtime."
+              exit 0
+            fi
+
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Could not synchronize umn-runtime after five push attempts."
+              exit 1
+            fi
+
+            git fetch --no-tags origin umn-runtime
+            git rebase FETCH_HEAD
+            sleep "$attempt"
+          done
