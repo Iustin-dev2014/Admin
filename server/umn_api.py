@@ -2596,32 +2596,77 @@ def owner_2fa_challenge(token, expected_kind):
     return data, digest, item
 
 
-def _owner_2fa_deliver_email_code(email_address, code):
+def _owner_2fa_deliver_email_code(email_address, code, purpose="login"):
+    """Send an OTP whose wording explicitly matches the action it authorizes."""
+    purposes = {
+        "setup_email_verification": {
+            "subject": "Confirmă adresa UMN Mail pentru configurarea 2FA",
+            "title": "Confirmarea adresei UMN Mail în timpul configurării 2FA",
+            "purpose": "Ai început configurarea autentificării în doi pași pentru contul Owner Minecraft Hosting. Acest cod confirmă că ai acces la căsuța UMN Mail asociată contului.",
+            "effect": "După validare, pasul de verificare a adresei de e-mail din configurarea 2FA va fi marcat ca finalizat. Codul NU te conectează în cont și NU activează singur 2FA; activarea se finalizează separat, după verificarea codului Authenticator.",
+        },
+        "email_factor_enrollment": {
+            "subject": "Confirmă activarea verificării prin e-mail — Minecraft Hosting",
+            "title": "Activarea metodei UMN Mail ca factor 2FA",
+            "purpose": "Ai solicitat activarea verificării prin e-mail ca metodă suplimentară de autentificare pentru contul Owner Minecraft Hosting. Authenticator 2FA este deja activ.",
+            "effect": "După validarea codului, UMN Mail va fi activată ca metodă suplimentară de confirmare a autentificărilor viitoare. Acest cod NU confirmă o conectare curentă și NU dezactivează sau resetează Authenticator.",
+        },
+        "login": {
+            "subject": "Cod de confirmare pentru conectarea la Minecraft Hosting",
+            "title": "Confirmarea unei conectări la Minecraft Hosting",
+            "purpose": "Ai introdus parola contului Owner Minecraft Hosting și ai solicitat verificarea suplimentară prin UMN Mail pentru această încercare de conectare.",
+            "effect": "După validare, această încercare de conectare va fi autorizată și vei putea intra în Dashboard. Codul NU activează, dezactivează sau modifică setările 2FA și NU poate fi reutilizat pentru o altă conectare.",
+        },
+    }
+    details = purposes.get(purpose, purposes["login"])
     try:
         sender_email, sender_password = ensure_umn_welcome_sender()
         message = EmailMessage()
-        message["Subject"] = "Confirmare activare 2FA — Minecraft Hosting UMN"
+        message["Subject"] = details["subject"]
         message["From"] = "UMN Security <" + sender_email + ">"
         message["To"] = email_address
         message["Reply-To"] = sender_email
         message["Auto-Submitted"] = "auto-generated"
-        message.set_content(
-            "Ai solicitat activarea autentificării în doi pași pentru contul Owner Minecraft Hosting.\n\n"
-            f"Codul de confirmare este: {code}\n\n"
-            "Codul expiră în 5 minute. Nu îl comunica nimănui. Dacă nu ai solicitat această acțiune, ignoră mesajul."
+        text_body = (
+            "UMN SECURITY · MINECRAFT HOSTING\\n"
+            + details["title"] + "\\n\\n"
+            + details["purpose"] + "\\n\\n"
+            + "CE AUTORIZEAZĂ ACEST COD\\n" + details["effect"] + "\\n\\n"
+            + "CODUL TĂU: " + code + "\\n\\n"
+            + "VALABILITATE: 5 minute de la emitere. Codul este de unică folosință și este asociat exclusiv acestei solicitări.\\n\\n"
+            + "IMPORTANT: Introdu codul numai în pagina oficială Minecraft Hosting pe care ai deschis-o tu. Echipa UMN nu îți va cere niciodată să îi trimiți codul prin e-mail, chat sau telefon.\\n"
+            + "Dacă nu ai inițiat acțiunea descrisă mai sus, nu introduce și nu comunica acest cod. Ignoră mesajul și verifică securitatea contului din adresa oficială a Dashboard-ului.\\n\\n"
+            + "Acest mesaj este o notificare automată de securitate UMN."
         )
+        html_body = (
+            '<div style="font-family:Arial,sans-serif;max-width:620px;margin:auto;color:#172033">'
+            '<div style="background:#10243b;color:#fff;padding:22px;border-radius:14px 14px 0 0">'
+            '<div style="font-size:12px;letter-spacing:2px;color:#75e4ef;font-weight:bold">UMN SECURITY</div>'
+            '<h2 style="margin:10px 0 0">' + html.escape(details["title"]) + '</h2></div>'
+            '<div style="padding:24px;border:1px solid #dbe3ec;border-top:0;border-radius:0 0 14px 14px">'
+            '<p>' + html.escape(details["purpose"]) + '</p>'
+            '<h3>Ce autorizează acest cod?</h3><p>' + html.escape(details["effect"]) + '</p>'
+            '<div style="background:#eef5fb;padding:18px;border-radius:10px;text-align:center">'
+            '<div style="font-size:12px;color:#536579">CODUL TĂU DE UNICĂ FOLOSINȚĂ</div>'
+            '<div style="font-size:32px;letter-spacing:7px;font-weight:bold;margin:8px 0">' + html.escape(code) + '</div>'
+            '<div style="font-size:13px;color:#536579">Expiră în 5 minute</div></div>'
+            '<p><strong>Protejează codul:</strong> introdu-l numai în pagina oficială Minecraft Hosting. UMN nu îți va cere niciodată să îl comunici unei persoane.</p>'
+            '<p style="color:#9b2638"><strong>Nu ai solicitat această acțiune?</strong> Nu folosi codul. Ignoră mesajul și verifică securitatea contului din Dashboard-ul oficial.</p>'
+            '<hr><p style="font-size:12px;color:#64748b">Notificare automată UMN Security · Cod unic, asociat exclusiv solicitării curente.</p></div></div>'
+        )
+        message.set_content(text_body)
+        message.add_alternative(html_body, subtype="html")
         with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
             smtp.ehlo()
             smtp.login(sender_email, sender_password)
             refused = smtp.sendmail(sender_email, [email_address], message.as_bytes())
             if refused:
                 raise RuntimeError("Stalwart refused the UMN 2FA confirmation email.")
-        app.logger.info("UMN Owner 2FA confirmation email delivered to the registered mailbox.")
+        app.logger.info("UMN Owner 2FA purpose-specific email code delivered (%s).", purpose)
     except Exception:
-        app.logger.exception("UMN Owner 2FA confirmation email delivery failed.")
+        app.logger.exception("UMN Owner 2FA confirmation email delivery failed (%s).", purpose)
 
-
-def owner_2fa_send_email_code(item, challenge_digest, data):
+def owner_2fa_send_email_code(item, challenge_digest, data, purpose="setup_email_verification"):
     code = f"{secrets.randbelow(1000000):06d}"
     item["email_code_hash"] = hashlib.sha256((challenge_digest + ":" + code).encode()).hexdigest()
     item["email_code_binding"] = challenge_digest
@@ -2632,7 +2677,7 @@ def owner_2fa_send_email_code(item, challenge_digest, data):
     # Stalwart sender discovery and SMTP delivery must not hold the 2FA page request.
     threading.Thread(
         target=_owner_2fa_deliver_email_code,
-        args=(str(item["email"]), code),
+        args=(str(item["email"]), code, purpose),
         name="umn-owner-2fa-email",
         daemon=True,
     ).start()
@@ -2735,7 +2780,7 @@ def create_owner_2fa_challenge(instance_id, action):
         account["email_factor_code_sent_at"] = int(time.time())
         account["email_factor_attempts"] = 0
         save_owner_2fa(data, "queue Owner email-factor enrollment code")
-        threading.Thread(target=_owner_2fa_deliver_email_code, args=(email_address, code),
+        threading.Thread(target=_owner_2fa_deliver_email_code, args=(email_address, code, "email_factor_enrollment"),
                          name="umn-owner-email-factor", daemon=True).start()
         return jsonify(ok=True, delivery="queued", email=email_address)
     if action == "email-verify":
@@ -2900,7 +2945,7 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
         if action == "send_email":
             if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
                 raise ValueError("Așteaptă 45 de secunde înainte de a solicita un alt cod.")
-            owner_2fa_send_email_code(challenge, digest, data)
+            owner_2fa_send_email_code(challenge, digest, data, purpose="setup_email_verification")
             return jsonify(ok=True, delivery="queued")
         if action == "verify_email":
             if int(challenge.get("attempts", 0)) >= 8:
@@ -2964,7 +3009,27 @@ async function verifyTotp(){{try{{await finish(await post({{code:document.getEle
 async function verifyRecovery(){{try{{await finish(await post({{recovery_code:document.getElementById('recoveryCode').value}}));}}catch(e){{report(e.message,true);}}}}
 async function sendEmail(){{try{{await post({{action:'send_login_email'}});document.getElementById('totpPanel').classList.add('hidden');document.getElementById('emailPanel').classList.remove('hidden');document.getElementById('recoveryPanel').classList.add('hidden');report('Codul a fost solicitat. Verifică UMN Mail.');}}catch(e){{report(e.message,true);}}}}
 async function verifyEmail(){{try{{await finish(await post({{action:'verify_login_email',email_code:document.getElementById('emailCode').value}}));}}catch(e){{report(e.message,true);}}}}
-async function verifyPasskey(){{try{{const opt=await post({{action:'passkey_options'}});const publicKey=opt.options;publicKey.challenge=decode(publicKey.challenge);if(publicKey.allowCredentials)publicKey.allowCredentials=publicKey.allowCredentials.map(x=>({{...x,id:decode(x.id)}}));const cred=await navigator.credentials.get({{publicKey}});const d=await post({{action:'passkey_verify',credential:serialize(cred)}});await finish(d);}}catch(e){{report(e.message||'Passkey verification failed.',true);}}}}
+async function verifyPasskey(){{
+ const token=location.pathname.split('/').filter(Boolean).pop();
+ history.replaceState({{}},'', '/account/2fa/confirm/passkey/'+token);
+ document.body.style.cssText='margin:0;padding:0;background:#fff;display:block;color:#172033';
+ document.body.innerHTML='<div style="min-height:100vh;background:#fff;color:#172033;display:grid;place-items:center;padding:24px;font-family:Arial,sans-serif"><main style="width:min(520px,100%);text-align:center"><div style="font-size:12px;letter-spacing:2px;font-weight:800;color:#526579">UMN · SECURE PASSKEY CONFIRMATION</div><div style="width:46px;height:46px;border:4px solid #e5e7eb;border-top-color:#2563eb;border-radius:50%;margin:34px auto 22px;animation:umnSpin .8s linear infinite"></div><h1 style="font-size:25px">Așteptăm confirmarea browserului</h1><p style="color:#526579;line-height:1.6">Confirmă solicitarea Passkey în fereastra browserului sau pe dispozitivul tău. Nu închide această pagină. Autentificarea va continua automat după verificarea criptografică.</p><p id="status" role="status" aria-live="polite" style="margin-top:22px;color:#526579"></p><button id="retryPasskey" onclick="verifyPasskey()" style="display:none;padding:12px 20px;border:0;border-radius:9px;background:#1d4ed8;color:#fff;font-weight:bold">Try again</button></main></div><style>.error{color:#b91c1c!important}@keyframes umnSpin{to{transform:rotate(360deg)}}</style>';
+ try{{
+   const opt=await post({{action:'passkey_options'}});
+   const publicKey=opt.options;publicKey.challenge=decode(publicKey.challenge);
+   if(publicKey.allowCredentials)publicKey.allowCredentials=publicKey.allowCredentials.map(x=>({{...x,id:decode(x.id)}}));
+   report('Așteptăm confirmarea Passkey în browser…');
+   const cred=await navigator.credentials.get({{publicKey}});
+   if(!cred)throw new Error('Browserul nu a returnat o confirmare Passkey.');
+   const d=await post({{action:'passkey_verify',credential:serialize(cred)}});
+   report('Passkey confirmată. Autentificarea este finalizată în siguranță.');
+   notifyParent({{type:'umn-hosting-2fa-login',assertion:d.assertion}});
+   setTimeout(()=>window.close(),1100);
+ }}catch(e){{
+   report(e.message||'Passkey verification failed.',true);
+   const retry=document.getElementById('retryPasskey');if(retry)retry.style.display='inline-block';
+ }}
+}}
 function decode(s){{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));}}
 function encode(b){{return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}}
 function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,response:{{clientDataJSON:encode(c.response.clientDataJSON),authenticatorData:encode(c.response.authenticatorData),signature:encode(c.response.signature),userHandle:c.response.userHandle?encode(c.response.userHandle):null}} ,clientExtensionResults:c.getClientExtensionResults()}};}}
@@ -2977,7 +3042,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
                 raise ValueError("Verificarea prin e-mail nu este activată.")
             if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
                 raise ValueError("Așteaptă 45 de secunde înainte de a solicita alt cod.")
-            owner_2fa_send_email_code(challenge, digest, data)
+            owner_2fa_send_email_code(challenge, digest, data, purpose="login")
             return jsonify(ok=True, delivery="queued")
         if payload.get("action") == "verify_login_email":
             factor_payload = {"email_code": payload.get("email_code")}
