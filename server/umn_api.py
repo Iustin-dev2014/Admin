@@ -3755,6 +3755,7 @@ def get_instance_dashboard_url(instance_id):
         if (not instance or instance.get("revoked") or instance.get("resetted")
                 or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
             abort(403)
+        instance["last_seen"] = utc_now()
         fqdn = str(instance.get("dashboard_fqdn") or default_dashboard_fqdn(instance_id))
         default_fqdn = default_dashboard_fqdn(instance_id)
         dashboard_url = "https://" + fqdn + ":8443"
@@ -3769,6 +3770,8 @@ def get_instance_dashboard_url(instance_id):
                 persist_paths([DB_PATH, HOSTS_PATH], f"UMN: initialize private Dashboard URL for {instance_id}")
             except Exception:
                 app.logger.warning("Private Dashboard URL was initialized locally but could not yet be mirrored to Vault.", exc_info=True)
+        else:
+            write_hosts(registry)
         return jsonify(ok=True, instance_id=instance_id, fqdn=fqdn,
                        url=dashboard_url, is_custom=fqdn != default_fqdn,
                        default_fqdn=default_fqdn)
@@ -3804,6 +3807,7 @@ def set_instance_dashboard_url(instance_id):
         instance["dashboard_url"] = "https://" + fqdn + ":8443"
         instance["dashboard_url_custom"] = not use_generic
         instance["dashboard_url_updated_at"] = utc_now()
+        instance["last_seen"] = instance["dashboard_url_updated_at"]
         registry["updated_at"] = instance["dashboard_url_updated_at"]
         atomic_json(DB_PATH, registry)
         write_hosts(registry)
