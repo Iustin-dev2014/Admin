@@ -5,12 +5,12 @@
       "account_login": "Iustin-dev2014",
       "actor": "umn-super-admin[bot]",
       "actor_id": "362330107",
-      "dashboard_url": "https://ground-mill-mill-xml.trycloudflare.com",
+      "dashboard_url": "https://lady-purchasing-fish-instructor.trycloudflare.com",
       "dns_name": "umn-1473573546.umn.internal",
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-06T15:03:35+00:00",
+      "last_seen": "2026-12-06T15:14:09+00:00",
       "lock_reason": "",
       "lock_updated_at": "2026-12-04T16:33:22+00:00",
       "locked": false,
@@ -30,7 +30,7 @@
       "run_id": "47664451415",
       "server_software": "",
       "sha": "bd8bb08c82f4ee4452e62abbfd797c62052aa8e7",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -46,5 +46,5 @@
   },
   "registration_epoch": 2026120102,
   "schema_version": 1,
-  "updated_at": "2026-12-06T15:03:35+00:00"
+  "updated_at": "2026-12-06T15:14:09+00:00"
 }
