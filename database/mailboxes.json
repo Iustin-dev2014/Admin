@@ -1,5 +1,14 @@
 {
   "mailboxes": {
+    "344413631": {
+      "account_id": "344413631",
+      "created_at": "2026-12-06T11:07:47+00:00",
+      "email": "martac@mail.umn.internal",
+      "instance_id": "umn-1473573546",
+      "localpart": "martac",
+      "password_ciphertext": "Xorks4GjfT+BJgO5NnB6zGmSXqf/8V/tjguODug7a2OFQQyS6xQsnELSc8i10FBbtSOM8lTLu5j7d/k19tGxrNL5KVaaA1x5WiId8lWFxFkPKMVG6X+PFURRlAlaezv1gmwJ2e2TjFACKoUp1XcBuq6CMDma6B1smwcxoNtPHGihGfdz4Kr+w2gX6WHgxZIcFpeVGx7bX7SVEIqrEMfhVdalYQHJ1OrsKvuEtqMJF9ZBCMhyq4jex2E2L37oOcqXnFmmU6kHDBCzEJ4n6c3sGi05wM6V/sKQ+UVr6LXGFNGlszyWQD3jDvohhiJ0IgCgEipztLuXKXZhvUflSty2UQ==",
+      "status": "pending"
+    },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
       "domain": "admin.umn.internal",
@@ -22,5 +31,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-06T11:06:51+00:00"
   },
-  "updated_at": "2026-12-06T11:06:54+00:00"
+  "updated_at": "2026-12-06T11:07:47+00:00"
 }
