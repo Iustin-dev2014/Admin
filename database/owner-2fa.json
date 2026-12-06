@@ -191,7 +191,7 @@
     },
     "88d1a52c14c68c7c1bf9e722f6eba3e7a67c43933c7fd0a864fbbccc99d3c17a": {
       "account_id": "344413631",
-      "attempts": 0,
+      "attempts": 1,
       "created_at": 1796586081,
       "email": "iustin@mail.umn.internal",
       "email_code_binding": "88d1a52c14c68c7c1bf9e722f6eba3e7a67c43933c7fd0a864fbbccc99d3c17a",
@@ -266,5 +266,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:41:31+00:00"
+  "updated_at": "2026-12-06T19:41:53+00:00"
 }
