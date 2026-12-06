@@ -1,30 +1,11 @@
 {
   "accounts": {
     "344413631": {
-      "disabled_at": "2026-12-06T17:33:29+00:00",
-      "email": "iustin@mail.umn.internal",
-      "enabled": true,
-      "failed_attempts": 1,
-      "last_counter": 59886057,
-      "locked_until": 0,
-      "recovery_hashes": [
-        "4b37a92b029e24033474b6c3cbb1bf55165d122d7b05525e38b7a112632bda78",
-        "81d86bd3950eda6fa04fcf22a2df922c23b06b6d1fa6ca64a5a9965496da59e7",
-        "cd1ba700730e4849b6998dda9ceaf22135b74945a571f6f9453c6dc09d1068cf",
-        "e5a41941dffee818e56d543454f4ebb4f1d32857a7965a09a215af762faa6374",
-        "921e2b265ab0bec6ead821506bdaac7fa6a290a574d6a8ecbb28adfa968d5e0f",
-        "b72042605943afc852716223efdb131ab9e96928d30337524ecb65ec0fd9754f",
-        "213e995c06602c445ca69c0c5e233be14cd6bfc87821fbce1f796e9f09336693",
-        "b4f799fd8de47e0d456abed171780d6c4ed39d473440e979d404d03ca02a0ec1",
-        "0baf92b85ffc3517f5292de6048f6cca6a15feb4fde3f3b83c3e4fe3ac912bc8"
-      ],
-      "secret": {
-        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
-        "ciphertext": "rEHQYaH2S9GjYSl9u3BXR2sRxzeiu3ps3SIEy5zMoNnNdtdvOf8V5PS3ZjedlyNR",
-        "nonce": "KmEoQKcNFUTg81Vk",
-        "wrapped_key": "miNmZEw34mBPDUWLwjgwoFbsrV8+QFuukPFdcNRKib/giIpLUA6/xNabJuVktCAoWUIOM4AxQRYmgwPw18/jHHOz+VkrqHrw692MCZZuH2JoJfhqA5Y6p5+aBpTCfqDpuJ4p5liHsuK4M7C08CL3YbGSSLe7bVS5sBoFa01COv4/1bN36b7kzV99NdZ7aCVxNxSZ3R0K3/GErcbJi+F8HPOGek8TrhLjpciaRQxghm+Kr/kDU8rA2hM75sSEyI+7pqm3wADi4s6T+r3WzzY/ut/fYhjTyQNFeRHitf9NlFIYfcDZcsSCktMUb4lHqx50Wgy8V50PIQDUI0pYo5l29A=="
-      },
-      "updated_at": "2026-12-06T18:13:53+00:00"
+      "disabled_at": "2026-12-06T18:29:49+00:00",
+      "enabled": false,
+      "last_counter": -1,
+      "recovery_hashes": [],
+      "updated_at": "2026-12-06T18:29:49+00:00"
     }
   },
   "challenges": {
@@ -115,18 +96,8 @@
       "instance_id": "umn-1473573546",
       "kind": "setup",
       "origin": "https://iustin.dashboard.umn.internal:8443"
-    },
-    "ea306adaa8e981f70eafc60ca28a1e614e50f5a781e5e79b951d1f486d420e97": {
-      "account_id": "344413631",
-      "attempts": 1,
-      "created_at": 1796581761,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796582361,
-      "instance_id": "umn-1473573546",
-      "kind": "disable",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T18:29:38+00:00"
+  "updated_at": "2026-12-06T18:29:49+00:00"
 }
