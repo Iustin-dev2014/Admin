@@ -2366,7 +2366,7 @@ def get_instance_mailbox(instance_id):
         data = load_mailboxes()
         entry = data.get("mailboxes", {}).get(account_id)
         if not isinstance(entry, dict):
-            default_localpart = "owner-" + instance_id.lower()
+            default_localpart = "owner-" + account_id.lower()
             return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id,
                            default_localpart=default_localpart,
                            default_email=default_localpart + "@mail.umn.internal")
@@ -2376,8 +2376,8 @@ def get_instance_mailbox(instance_id):
                        status=entry.get("status"),
                        created_at=entry.get("created_at"), instance_id=instance_id,
                        account_id=account_id, server="mail.umn.internal",
-                       default_localpart="owner-" + instance_id.lower(),
-                       default_email="owner-" + instance_id.lower() + "@mail.umn.internal",
+                       default_localpart="owner-" + account_id.lower(),
+                       default_email="owner-" + account_id.lower() + "@mail.umn.internal",
                        imap_port=993, smtp_port=465)
 
 
@@ -2531,7 +2531,7 @@ def create_instance_mailbox(instance_id):
                     domain_id = find_stalwart_domain()
                     stored_email = str(entry.get("email") or "")
                     localpart = str(entry.get("localpart") or
-                                    (stored_email.split("@", 1)[0] if "@" in stored_email else "owner-" + instance_id.lower()))
+                                    (stored_email.split("@", 1)[0] if "@" in stored_email else "owner-" + account_id.lower()))
                     account = find_stalwart_account(localpart, domain_id)
                     if account is None:
                         created = stalwart_jmap("x:Account/set", {
@@ -2586,7 +2586,7 @@ def create_instance_mailbox(instance_id):
                            server="mail.umn.internal", imap_port=993, smtp_port=465)
 
         domain_id = find_stalwart_domain()
-        localpart = str(payload.get("localpart") or ("owner-" + instance_id.lower())).strip().lower()
+        localpart = str(payload.get("localpart") or ("owner-" + account_id.lower())).strip().lower()
         password = str(payload.get("password") or "")
         if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
                 or ".." in localpart or ".-" in localpart or "-." in localpart):
