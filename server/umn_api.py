@@ -2485,6 +2485,14 @@ def save_owner_2fa(data, message):
             ).start()
 
 
+def owner_2fa_email_factor_hash(account_id, code):
+    private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    if not private_key:
+        raise RuntimeError("Admin signing key is unavailable for email-factor verification.")
+    key = hashlib.sha256(b"UMN-OWNER-EMAIL-FACTOR-v1:" + private_key.encode("utf-8")).digest()
+    return hmac.new(key, (str(account_id) + ":" + str(code)).encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def owner_2fa_encrypt_secret(secret):
     wrapping_key = secrets.token_bytes(32)
     nonce = secrets.token_bytes(12)
@@ -2722,7 +2730,7 @@ def create_owner_2fa_challenge(instance_id, action):
         if int(account.get("email_factor_code_sent_at", 0)) > int(time.time()) - 45:
             return jsonify(ok=False, error="Așteaptă 45 de secunde înainte de a solicita un alt cod."), 429
         code = f"{secrets.randbelow(1000000):06d}"
-        account["email_factor_code_hash"] = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
+        account["email_factor_code_hash"] = owner_2fa_email_factor_hash(account_id, code)
         account["email_factor_code_expires_at"] = int(time.time()) + 300
         account["email_factor_code_sent_at"] = int(time.time())
         account["email_factor_attempts"] = 0
@@ -2733,7 +2741,7 @@ def create_owner_2fa_challenge(instance_id, action):
     if action == "email-verify":
         code = str((request.get_json(silent=True) or {}).get("code") or "").strip()
         expected = str(account.get("email_factor_code_hash") or "")
-        actual = hashlib.sha256((account_id + ":" + code).encode()).hexdigest()
+        actual = owner_2fa_email_factor_hash(account_id, code)
         if int(account.get("email_factor_attempts", 0)) >= 8:
             return jsonify(ok=False, error="Prea multe încercări. Solicită un cod nou mai târziu."), 429
         if (not expected or int(account.get("email_factor_code_expires_at", 0)) < int(time.time())
