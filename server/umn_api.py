@@ -2619,7 +2619,7 @@ def ensure_umn_welcome_sender():
 def send_umn_welcome_email(recipient, instance_id):
     """Submit the onboarding guide explicitly from system@ to the Owner mailbox."""
     recipient = str(recipient or "").strip()
-    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", recipient)
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient)
             or recipient.lower() == "system@admin.umn.internal"):
         raise RuntimeError("Refusing to submit a UMN welcome message to an invalid or reserved recipient.")
     sender_email, sender_password = ensure_umn_welcome_sender()
