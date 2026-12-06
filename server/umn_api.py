@@ -4822,8 +4822,8 @@ async function sendNewsletter(button){
  status.textContent='Se trimite newsletterul către abonații confirmați…';
  try{
   const d=await readApi(await fetch('/dashboard/mail/newsletter/send',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({csrf,campaign_id:campaignId,subject,text_body:textBody,html_body:htmlBody})}));
-  status.textContent='Campanie finalizată: '+d.sent_count+'/'+d.recipient_count+' mesaje trimise; '+d.failed_count+' erori.';
   await loadNewsletter();
+  status.textContent='Campanie finalizată: '+d.sent_count+'/'+d.recipient_count+' mesaje trimise; '+d.failed_count+' erori.';
  }catch(e){status.textContent='Trimiterea nu a fost confirmată: '+e.message;}
  finally{if(button)button.disabled=false;}
 }
