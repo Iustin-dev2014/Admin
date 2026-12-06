@@ -36,5 +36,15 @@
     }
   ],
   "schema_version": 1,
+  "unsubscribe_tokens": {
+    "e2935c49c3bb8feab5e82390d26541b3697cc096432d372fce2dcff75d6a70ab": {
+      "account_id": "344413631",
+      "campaign_id": "444d81e788afb245db257228",
+      "created_at": "2026-12-06T16:43:38+00:00",
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1812127418,
+      "status": "pending"
+    }
+  },
   "updated_at": "2026-12-06T16:25:43+00:00"
 }
