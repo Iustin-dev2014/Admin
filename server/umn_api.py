@@ -2419,33 +2419,33 @@ def ensure_umn_welcome_sender():
             password = ""
     if not password:
         password = secrets.token_urlsafe(36)
-        if sender is None:
-            created = stalwart_jmap("x:Account/set", {
-                "create": {
-                    "system_sender": {
-                        "@type": "User",
-                        "name": "system",
-                        "domainId": domain_id,
-                        "description": "UMN Mail System",
-                        "credentials": {"0": {"@type": "Password", "secret": password}},
-                        "aliases": {},
-                        "roles": {"@type": "User"},
-                        "permissions": {"@type": "Inherit"},
-                        "quotas": {"maxDiskQuota": 268435456},
-                        "encryptionAtRest": {"@type": "Disabled"},
-                    }
+    if sender is None:
+        created = stalwart_jmap("x:Account/set", {
+            "create": {
+                "system_sender": {
+                    "@type": "User",
+                    "name": "system",
+                    "domainId": domain_id,
+                    "description": "UMN Mail System",
+                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                    "aliases": {},
+                    "roles": {"@type": "User"},
+                    "permissions": {"@type": "Inherit"},
+                    "quotas": {"maxDiskQuota": 268435456},
+                    "encryptionAtRest": {"@type": "Disabled"},
                 }
-            })
-            sender = (created.get("created") or {}).get("system_sender")
-            if not isinstance(sender, dict) or not sender.get("id"):
-                raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
-        else:
-            sender_id = str(sender.get("id", ""))
-            update = stalwart_jmap("x:Account/set", {
-                "update": {sender_id: {"credentials/0/secret": password}}
-            })
-            if (update.get("notUpdated") or {}).get(sender_id):
-                raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+            }
+        })
+        sender = (created.get("created") or {}).get("system_sender")
+        if not isinstance(sender, dict) or not sender.get("id"):
+            raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
+    elif not (isinstance(sender_state, dict) and sender_state.get("password_ciphertext")):
+        sender_id = str(sender.get("id", ""))
+        update = stalwart_jmap("x:Account/set", {
+            "update": {sender_id: {"credentials/0/secret": password}}
+        })
+        if (update.get("notUpdated") or {}).get(sender_id):
+            raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
     verify_stalwart_mail_login(sender_email, password)
     registry["system_sender"] = {
         "email": sender_email,
