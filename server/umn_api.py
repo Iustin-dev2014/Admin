@@ -5534,8 +5534,8 @@ def dashboard_newsletter_send():
             message.set_content((text_body or "Acest mesaj este disponibil în format HTML. Deschide-l într-un client compatibil.") + preference_text)
             if html_body:
                 preference_html = '<div style="margin-top:28px;padding-top:14px;border-top:1px solid #dce5ef;font:12px/1.6 Arial,sans-serif;color:#66758a">Preferință newsletter: poți dezactiva abonarea oricând din Minecraft Hosting → Mail → Abonat la newsletterul UMN.</div>'
-                if re.search(r"</body\\s*>", html_body, flags=re.IGNORECASE):
-                    html_body = re.sub(r"</body\\s*>", preference_html + "</body>", html_body, count=1, flags=re.IGNORECASE)
+                if re.search(r"</body\s*>", html_body, flags=re.IGNORECASE):
+                    html_body = re.sub(r"</body\s*>", preference_html + "</body>", html_body, count=1, flags=re.IGNORECASE)
                 else:
                     html_body += preference_html
                 message.add_alternative(html_body, subtype="html")
