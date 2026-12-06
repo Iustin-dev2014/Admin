@@ -108,7 +108,7 @@ def redirect_admin_dashboard_to_https():
 
 INSTANCE_ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{5,100}$")
 REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-DASHBOARD_URL_RE = re.compile(r"^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
+DASHBOARD_URL_RE = re.compile(r"^https://[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+(?:\:8443)?$")
 
 
 def utc_now():
@@ -3755,8 +3755,17 @@ def get_instance_dashboard_url(instance_id):
             abort(403)
         fqdn = str(instance.get("dashboard_fqdn") or default_dashboard_fqdn(instance_id))
         default_fqdn = default_dashboard_fqdn(instance_id)
+        dashboard_url = "https://" + fqdn + ":8443"
+        if instance.get("dashboard_fqdn") != fqdn or instance.get("dashboard_url") != dashboard_url:
+            instance["dashboard_fqdn"] = fqdn
+            instance["dashboard_url"] = dashboard_url
+            instance["dashboard_url_custom"] = fqdn != default_fqdn
+            registry["updated_at"] = utc_now()
+            atomic_json(DB_PATH, registry)
+            write_hosts(registry)
+            persist_paths([DB_PATH, HOSTS_PATH], f"UMN: initialize private Dashboard URL for {instance_id}")
         return jsonify(ok=True, instance_id=instance_id, fqdn=fqdn,
-                       url="https://" + fqdn + ":8443", is_custom=fqdn != default_fqdn,
+                       url=dashboard_url, is_custom=fqdn != default_fqdn,
                        default_fqdn=default_fqdn)
 
 
@@ -3781,7 +3790,8 @@ def set_instance_dashboard_url(instance_id):
         if not str(instance.get("account_id", "")).strip():
             return jsonify(ok=False, error="owner_identity_missing"), 409
         for other_id, other in registry.get("instances", {}).items():
-            if other_id != instance_id and str(other.get("dashboard_fqdn", "")).lower() == fqdn:
+            other_fqdn = str(other.get("dashboard_fqdn") or default_dashboard_fqdn(other_id)).lower()
+            if other_id != instance_id and other_fqdn == fqdn:
                 return jsonify(ok=False, error="dashboard_url_taken",
                                message="That Dashboard URL is already assigned to another UMN instance."), 409
         previous = copy.deepcopy(instance)
