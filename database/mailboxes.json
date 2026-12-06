@@ -9,7 +9,12 @@
       "password_ciphertext": "VGEAz8tXTWg5JZhEUWYylrx4FCmadtDxih8HKUBNsdGyJjQv6kaq/wNYOYEFZfPtBDYoJnHKZeJ8yrxuuTIPEhzZPnNfUH/KU8ou9NUvmB4FWa0XJq64q4VmBR5VDayRuZaw7kkRij9rWPYocQ5TlfQZkkfV4syzgoPFVwBqL4owf7kX4nD6TIjmHUiUMBvjh3fYcVHA4w4Baigsb7O4bUcNv1bkDju8e12VF0v5lxyjRQwbcLpKB3bdyPWCjqSd7/nw2St3nLw3PR/nsljHCpV5V7f14nn+GzZgP7dNR7kqNbM03uDh7/rqxH7P/Un331+fDLTY+nqaZ/G2i7zwvA==",
       "stalwart_id": "f",
       "status": "active",
-      "updated_at": "2026-12-06T10:51:53+00:00"
+      "updated_at": "2026-12-06T10:51:53+00:00",
+      "welcome_email_attempts": 1,
+      "welcome_email_last_error": "The existing RCPT TO Sieve selection is conditional or non-standard; refusing to overwrite it while installing the UMN internal-address guard.",
+      "welcome_email_next_retry_at": "2026-12-06T10:52:26.335865+00:00",
+      "welcome_email_sent": false,
+      "welcome_email_updated_at": "2026-12-06T10:51:56+00:00"
     },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
@@ -23,5 +28,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T10:51:53+00:00"
+  "updated_at": "2026-12-06T10:51:56+00:00"
 }
