@@ -6436,20 +6436,36 @@ def retry_pending_umn_welcome_emails():
                     # An invalid retry timestamp must not strand a failed notice.
                     pass
             attempted += 1
+            send_error = None
             try:
                 send_umn_welcome_email(recipient, instance_id)
             except Exception as exc:
+                send_error = exc
+
+            # Sending provisions/persists the system sender too. Reload the
+            # registry before writing retry metadata so that sender credentials
+            # and any concurrent durable fields are never overwritten by a stale
+            # pre-send snapshot.
+            data = load_mailboxes()
+            entries = data.get("mailboxes", {})
+            entry = entries.get(owner_id)
+            if not isinstance(entry, dict) or entry.get("status") != "active":
+                continue
+
+            if send_error is not None:
                 attempts = int(entry.get("welcome_email_attempts", 0)) + 1
                 delay = min(30 * (2 ** min(max(attempts - 1, 0), 6)), 1800)
                 entry["welcome_email_attempts"] = attempts
-                entry["welcome_email_last_error"] = str(exc)[:240]
+                entry["welcome_email_last_error"] = str(send_error)[:240]
                 entry["welcome_email_updated_at"] = utc_now()
                 entry["welcome_email_next_retry_at"] = (
                     datetime.now(timezone.utc) + timedelta(seconds=delay)
                 ).isoformat()
                 app.logger.warning(
                     "UMN welcome email remains pending for %s (attempt %s; retry in %ss): %s",
-                    recipient, attempts, delay, str(exc)[:240], exc_info=True
+                    recipient, attempts, delay, str(send_error)[:240], exc_info=(
+                        type(send_error), send_error, send_error.__traceback__
+                    )
                 )
             else:
                 entry["welcome_email_sent"] = True
