@@ -2859,7 +2859,10 @@ def create_instance_mailbox(instance_id):
                         try:
                             send_umn_welcome_email(email_address, instance_id)
                             entry["welcome_email_sent"] = True
+                            entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
                             entry["welcome_email_updated_at"] = utc_now()
+                            entry.pop("welcome_email_next_retry_at", None)
+                            entry.pop("welcome_email_last_error", None)
                             data["updated_at"] = entry["welcome_email_updated_at"]
                             atomic_json(MAILBOXES_PATH, data)
                             persist_paths([MAILBOXES_PATH], f"UMN Mail: retry welcome message for {email_address}")
@@ -2973,7 +2976,16 @@ def create_instance_mailbox(instance_id):
             welcome_error = str(exc)[:240]
             app.logger.exception("UMN welcome message could not be delivered to %s", email_address)
         entry["welcome_email_sent"] = welcome_sent
+        entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
         entry["welcome_email_updated_at"] = utc_now()
+        if welcome_sent:
+            entry.pop("welcome_email_next_retry_at", None)
+            entry.pop("welcome_email_last_error", None)
+        else:
+            entry["welcome_email_last_error"] = welcome_error
+            entry["welcome_email_next_retry_at"] = (
+                datetime.now(timezone.utc) + timedelta(seconds=30)
+            ).isoformat()
         data["updated_at"] = utc_now()
         atomic_json(MAILBOXES_PATH, data)
         try:
@@ -6394,8 +6406,84 @@ def reload_admin_tls_listener(host=None):
             raise
 
 
+def retry_pending_umn_welcome_emails():
+    """Retry only welcome messages explicitly recorded as failed; never touch mailbox contents."""
+    now = datetime.now(timezone.utc)
+    delivered = 0
+    attempted = 0
+    with LOCK:
+        data = load_mailboxes()
+        entries = data.get("mailboxes", {})
+        changed = False
+        for owner_id, entry in entries.items():
+            if not isinstance(entry, dict) or entry.get("status") != "active":
+                continue
+            if entry.get("welcome_email_sent") is not False:
+                continue
+            recipient = str(entry.get("email") or "").strip()
+            instance_id = str(entry.get("instance_id") or "").strip()
+            if not recipient or not instance_id:
+                continue
+            retry_at = str(entry.get("welcome_email_next_retry_at") or "").strip()
+            if retry_at:
+                try:
+                    due = datetime.fromisoformat(retry_at.replace("Z", "+00:00"))
+                    if due.tzinfo is None:
+                        due = due.replace(tzinfo=timezone.utc)
+                    if due > now:
+                        continue
+                except ValueError:
+                    # An invalid retry timestamp must not strand a failed notice.
+                    pass
+            attempted += 1
+            try:
+                send_umn_welcome_email(recipient, instance_id)
+            except Exception as exc:
+                attempts = int(entry.get("welcome_email_attempts", 0)) + 1
+                delay = min(30 * (2 ** min(max(attempts - 1, 0), 6)), 1800)
+                entry["welcome_email_attempts"] = attempts
+                entry["welcome_email_last_error"] = str(exc)[:240]
+                entry["welcome_email_updated_at"] = utc_now()
+                entry["welcome_email_next_retry_at"] = (
+                    datetime.now(timezone.utc) + timedelta(seconds=delay)
+                ).isoformat()
+                app.logger.warning(
+                    "UMN welcome email remains pending for %s (attempt %s; retry in %ss): %s",
+                    recipient, attempts, delay, str(exc)[:240], exc_info=True
+                )
+            else:
+                entry["welcome_email_sent"] = True
+                entry["welcome_email_attempts"] = int(entry.get("welcome_email_attempts", 0)) + 1
+                entry["welcome_email_updated_at"] = utc_now()
+                entry["welcome_email_delivered_at"] = entry["welcome_email_updated_at"]
+                entry.pop("welcome_email_next_retry_at", None)
+                entry.pop("welcome_email_last_error", None)
+                delivered += 1
+                app.logger.info("UMN welcome email delivered to %s after background retry.", recipient)
+            changed = True
+        if changed:
+            data["updated_at"] = utc_now()
+            atomic_json(MAILBOXES_PATH, data)
+            try:
+                persist_paths(
+                    [MAILBOXES_PATH],
+                    "UMN Mail: persist automatic welcome-email delivery retries",
+                )
+            except Exception:
+                app.logger.warning(
+                    "Welcome-email retry state is saved locally but durable persistence is pending.",
+                    exc_info=True,
+                )
+    if attempted:
+        app.logger.info(
+            "UMN welcome-email retry cycle completed: %s attempted, %s delivered.",
+            attempted, delivered
+        )
+    return delivered
+
+
 def umn_system_sender_worker():
-    """Provision the outbound-only UMN system sender as soon as Stalwart is ready."""
+    """Provision the outbound-only sender, then keep retrying failed welcome notices."""
     attempt = 0
     while True:
         try:
@@ -6404,7 +6492,7 @@ def umn_system_sender_worker():
                 "UMN Mail internal sender is ready: system@admin.umn.internal "
                 "(outbound-only; inbound SMTP recipients are rejected)."
             )
-            return
+            break
         except Exception:
             attempt += 1
             delay = min(30 * attempt, 300)
@@ -6414,6 +6502,13 @@ def umn_system_sender_worker():
                 attempt, delay, exc_info=True
             )
             time.sleep(delay)
+
+    while True:
+        try:
+            retry_pending_umn_welcome_emails()
+        except Exception:
+            app.logger.exception("UMN welcome-email retry worker encountered an unexpected error.")
+        time.sleep(30)
 
 
 def main():
