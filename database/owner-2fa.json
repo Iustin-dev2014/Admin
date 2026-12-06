@@ -85,6 +85,11 @@
       "attempts": 0,
       "created_at": 1796585640,
       "email": "iustin@mail.umn.internal",
+      "email_code_binding": "34e7360d62042b814119d8688cd566b12142a4525c85e8b056d2560c4d7c4ceb",
+      "email_code_expires_at": 1796585945,
+      "email_code_hash": "6b753cde2878befbe4e6fe920425d4b641fcbebd2340c2d0ead3b995e97f80e3",
+      "email_sent_at": 1796585645,
+      "email_verified": false,
       "expires_at": 1796586240,
       "instance_id": "umn-1473573546",
       "kind": "login",
@@ -249,5 +254,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:34:00+00:00"
+  "updated_at": "2026-12-06T19:34:05+00:00"
 }
