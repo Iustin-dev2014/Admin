@@ -2414,7 +2414,9 @@ def get_instance_mailbox(instance_id):
                        account_id=account_id, server="mail.umn.internal",
                        default_localpart="owner-" + instance_id.lower(),
                        default_email="owner-" + instance_id.lower() + "@mail.umn.internal",
-                       imap_port=993, smtp_port=465)
+                       imap_port=993, smtp_port=465,
+                       newsletter_subscribed=entry.get("newsletter_subscribed") is True,
+                       newsletter_updated_at=entry.get("newsletter_updated_at"))
 
 
 def ensure_umn_system_sender_inbound_guard():
