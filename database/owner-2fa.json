@@ -3,8 +3,8 @@
     "344413631": {
       "email": "iustin@mail.umn.internal",
       "enabled": true,
-      "failed_attempts": 2,
-      "last_counter": 59885941,
+      "failed_attempts": 0,
+      "last_counter": 59885942,
       "locked_until": 0,
       "recovery_hashes": [
         "db7577f740e2b26a7cd4a828cb1deca73a3a0c0ee401416c7ff3b5fef1b853b9",
@@ -27,20 +27,7 @@
       "updated_at": "2026-12-06T17:30:58+00:00"
     }
   },
-  "challenges": {
-    "5f7d922d73a6f8a7d67ccc6d58d0a72d613750b19b78a1c91991c338058383ab": {
-      "account_id": "344413631",
-      "attempts": 2,
-      "created_at": 1796578273,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796578873,
-      "instance_id": "umn-1473573546",
-      "kind": "login",
-      "nonce": "-jLcKoCJjFfZTsX3SzTX1s0Z4I65P8ZDGk7nWKgPBQs",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "username": "owner"
-    }
-  },
+  "challenges": {},
   "schema_version": 1,
-  "updated_at": "2026-12-06T17:31:25+00:00"
+  "updated_at": "2026-12-06T17:31:33+00:00"
 }
