@@ -2995,6 +2995,12 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
 @owner_2fa_serialized
 def owner_2fa_login_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "login")
+    # The passkey RP ID is dashboard.umn.internal. Keep the WebAuthn ceremony
+    # on the exact Hosting Dashboard origin, not api.umn.internal (the signed
+    # entry point used by the login launcher).
+    if request.method == "GET":
+        dashboard_page = challenge["origin"].rstrip("/") + "/api/2fa/page/login/" + token
+        return redirect(dashboard_page, code=302)
     account = data["accounts"].get(challenge["account_id"], {})
     if request.method == "GET":
         body = f"""<p>Parola a fost acceptată. Alege metoda de verificare. Authenticator rămâne metoda implicită.</p>
