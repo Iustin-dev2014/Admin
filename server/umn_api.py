@@ -2757,6 +2757,8 @@ def create_owner_2fa_challenge(instance_id, action):
     if action == "passkey-options":
         if not account.get("enabled"):
             return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
+        if len([item for item in account.get("passkeys", []) if isinstance(item, dict)]) >= 10:
+            return jsonify(ok=False, error="Poți înregistra maximum 10 Passkeys pentru acest cont."), 409
         try:
             from webauthn import generate_registration_options, options_to_json
             from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement
@@ -2770,7 +2772,7 @@ def create_owner_2fa_challenge(instance_id, action):
                     for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id")
                 ],
                 authenticator_selection=AuthenticatorSelectionCriteria(
-                    resident_key=ResidentKeyRequirement.PREFERRED,
+                    resident_key=ResidentKeyRequirement.REQUIRED,
                 ),
                 timeout=60000,
             )
