@@ -19,6 +19,9 @@ import tempfile
 import shutil
 import smtplib
 import ssl
+import imaplib
+from email import policy
+from email.parser import BytesParser
 from email.message import EmailMessage
 import threading
 import time
@@ -2382,131 +2385,167 @@ def get_instance_mailbox(instance_id):
 
 
 def ensure_umn_system_sender_inbound_guard():
-    """Reject every message addressed to the internal system sender during SMTP RCPT TO."""
+    """Remove the old RCPT rejection while restoring any script it previously wrapped."""
     script_name = "umn-system-sender-inbound-guard"
-    sender_address = "system@admin.umn.internal"
-    base_script = (
-        'require ["envelope", "reject"];\n'
-        'if envelope :is "to" "' + sender_address + '" {\n'
-        '    reject "550 5.1.1 adresa interna!";\n'
-        '}\n'
-    )
-
-    query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": script_name}})
-    ids = query.get("ids", []) if isinstance(query, dict) else []
-    if len(ids) > 1:
-        raise RuntimeError("The UMN internal-address guard script lookup is ambiguous.")
-
-    script_id = ""
-    if ids:
-        result = stalwart_jmap("x:SieveSystemScript/get", {"ids": ids})
-        scripts = result.get("list", []) if isinstance(result, dict) else []
-        if len(scripts) != 1 or str(scripts[0].get("id", "")) != str(ids[0]):
-            raise RuntimeError("Stalwart did not return the expected UMN internal-address guard script.")
-        script_id = str(scripts[0]["id"])
-    else:
-        scripts = []
-
     stage_result = stalwart_jmap("x:MtaStageRcpt/get", {"ids": ["singleton"]})
     stages = stage_result.get("list", []) if isinstance(stage_result, dict) else []
     if len(stages) != 1:
         raise RuntimeError("Stalwart did not return its singleton RCPT TO stage.")
-    stage = stages[0]
-    current_expression = stage.get("script")
-    old_script_name = ""
-
-    if isinstance(current_expression, dict) and current_expression == {"else": "false"}:
-        current_expression = None
-    if current_expression in (None, False, "false"):
-        pass
-    elif (isinstance(current_expression, dict)
-          and set(current_expression.keys()) == {"else"}
-          and isinstance(current_expression.get("else"), str)):
+    current_expression = stages[0].get("script")
+    selected_name = ""
+    if isinstance(current_expression, dict) and set(current_expression) == {"else"}:
         match = re.fullmatch(r"""['"]([A-Za-z0-9._-]{1,128})['"]""",
-                             current_expression["else"].strip())
-        if not match:
-            raise RuntimeError(
-                "The existing RCPT TO Sieve selection is conditional or non-standard; "
-                "refusing to overwrite it while installing the UMN internal-address guard."
-            )
-        old_script_name = match.group(1)
-        if old_script_name.lower() == script_name.lower():
-            old_script_name = ""
-    else:
-        raise RuntimeError(
-            "The existing RCPT TO Sieve selection is conditional or non-standard; "
-            "refusing to overwrite it while installing the UMN internal-address guard."
-        )
+                             str(current_expression.get("else", "")).strip())
+        if match:
+            selected_name = match.group(1)
+    if selected_name.lower() != script_name.lower():
+        # The old guard is no longer selected. Do not disturb any newer RCPT policy.
+        return True
 
-    contents = base_script
-    if old_script_name:
-        old_query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": old_script_name}})
-        old_ids = old_query.get("ids", []) if isinstance(old_query, dict) else []
-        if len(old_ids) != 1:
-            raise RuntimeError(
-                "The existing RCPT TO script could not be verified; refusing to replace the current mail policy."
-            )
-        contents = (
-            'require ["include", "envelope", "reject"];\n'
-            'if envelope :is "to" "' + sender_address + '" {\n'
-            '    reject "550 5.1.1 adresa interna!";\n'
-            '}\n'
-            'include "' + old_script_name + '";\n'
-        )
+    query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": script_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if len(ids) != 1:
+        raise RuntimeError("The selected UMN inbound guard script could not be uniquely verified.")
+    result = stalwart_jmap("x:SieveSystemScript/get", {"ids": ids})
+    scripts = result.get("list", []) if isinstance(result, dict) else []
+    if len(scripts) != 1 or str(scripts[0].get("id", "")) != str(ids[0]):
+        raise RuntimeError("Stalwart did not return the expected UMN inbound guard script.")
 
-    if scripts:
-        current_script = scripts[0]
-        if (current_script.get("contents") != contents
-                or current_script.get("isActive") is not True):
-            update = stalwart_jmap("x:SieveSystemScript/set", {
-                "update": {
-                    script_id: {
-                        "name": script_name,
-                        "description": "Reject inbound mail to UMN internal system sender",
-                        "contents": contents,
-                        "isActive": True,
-                    }
-                }
-            })
-            if (update.get("notUpdated") or {}).get(script_id):
-                raise RuntimeError("Stalwart refused to update the UMN internal-address guard script.")
+    contents = str(scripts[0].get("contents", ""))
+    includes = re.findall(
+        r'^\\s*include\\s+["\']([A-Za-z0-9._-]{1,128})["\']\\s*;\\s*$',
+        contents, flags=re.MULTILINE
+    )
+    if len(includes) > 1:
+        raise RuntimeError("The old UMN guard contains multiple includes; refusing to alter RCPT policy.")
+    if includes:
+        restored_name = includes[0]
+        restored_query = stalwart_jmap(
+            "x:SieveSystemScript/query", {"filter": {"name": restored_name}}
+        )
+        restored_ids = restored_query.get("ids", []) if isinstance(restored_query, dict) else []
+        if len(restored_ids) != 1:
+            raise RuntimeError("The original RCPT TO script wrapped by the UMN guard could not be verified.")
+        desired_expression = {"else": "'" + restored_name + "'"}
     else:
-        created = stalwart_jmap("x:SieveSystemScript/set", {
-            "create": {
-                "umn_internal_guard": {
-                    "name": script_name,
-                    "description": "Reject inbound mail to UMN internal system sender",
-                    "contents": contents,
-                    "isActive": True,
-                }
+        desired_expression = {"else": "false"}
+
+    updated_stage = stalwart_jmap("x:MtaStageRcpt/set", {
+        "update": {"singleton": {"script": desired_expression}}
+    })
+    if (updated_stage.get("notUpdated") or {}).get("singleton"):
+        raise RuntimeError("Stalwart refused to remove the obsolete UMN RCPT rejection guard.")
+
+    script_id = str(scripts[0]["id"])
+    deactivated = stalwart_jmap("x:SieveSystemScript/set", {
+        "update": {script_id: {"isActive": False}}
+    })
+    if (deactivated.get("notUpdated") or {}).get(script_id):
+        raise RuntimeError("Stalwart refused to deactivate the obsolete UMN inbound guard script.")
+
+    reloaded = stalwart_jmap("x:Action/set", {
+        "create": {"umn_reload": {"@type": "ReloadSettings"}}
+    })
+    if (reloaded.get("notCreated") or {}).get("umn_reload"):
+        raise RuntimeError("Stalwart refused to reload the restored RCPT TO policy.")
+    return True
+
+
+def ensure_umn_system_sender_auto_reply(sender_id):
+    """Create or reconcile the system mailbox's immediate automatic reply."""
+    rule_name = "UMN system account automatic reply"
+    reply_subject = "Cont intern UMN — răspuns automat"
+    reply_body = (
+        "Bună!\n\n"
+        "Ai contactat system@admin.umn.internal, un cont tehnic intern UMN. "
+        "Acest cont este folosit exclusiv pentru notificări automate și nu este "
+        "monitorizat pentru conversații. Mesajul tău a fost primit, însă nu va "
+        "fi preluat de o persoană și nu putem continua corespondența aici.\n\n"
+        "Pentru contact oficial, te rugăm să scrii la "
+        "admin@admin.umn.internal.\n\n"
+        "Mulțumim!\nEchipa UMN Mail"
+    )
+    account_id = str(sender_id or "").strip()
+    if not account_id:
+        raise RuntimeError("The UMN system sender has no verified Stalwart account ID.")
+
+    query = stalwart_jmap("x:MailRule/query", {"accountId": account_id})
+    rule_ids = query.get("ids", []) if isinstance(query, dict) else []
+    rules = []
+    if rule_ids:
+        result = stalwart_jmap("x:MailRule/get", {
+            "accountId": account_id,
+            "ids": rule_ids,
+        })
+        rules = result.get("list", []) if isinstance(result, dict) else []
+    matches = [item for item in rules if item.get("name") == rule_name]
+    if len(matches) > 1:
+        raise RuntimeError("Multiple UMN system auto-reply rules exist; refusing to choose one.")
+
+    rule = {
+        "name": rule_name,
+        "isEnabled": True,
+        "position": 0,
+        "conditions": {"matchAll": {}, "matchAny": {}, "matchNone": {}},
+        "actions": {
+            "reply": {
+                "subject": reply_subject,
+                "textBody": reply_body,
+                "days": 0,
             }
+        },
+    }
+    if matches:
+        rule_id = str(matches[0].get("id", ""))
+        if not rule_id:
+            raise RuntimeError("The existing UMN auto-reply rule has no verified ID.")
+        saved = stalwart_jmap("x:MailRule/set", {
+            "accountId": account_id,
+            "update": {rule_id: rule},
         })
-        created_script = (created.get("created") or {}).get("umn_internal_guard")
-        if not isinstance(created_script, dict) or not created_script.get("id"):
-            raise RuntimeError("Stalwart did not confirm creation of the UMN internal-address guard script.")
-
-    desired_expression = {"else": "'" + script_name + "'"}
-    if current_expression is None or current_expression != desired_expression:
-        updated_stage = stalwart_jmap("x:MtaStageRcpt/set", {
-            "update": {"singleton": {"script": desired_expression}}
+        if (saved.get("notUpdated") or {}).get(rule_id):
+            raise RuntimeError("Stalwart refused to update the UMN system auto-reply rule.")
+    else:
+        saved = stalwart_jmap("x:MailRule/set", {
+            "accountId": account_id,
+            "create": {"umn_system_auto_reply": rule},
         })
-        if (updated_stage.get("notUpdated") or {}).get("singleton"):
-            raise RuntimeError("Stalwart refused to attach the UMN internal-address guard to RCPT TO.")
+        created = (saved.get("created") or {}).get("umn_system_auto_reply")
+        if not isinstance(created, dict) or not created.get("id"):
+            detail = (saved.get("notCreated") or {}).get("umn_system_auto_reply")
+            raise RuntimeError(
+                "Stalwart did not confirm creation of the UMN system auto-reply rule: "
+                + json.dumps(detail, sort_keys=True)[:350]
+            )
 
-    if (current_expression is None or current_expression != desired_expression
-            or not scripts or scripts[0].get("contents") != contents
-            or scripts[0].get("isActive") is not True):
-        reloaded = stalwart_jmap("x:Action/set", {
-            "create": {"umn_reload": {"@type": "ReloadSettings"}}
-        })
-        if (reloaded.get("notCreated") or {}).get("umn_reload"):
-            raise RuntimeError("Stalwart refused to reload the UMN internal-address guard policy.")
-
+    # Read back the saved rule: do not report the feature as configured unless
+    # Stalwart confirms it is enabled and replies to every eligible message.
+    check_query = stalwart_jmap("x:MailRule/query", {"accountId": account_id})
+    check_ids = check_query.get("ids", []) if isinstance(check_query, dict) else []
+    check_result = stalwart_jmap("x:MailRule/get", {
+        "accountId": account_id,
+        "ids": check_ids,
+    }) if check_ids else {"list": []}
+    confirmed = [
+        item for item in (check_result.get("list", []) if isinstance(check_result, dict) else [])
+        if item.get("name") == rule_name
+    ]
+    if len(confirmed) != 1:
+        raise RuntimeError("Stalwart did not return exactly one saved UMN system auto-reply rule.")
+    actual = confirmed[0]
+    actual_reply = (actual.get("actions") or {}).get("reply") or {}
+    conditions = actual.get("conditions") or {}
+    if (actual.get("isEnabled") is not True
+            or int(actual_reply.get("days", -1)) != 0
+            or actual_reply.get("subject") != reply_subject
+            or actual_reply.get("textBody") != reply_body
+            or any(bool(conditions.get(key)) for key in ("matchAll", "matchAny", "matchNone"))):
+        raise RuntimeError("The saved UMN system auto-reply rule does not match the required configuration.")
     return True
 
 
 def ensure_umn_welcome_sender():
-    """Ensure the internal system sender exists and cannot receive inbound mail."""
+    """Ensure the UMN system account can send and receive, with an automatic reply."""
     domain_name = "admin.umn.internal"
     query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
     ids = query.get("ids", []) if isinstance(query, dict) else []
@@ -2548,8 +2587,8 @@ def ensure_umn_welcome_sender():
 
     system_permissions = {
         "@type": "Merge",
-        "enabledPermissions": {"emailSend": True},
-        "disabledPermissions": {"emailReceive": True},
+        "enabledPermissions": {"emailSend": True, "emailReceive": True},
+        "disabledPermissions": {},
     }
     if sender is None:
         created = stalwart_jmap("x:Account/set", {
@@ -2558,7 +2597,7 @@ def ensure_umn_welcome_sender():
                     "@type": "User",
                     "name": "system",
                     "domainId": domain_id,
-                    "description": "UMN Mail System — outbound notifications only",
+                    "description": "UMN Mail System — internal notifications with automatic reply",
                     "credentials": {"0": {"@type": "Password", "secret": password}},
                     "aliases": {},
                     "roles": {"@type": "User"},
@@ -2585,44 +2624,136 @@ def ensure_umn_welcome_sender():
             "disabledPermissions": dict(old_permissions.get("disabledPermissions") or {}),
         }
         updated_permissions["enabledPermissions"]["emailSend"] = True
-        updated_permissions["disabledPermissions"]["emailReceive"] = True
-        if updated_permissions != old_permissions:
+        updated_permissions["enabledPermissions"]["emailReceive"] = True
+        updated_permissions["disabledPermissions"].pop("emailSend", None)
+        updated_permissions["disabledPermissions"].pop("emailReceive", None)
+        update_payload = {
+            "permissions": updated_permissions,
+            "description": "UMN Mail System — internal notifications with automatic reply",
+        }
+        if updated_permissions != old_permissions or sender.get("description") != update_payload["description"]:
             update = stalwart_jmap("x:Account/set", {
-                "update": {sender_id: {"permissions": updated_permissions}}
+                "update": {sender_id: update_payload}
             })
             if (update.get("notUpdated") or {}).get(sender_id):
-                raise RuntimeError("Stalwart refused to disable inbound mail for the UMN system sender.")
+                raise RuntimeError("Stalwart refused to enable send/receive for the UMN system sender.")
         if not password_loaded:
             update = stalwart_jmap("x:Account/set", {
                 "update": {sender_id: {"credentials/0/secret": password}}
             })
             if (update.get("notUpdated") or {}).get(sender_id):
-                raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+                raise RuntimeError("Stalwart refused to restore the internal welcome sender credential.")
 
+    sender_id = str(sender.get("id", ""))
+    if not sender_id:
+        raise RuntimeError("Stalwart did not return the UMN system sender account ID.")
+
+    # Remove the old SMTP RCPT rejection, preserving any RCPT policy it wrapped.
     ensure_umn_system_sender_inbound_guard()
+    ensure_umn_system_sender_auto_reply(sender_id)
     verify_stalwart_mail_login(sender_email, password)
+
+    registry = load_mailboxes()
     registry["system_sender"] = {
         "email": sender_email,
-        "account_id": str(sender.get("id", "")),
+        "account_id": sender_id,
         "password_ciphertext": encrypt_mail_password(password),
         "updated_at": utc_now(),
-        "purpose": "outbound-only",
+        "purpose": "internal-notifications-with-auto-reply",
+        "email_send_enabled": True,
+        "email_receive_enabled": True,
+        "auto_reply_enabled": True,
     }
     registry["updated_at"] = utc_now()
     atomic_json(MAILBOXES_PATH, registry)
-    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal outbound-only welcome sender")
+    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal sender with automatic reply")
     return sender_email, password
 
 
+def check_umn_welcome_message_in_inbox(recipient, instance_id):
+    """Verify the welcome message by authenticating to the real recipient IMAP inbox."""
+    recipient = str(recipient or "").strip()
+    instance_id = str(instance_id or "").strip()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", recipient):
+        raise RuntimeError("Cannot verify a welcome message for an invalid UMN mailbox address.")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        raise RuntimeError("Cannot verify a welcome message with an invalid UMN instance ID.")
+
+    registry = load_mailboxes()
+    matches = [
+        entry for entry in registry.get("mailboxes", {}).values()
+        if isinstance(entry, dict)
+        and entry.get("status") == "active"
+        and str(entry.get("email", "")).strip().lower() == recipient.lower()
+    ]
+    if len(matches) != 1:
+        raise RuntimeError("The recipient's active UMN mailbox credential record could not be uniquely verified.")
+    ciphertext = str(matches[0].get("password_ciphertext", ""))
+    if not ciphertext:
+        raise RuntimeError("The recipient's encrypted UMN mailbox credential is unavailable.")
+    password = decrypt_mail_password(ciphertext)
+
+    client = None
+    try:
+        client = imaplib.IMAP4_SSL(
+            "127.0.0.1", 993,
+            ssl_context=ssl._create_unverified_context(),
+            timeout=12,
+        )
+        status, _ = client.login(recipient, password)
+        if status != "OK":
+            raise RuntimeError("Stalwart IMAP did not authenticate the intended welcome-mail recipient.")
+        status, _ = client.select("INBOX", readonly=True)
+        if status != "OK":
+            raise RuntimeError("Stalwart IMAP could not open the recipient's INBOX for verification.")
+        status, result = client.search(
+            None, "HEADER", "X-UMN-Instance", '"' + instance_id + '"'
+        )
+        if status != "OK":
+            raise RuntimeError("Stalwart IMAP could not search the recipient's welcome-message header.")
+        message_ids = (result[0] or b"").split() if result else []
+        for message_id in reversed(message_ids[-20:]):
+            status, fetched = client.fetch(
+                message_id,
+                "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT X-UMN-INSTANCE)])",
+            )
+            if status != "OK":
+                continue
+            raw_headers = b"".join(
+                part[1] for part in fetched
+                if isinstance(part, tuple) and len(part) > 1 and isinstance(part[1], bytes)
+            )
+            if not raw_headers:
+                continue
+            headers = BytesParser(policy=policy.default).parsebytes(raw_headers)
+            from_header = str(headers.get("From", "")).lower()
+            subject = str(headers.get("Subject", ""))
+            header_instance = str(headers.get("X-UMN-Instance", "")).strip()
+            if ("system@admin.umn.internal" in from_header
+                    and header_instance == instance_id
+                    and "Bun venit la UMN Mail" in subject):
+                return True
+        return False
+    finally:
+        if client is not None:
+            try:
+                client.logout()
+            except Exception:
+                pass
 
 
 def send_umn_welcome_email(recipient, instance_id):
-    """Submit the onboarding guide explicitly from system@ to the Owner mailbox."""
+    """Submit the onboarding guide and verify it is visible in the recipient inbox."""
     recipient = str(recipient or "").strip()
     if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient)
             or recipient.lower() == "system@admin.umn.internal"):
         raise RuntimeError("Refusing to submit a UMN welcome message to an invalid or reserved recipient.")
     sender_email, sender_password = ensure_umn_welcome_sender()
+    # Avoid duplicate welcome messages after an SMTP acceptance followed by a
+    # delayed/failed API response: check the real recipient inbox first.
+    if check_umn_welcome_message_in_inbox(recipient, instance_id):
+        app.logger.info("UMN welcome message already exists in recipient inbox: recipient=%s", recipient)
+        return
     safe_recipient = html.escape(recipient)
     safe_instance = html.escape(str(instance_id))
     message = EmailMessage()
@@ -2706,11 +2837,10 @@ admin@admin.umn.internal
 
 Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. Raportează imediat mesajul suspect administratorului la admin@admin.umn.internal și apoi șterge-l numai după ce ai păstrat informațiile necesare raportării.
 
-EXCEPȚIE CLARĂ: system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate, precum acest mesaj de bun venit. Nu este adresa de contact a administratorului și nu trebuie folosită pentru conversații. În afara acestei identități automate și a adresei oficiale admin@admin.umn.internal, tratează orice mesaj care pretinde că vine de la UMN/Admin ca posibilă fraudă și raportează-l.
+EXCEPȚIE CLARĂ: system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate. Poate primi mesaje exclusiv pentru a trimite imediat un răspuns automat. Mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport.
 
-6. DESPRE ACEST MESAJ AUTOMAT
-Acest mesaj a fost trimis de system@admin.umn.internal, o identitate tehnică UMN folosită exclusiv pentru notificări automate. Adresa este internă și nu acceptă mesaje primite sau răspunsuri. Dacă încerci să trimiți un mesaj către ea, serverul îl va refuza cu răspunsul:
-550 5.1.1 adresa interna!
+6. DESPRE EXPEDITORUL AUTOMAT
+Acest mesaj a fost trimis de system@admin.umn.internal. Dacă răspunzi sau trimiți un mesaj către această adresă, vei primi automat un răspuns care explică faptul că este un cont tehnic intern UMN și nu este monitorizat pentru conversații. Pentru contact oficial, scrie la admin@admin.umn.internal.
 
 Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.
 
@@ -2789,13 +2919,13 @@ Acest mesaj conține informații generale de configurare. Nu include parola cont
           <div style="font-size:21px;font-weight:900;color:#ffffff;margin-top:8px;word-break:break-word">admin@admin.umn.internal</div>
         </div>
         <p style="font-size:14px;line-height:1.9;color:#fff0f2">Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca <b>SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ</b>. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. <b>Raportează imediat mesajul suspect la admin@admin.umn.internal.</b></p>
-        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>system@admin.umn.internal</b> este identitatea tehnică UMN folosită numai pentru notificări automate, precum acest mesaj de bun venit. Nu este adresă de contact și nu trebuie folosită pentru conversații. În afara acestei identități automate și a adresei oficiale de contact de mai sus, tratează orice mesaj care pretinde că vine de la UMN/Admin ca posibilă fraudă și raportează-l.</p>
+        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>system@admin.umn.internal</b> este identitatea tehnică UMN pentru notificări automate. Poate primi mesaje doar pentru a trimite imediat un răspuns automat; mesajele nu sunt monitorizate și nu vor fi preluate ca solicitări de suport. Pentru contact oficial, folosește adresa de mai sus.</p>
       </div>
 
       <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
         <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
-        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>system@admin.umn.internal</b>, o identitate tehnică folosită exclusiv pentru notificări automate. Adresa nu primește mesaje și nu acceptă răspunsuri.</p>
-        <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">Dacă trimiți un mesaj către ea, serverul îl va refuza cu răspunsul SMTP:<br><b>550 5.1.1 adresa interna!</b></p>
+        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>system@admin.umn.internal</b>, o identitate tehnică internă UMN. Contul poate primi mesaje, dar nu este monitorizat de o persoană.</p>
+        <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">La fiecare mesaj eligibil, Stalwart trimite automat un răspuns de la aceeași adresă, care te îndrumă către <b>admin@admin.umn.internal</b> pentru contact oficial.</p>
       </div>
 
       <p style="font-size:14px;line-height:1.8;color:#d4def0">Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.</p>
@@ -2817,6 +2947,21 @@ Acest mesaj conține informații generale de configurare. Nu include parola cont
             "UMN welcome message accepted by Stalwart submission for recipient=%s envelope_from=%s",
             recipient, sender_email
         )
+
+    # SMTP acceptance only means the server queued/accepted the message. Confirm
+    # the message is actually visible in the intended mailbox before marking it sent.
+    for attempt in range(15):
+        if check_umn_welcome_message_in_inbox(recipient, instance_id):
+            app.logger.info(
+                "UMN welcome message verified in recipient inbox: recipient=%s envelope_from=%s attempt=%s",
+                recipient, sender_email, attempt + 1
+            )
+            return
+        time.sleep(1)
+    raise RuntimeError(
+        "Stalwart accepted the UMN welcome message, but an IMAP inbox check did not find it "
+        "for recipient " + recipient
+    )
 
 
 @app.post("/api/v1/mail/<instance_id>")
@@ -6529,7 +6674,7 @@ def umn_system_sender_worker():
                 ensure_umn_welcome_sender()
             app.logger.info(
                 "UMN Mail internal sender is ready: system@admin.umn.internal "
-                "(outbound-only; inbound SMTP recipients are rejected)."
+                "(SMTP send/receive enabled; automatic reply configured and verified)."
             )
             break
         except Exception:
