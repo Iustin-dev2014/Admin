@@ -33,6 +33,7 @@ jobs:
             scripts/build-umn-update-package.py \
             scripts/umn-mail-backup.py \
             scripts/umn-mail-service.py \
+            scripts/umn-self-healing.py \
             .github/scripts/umn-admin-bootstrap-hosting.py
           bash -n \
             .github/scripts/umn-admin-persistent-tailscale.sh \
