@@ -5519,7 +5519,7 @@ def dashboard_newsletter_send():
         campaigns_data["campaigns"] = campaigns[-30:]
         atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
         persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: reserve campaign " + campaign_id)
-        for account_id, address in recipients:
+        for recipient_index, (account_id, address) in enumerate(recipients, 1):
             message = EmailMessage()
             message["Subject"] = subject
             message["From"] = "UMN Mail Newsletter <" + sender_email + ">"
@@ -5546,7 +5546,8 @@ def dashboard_newsletter_send():
             campaign["status"] = "sending"
             campaigns_data["updated_at"] = utc_now()
             atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
-            persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: record delivery for campaign " + campaign_id)
+            if recipient_index % 10 == 0 or recipient_index == len(recipients):
+                persist_paths([MAIL_NEWSLETTERS_PATH], "UMN Newsletter: record delivery batch for campaign " + campaign_id)
         campaign["status"] = "completed" if campaign["failed_count"] == 0 else "completed_with_errors"
         campaign["completed_at"] = utc_now()
         atomic_json(MAIL_NEWSLETTERS_PATH, campaigns_data)
