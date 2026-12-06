@@ -3,7 +3,7 @@
     "344413631": {
       "email": "iustin@mail.umn.internal",
       "enabled": true,
-      "failed_attempts": 1,
+      "failed_attempts": 2,
       "last_counter": 59885941,
       "locked_until": 0,
       "recovery_hashes": [
@@ -30,7 +30,7 @@
   "challenges": {
     "5f7d922d73a6f8a7d67ccc6d58d0a72d613750b19b78a1c91991c338058383ab": {
       "account_id": "344413631",
-      "attempts": 1,
+      "attempts": 2,
       "created_at": 1796578273,
       "email": "iustin@mail.umn.internal",
       "expires_at": 1796578873,
@@ -42,5 +42,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T17:31:21+00:00"
+  "updated_at": "2026-12-06T17:31:25+00:00"
 }
