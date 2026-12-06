@@ -6503,7 +6503,8 @@ def umn_system_sender_worker():
     attempt = 0
     while True:
         try:
-            ensure_umn_welcome_sender()
+            with LOCK:
+                ensure_umn_welcome_sender()
             app.logger.info(
                 "UMN Mail internal sender is ready: system@admin.umn.internal "
                 "(outbound-only; inbound SMTP recipients are rejected)."
