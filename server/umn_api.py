@@ -4644,7 +4644,6 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
-<button data-page="newsletter" onclick="showPage('newsletter')"><span class="ico">✉+</span><span class="navtxt">Newsletter</span><span class="badge online">OPT-IN</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -4750,9 +4749,9 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="actions"><button onclick="loadAdminMailbox()">Provision / recover Admin mailbox credentials</button><button class="success" onclick="window.open('https://mail.umn.internal','_blank','noopener')">Open Bulwark Full ↗</button></div>
 <div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
 <div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
-</section></section>
-<section id="page-newsletter" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">CONSENT-BASED MAILING</div><h1>UMN Newsletter</h1><p class="sub">Trimite mesaje numai conturilor active care au ales explicit să se aboneze.</p></div><span class="badge online">OPT-IN ONLY</span></div>
+</section>
+<section id="admin-mail-newsletter">
+<div class="pagehead"><div><div class="eyebrow">CONSENT-BASED MAILING</div><h2>Newsletter</h2><p class="sub">Trimite mesaje numai conturilor active care au ales explicit să se aboneze.</p></div><span class="badge online">OPT-IN ONLY</span></div>
 <section class="panel">
  <div class="panelhead"><h2>Abonați activi</h2><button class="ghost" onclick="loadNewsletter()">Refresh</button></div>
  <div class="stats"><div class="stat"><div class="statlabel">Abonați confirmați</div><div class="statvalue" id="newsletterCount">—</div><div class="statfoot">Consimțământ explicit, păstrat în registrul UMN Mail</div></div></div>
@@ -4769,6 +4768,8 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 <section class="panel" style="margin-top:16px"><div class="panelhead"><h2>Istoric campanii</h2></div><div id="newsletterCampaigns" class="runnerlist"><div class="empty">Nicio campanie înregistrată.</div></div></section>
 </section>
+</section>
+
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -4788,7 +4789,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail')loadAdminMailbox();if(name==='newsletter')loadNewsletter();if(name==='security')loadSecurityState();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();}
 async function loadNewsletter(){
  const status=document.getElementById('newsletterStatus');
  if(status)status.textContent='Se încarcă lista de abonați…';
