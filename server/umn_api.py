@@ -2750,7 +2750,7 @@ def create_owner_2fa_challenge(instance_id, action):
             return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
         try:
             from webauthn import generate_registration_options, options_to_json
-            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement, UserVerificationRequirement
+            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement
             rp_id = "dashboard.umn.internal"
             options = generate_registration_options(
                 rp_id=rp_id, rp_name="UMN Minecraft Hosting",
@@ -2762,7 +2762,6 @@ def create_owner_2fa_challenge(instance_id, action):
                 ],
                 authenticator_selection=AuthenticatorSelectionCriteria(
                     resident_key=ResidentKeyRequirement.PREFERRED,
-                    user_verification=UserVerificationRequirement.REQUIRED,
                 ),
                 timeout=60000,
             )
