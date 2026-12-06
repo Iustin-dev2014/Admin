@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import io
 import base64
 import pty
 import select
@@ -2609,7 +2610,7 @@ def owner_2fa_html_page(title, body, origin):
         "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
         "Pragma": "no-cache", "Referrer-Policy": "no-referrer",
         "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
-        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline' https://cdnjs.cloudflare.com; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     })
     return response
 
@@ -2666,13 +2667,24 @@ def owner_2fa_configure_page(token):
         secret = owner_2fa_decrypt_secret(challenge["secret"])
         label = "UMN:" + challenge["email"]
         uri = "otpauth://totp/" + __import__("urllib.parse", fromlist=["quote"]).quote(label) + "?secret=" + secret + "&issuer=UMN&algorithm=SHA1&digits=6&period=30"
+        try:
+            import qrcode
+            from qrcode.image.svg import SvgPathImage
+            qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
+            qr.add_data(uri)
+            qr.make(fit=True)
+            qr_buffer = io.BytesIO()
+            qr.make_image(image_factory=SvgPathImage).save(qr_buffer)
+            qr_svg = qr_buffer.getvalue().decode("utf-8")
+        except Exception:
+            app.logger.exception("Local UMN Hosting TOTP QR generation is unavailable; manual secret remains available.")
+            qr_svg = "<p class='muted'>QR indisponibil momentan. Folosește cheia manuală de mai jos.</p>"
         body = f"""<p>Configurează o aplicație Authenticator (Google Authenticator, Microsoft Authenticator, Aegis sau altă aplicație compatibilă TOTP). Secretul este generat de Admin și păstrat criptat.</p>
-<div class="step"><h2>Pasul 1 · Adaugă contul</h2><p>Alege scanarea codului QR sau introdu manual cheia secretă.</p><div class="panel"><div id="qr"></div><p><strong>Cheie manuală</strong><br><code id="secret">{secret}</code></p><button class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('secret').textContent).then(()=>report('Cheia a fost copiată.'))">Copiază cheia</button></div><p class="muted">Dacă QR-ul nu se încarcă, cheia manuală este echivalentă. Nu fotografia și nu distribui această pagină.</p></div>
+<div class="step"><h2>Pasul 1 · Adaugă contul</h2><p>Alege scanarea codului QR sau introdu manual cheia secretă.</p><div class="panel"><div id="qr">{qr_svg}</div><p><strong>Cheie manuală</strong><br><code id="secret">{secret}</code></p><button class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('secret').textContent).then(()=>report('Cheia a fost copiată.'))">Copiază cheia</button></div><p class="muted">Dacă QR-ul nu se încarcă, cheia manuală este echivalentă. Nu fotografia și nu distribui această pagină.</p></div>
 <div class="step"><h2>Pasul 2 · Confirmă adresa UMN</h2><p>Vom trimite un cod de verificare la <strong>{html.escape(challenge['email'])}</strong>.</p><button onclick="sendEmail()">Trimite codul de confirmare</button><label for="emailCode">Cod primit pe e-mail</label><input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button class="secondary" onclick="verifyEmail()">Confirmă adresa</button></div>
 <div class="step"><h2>Pasul 3 · Verifică aplicația</h2><p>Introdu codul curent de 6 cifre afișat în Authenticator. Codurile se schimbă la fiecare 30 de secunde.</p><label for="totp">Cod Authenticator</label><input id="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="activate()">Activează 2FA</button></div>
 <div id="recovery" class="panel hidden"><h2>Coduri de recuperare</h2><p>Salvează aceste coduri acum. Fiecare poate fi folosit o singură dată. Nu le vom mai afișa.</p><pre id="recoveryCodes"></pre><button onclick="navigator.clipboard.writeText(document.getElementById('recoveryCodes').textContent).then(()=>report('Codurile au fost copiate.'))">Copiază codurile</button><button onclick="notifyParent({{type:'umn-hosting-2fa-enabled'}});window.close()">Am salvat codurile · Înapoi la dashboard</button></div>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script><script>try{{new QRCode(document.getElementById('qr'),{{text:{json.dumps(uri)},width:190,height:190,correctLevel:QRCode.CorrectLevel.M}});}}catch(e){{document.getElementById('qr').textContent='QR indisponibil; folosește cheia manuală.';}}
-async function sendEmail(){{try{{await post({{action:'send_email'}});report('Cod trimis la adresa UMN verificată.');}}catch(e){{report(e.message,true);}}}}
+<script>async function sendEmail(){{try{{await post({{action:'send_email'}});report('Cod trimis la adresa UMN verificată.');}}catch(e){{report(e.message,true);}}}}
 async function verifyEmail(){{try{{await post({{action:'verify_email',code:document.getElementById('emailCode').value}});report('Adresa de e-mail a fost confirmată.');}}catch(e){{report(e.message,true);}}}}
 async function activate(){{try{{const d=await post({{action:'activate',code:document.getElementById('totp').value}});document.querySelectorAll('.step').forEach(e=>e.classList.add('hidden'));document.getElementById('recoveryCodes').textContent=d.recovery_codes.join('\\n');document.getElementById('recovery').classList.remove('hidden');report('2FA a fost activată cu succes. Salvează codurile de recuperare.');}}catch(e){{report(e.message,true);}}}}</script>"""
         return owner_2fa_html_page("Activează autentificarea în doi pași", body, challenge["origin"])
