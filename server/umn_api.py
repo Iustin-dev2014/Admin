@@ -2706,13 +2706,25 @@ def check_umn_welcome_message_in_inbox(recipient, instance_id):
         status, _ = client.select("INBOX", readonly=True)
         if status != "OK":
             raise RuntimeError("Stalwart IMAP could not open the recipient's INBOX for verification.")
+        # Pass the raw header value to imaplib. Adding literal quote characters
+        # here makes imaplib quote them again, so the server searches for a value
+        # that includes quote marks and never finds the real message.
         status, result = client.search(
-            None, "HEADER", "X-UMN-Instance", '"' + instance_id + '"'
+            None, "HEADER", "X-UMN-Instance", instance_id
         )
         if status != "OK":
             raise RuntimeError("Stalwart IMAP could not search the recipient's welcome-message header.")
         message_ids = (result[0] or b"").split() if result else []
-        for message_id in reversed(message_ids[-20:]):
+
+        # Compatibility fallback: some IMAP implementations may not index
+        # custom X- headers. Search the sender and inspect recent message headers.
+        if not message_ids:
+            status, result = client.search(None, "FROM", "system@admin.umn.internal")
+            if status != "OK":
+                raise RuntimeError("Stalwart IMAP could not search messages from the UMN system sender.")
+            message_ids = (result[0] or b"").split() if result else []
+
+        for message_id in reversed(message_ids[-100:]):
             status, fetched = client.fetch(
                 message_id,
                 "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT X-UMN-INSTANCE)])",
