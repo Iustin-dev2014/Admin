@@ -7,6 +7,9 @@
       "failed_attempts": 0,
       "last_counter": 59886114,
       "locked_until": 0,
+      "passkey_registration_challenge": "mSspwf_wlKboVDlMFBzoMLzymj3eHHFfXmz1tRt1wY2c1Hu57WIyWs4r6QNAHrbt7M8tjYGfISPhlwtKklsp5g",
+      "passkey_registration_created_at": 1796583455,
+      "passkey_registration_origin": "https://iustin.dashboard.umn.internal:8443",
       "recovery_hashes": [
         "0789ac4f0d141520bd362818cd006249ac0557865ca6c123f6be203cb961f7ae",
         "0ffd701fa11177dc0af2dbf105e086f89423084e6a57bcc1e0f4f570af66616c",
@@ -119,5 +122,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T18:57:14+00:00"
+  "updated_at": "2026-12-06T18:57:35+00:00"
 }
