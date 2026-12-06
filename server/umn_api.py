@@ -5733,23 +5733,29 @@ def dashboard_newsletter_send():
                 + "\nLink individual, cu utilizare unică. Dacă nu ai solicitat această acțiune, ignoră-l."
             )
             message.set_content((text_body or "Acest mesaj este disponibil în format HTML. Deschide-l într-un client compatibil.") + preference_text)
+            preference_html = (
+                '<div style="margin-top:30px;padding:20px 0 0;border-top:1px solid #dce5ef;'
+                'font:13px/1.7 Arial,sans-serif;color:#66758a;text-align:center">'
+                '<p style="margin:0 0 12px">Nu mai dorești să primești newsletterul UMN?</p>'
+                '<a href="' + html.escape(unsubscribe_url, quote=True) + '" '
+                'style="display:inline-block;padding:12px 22px;border-radius:8px;'
+                'background:#eef2f8;color:#29486b;text-decoration:none;font-weight:bold">'
+                'Dezabonează-mă</a>'
+                '<p style="margin:12px 0 0;font-size:11px">Link securizat, individual și cu utilizare unică.</p></div>'
+            )
             if html_body:
-                preference_html = (
-                    '<div style="margin-top:30px;padding:20px 0 0;border-top:1px solid #dce5ef;'
-                    'font:13px/1.7 Arial,sans-serif;color:#66758a;text-align:center">'
-                    '<p style="margin:0 0 12px">Nu mai dorești să primești newsletterul UMN?</p>'
-                    '<a href="' + html.escape(unsubscribe_url, quote=True) + '" '
-                    'style="display:inline-block;padding:12px 22px;border-radius:8px;'
-                    'background:#eef2f8;color:#29486b;text-decoration:none;font-weight:bold">'
-                    'Dezabonează-mă</a>'
-                    '<p style="margin:12px 0 0;font-size:11px">Link securizat, individual și cu utilizare unică.</p></div>'
-                )
                 recipient_html_body = html_body
-                if re.search(r"</body\s*>", recipient_html_body, flags=re.IGNORECASE):
-                    recipient_html_body = re.sub(r"</body\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
-                else:
-                    recipient_html_body += preference_html
-                message.add_alternative(recipient_html_body, subtype="html")
+            else:
+                safe_text_html = html.escape(text_body).replace("\\n", "<br>")
+                recipient_html_body = (
+                    '<!doctype html><html lang="ro"><body style="font-family:Arial,sans-serif;'
+                    'font-size:14px;line-height:1.8;color:#26384d">' + safe_text_html
+                )
+            if re.search(r"</body\\s*>", recipient_html_body, flags=re.IGNORECASE):
+                recipient_html_body = re.sub(r"</body\\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
+            else:
+                recipient_html_body += preference_html + "</body></html>"
+            message.add_alternative(recipient_html_body, subtype="html")
             try:
                 with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=30) as smtp:
                     smtp.ehlo()
