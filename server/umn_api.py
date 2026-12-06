@@ -2693,6 +2693,16 @@ Recomandare: folosește IMAP dacă vrei ca mesajele, folderele și starea de cit
 5. SERVICIU INTERN UMN
 Adresele care se termină în @mail.umn.internal sunt destinate comunicațiilor din infrastructura UMN. Pentru acces la mail.umn.internal, conectează-te la Tailscale și verifică dacă dispozitivul folosește rezoluția DNS internă UMN. Dacă pagina nu se deschide, verifică mai întâi conexiunea la rețeaua privată, apoi încearcă din nou.
 
+⚠️⚠️⚠️ AVERTISMENT IMPORTANT DE SECURITATE — ATENȚIE LA PHISHING ȘI ESCROCHERII! ⚠️⚠️⚠️
+Administratorul UMN nu îți va cere NICIODATĂ parola, coduri de autentificare, coduri de verificare, chei, tokenuri, date de conectare sau alte informații secrete. Nu îți va cere niciodată să trimiți conținutul mesajelor tale, să îi redirecționezi e-mailurile, să îi dai acces la căsuța ta poștală ori să trimiți capturi de ecran sau fișiere care conțin informații private. Nu furniza aceste informații nimănui, indiferent cât de urgent, oficial sau convingător pare mesajul.
+
+SINGURA ADRESĂ OFICIALĂ DE CONTACT A ADMINISTRATORULUI UMN ESTE:
+admin@admin.umn.internal
+
+Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. Raportează imediat mesajul suspect administratorului la admin@admin.umn.internal și apoi șterge-l numai după ce ai păstrat informațiile necesare raportării.
+
+EXCEPȚIE CLARĂ: system@admin.umn.internal este identitatea tehnică UMN folosită pentru notificări automate, precum acest mesaj de bun venit. Nu este adresa de contact a administratorului și nu trebuie folosită pentru conversații. În afara acestei identități automate și a adresei oficiale admin@admin.umn.internal, tratează orice mesaj care pretinde că vine de la UMN/Admin ca posibilă fraudă și raportează-l.
+
 6. DESPRE ACEST MESAJ AUTOMAT
 Acest mesaj a fost trimis de system@admin.umn.internal, o identitate tehnică UMN folosită exclusiv pentru notificări automate. Adresa este internă și nu acceptă mesaje primite sau răspunsuri. Dacă încerci să trimiți un mesaj către ea, serverul îl va refuza cu răspunsul:
 550 5.1.1 adresa interna!
@@ -2765,6 +2775,17 @@ Acest mesaj conține informații generale de configurare. Nu include parola cont
 
       <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">5. Un serviciu intern UMN</h2>
       <p style="font-size:14px;line-height:1.8;color:#d4def0">Adresele <b>@mail.umn.internal</b> sunt destinate comunicațiilor din infrastructura UMN. Pentru acces, conectează-te la Tailscale și verifică rezoluția DNS internă. Dacă pagina nu se deschide, verifică mai întâi conexiunea privată și apoi încearcă din nou.</p>
+
+      <div style="background:#3a1720;border:2px solid #ff5268;border-radius:16px;padding:22px 22px;margin:30px 0;box-shadow:0 0 0 3px rgba(255,82,104,.12)">
+        <div style="font-size:18px;line-height:1.4;font-weight:900;color:#ffd2d8;letter-spacing:.4px">⚠️ AVERTISMENT MAJOR DE SECURITATE — ATENȚIE LA SCAM ȘI PHISHING! ⚠️</div>
+        <p style="font-size:14px;line-height:1.9;color:#fff0f2"><b>ADMINISTRATORUL UMN NU ÎȚI VA CERE NICIODATĂ</b> parola, coduri de autentificare sau verificare, chei, tokenuri, date de conectare ori alte informații secrete. Nu îți va cere niciodată să îi trimiți conținutul mesajelor tale, să îi redirecționezi e-mailurile, să îi dai acces la căsuța poștală sau să trimiți capturi de ecran ori fișiere cu informații private. Nu divulga asemenea informații nimănui, indiferent cât de urgent sau oficial pare mesajul.</p>
+        <div style="background:#1d263b;border:1px solid #ff8795;border-radius:12px;padding:15px 16px;margin:16px 0">
+          <div style="font-size:11px;letter-spacing:1.5px;font-weight:bold;color:#ffc2cb">SINGURA ADRESĂ OFICIALĂ DE CONTACT A ADMINISTRATORULUI UMN</div>
+          <div style="font-size:21px;font-weight:900;color:#ffffff;margin-top:8px;word-break:break-word">admin@admin.umn.internal</div>
+        </div>
+        <p style="font-size:14px;line-height:1.9;color:#fff0f2">Orice altă adresă care pretinde că este administratorul UMN, suportul UMN, echipa de securitate sau o persoană autorizată să îți solicite date trebuie tratată ca <b>SUSPECTĂ ȘI CA POSIBILĂ ÎNCERCARE DE FRAUDĂ</b>. Nu răspunde, nu apăsa pe linkuri, nu deschide atașamente, nu trimite date și nu efectua plăți sau modificări cerute în astfel de mesaje. <b>Raportează imediat mesajul suspect la admin@admin.umn.internal.</b></p>
+        <p style="font-size:13px;line-height:1.8;color:#ffd2d8;margin-bottom:0"><b>Excepție:</b> <b>system@admin.umn.internal</b> este identitatea tehnică UMN folosită numai pentru notificări automate, precum acest mesaj de bun venit. Nu este adresă de contact și nu trebuie folosită pentru conversații. În afara acestei identități automate și a adresei oficiale de contact de mai sus, tratează orice mesaj care pretinde că vine de la UMN/Admin ca posibilă fraudă și raportează-l.</p>
+      </div>
 
       <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
         <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
