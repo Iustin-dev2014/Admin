@@ -12,5 +12,15 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T10:59:22+00:00"
+  "system_sender": {
+    "account_id": "c",
+    "auto_reply_enabled": true,
+    "email": "system@admin.umn.internal",
+    "email_receive_enabled": true,
+    "email_send_enabled": true,
+    "password_ciphertext": "kB8+4VBWj89EE+9UViTxaU94BJkMTNXtryDf2c0YWnFVr4WIyUd283ez42/EnnIxxBFNmGx+OJ2zSlibiS4CF0rJdT3uGxBfy+zBXLlNJcG+HktyxnhKBZ4oUYU5zM7GQ2JwORJWeYXNcIKDNxAujZen4ctbZq3Qr+x+RS4M5+7blhFcf4U6sbr4oF/CJr0jBjCLJiML98iGBv1OkKFKwcViBy6lRBxyAFcxZEg6RB7IH3SQYDGKhz0Lanyh7YOtyr/Ceau9sSzdPpoIyjABOTdOi2hmbQibrNbjgHuVmAZ3K82GHu9WJ+ZBdAHmNmTncZp8F84O5tzyh1USKVmiiA==",
+    "purpose": "internal-notifications-with-auto-reply",
+    "updated_at": "2026-12-06T11:06:51+00:00"
+  },
+  "updated_at": "2026-12-06T11:06:51+00:00"
 }
