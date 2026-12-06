@@ -547,7 +547,7 @@ def admin_state_snapshot(instance):
 
 def signed_domain_assignment(instance, entry, registry):
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
     if not private_key:
         raise RuntimeError("Domain authorization signing key is not configured.")
     now = int(time.time())
@@ -567,9 +567,9 @@ def signed_domain_assignment(instance, entry, registry):
 
 def signed_policy_token(instance, registry):
     # GitHub Actions secrets may be stored either as a real multiline PEM or
-    # as a single string containing literal "\\n" sequences. Normalize both.
+    # as a single string containing literal "\n" sequences. Normalize both.
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
     if not private_key:
         raise RuntimeError("Policy signing key is not configured.")
     now = int(time.time())
@@ -663,7 +663,7 @@ def commit_registry(message, include_hosts=True):
 def github_installation_token(repository, required_permission="actions"):
     app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
     if not app_id.isdigit() or not private_key:
         raise RuntimeError("GitHub App credentials are not configured in the existing Admin environment.")
     now = int(time.time())
@@ -1073,7 +1073,7 @@ def dispatch_instance_start(instance):
         timeout=20
     )
     if dispatched.status_code not in (200, 201, 204):
-        detail = dispatched.text[:500].replace("\\n", " ")
+        detail = dispatched.text[:500].replace("\n", " ")
         raise RuntimeError(f"GitHub workflow dispatch failed (HTTP {dispatched.status_code}): {detail}")
     try:
         result = dispatched.json() if dispatched.content else {}
@@ -1305,7 +1305,7 @@ def validate_state_identity(instance_id, payload, require_record):
 
 def tailscale_state_encryption_key():
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    private_key = private_key.replace("\r\n", "\n").replace("\\r\\n", "\\n").replace("\\n", "\n")
+    private_key = private_key.replace("\r\n", "\n").replace("\\r\n", "\n").replace("\n", "\n")
     if not private_key:
         raise RuntimeError("Admin state-encryption root is unavailable.")
     return hashlib.sha256(b"UMN-TAILSCALE-STATE-V1\0" + private_key.encode("utf-8")).digest()
@@ -2228,7 +2228,7 @@ def load_mailboxes():
 
 def stalwart_signing_key():
     raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    raw = raw.replace("\\r\n", "\n").replace("\n", "\n")
     if not raw:
         raise RuntimeError("UMN mail credential encryption key is unavailable.")
     key = serialization.load_pem_private_key(raw.encode("utf-8"), password=None)
@@ -2366,7 +2366,10 @@ def get_instance_mailbox(instance_id):
         data = load_mailboxes()
         entry = data.get("mailboxes", {}).get(account_id)
         if not isinstance(entry, dict):
-            return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id)
+            default_localpart = "owner-" + instance_id.lower()
+            return jsonify(ok=True, active=False, instance_id=instance_id, account_id=account_id,
+                           default_localpart=default_localpart,
+                           default_email=default_localpart + "@mail.umn.internal")
         return jsonify(ok=True, active=entry.get("status") == "active",
                        email=entry.get("selected_email") or entry.get("email"), primary_email=entry.get("email"),
                        selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
@@ -2463,20 +2466,20 @@ def send_umn_welcome_email(recipient, instance_id):
     message["To"] = recipient
     message["X-UMN-Instance"] = instance_id
     message.set_content(
-        "Bun venit la UMN Mail!\\n\\n"
+        "Bun venit la UMN Mail!\n\n"
         "Căsuța ta de e-mail este pregătită. Te poți conecta oricând la "
-        "https://mail.umn.internal folosind adresa completă și parola aleasă de tine.\\n\\n"
-        "Câteva sfaturi utile:\\n"
-        "• Folosește căutarea pentru a găsi rapid mesaje.\\n"
-        "• Organizează mesajele în foldere și folosește stelele/flag-urile pentru cele importante.\\n"
-        "• Verifică expeditorul și linkurile înainte să deschizi atașamente sau să introduci parole.\\n"
-        "• Nu trimite parola nimănui; UMN nu ți-o va cere prin e-mail.\\n"
-        "• Pentru confidențialitate, conectează-te de pe un dispozitiv care îți aparține și păstrează-l securizat.\\n\\n"
-        "Webmail: https://mail.umn.internal\\n"
-        "IMAP: mail.umn.internal · 993 · SSL/TLS\\n"
-        "SMTP: mail.umn.internal · 465 · SSL/TLS\\n"
-        "Utilizator: adresa ta completă de e-mail\\n\\n"
-        "Bucură-te de noua ta căsuță!\\nEchipa UMN Mail"
+        "https://mail.umn.internal folosind adresa completă și parola aleasă de tine.\n\n"
+        "Câteva sfaturi utile:\n"
+        "• Folosește căutarea pentru a găsi rapid mesaje.\n"
+        "• Organizează mesajele în foldere și folosește stelele/flag-urile pentru cele importante.\n"
+        "• Verifică expeditorul și linkurile înainte să deschizi atașamente sau să introduci parole.\n"
+        "• Nu trimite parola nimănui; UMN nu ți-o va cere prin e-mail.\n"
+        "• Pentru confidențialitate, conectează-te de pe un dispozitiv care îți aparține și păstrează-l securizat.\n\n"
+        "Webmail: https://mail.umn.internal\n"
+        "IMAP: mail.umn.internal · 993 · SSL/TLS\n"
+        "SMTP: mail.umn.internal · 465 · SSL/TLS\n"
+        "Utilizator: adresa ta completă de e-mail\n\n"
+        "Bucură-te de noua ta căsuță!\nEchipa UMN Mail"
     )
     message.add_alternative(
         "<!doctype html><html lang='ro'><body style='margin:0;background:#0b1020;color:#eaf1ff;"
@@ -3883,19 +3886,19 @@ async function connectSsh(targetId,label){
  const terminal=document.getElementById('sshTerminal');terminal.classList.remove('hidden');
  const output=document.getElementById('sshTerminalOutput');
  const isAdmin=targetId==='admin-node';
- output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':'Establishing encrypted Tailscale SSH connection…')+'\\n[UMN] Verifying target identity and online status…\\n';
+ output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':'Establishing encrypted Tailscale SSH connection…')+'\n[UMN] Verifying target identity and online status…\n';
  document.getElementById('sshTerminalTitle').textContent='CONNECTING · '+label+' · ROOT';
  document.getElementById('sshTerminalCommand').disabled=true;
  try{
   const result=await api('/dashboard/ssh/connect',{target_id:targetId});
   sshSessionId=result.session_id;
-  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':'Encrypted Tailscale SSH connection established.')+'\\n[OK] Target identity verified.\\n[OK] Root shell started. Linux terminal output follows.\\n\\n',alive:true};
+  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':'Encrypted Tailscale SSH connection established.')+'\n[OK] Target identity verified.\n[OK] Root shell started. Linux terminal output follows.\n\n',alive:true};
   selectSshSession(sshSessionId);
   document.getElementById('sshTerminalCommand').focus();
   if(!sshPollHandle)sshPollHandle=setInterval(pollSshOutput,300);
   await pollSshOutput();
  }catch(e){
-  output.textContent+='[FAILED] '+(e.message||'SSH connection could not be established.')+'\\n';
+  output.textContent+='[FAILED] '+(e.message||'SSH connection could not be established.')+'\n';
   document.getElementById('sshTerminalTitle').textContent='CONNECTION FAILED · '+label;
   document.getElementById('sshTerminalCommand').disabled=true;
  }
@@ -3908,7 +3911,7 @@ async function pollSshOutput(){
    try{const r=await fetch('/dashboard/ssh/session/'+encodeURIComponent(id)+'/output',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||'SSH session unavailable');
     if(d.output){const bytes=Uint8Array.from(atob(d.output),ch=>ch.charCodeAt(0));s.output+=cleanSshOutput(new TextDecoder().decode(bytes));if(s.output.length>500000)s.output=s.output.slice(-500000);}
     if(!d.alive)s.alive=false;
-   }catch(e){s.alive=false;s.output+='\\n[SESSION DISCONNECTED]\\n';}
+   }catch(e){s.alive=false;s.output+='\n[SESSION DISCONNECTED]\n';}
   }
   if(sshSessionId&&sshSessions[sshSessionId]){const s=sshSessions[sshSessionId];const out=document.getElementById('sshTerminalOutput');if(out){const wasAtBottom=(out.scrollHeight-out.scrollTop-out.clientHeight)<32;const previousTop=out.scrollTop;const previousHeight=out.scrollHeight;const nextText=s.output;if(out.textContent!==nextText){out.textContent=nextText;if(wasAtBottom)out.scrollTop=out.scrollHeight;else out.scrollTop=Math.max(0,previousTop+(out.scrollHeight-previousHeight));}}document.getElementById('sshTerminalCommand').disabled=!s.alive;document.getElementById('sshTerminalTitle').textContent=(s.alive?'CONNECTED':'SESSION ENDED')+' · '+s.label+' · ROOT';}
   renderSshSessionTabs();
@@ -3918,7 +3921,7 @@ async function pollSshOutput(){
 async function sendSshCommand(){
  if(!sshSessionId||!sshSessions[sshSessionId]?.alive)return;
  const input=document.getElementById('sshTerminalCommand');const value=input.value;if(!value)return;input.value='';
- try{await api('/dashboard/ssh/session/'+encodeURIComponent(sshSessionId)+'/input',{data:value+'\\n'});}catch(e){toast('SSH input failed: '+e.message,true);}
+ try{await api('/dashboard/ssh/session/'+encodeURIComponent(sshSessionId)+'/input',{data:value+'\n'});}catch(e){toast('SSH input failed: '+e.message,true);}
 }
 async function closeSshTerminal(hide=true){
  const id=sshSessionId;if(!id)return;
@@ -3930,8 +3933,8 @@ document.addEventListener('keydown',event=>{const input=document.getElementById(
 
 function renderActivity(){const root=document.getElementById('activityList');root.replaceChildren();const q=(document.getElementById('activitySearch')?.value||'').toLowerCase();const f=document.getElementById('activityFilter')?.value||'all';const items=snapshot.commands.filter(x=>(f==='all'||x.status===f)&&(!q||[x.instance_id,x.command,x.result,x.status].join(' ').toLowerCase().includes(q))).slice().reverse();document.getElementById('queueCount').textContent=items.length+' events';if(!items.length){root.append(node('div','empty','No matching command activity.'));return;}items.forEach(x=>{const row=node('div','event');const main=node('div','eventmain');main.append(node('b','',String(x.command||'COMMAND').toUpperCase()+' · '+(x.instance_id||'unknown')));main.append(node('div','muted',(x.result||x.reason||'Command '+(x.status||'queued'))));const right=node('div','eventtime',(x.created_at||'')+' · '+(x.status||'queued').toUpperCase());row.append(main,right);root.append(row);});}
 function renderOverview(){document.getElementById('total').textContent=snapshot.total;document.getElementById('online').textContent=snapshot.connected;document.getElementById('offline').textContent=snapshot.total-snapshot.connected;document.getElementById('locked').textContent=snapshot.instances.filter(x=>x.locked).length;document.getElementById('sideUpdated').textContent='Updated '+(snapshot.updated_at||'—');document.getElementById('systemUpdated').textContent=snapshot.updated_at||'—';document.getElementById('systemTotal').textContent=snapshot.total;document.getElementById('systemEpoch').textContent=snapshot.registration_epoch||1;const a=document.getElementById('overviewRunners');a.replaceChildren();if(!snapshot.instances.length)a.append(node('div','empty','No runners registered yet.'));snapshot.instances.slice().sort((x,y)=>Number(y.locked)-Number(x.locked)).slice(0,4).forEach(x=>a.append(renderRunner(x,true)));const c=document.getElementById('overviewActivity');c.replaceChildren();if(!snapshot.commands.length)c.append(node('div','empty','No command activity yet.'));snapshot.commands.slice().reverse().slice(0,6).forEach(x=>{const row=node('div','event');row.append(node('div','eventmain',(x.instance_id||'runner')+' · '+(x.command||'command')+' · '+(x.status||'queued')),node('div','eventtime',x.created_at||''));c.append(row);});}
-async function refreshLiveLogs(){if(currentPage!=='management')return;for(const x of snapshot.instances){const id=x.instance_id;if(!id)continue;const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:'',run_id:''});try{let r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after='+state.seq,{cache:'no-store'});if(!r.ok)continue;let d=await r.json();if(state.run_id&&state.run_id!==d.run_id){state.seq=0;state.text='';state.archive=false;r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after=0',{cache:'no-store'});if(!r.ok)continue;d=await r.json();}state.run_id=d.run_id||'';for(const event of (d.events||[])){state.seq=Math.max(state.seq,Number(event.seq)||0);state.text+='\\n['+(event.time||'')+'] ['+(event.source||'runner')+'] '+(event.text||'');}const textLimit=state.archive?10000000:8000000;if(state.text.length>textLimit)state.text=state.text.slice(-textLimit);const pre=document.getElementById('live-log-'+id);if(pre&&d.events&&d.events.length){const atBottom=pre.scrollHeight-pre.scrollTop-pre.clientHeight<45;pre.textContent=state.text.trimStart();if(atBottom)pre.scrollTop=pre.scrollHeight;}}catch(e){}}}
-async function loadFullActionsLogs(id){try{const r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'/github',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('GitHub log download failed ('+r.status+')'));const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:''});state.archive=true;state.run_id=d.run_id||state.run_id;state.text+='\\n\\n===== COMPLETE GITHUB ACTIONS LOG ARCHIVE · RUN '+d.run_id+' =====\\n'+(d.text||'(No job logs returned.)');if(state.text.length>10000000)state.text=state.text.slice(-10000000);const pre=document.getElementById('live-log-'+id);if(pre){pre.textContent=state.text;pre.scrollTop=pre.scrollHeight;}toast('Complete GitHub Actions logs loaded · '+id);}catch(e){toast(e.message,true);}}
+async function refreshLiveLogs(){if(currentPage!=='management')return;for(const x of snapshot.instances){const id=x.instance_id;if(!id)continue;const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:'',run_id:''});try{let r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after='+state.seq,{cache:'no-store'});if(!r.ok)continue;let d=await r.json();if(state.run_id&&state.run_id!==d.run_id){state.seq=0;state.text='';state.archive=false;r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'?after=0',{cache:'no-store'});if(!r.ok)continue;d=await r.json();}state.run_id=d.run_id||'';for(const event of (d.events||[])){state.seq=Math.max(state.seq,Number(event.seq)||0);state.text+='\n['+(event.time||'')+'] ['+(event.source||'runner')+'] '+(event.text||'');}const textLimit=state.archive?10000000:8000000;if(state.text.length>textLimit)state.text=state.text.slice(-textLimit);const pre=document.getElementById('live-log-'+id);if(pre&&d.events&&d.events.length){const atBottom=pre.scrollHeight-pre.scrollTop-pre.clientHeight<45;pre.textContent=state.text.trimStart();if(atBottom)pre.scrollTop=pre.scrollHeight;}}catch(e){}}}
+async function loadFullActionsLogs(id){try{const r=await fetch('/dashboard/logs/'+encodeURIComponent(id)+'/github',{cache:'no-store'});let d={};try{d=await r.json()}catch(e){}if(!r.ok)throw new Error(d.error||('GitHub log download failed ('+r.status+')'));const state=liveLogCache[id]||(liveLogCache[id]={seq:0,text:''});state.archive=true;state.run_id=d.run_id||state.run_id;state.text+='\n\n===== COMPLETE GITHUB ACTIONS LOG ARCHIVE · RUN '+d.run_id+' =====\n'+(d.text||'(No job logs returned.)');if(state.text.length>10000000)state.text=state.text.slice(-10000000);const pre=document.getElementById('live-log-'+id);if(pre){pre.textContent=state.text;pre.scrollTop=pre.scrollHeight;}toast('Complete GitHub Actions logs loaded · '+id);}catch(e){toast(e.message,true);}}
 async function load(manual=false){if(refreshInFlight)return;refreshInFlight=true;try{const r=await fetch('/dashboard/data',{cache:'no-store'});if(!r.ok)throw new Error('Dashboard session expired or registry unavailable');const d=await r.json();snapshot=d;renderOverview();if(manual&&currentPage==='management')renderManagement();if(manual&&currentPage==='activity')renderActivity();if(currentPage==='management')refreshManagementStates();if(currentPage==='ssh')renderSshManagement();await refreshLiveLogs();document.getElementById('connectionBadge').textContent='● LIVE';document.getElementById('connectionBadge').className='badge online';document.getElementById('healthBadge').textContent='CONNECTED';if(manual)toast('Registry refreshed.');}catch(e){document.getElementById('connectionBadge').textContent='● DISCONNECTED';document.getElementById('connectionBadge').className='badge offline';document.getElementById('healthBadge').textContent='UNAVAILABLE';if(manual)toast(e.message,true);}finally{refreshInFlight=false;}}
 async function setLock(id,locked){if(!confirm((locked?'Lock ':'Unlock ')+id+'? '+(locked?'Minecraft will stop and future starts will be denied.':'Master policy will permit future starts.')))return;try{await api('/dashboard/'+(locked?'lock':'unlock'),{instance_id:id});toast(locked?'ACCESS DENIED policy enabled for '+id:'Runner unlocked: '+id);await load(true);}catch(e){toast(e.message,true);}}
 async function waitForRunnerStart(id,previousSeen,workflowUrl){const deadline=Date.now()+360000;let runnerConnected=false;let lastState='not registered';while(Date.now()<deadline){await new Promise(resolve=>setTimeout(resolve,3000));const response=await fetch('/dashboard/data',{cache:'no-store'});if(!response.ok)throw new Error('GitHub accepted START, but DASHBIRD lost its registry connection while waiting for the runner.');const data=await response.json();const item=(data.instances||[]).find(x=>x.instance_id===id);if(!item)continue;if(item.revoked||item.locked)throw new Error('GitHub accepted START, but Admin policy blocked the runner: '+(item.lock_reason||'ACCESS DENIED'));if(item.online&&item.last_seen&&item.last_seen!==previousSeen){runnerConnected=true;lastState=item.status||'unknown';if(lastState==='online')return {item,ready:true};}}if(runnerConnected)throw new Error('The runner connected, but Minecraft did not report READY within 6 minutes (last state: '+lastState+'). Check the live console and workflow logs: '+(workflowUrl||'GitHub Actions'));throw new Error('GitHub accepted START, but the runner never checked in within 6 minutes. Check the workflow logs: '+(workflowUrl||'GitHub Actions'));}
@@ -3973,9 +3976,9 @@ function rootCaConfigFromForm(){return {
  rsa_bits:Number(document.getElementById('caRsaBits').value),
  signature_hash:document.getElementById('caSignatureHash').value,
  path_length:Number(document.getElementById('caPathLength').value),
- permitted_dns_names:document.getElementById('caDnsNames').value.split(/[\\n,;]+/).map(x=>x.trim()).filter(Boolean)
+ permitted_dns_names:document.getElementById('caDnsNames').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)
 };}
-function fillRootCaConfig(config){if(!config)return;const map={caCommonName:'common_name',caOrganization:'organization',caOrganizationalUnit:'organizational_unit',caCountry:'country',caState:'state',caLocality:'locality',caEmail:'email',caValidity:'validity_days',caRsaBits:'rsa_bits',caSignatureHash:'signature_hash',caPathLength:'path_length',caDnsNames:'permitted_dns_names'};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(!el)continue;const value=config[key];if(value!==undefined&&value!==null)el.value=Array.isArray(value)?value.join('\\n'):String(value);}}
+function fillRootCaConfig(config){if(!config)return;const map={caCommonName:'common_name',caOrganization:'organization',caOrganizationalUnit:'organizational_unit',caCountry:'country',caState:'state',caLocality:'locality',caEmail:'email',caValidity:'validity_days',caRsaBits:'rsa_bits',caSignatureHash:'signature_hash',caPathLength:'path_length',caDnsNames:'permitted_dns_names'};for(const [id,key] of Object.entries(map)){const el=document.getElementById(id);if(!el)continue;const value=config[key];if(value!==undefined&&value!==null)el.value=Array.isArray(value)?value.join('\n'):String(value);}}
 async function loadCertificates(){
  const badge=document.getElementById('caStateBadge');const waiting=document.getElementById('caWaiting');const details=document.getElementById('caDetails');const draft=document.getElementById('caDraftNote');
  if(!badge)return;badge.textContent='CHECKING';badge.className='badge';waiting.classList.remove('hidden');
@@ -4712,12 +4715,12 @@ def dashboard_github_logs(instance_id):
                 headers=headers, timeout=45, allow_redirects=True
             )
             if log_response.status_code == 200:
-                sections.append(f"===== JOB: {job.get('name', job_id)} ({job.get('conclusion', job.get('status', 'unknown'))}) =====\\n{log_response.text}")
+                sections.append(f"===== JOB: {job.get('name', job_id)} ({job.get('conclusion', job.get('status', 'unknown'))}) =====\n{log_response.text}")
             else:
-                sections.append(f"===== JOB: {job.get('name', job_id)} =====\\nLog download unavailable (HTTP {log_response.status_code}).")
-        full_text = "\\n\\n".join(sections)
+                sections.append(f"===== JOB: {job.get('name', job_id)} =====\nLog download unavailable (HTTP {log_response.status_code}).")
+        full_text = "\n\n".join(sections)
         if len(full_text) > 1500000:
-            full_text = "[Earlier log content trimmed to fit the dashboard response.]\\n" + full_text[-1500000:]
+            full_text = "[Earlier log content trimmed to fit the dashboard response.]\n" + full_text[-1500000:]
         return jsonify(ok=True, run_id=run_id, status=run_data.get("conclusion", "completed"), text=full_text)
     except Exception as exc:
         app.logger.exception("Unable to download completed GitHub Actions logs for %s", instance_id)
