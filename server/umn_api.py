@@ -2901,7 +2901,8 @@ def create_owner_2fa_challenge(instance_id, action):
         if payload.get("password_reauthenticated") is not True:
             return jsonify(ok=False, error="owner_password_reauthentication_required"), 403
     token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, action, extra)
-    return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'configure' if action == 'setup' else action}/{token}")
+    page_kind = "configure" if action == "setup" else action
+    return jsonify(ok=True, url=f"{origin}/api/2fa/page/{page_kind}/{token}")
 
 
 @app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
@@ -3011,7 +3012,7 @@ async function sendEmail(){{try{{await post({{action:'send_login_email'}});docum
 async function verifyEmail(){{try{{await finish(await post({{action:'verify_login_email',email_code:document.getElementById('emailCode').value}}));}}catch(e){{report(e.message,true);}}}}
 async function verifyPasskey(){{
  const token=location.pathname.split('/').filter(Boolean).pop();
- history.replaceState({{}},'', '/account/2fa/confirm/passkey/'+token);
+ history.replaceState({{}},'', '/api/2fa/page/login/'+token);
  document.body.style.cssText='margin:0;padding:0;background:#fff;display:block;color:#172033';
  document.body.innerHTML='<div style="min-height:100vh;background:#fff;color:#172033;display:grid;place-items:center;padding:24px;font-family:Arial,sans-serif"><main style="width:min(520px,100%);text-align:center"><div style="font-size:12px;letter-spacing:2px;font-weight:800;color:#526579">UMN · SECURE PASSKEY CONFIRMATION</div><div style="width:46px;height:46px;border:4px solid #e5e7eb;border-top-color:#2563eb;border-radius:50%;margin:34px auto 22px;animation:umnSpin .8s linear infinite"></div><h1 style="font-size:25px">Așteptăm confirmarea browserului</h1><p style="color:#526579;line-height:1.6">Confirmă solicitarea Passkey în fereastra browserului sau pe dispozitivul tău. Nu închide această pagină. Autentificarea va continua automat după verificarea criptografică.</p><p id="status" role="status" aria-live="polite" style="margin-top:22px;color:#526579"></p><button id="retryPasskey" onclick="verifyPasskey()" style="display:none;padding:12px 20px;border:0;border-radius:9px;background:#1d4ed8;color:#fff;font-weight:bold">Try again</button></main></div><style>.error{color:#b91c1c!important}@keyframes umnSpin{{to{{transform:rotate(360deg)}}}}</style>';
  try{{
