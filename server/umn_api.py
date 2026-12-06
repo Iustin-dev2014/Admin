@@ -2381,8 +2381,132 @@ def get_instance_mailbox(instance_id):
                        imap_port=993, smtp_port=465)
 
 
+def ensure_umn_system_sender_inbound_guard():
+    """Reject every message addressed to the internal system sender during SMTP RCPT TO."""
+    script_name = "umn-system-sender-inbound-guard"
+    sender_address = "system@admin.umn.internal"
+    base_script = (
+        'require ["envelope", "reject"];\n'
+        'if envelope :is "to" "' + sender_address + '" {\n'
+        '    reject "550 5.1.1 adresa interna!";\n'
+        '}\n'
+    )
+
+    query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": script_name}})
+    ids = query.get("ids", []) if isinstance(query, dict) else []
+    if len(ids) > 1:
+        raise RuntimeError("The UMN internal-address guard script lookup is ambiguous.")
+
+    script_id = ""
+    if ids:
+        result = stalwart_jmap("x:SieveSystemScript/get", {"ids": ids})
+        scripts = result.get("list", []) if isinstance(result, dict) else []
+        if len(scripts) != 1 or str(scripts[0].get("id", "")) != str(ids[0]):
+            raise RuntimeError("Stalwart did not return the expected UMN internal-address guard script.")
+        script_id = str(scripts[0]["id"])
+    else:
+        scripts = []
+
+    stage_result = stalwart_jmap("x:MtaStageRcpt/get", {"ids": ["singleton"]})
+    stages = stage_result.get("list", []) if isinstance(stage_result, dict) else []
+    if len(stages) != 1:
+        raise RuntimeError("Stalwart did not return its singleton RCPT TO stage.")
+    stage = stages[0]
+    current_expression = stage.get("script")
+    old_script_name = ""
+
+    if isinstance(current_expression, dict) and current_expression == {"else": "false"}:
+        current_expression = None
+    if current_expression in (None, False, "false"):
+        pass
+    elif (isinstance(current_expression, dict)
+          and set(current_expression.keys()) == {"else"}
+          and isinstance(current_expression.get("else"), str)):
+        match = re.fullmatch(r"""['"]([A-Za-z0-9._-]{1,128})['"]""",
+                             current_expression["else"].strip())
+        if not match:
+            raise RuntimeError(
+                "The existing RCPT TO Sieve selection is conditional or non-standard; "
+                "refusing to overwrite it while installing the UMN internal-address guard."
+            )
+        old_script_name = match.group(1)
+        if old_script_name.lower() == script_name.lower():
+            old_script_name = ""
+    else:
+        raise RuntimeError(
+            "The existing RCPT TO Sieve selection is conditional or non-standard; "
+            "refusing to overwrite it while installing the UMN internal-address guard."
+        )
+
+    contents = base_script
+    if old_script_name:
+        old_query = stalwart_jmap("x:SieveSystemScript/query", {"filter": {"name": old_script_name}})
+        old_ids = old_query.get("ids", []) if isinstance(old_query, dict) else []
+        if len(old_ids) != 1:
+            raise RuntimeError(
+                "The existing RCPT TO script could not be verified; refusing to replace the current mail policy."
+            )
+        contents = (
+            'require ["include", "envelope", "reject"];\n'
+            'if envelope :is "to" "' + sender_address + '" {\n'
+            '    reject "550 5.1.1 adresa interna!";\n'
+            '}\n'
+            'include "' + old_script_name + '";\n'
+        )
+
+    if scripts:
+        current_script = scripts[0]
+        if (current_script.get("contents") != contents
+                or current_script.get("isActive") is not True):
+            update = stalwart_jmap("x:SieveSystemScript/set", {
+                "update": {
+                    script_id: {
+                        "name": script_name,
+                        "description": "Reject inbound mail to UMN internal system sender",
+                        "contents": contents,
+                        "isActive": True,
+                    }
+                }
+            })
+            if (update.get("notUpdated") or {}).get(script_id):
+                raise RuntimeError("Stalwart refused to update the UMN internal-address guard script.")
+    else:
+        created = stalwart_jmap("x:SieveSystemScript/set", {
+            "create": {
+                "umn_internal_guard": {
+                    "name": script_name,
+                    "description": "Reject inbound mail to UMN internal system sender",
+                    "contents": contents,
+                    "isActive": True,
+                }
+            }
+        })
+        created_script = (created.get("created") or {}).get("umn_internal_guard")
+        if not isinstance(created_script, dict) or not created_script.get("id"):
+            raise RuntimeError("Stalwart did not confirm creation of the UMN internal-address guard script.")
+
+    desired_expression = {"else": "'" + script_name + "'"}
+    if current_expression is None or current_expression != desired_expression:
+        updated_stage = stalwart_jmap("x:MtaStageRcpt/set", {
+            "update": {"singleton": {"script": desired_expression}}
+        })
+        if (updated_stage.get("notUpdated") or {}).get("singleton"):
+            raise RuntimeError("Stalwart refused to attach the UMN internal-address guard to RCPT TO.")
+
+    if (current_expression is None or current_expression != desired_expression
+            or not scripts or scripts[0].get("contents") != contents
+            or scripts[0].get("isActive") is not True):
+        reloaded = stalwart_jmap("x:Action/set", {
+            "create": {"umn_reload": {"@type": "ReloadSettings"}}
+        })
+        if (reloaded.get("notCreated") or {}).get("umn_reload"):
+            raise RuntimeError("Stalwart refused to reload the UMN internal-address guard policy.")
+
+    return True
+
+
 def ensure_umn_welcome_sender():
-    """Ensure the internal system sender exists without exposing its password."""
+    """Ensure the internal system sender exists and cannot receive inbound mail."""
     domain_name = "admin.umn.internal"
     query = stalwart_jmap("x:Domain/query", {"filter": {"name": domain_name}})
     ids = query.get("ids", []) if isinstance(query, dict) else []
@@ -2421,6 +2545,12 @@ def ensure_umn_welcome_sender():
             password = ""
     if not password:
         password = secrets.token_urlsafe(36)
+
+    system_permissions = {
+        "@type": "Merge",
+        "enabledPermissions": {},
+        "disabledPermissions": {"emailReceive": True},
+    }
     if sender is None:
         created = stalwart_jmap("x:Account/set", {
             "create": {
@@ -2428,11 +2558,11 @@ def ensure_umn_welcome_sender():
                     "@type": "User",
                     "name": "system",
                     "domainId": domain_id,
-                    "description": "UMN Mail System",
+                    "description": "UMN Mail System — outbound notifications only",
                     "credentials": {"0": {"@type": "Password", "secret": password}},
                     "aliases": {},
                     "roles": {"@type": "User"},
-                    "permissions": {"@type": "Inherit"},
+                    "permissions": system_permissions,
                     "quotas": {"maxDiskQuota": 268435456},
                     "encryptionAtRest": {"@type": "Disabled"},
                 }
@@ -2441,74 +2571,215 @@ def ensure_umn_welcome_sender():
         sender = (created.get("created") or {}).get("system_sender")
         if not isinstance(sender, dict) or not sender.get("id"):
             raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
-    elif not password_loaded:
+    else:
         sender_id = str(sender.get("id", ""))
-        update = stalwart_jmap("x:Account/set", {
-            "update": {sender_id: {"credentials/0/secret": password}}
-        })
-        if (update.get("notUpdated") or {}).get(sender_id):
-            raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+        if not sender_id:
+            raise RuntimeError("The UMN system sender account has no verified Stalwart ID.")
+        old_permissions = sender.get("permissions") or {"@type": "Inherit"}
+        mode = str(old_permissions.get("@type", "Inherit"))
+        if mode not in ("Inherit", "Merge", "Replace"):
+            raise RuntimeError("The UMN system sender has an unsupported permission mode.")
+        updated_permissions = {
+            "@type": "Merge" if mode == "Inherit" else mode,
+            "enabledPermissions": dict(old_permissions.get("enabledPermissions") or {}),
+            "disabledPermissions": dict(old_permissions.get("disabledPermissions") or {}),
+        }
+        updated_permissions["disabledPermissions"]["emailReceive"] = True
+        if updated_permissions != old_permissions:
+            update = stalwart_jmap("x:Account/set", {
+                "update": {sender_id: {"permissions": updated_permissions}}
+            })
+            if (update.get("notUpdated") or {}).get(sender_id):
+                raise RuntimeError("Stalwart refused to disable inbound mail for the UMN system sender.")
+        if not password_loaded:
+            update = stalwart_jmap("x:Account/set", {
+                "update": {sender_id: {"credentials/0/secret": password}}
+            })
+            if (update.get("notUpdated") or {}).get(sender_id):
+                raise RuntimeError("Stalwart refused to rotate the internal welcome sender credential.")
+
+    ensure_umn_system_sender_inbound_guard()
     verify_stalwart_mail_login(sender_email, password)
     registry["system_sender"] = {
         "email": sender_email,
         "account_id": str(sender.get("id", "")),
         "password_ciphertext": encrypt_mail_password(password),
         "updated_at": utc_now(),
+        "purpose": "outbound-only",
     }
     registry["updated_at"] = utc_now()
     atomic_json(MAILBOXES_PATH, registry)
-    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal welcome sender")
+    persist_paths([MAILBOXES_PATH], "UMN Mail: persist internal outbound-only welcome sender")
     return sender_email, password
 
 
+
+
 def send_umn_welcome_email(recipient, instance_id):
-    """Send a one-time welcome message from the internal UMN system identity."""
+    """Send the complete UMN Mail onboarding guide from the internal system identity."""
     sender_email, sender_password = ensure_umn_welcome_sender()
+    safe_recipient = html.escape(str(recipient))
+    safe_instance = html.escape(str(instance_id))
     message = EmailMessage()
-    message["Subject"] = "Bun venit la UMN Mail! 🎉"
-    message["From"] = "UMN Mail <" + sender_email + ">"
+    message["Subject"] = "Bun venit la UMN Mail — ghidul tău de început 🎉"
+    message["From"] = "UMN Mail · Mesaj automat <" + sender_email + ">"
     message["To"] = recipient
+    message["Reply-To"] = sender_email
+    message["Auto-Submitted"] = "auto-generated"
     message["X-UMN-Instance"] = instance_id
-    message.set_content(
-        "Bun venit la UMN Mail!\n\n"
-        "Căsuța ta de e-mail este pregătită. Te poți conecta oricând la "
-        "https://mail.umn.internal folosind adresa completă și parola aleasă de tine.\n\n"
-        "Câteva sfaturi utile:\n"
-        "• Folosește căutarea pentru a găsi rapid mesaje.\n"
-        "• Organizează mesajele în foldere și folosește stelele/flag-urile pentru cele importante.\n"
-        "• Verifică expeditorul și linkurile înainte să deschizi atașamente sau să introduci parole.\n"
-        "• Nu trimite parola nimănui; UMN nu ți-o va cere prin e-mail.\n"
-        "• Pentru confidențialitate, conectează-te de pe un dispozitiv care îți aparține și păstrează-l securizat.\n\n"
-        "Webmail: https://mail.umn.internal\n"
-        "IMAP: mail.umn.internal · 993 · SSL/TLS\n"
-        "SMTP: mail.umn.internal · 465 · SSL/TLS\n"
-        "Utilizator: adresa ta completă de e-mail\n\n"
-        "Bucură-te de noua ta căsuță!\nEchipa UMN Mail"
-    )
-    message.add_alternative(
-        "<!doctype html><html lang='ro'><body style='margin:0;background:#0b1020;color:#eaf1ff;"
-        "font-family:Arial,sans-serif;padding:28px'><div style='max-width:640px;margin:auto;"
-        "background:#151e35;border:1px solid #344565;border-radius:18px;padding:30px'>"
-        "<div style='font-size:13px;letter-spacing:3px;color:#67e8f9'>UMN MAIL</div>"
-        "<h1 style='font-size:30px;margin:12px 0;color:#fff'>Bine ai venit! 🎉</h1>"
-        "<p style='font-size:17px;line-height:1.7'>Căsuța ta de e-mail este pregătită. "
-        "Acum ai propriul tău spațiu pentru mesaje, organizare și comunicare.</p>"
-        "<p style='text-align:center;margin:28px 0'><a href='https://mail.umn.internal' "
-        "style='display:inline-block;background:#36c6d9;color:#071321;text-decoration:none;"
-        "font-weight:bold;padding:14px 24px;border-radius:10px'>Deschide UMN Mail</a></p>"
-        "<h2 style='font-size:18px;color:#8ee8f5'>Sfaturi pentru început</h2><ul style='line-height:1.9'>"
-        "<li>Folosește căutarea pentru a găsi rapid mesaje.</li>"
-        "<li>Organizează mesajele în foldere și marchează-le pe cele importante.</li>"
-        "<li>Verifică expeditorii și linkurile înainte să deschizi atașamente.</li>"
-        "<li>Păstrează parola privată. UMN nu ți-o va cere prin e-mail.</li>"
-        "<li>Conectează-te doar de pe dispozitive pe care le controlezi.</li></ul>"
-        "<div style='background:#0d162a;border-radius:12px;padding:16px;line-height:1.8'>"
-        "<b>Webmail</b>: mail.umn.internal<br><b>IMAP</b>: 993 · SSL/TLS<br>"
-        "<b>SMTP</b>: 465 · SSL/TLS<br><b>Utilizator</b>: adresa completă de e-mail</div>"
-        "<p style='margin-top:28px;color:#aab8d2'>Bucură-te de noua ta căsuță!<br><b>Echipa UMN Mail</b></p>"
-        "</div></body></html>",
-        subtype="html",
-    )
+
+    plain = f"""BUN VENIT LA UMN MAIL! 🎉
+
+Salut!
+
+Căsuța ta UMN Mail a fost creată și este pregătită pentru utilizare. Bine ai venit în serviciul intern de e-mail al UMN! Acest mesaj este ghidul tău de început: păstrează-l pentru a reveni la setările de conectare și la recomandările importante.
+
+ADRESA TA
+Adresa: {recipient}
+Instanță UMN: {instance_id}
+
+Folosește întotdeauna adresa completă, inclusiv @mail.umn.internal, atunci când te conectezi sau configurezi o aplicație de e-mail. Parola este cea aleasă de tine în timpul creării căsuței. Din motive de securitate, parola nu este inclusă în acest mesaj.
+
+1. ACCESAREA DIN BROWSER
+Deschide:
+https://mail.umn.internal
+
+Conectează-te cu adresa completă de mai sus și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să scrii, să răspunzi și să organizezi mesajele din browser. Pentru acces, dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul UMN pentru domeniile interne.
+
+2. CONFIGURAREA UNEI APLICAȚII DE E-MAIL
+Poți folosi un client compatibil IMAP/SMTP pe telefon, tabletă sau calculator.
+
+IMAP — primirea și sincronizarea mesajelor:
+Server: mail.umn.internal
+Port: 993
+Securitate: SSL/TLS
+Autentificare: parolă normală
+Nume utilizator: adresa completă de e-mail ({recipient})
+
+SMTP — trimiterea mesajelor:
+Server: mail.umn.internal
+Port: 465
+Securitate: SSL/TLS
+Autentificare: activată
+Nume utilizator: adresa completă de e-mail ({recipient})
+Parolă: aceeași parolă aleasă la crearea căsuței
+
+POP3S — alternativă pentru descărcarea mesajelor:
+Server: mail.umn.internal
+Port: 995
+Securitate: SSL/TLS
+Autentificare: parolă normală
+Nume utilizator: adresa completă de e-mail ({recipient})
+
+Recomandare: folosește IMAP dacă vrei ca mesajele, folderele și starea de citire să rămână sincronizate între mai multe dispozitive. POP3 este o alternativă pentru scenarii în care preferi descărcarea mesajelor într-un singur client.
+
+3. CUM SĂ ÎȚI ORGANIZEZI CĂSUȚA
+• Folosește foldere pentru a separa conversațiile personale, proiectele și notificările.
+• Marchează mesajele importante cu stea sau flag, ca să le găsești ușor.
+• Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.
+• Verifică folderul Spam/Junk dacă lipsește un mesaj pe care îl aștepți.
+• Șterge periodic mesajele și atașamentele de care nu mai ai nevoie.
+• Înainte să trimiți un mesaj, verifică încă o dată destinatarul și atașamentele.
+
+4. SIGURANȚA CONTULUI
+• Alege o parolă unică, lungă și greu de ghicit. Nu o reutiliza pe alte servicii.
+• Nu comunica parola prin e-mail, chat sau capturi de ecran.
+• UMN nu îți va cere niciodată parola printr-un mesaj de bun venit sau printr-un link neașteptat.
+• Verifică atent adresa expeditorului și destinația linkurilor înainte să le deschizi.
+• Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent sau familiar.
+• Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează sistemul de operare actualizat.
+• Dacă suspectezi că parola a fost compromisă, schimb-o cât mai repede din fluxul disponibil în UMN și anunță administratorul.
+
+5. SERVICIU INTERN UMN
+Adresele care se termină în @mail.umn.internal sunt destinate comunicațiilor din infrastructura UMN. Pentru acces la mail.umn.internal, conectează-te la Tailscale și verifică dacă dispozitivul folosește rezoluția DNS internă UMN. Dacă pagina nu se deschide, verifică mai întâi conexiunea la rețeaua privată, apoi încearcă din nou.
+
+6. DESPRE ACEST MESAJ AUTOMAT
+Acest mesaj a fost trimis de system@admin.umn.internal, o identitate tehnică UMN folosită exclusiv pentru notificări automate. Adresa este internă și nu acceptă mesaje primite sau răspunsuri. Dacă încerci să trimiți un mesaj către ea, serverul îl va refuza cu răspunsul:
+550 5.1.1 adresa interna!
+
+Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.
+
+ÎȚI DORIM SPOR ȘI COMUNICARE FĂRĂ BĂTĂI DE CAP!
+Echipa UMN Mail
+
+---
+Acest mesaj conține informații generale de configurare. Nu include parola contului tău și nu înlocuiește regulile de securitate ale organizației.
+"""
+    message.set_content(plain)
+
+    html_body = f"""<!doctype html>
+<html lang="ro">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#0b1020;color:#eaf1ff;font-family:Arial,Helvetica,sans-serif;padding:24px 12px">
+  <div style="max-width:720px;margin:0 auto;background:#151e35;border:1px solid #344565;border-radius:20px;overflow:hidden">
+    <div style="padding:30px 32px;background:linear-gradient(135deg,#102b45,#17213b)">
+      <div style="font-size:12px;letter-spacing:4px;font-weight:bold;color:#67e8f9">UMN · MAIL SERVICE</div>
+      <h1 style="font-size:30px;line-height:1.2;margin:16px 0 8px;color:#ffffff">Bine ai venit! 🎉</h1>
+      <p style="font-size:16px;line-height:1.7;margin:0;color:#cbd8ef">Căsuța ta de e-mail este pregătită. Mai jos găsești tot ce ai nevoie pentru primul login și configurarea dispozitivelor.</p>
+    </div>
+    <div style="padding:28px 32px">
+      <p style="font-size:16px;line-height:1.8;margin-top:0">Salut! Ne bucurăm că te-ai alăturat UMN Mail. Acesta este spațiul tău intern pentru mesaje, conversații și organizarea comunicării din infrastructura UMN.</p>
+      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:22px 0">
+        <div style="font-size:11px;letter-spacing:2px;color:#8ee8f5;font-weight:bold">ADRESA TA UMN MAIL</div>
+        <div style="font-size:20px;font-weight:bold;color:#ffffff;margin-top:8px;overflow-wrap:anywhere">{safe_recipient}</div>
+        <div style="font-size:12px;color:#aab8d2;margin-top:8px">Instanță UMN: {safe_instance}</div>
+        <div style="font-size:13px;color:#aab8d2;margin-top:10px">Parola este cea aleasă de tine la creare și nu este inclusă în acest mesaj.</div>
+      </div>
+      <p style="text-align:center;margin:28px 0 34px">
+        <a href="https://mail.umn.internal" style="display:inline-block;background:#36c6d9;color:#071321;text-decoration:none;font-weight:bold;padding:15px 26px;border-radius:11px">Deschide UMN Mail</a>
+      </p>
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">1. Accesarea din browser</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Deschide <b>mail.umn.internal</b>, apoi autentifică-te cu adresa completă și parola aleasă la creare. Interfața Bulwark Full îți permite să citești, să compui, să răspunzi și să organizezi mesajele direct din browser. Dispozitivul trebuie să fie conectat la rețeaua privată UMN prin Tailscale și să folosească DNS-ul intern UMN.</p>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">2. Configurarea aplicației de e-mail</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Poți configura un client compatibil pe telefon, tabletă sau calculator. Introdu exact următoarele valori:</p>
+      <div style="background:#0d162a;border:1px solid #344565;border-radius:14px;padding:18px 20px;margin:14px 0">
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">IMAP · sincronizarea mesajelor</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>993</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: parolă normală<br>Utilizator: adresa completă de e-mail</p>
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">SMTP · trimiterea mesajelor</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 16px">Server: <b>mail.umn.internal</b><br>Port: <b>465</b><br>Securitate: <b>SSL/TLS</b><br>Autentificare: activată<br>Utilizator: adresa completă de e-mail</p>
+        <div style="font-weight:bold;color:#ffffff;font-size:15px">POP3S · descărcarea mesajelor (opțional)</div>
+        <p style="font-size:13px;line-height:1.9;color:#cbd8ef;margin:8px 0 0">Server: <b>mail.umn.internal</b><br>Port: <b>995</b><br>Securitate: <b>SSL/TLS</b><br>Utilizator: adresa completă de e-mail</p>
+      </div>
+      <p style="font-size:13px;line-height:1.8;color:#aab8d2">Recomandarea noastră este IMAP: păstrează mesajele, folderele și starea de citire sincronizate între dispozitive. POP3 este o alternativă pentru descărcarea mesajelor într-un singur client.</p>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">3. Organizează-ți căsuța</h2>
+      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
+        <li>Separă conversațiile în foldere pentru proiecte și notificări.</li>
+        <li>Marchează mesajele importante cu stea sau flag.</li>
+        <li>Folosește căutarea după expeditor, subiect sau cuvinte din mesaj.</li>
+        <li>Verifică folderul Spam/Junk dacă lipsește un mesaj așteptat.</li>
+        <li>Verifică destinatarii și atașamentele înainte să apeși Trimite.</li>
+      </ul>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">4. Păstrează-ți contul în siguranță</h2>
+      <ul style="font-size:14px;line-height:1.9;color:#d4def0;padding-left:22px">
+        <li>Alege o parolă unică, lungă și greu de ghicit.</li>
+        <li>Nu comunica parola prin e-mail, chat sau capturi de ecran.</li>
+        <li>UMN nu îți va cere niciodată parola printr-un mesaj sau link neașteptat.</li>
+        <li>Verifică adresa expeditorului și destinația linkurilor înainte să le deschizi.</li>
+        <li>Nu deschide atașamente neașteptate, chiar dacă mesajul pare urgent.</li>
+        <li>Deconectează-te de pe dispozitivele care nu îți aparțin și păstrează-le actualizate.</li>
+        <li>Dacă suspectezi că parola a fost compromisă, schimb-o și anunță administratorul.</li>
+      </ul>
+
+      <h2 style="font-size:19px;color:#8ee8f5;margin:30px 0 10px">5. Un serviciu intern UMN</h2>
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Adresele <b>@mail.umn.internal</b> sunt destinate comunicațiilor din infrastructura UMN. Pentru acces, conectează-te la Tailscale și verifică rezoluția DNS internă. Dacă pagina nu se deschide, verifică mai întâi conexiunea privată și apoi încearcă din nou.</p>
+
+      <div style="background:#2a1c2a;border:1px solid #744454;border-radius:14px;padding:18px 20px;margin:28px 0">
+        <div style="font-weight:bold;color:#ffb4c2;font-size:15px">6. Despre expeditorul automat</div>
+        <p style="font-size:13px;line-height:1.8;color:#f0dce3;margin-bottom:8px">Acest mesaj a fost trimis de <b>system@admin.umn.internal</b>, o identitate tehnică folosită exclusiv pentru notificări automate. Adresa nu primește mesaje și nu acceptă răspunsuri.</p>
+        <p style="font-size:13px;line-height:1.8;color:#ffffff;margin:0">Dacă trimiți un mesaj către ea, serverul îl va refuza cu răspunsul SMTP:<br><b>550 5.1.1 adresa interna!</b></p>
+      </div>
+
+      <p style="font-size:14px;line-height:1.8;color:#d4def0">Pentru ajutor, folosește canalul intern de suport UMN sau contactează administratorul proiectului.</p>
+      <p style="font-size:16px;line-height:1.7;color:#ffffff;margin-top:28px">Îți dorim spor și comunicare fără bătăi de cap!<br><b style="color:#8ee8f5">Echipa UMN Mail</b></p>
+    </div>
+    <div style="border-top:1px solid #344565;padding:18px 32px;color:#91a1bc;font-size:11px;line-height:1.7">Mesaj automat UMN Mail · Instanță {safe_instance}<br>Acest mesaj nu conține parola contului tău și nu înlocuiește regulile de securitate ale organizației.</div>
+  </div>
+</body></html>"""
+    message.add_alternative(html_body, subtype="html")
+
     context = ssl._create_unverified_context()
     with smtplib.SMTP_SSL("127.0.0.1", 465, context=context, timeout=25) as smtp:
         smtp.login(sender_email, sender_password)
