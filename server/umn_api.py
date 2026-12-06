@@ -2385,10 +2385,47 @@ def create_instance_mailbox(instance_id):
             if bool((request.get_json(silent=True) or {}).get("recover")):
                 try:
                     password = decrypt_mail_password(str(entry.get("password_ciphertext", "")))
-                except Exception:
-                    app.logger.exception("Unable to recover encrypted UMN mailbox credential for Owner %s", account_id)
-                    return jsonify(ok=False, error="mail_credential_recovery_failed"), 503
-                return jsonify(ok=True, created=False, recovered=True,
+                    domain_id = find_stalwart_domain()
+                    localpart = str(entry.get("localpart") or ("owner-" + account_id.lower()))
+                    account = find_stalwart_account(localpart, domain_id)
+                    if account is None:
+                        # The registry can outlive a recreated Stalwart account store.
+                        # Recreate only this missing Owner account with its existing
+                        # encrypted credential; never rotate the password or touch other mailboxes.
+                        created = stalwart_jmap("x:Account/set", {
+                            "create": {
+                                "owner": {
+                                    "@type": "User",
+                                    "name": localpart,
+                                    "domainId": domain_id,
+                                    "description": "UMN Owner mailbox",
+                                    "credentials": {"0": {"@type": "Password", "secret": password}},
+                                    "aliases": {},
+                                    "roles": {"@type": "User"},
+                                    "permissions": {"@type": "Inherit"},
+                                    "quotas": {"maxDiskQuota": 1073741824},
+                                    "encryptionAtRest": {"@type": "Disabled"},
+                                }
+                            }
+                        })
+                        account = (created.get("created") or {}).get("owner")
+                        if not isinstance(account, dict) or not account.get("id"):
+                            raise RuntimeError("Stalwart did not confirm the restored Owner mailbox.")
+                    email_address = str(entry.get("email") or (localpart + "@mail.umn.internal"))
+                    verify_stalwart_mail_login(email_address, password)
+                    entry["localpart"] = localpart
+                    entry["email"] = email_address
+                    entry["stalwart_id"] = str(account.get("id"))
+                    entry["status"] = "active"
+                    entry["updated_at"] = utc_now()
+                    data["updated_at"] = entry["updated_at"]
+                    atomic_json(MAILBOXES_PATH, data)
+                    persist_paths([MAILBOXES_PATH], f"UMN Mail: verify/reconcile mailbox for Owner {account_id}")
+                except Exception as exc:
+                    app.logger.exception("Unable to recover or verify UMN mailbox for Owner %s", account_id)
+                    return jsonify(ok=False, error="mail_credential_recovery_failed",
+                                   message=str(exc)[:240]), 503
+                return jsonify(ok=True, active=True, created=False, recovered=True,
                                email=entry.get("selected_email") or entry.get("email"),
                                primary_email=entry.get("email"),
                                selected_alias=bool(entry.get("selected_email") and entry.get("selected_email") != entry.get("email")),
