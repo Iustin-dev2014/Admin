@@ -6,7 +6,7 @@
       "email_factor_code_sent_at": 1796583497,
       "email_factor_enabled": true,
       "enabled": true,
-      "failed_attempts": 0,
+      "failed_attempts": 1,
       "last_counter": 59886114,
       "locked_until": 0,
       "passkeys": [
@@ -48,7 +48,7 @@
   "challenges": {
     "1feb7425f4e4e3f322f050d6a240761bcbda9a3a448959eb56c0ff36724d1927": {
       "account_id": "344413631",
-      "attempts": 0,
+      "attempts": 1,
       "created_at": 1796585543,
       "email": "iustin@mail.umn.internal",
       "expires_at": 1796586143,
@@ -220,5 +220,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:32:23+00:00"
+  "updated_at": "2026-12-06T19:32:28+00:00"
 }
