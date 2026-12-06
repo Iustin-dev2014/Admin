@@ -9,9 +9,9 @@
       "password_ciphertext": "j7H33XFIR6v4u3NVyirVqh15289pSYXvy/e8zsWFet81iYdpL9VfvJCWumsQNAzZD7QLAyXBG82oGeWE7sNQ4o51RxY246r8mUcjKY0zYcV+psghPM2ALV3GrgS1EZmijTC/7DcIqkul+xGQMnE+vb9XpQBorVlhfrfd8VvzjOtgawhC6HBFuGNsUohcH0AuexoKTa92+gNfKvBTlguAfdloItRfp7BIQaS3aPorFERptpETULxW36sDSYkw8jGtwlL+JTd8gpWqyR6bR+1qZGwg6OKwmsA/ZDABnLR1/5IHqhMwR6PqqsPUywO/JDO1E+LB7mQNzUVMlTMRXHE8LQ==",
       "selected_alias_index": null,
       "selected_email": "owner-344413631@mail.umn.internal",
-      "stalwart_id": "d",
+      "stalwart_id": "e",
       "status": "active",
-      "updated_at": "2026-12-06T07:52:57+00:00"
+      "updated_at": "2026-12-06T10:41:00+00:00"
     },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
@@ -25,5 +25,5 @@
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T10:40:12+00:00"
+  "updated_at": "2026-12-06T10:41:00+00:00"
 }
