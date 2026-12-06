@@ -257,9 +257,11 @@
       "kind": "login",
       "nonce": "yFUotA2gyh9kQVCFcqPxHfOE7wQBFUOQGx21lwPvZuc",
       "origin": "https://iustin.dashboard.umn.internal:8443",
+      "passkey_auth_challenge": "GE4727bppJV7N9icOemIIc0VeIjqa2_TUAUho2nHrhklrr4DEVFSJkJZckXS3_ZhTOLlBGx8gcqUbRZotJZL5Q",
+      "passkey_auth_created_at": 1796586399,
       "username": "owner"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-06T19:46:35+00:00"
+  "updated_at": "2026-12-06T19:46:39+00:00"
 }
