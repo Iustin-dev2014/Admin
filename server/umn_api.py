@@ -5746,12 +5746,12 @@ def dashboard_newsletter_send():
             if html_body:
                 recipient_html_body = html_body
             else:
-                safe_text_html = html.escape(text_body).replace("\\n", "<br>")
+                safe_text_html = html.escape(text_body).replace("\n", "<br>")
                 recipient_html_body = (
                     '<!doctype html><html lang="ro"><body style="font-family:Arial,sans-serif;'
                     'font-size:14px;line-height:1.8;color:#26384d">' + safe_text_html
                 )
-            if re.search(r"</body\\s*>", recipient_html_body, flags=re.IGNORECASE):
+            if re.search(r"</body\s*>", recipient_html_body, flags=re.IGNORECASE):
                 recipient_html_body = re.sub(r"</body\\s*>", preference_html + "</body>", recipient_html_body, count=1, flags=re.IGNORECASE)
             else:
                 recipient_html_body += preference_html + "</body></html>"
