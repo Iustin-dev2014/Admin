@@ -27,7 +27,18 @@
       "updated_at": "2026-12-06T17:30:58+00:00"
     }
   },
-  "challenges": {},
+  "challenges": {
+    "50ea11846aa14992ecbda05201120db0926c7ce8a59c7ea7ff0bbee9643cf45e": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796578389,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796578989,
+      "instance_id": "umn-1473573546",
+      "kind": "disable",
+      "origin": "https://iustin.dashboard.umn.internal:8443"
+    }
+  },
   "schema_version": 1,
-  "updated_at": "2026-12-06T17:32:01+00:00"
+  "updated_at": "2026-12-06T17:33:09+00:00"
 }
