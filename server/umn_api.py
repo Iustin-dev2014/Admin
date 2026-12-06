@@ -2412,9 +2412,11 @@ def ensure_umn_welcome_sender():
     registry = load_mailboxes()
     sender_state = registry.get("system_sender", {})
     password = ""
+    password_loaded = False
     if isinstance(sender_state, dict) and sender_state.get("password_ciphertext"):
         try:
             password = decrypt_mail_password(str(sender_state["password_ciphertext"]))
+            password_loaded = bool(password)
         except Exception:
             password = ""
     if not password:
@@ -2439,7 +2441,7 @@ def ensure_umn_welcome_sender():
         sender = (created.get("created") or {}).get("system_sender")
         if not isinstance(sender, dict) or not sender.get("id"):
             raise RuntimeError("Stalwart did not confirm the UMN system sender account.")
-    elif not (isinstance(sender_state, dict) and sender_state.get("password_ciphertext")):
+    elif not password_loaded:
         sender_id = str(sender.get("id", ""))
         update = stalwart_jmap("x:Account/set", {
             "update": {sender_id: {"credentials/0/secret": password}}
