@@ -1,44 +1,14 @@
 {
   "accounts": {
     "344413631": {
-      "email": "iustin@mail.umn.internal",
-      "enabled": true,
-      "failed_attempts": 0,
-      "last_counter": 59885943,
-      "locked_until": 0,
-      "recovery_hashes": [
-        "db7577f740e2b26a7cd4a828cb1deca73a3a0c0ee401416c7ff3b5fef1b853b9",
-        "bd8cdb55d24bb5eaace4894fdedc569ac96967fd1735429260f6c856159833c5",
-        "27ddd40b6fc2e35dd31de65d6cabb582d5cd8e23d521c47d6408c5bc314212bc",
-        "7370ea8eae8f9875b4cafebab9089f49d339cdf2109ea274e0fb658331ffb7e7",
-        "5b01aa33c38f668c35fec744dc344bcb3f93999a125d059709b8374666ce2c6e",
-        "f7c59070289bc31a7a50828260949b595926e51a6adf3a9cc227f872634d28a8",
-        "94e9cd9bc9b8dc7f420b8da14bb44288f4959fd7d76e7c0649432c7fc7a9d45b",
-        "d873d03ffb9cebaae2af3caed46e2c9cc4e6581d8d56625432b9684e152b7310",
-        "fbaa69ec7f0faf79c5bbfc7dca93882e4f6e96bd121d3b39ba229cfd4cae58d1",
-        "67a72e66206c7cb312e0f7e754ae69803b167b47ffe0355c272784ce61ee75e5"
-      ],
-      "secret": {
-        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
-        "ciphertext": "ben+iXY1YAdPyvWi0zwCLOhMNjIqg0Fp+d8061wjaKD/XhkxMcEydBp1xRZUbwxG",
-        "nonce": "XwM/8RidT6srgQis",
-        "wrapped_key": "r2TwLJNFwMP4Y42CnUKYMZRdbHt0ikDPX5fZ/0+s9BLVyros2fsxkhzvcAWrwepjv0G0tU9mKmkAfoMwTA1NVIrSYfwxwVIbUqYZ6PC8kizUDoPREWZW8CRXrX8oRJ6sf3NwNnn7L4bA1pyWcl/INvD5SZy7r2LYS8hkgpqy82WJcaRhyixwVMbybrgtoUuQZ922dO8ThRxiGvqL+wy69S2Ozg5B481j0ZX+JWbuJRUIAoShGY1158pbiaFHf3VCPc38AS16EQ2ZJKmUyV71KvFq/yYndQv1UbrjR+rWbEAMBaX+9iC0tS82Yv/Z8hWikDCtNeQzbqSXvRof+pYSEQ=="
-      },
-      "updated_at": "2026-12-06T17:30:58+00:00"
+      "disabled_at": "2026-12-06T17:33:29+00:00",
+      "enabled": false,
+      "last_counter": -1,
+      "recovery_hashes": [],
+      "updated_at": "2026-12-06T17:33:29+00:00"
     }
   },
-  "challenges": {
-    "50ea11846aa14992ecbda05201120db0926c7ce8a59c7ea7ff0bbee9643cf45e": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1796578389,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796578989,
-      "instance_id": "umn-1473573546",
-      "kind": "disable",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
-    }
-  },
+  "challenges": {},
   "schema_version": 1,
-  "updated_at": "2026-12-06T17:33:09+00:00"
+  "updated_at": "2026-12-06T17:33:29+00:00"
 }
