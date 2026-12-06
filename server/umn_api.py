@@ -2500,8 +2500,9 @@ def owner_2fa_account_context(instance_id, remote_ip):
     registry = load_registry()
     instance = registry.get("instances", {}).get(instance_id) or {}
     dashboard_url = str(instance.get("dashboard_url") or "").strip()
-    origin_match = re.match(r"^(https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?)", dashboard_url)
-    if not origin_match or not origin_match.group(1).lower().endswith(".dashboard.umn.internal"):
+    origin_match = re.fullmatch(r"(https://([A-Za-z0-9.-]+)(?::[0-9]{1,5})?)", dashboard_url)
+    if (not origin_match
+            or not origin_match.group(2).lower().endswith(".dashboard.umn.internal")):
         raise RuntimeError("The registered private Hosting Dashboard URL is unavailable; refusing cross-window authentication.")
     mailboxes = load_mailboxes().get("mailboxes", {})
     mailbox = mailboxes.get(account_id)
