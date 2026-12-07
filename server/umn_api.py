@@ -5699,6 +5699,34 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.get("/api/v1/websites/<instance_id>/state")
+def website_state_for_runner(instance_id):
+    _, account_id = website_runner_context(instance_id)
+    license_store = load_website_licenses().get("licenses", {})
+    licenses = [{
+        "license_id": x.get("license_id"), "kind": x.get("kind"),
+        "expires_at": x.get("expires_at"), "created_at": x.get("created_at"),
+        "features": x.get("features", []), "recipient": x.get("recipient", ""),
+        "status": x.get("status"), "instance_id": x.get("instance_id")
+    } for x in license_store.values()
+      if isinstance(x, dict) and x.get("account_id") == account_id
+      and x.get("status") == "active"
+      and (not x.get("instance_id") or x.get("instance_id") == instance_id)]
+    site_store = load_website_sites().get("sites", {})
+    sites = [{
+        "site_id": x.get("site_id"), "hostname": x.get("hostname"),
+        "status": x.get("status"), "license_id": x.get("license_id"),
+        "title": x.get("title", "UMN Website"),
+        "html": x.get("html", "<main><h1>Bun venit pe website-ul meu!</h1></main>"),
+        "config": x.get("config", {}),
+        "created_at": x.get("created_at", int(time.time())),
+        "updated_at": x.get("updated_at", int(time.time()))
+    } for x in site_store.values()
+      if isinstance(x, dict) and x.get("instance_id") == instance_id
+      and x.get("account_id") == account_id and x.get("status") != "deleted"]
+    return jsonify(ok=True, licenses=licenses, sites=sites)
+
+
 @app.get("/api/v1/websites/<instance_id>/resolve/<label>")
 def website_resolve_published_site(instance_id, label):
     _, account_id = website_runner_context(instance_id)
