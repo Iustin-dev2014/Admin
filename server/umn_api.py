@@ -2941,45 +2941,85 @@ def create_owner_2fa_challenge(instance_id, action):
     return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'activate' if action == 'setup' else page_kind}/{token}")
 
 
-@app.route("/account/2fa/activate/<token>", methods=["GET", "POST"])
-@app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
+@app.route("/account/2fa/activate/<token>", methods=["GET"])
+@app.route("/account/2fa/configure/<token>", methods=["GET"])
+def owner_2fa_configure_entry(token):
+    # The activation wizard always starts on its own first page.
+    return redirect(f"/account/2fa/activate/{token}/authenticator", code=302)
+
+
+@app.route("/account/2fa/activate/<token>/<step>", methods=["GET", "POST"])
+@app.route("/account/2fa/configure/<token>/<step>", methods=["GET", "POST"])
 @owner_2fa_serialized
-def owner_2fa_configure_page(token):
+def owner_2fa_configure_page(token, step):
+    allowed_steps = {"authenticator", "email", "authenticator-confirm", "recovery"}
+    if step not in allowed_steps:
+        abort(404)
     data, digest, challenge = owner_2fa_challenge(token, "setup")
-    account = data["accounts"].setdefault(challenge["account_id"], {"enabled": False, "last_counter": -1, "recovery_hashes": []})
+    account = data["accounts"].setdefault(
+        challenge["account_id"],
+        {"enabled": False, "last_counter": -1, "recovery_hashes": []},
+    )
+
     if request.method == "GET":
-        if not challenge.get("secret"):
-            secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
-            challenge["secret"] = owner_2fa_encrypt_secret(secret)
-            challenge["secret_created_at"] = int(time.time())
-            save_owner_2fa(data, "UMN Hosting 2FA: create encrypted TOTP enrollment secret")
-        secret = owner_2fa_decrypt_secret(challenge["secret"])
-        label = "UMN:" + challenge["email"]
-        uri = "otpauth://totp/" + __import__("urllib.parse", fromlist=["quote"]).quote(label) + "?secret=" + secret + "&issuer=UMN&algorithm=SHA1&digits=6&period=30"
-        try:
-            import qrcode
-            from qrcode.image.svg import SvgPathImage
-            qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
-            qr.add_data(uri)
-            qr.make(fit=True)
-            qr_buffer = io.BytesIO()
-            qr.make_image(image_factory=SvgPathImage).save(qr_buffer)
-            qr_svg = qr_buffer.getvalue().decode("utf-8")
-        except Exception:
-            app.logger.exception("Local UMN Hosting TOTP QR generation is unavailable; manual secret remains available.")
-            qr_svg = "<p class='muted'>QR indisponibil momentan. Folosește cheia manuală de mai jos.</p>"
-        body = f"""<p>Configurează o aplicație Authenticator (Google Authenticator, Microsoft Authenticator, Aegis sau altă aplicație compatibilă TOTP). Secretul este generat de Admin și păstrat criptat.</p>
-<div class="step"><h2>Pasul 1 · Adaugă contul</h2><p>Alege scanarea codului QR sau introdu manual cheia secretă.</p><div class="panel"><div id="qr">{qr_svg}</div><p><strong>Cheie manuală</strong><br><code id="secret">{secret}</code></p><button class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('secret').textContent).then(()=>report('Cheia a fost copiată.'))">Copiază cheia</button></div><p class="muted">Dacă QR-ul nu se încarcă, cheia manuală este echivalentă. Nu fotografia și nu distribui această pagină.</p></div>
-<div class="step"><h2>Pasul 2 · Confirmă adresa UMN</h2><p>Vom trimite un cod de verificare la <strong>{html.escape(challenge['email'])}</strong>.</p><button onclick="sendEmail()">Trimite codul de confirmare</button><label for="emailCode">Cod primit pe e-mail</label><input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button class="secondary" onclick="verifyEmail()">Confirmă adresa</button></div>
-<div class="step"><h2>Pasul 3 · Verifică aplicația</h2><p>Introdu codul curent de 6 cifre afișat în Authenticator. Codurile se schimbă la fiecare 30 de secunde.</p><label for="totp">Cod Authenticator</label><input id="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="activate()">Activează 2FA</button></div>
-<div id="recovery" class="panel hidden"><h2>Coduri de recuperare</h2><p>Salvează aceste coduri acum. Fiecare poate fi folosit o singură dată. Nu le vom mai afișa.</p><pre id="recoveryCodes"></pre><button onclick="navigator.clipboard.writeText(document.getElementById('recoveryCodes').textContent).then(()=>report('Codurile au fost copiate.'))">Copiază codurile</button><button onclick="notifyParent({{type:'umn-hosting-2fa-enabled'}});window.close()">Am salvat codurile · Înapoi la dashboard</button></div>
-<script>async function sendEmail(){{try{{await post({{action:'send_email'}});report('Codul se trimite către căsuța UMN. Verifică inboxul în câteva secunde.');}}catch(e){{report(e.message,true);}}}}
-async function verifyEmail(){{try{{await post({{action:'verify_email',code:document.getElementById('emailCode').value}});report('Adresa de e-mail a fost confirmată.');}}catch(e){{report(e.message,true);}}}}
-async function activate(){{try{{const d=await post({{action:'activate',code:document.getElementById('totp').value}});document.querySelectorAll('.step').forEach(e=>e.classList.add('hidden'));document.getElementById('recoveryCodes').textContent=d.recovery_codes.join('\\n');document.getElementById('recovery').classList.remove('hidden');report('2FA a fost activată cu succes. Salvează codurile de recuperare.');}}catch(e){{report(e.message,true);}}}}</script>"""
-        return owner_2fa_html_page("Activează autentificarea în doi pași", body, challenge["origin"])
+        if step == "authenticator":
+            if not challenge.get("secret"):
+                secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+                challenge["secret"] = owner_2fa_encrypt_secret(secret)
+                challenge["secret_created_at"] = int(time.time())
+                save_owner_2fa(data, "UMN Hosting 2FA: create encrypted TOTP enrollment secret")
+            secret = owner_2fa_decrypt_secret(challenge["secret"])
+            label = "UMN:" + challenge["email"]
+            quote = __import__("urllib.parse", fromlist=["quote"]).quote
+            uri = "otpauth://totp/" + quote(label) + "?secret=" + secret + "&issuer=UMN&algorithm=SHA1&digits=6&period=30"
+            try:
+                import qrcode
+                from qrcode.image.svg import SvgPathImage
+                qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=5, border=4)
+                qr.add_data(uri)
+                qr.make(fit=True)
+                qr_buffer = io.BytesIO()
+                qr.make_image(image_factory=SvgPathImage).save(qr_buffer)
+                qr_svg = qr_buffer.getvalue().decode("utf-8")
+            except Exception:
+                app.logger.exception("Local UMN Hosting TOTP QR generation is unavailable; manual secret remains available.")
+                qr_svg = "<p class='muted'>QR indisponibil momentan. Folosește cheia manuală de mai jos.</p>"
+            body = f"""<div class="step"><span class="muted">PASUL 1 DIN 4</span><h2>Configurează aplicația Authenticator</h2><p>Scanează codul QR cu Google Authenticator, Microsoft Authenticator, Aegis sau o aplicație compatibilă TOTP. Poți introduce și cheia manuală.</p><div class="panel"><div id="qr">{qr_svg}</div><p><strong>Cheie manuală</strong><br><code id="secret">{secret}</code></p><button class="secondary" onclick="navigator.clipboard.writeText(document.getElementById('secret').textContent).then(()=>report('Cheia a fost copiată.'))">Copiază cheia</button></div><p class="muted">Nu distribui secretul și nu închide procesul până la finalizarea configurării.</p></div><a class="button-link" href="/account/2fa/activate/{token}/email">Next → Confirmă e-mailul</a>"""
+            return owner_2fa_html_page("Activează 2FA · Pasul 1", body, challenge["origin"])
+
+        if step == "email":
+            body = f"""<div class="step"><span class="muted">PASUL 2 DIN 4</span><h2>Confirmă adresa UMN Mail</h2><p>Vom trimite un cod de verificare la <strong>{html.escape(challenge["email"])}</strong>.</p><button onclick="sendEmail()">Trimite codul</button><label for="emailCode">Codul primit în căsuța poștală</label><input id="emailCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="verifyEmail()">Verifică și continuă</button><a class="button-link secondary-link" href="/account/2fa/activate/{token}/authenticator">← Înapoi</a></div>
+<script>
+async function sendEmail(){{try{{await post({{action:'send_email'}});report('Codul a fost solicitat. Verifică inboxul UMN.');}}catch(e){{report(e.message,true);}}}}
+async function verifyEmail(){{try{{await post({{action:'verify_email',code:document.getElementById('emailCode').value}});location.href='/account/2fa/activate/{token}/authenticator-confirm';}}catch(e){{report(e.message,true);}}}}
+</script>"""
+            return owner_2fa_html_page("Activează 2FA · Pasul 2", body, challenge["origin"])
+
+        if step == "authenticator-confirm":
+            if challenge.get("email_verified") is not True:
+                return redirect(f"/account/2fa/activate/{token}/email", code=302)
+            body = f"""<div class="step"><span class="muted">PASUL 3 DIN 4</span><h2>Verifică aplicația Authenticator</h2><p>Introdu codul curent de 6 cifre afișat în aplicația ta. Codurile se schimbă la fiecare 30 de secunde.</p><label for="totp">Cod Authenticator</label><input id="totp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000"><button onclick="activate()">Activează 2FA și continuă</button><a class="button-link secondary-link" href="/account/2fa/activate/{token}/email">← Înapoi</a></div>
+<script>
+async function activate(){{try{{await post({{action:'activate',code:document.getElementById('totp').value}});location.href='/account/2fa/activate/{token}/recovery';}}catch(e){{report(e.message,true);}}}}
+</script>"""
+            return owner_2fa_html_page("Activează 2FA · Pasul 3", body, challenge["origin"])
+
+        encrypted_codes = str(challenge.get("recovery_codes_once") or "")
+        if not encrypted_codes:
+            abort(410, description="Codurile de recuperare au fost deja afișate sau nu mai sunt disponibile.")
+        recovery_codes = owner_2fa_decrypt_secret(encrypted_codes).splitlines()
+        challenge.pop("recovery_codes_once", None)
+        data["challenges"].pop(digest, None)
+        save_owner_2fa(data, "UMN Hosting 2FA: consume one-time recovery-code display")
+        codes_html = "".join(f"<li><code>{html.escape(code)}</code></li>" for code in recovery_codes)
+        body = f"""<div class="step"><span class="muted">PASUL 4 DIN 4</span><h2>Salvează codurile de recuperare</h2><p class="success">Autentificarea în doi pași a fost activată cu succes!</p><p>Fiecare cod poate fi folosit o singură dată. Salvează-le într-un loc sigur; nu vor mai putea fi afișate.</p><div class="panel"><ol id="recoveryCodes">{codes_html}</ol><button onclick="navigator.clipboard.writeText(Array.from(document.querySelectorAll('#recoveryCodes code')).map(x=>x.textContent).join('\\n')).then(()=>report('Codurile au fost copiate.'))">Copiază codurile</button></div><button onclick="notifyParent({{type:'umn-hosting-2fa-enabled'}});window.close()">Am salvat codurile · Înapoi la dashboard</button></div>"""
+        return owner_2fa_html_page("UMN 2FA activată · Pasul 4", body, challenge["origin"])
+
     payload = request.get_json(silent=True) or {}
     action = str(payload.get("action") or "")
     try:
+        if step != "email" and action == "send_email":
+            raise ValueError("Deschide mai întâi pasul de confirmare a e-mailului.")
         if action == "send_email":
             if int(challenge.get("email_sent_at", 0)) > int(time.time()) - 45:
                 raise ValueError("Așteaptă 45 de secunde înainte de a solicita un alt cod.")
@@ -3001,6 +3041,8 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
             save_owner_2fa(data, "UMN Hosting 2FA: verify Owner email")
             return jsonify(ok=True)
         if action == "activate":
+            if step != "authenticator-confirm":
+                raise ValueError("Continuă la pasul de verificare Authenticator.")
             if int(challenge.get("attempts", 0)) >= 8:
                 raise ValueError("Prea multe coduri greșite. Repornește configurarea 2FA.")
             if challenge.get("email_verified") is not True:
@@ -3020,9 +3062,9 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
                 "updated_at": utc_now(), "email": challenge["email"],
             })
             data["accounts"][challenge["account_id"]] = account
-            data["challenges"].pop(digest, None)
-            save_owner_2fa(data, "UMN Hosting 2FA: activate verified TOTP authenticator")
-            return jsonify(ok=True, recovery_codes=recovery_codes)
+            challenge["recovery_codes_once"] = owner_2fa_encrypt_secret("\n".join(recovery_codes))
+            save_owner_2fa(data, "UMN Hosting 2FA: activate verified TOTP authenticator and prepare one-time recovery display")
+            return jsonify(ok=True)
         raise ValueError("Acțiune necunoscută.")
     except ValueError as exc:
         return jsonify(ok=False, error=str(exc)), 400
