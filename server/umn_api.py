@@ -615,7 +615,7 @@ def default_dashboard_fqdn(instance_id):
 def write_hosts(registry):
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
-        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} mail.{DOMAIN} {DOMAIN}")
+        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} mail.{DOMAIN} {DOMAIN}")
     instances = registry.get("instances", {})
     custom_domains = load_domains().get("domains", {})
     now = datetime.now(timezone.utc)
@@ -2425,7 +2425,9 @@ def get_instance_mailbox(instance_id):
 
 # Minecraft Hosting Owner TOTP: deliberately separate from the Dashbird Admin login.
 OWNER_2FA_TTL = 600
-OWNER_2FA_PUBLIC_BASE = "https://api.umn.internal:8443"
+OWNER_2FA_PUBLIC_BASE = os.environ.get("UMN_OWNER_2FA_PUBLIC_BASE", "https://auth.api.umn.internal:8443").rstrip("/")
+OWNER_2FA_AUTH_ORIGIN = OWNER_2FA_PUBLIC_BASE
+OWNER_2FA_RP_ID = "auth.api.umn.internal"
 OWNER_2FA_LOCK = threading.RLock()
 
 def owner_2fa_serialized(function):
@@ -2815,7 +2817,7 @@ def create_owner_2fa_challenge(instance_id, action):
         try:
             from webauthn import generate_registration_options, options_to_json
             from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement
-            rp_id = "dashboard.umn.internal"
+            rp_id = OWNER_2FA_RP_ID
             options = generate_registration_options(
                 rp_id=rp_id, rp_name="UMN Minecraft Hosting",
                 user_id=hashlib.sha256(account_id.encode()).digest()[:32],
@@ -2850,7 +2852,7 @@ def create_owner_2fa_challenge(instance_id, action):
             from webauthn import verify_registration_response, base64url_to_bytes
             verification = verify_registration_response(
                 credential=credential, expected_challenge=base64url_to_bytes(challenge),
-                expected_rp_id="dashboard.umn.internal", expected_origin=origin,
+                expected_rp_id=OWNER_2FA_RP_ID, expected_origin=OWNER_2FA_AUTH_ORIGIN,
                 require_user_verification=True,
             )
             credential_id = __import__("base64").urlsafe_b64encode(verification.credential_id).rstrip(b"=").decode("ascii")
@@ -2902,7 +2904,7 @@ def create_owner_2fa_challenge(instance_id, action):
             return jsonify(ok=False, error="owner_password_reauthentication_required"), 403
     token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, action, extra)
     page_kind = "configure" if action == "setup" else action
-    return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{page_kind}/{token}")
+    return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'activate' if action == 'setup' else page_kind}/{token}")
 
 
 @app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
@@ -3061,7 +3063,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
             if not passkeys:
                 raise ValueError("Nu există Passkey înregistrată.")
             options = generate_authentication_options(
-                rp_id="dashboard.umn.internal",
+                rp_id=OWNER_2FA_RP_ID,
                 allow_credentials=[PublicKeyCredentialDescriptor(id=__import__("webauthn", fromlist=["base64url_to_bytes"]).base64url_to_bytes(item["id"])) for item in passkeys],
                 user_verification=UserVerificationRequirement.REQUIRED, timeout=60000,
             )
@@ -3079,7 +3081,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
                 raise ValueError("Cererea Passkey a expirat sau nu aparține acestui cont.")
             verification = verify_authentication_response(
                 credential=credential, expected_challenge=base64url_to_bytes(challenge_value),
-                expected_rp_id="dashboard.umn.internal", expected_origin=challenge["origin"],
+                expected_rp_id=OWNER_2FA_RP_ID, expected_origin=OWNER_2FA_AUTH_ORIGIN,
                 credential_public_key=base64url_to_bytes(stored["public_key"]),
                 credential_current_sign_count=int(stored.get("sign_count", 0)),
                 require_user_verification=True,
@@ -8078,7 +8080,7 @@ def ensure_admin_tls_certificate():
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "UMN"),
         x509.NameAttribute(NameOID.COMMON_NAME, "admin.umn.internal"),
     ])
-    names = ["admin.umn.internal", "api.umn.internal", "umn.internal"]
+    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "umn.internal"]
     leaf = (
         x509.CertificateBuilder()
         .subject_name(subject)
