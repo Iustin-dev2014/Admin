@@ -52,6 +52,7 @@ CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
 MAIL_NEWSLETTERS_PATH = ROOT / "database" / "mail-newsletters.json"
 WEBSITE_LICENSES_PATH = ROOT / "database" / "website-licenses.json"
+WEBSITE_SITES_PATH = ROOT / "database" / "website-sites.json"
 OWNER_2FA_PATH = ROOT / "database" / "owner-2fa.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
@@ -5543,6 +5544,14 @@ def website_redeem_for_instance(instance_id):
                    expires=item["expires_at"], features=item.get("features", []),
                    max_sites=1 if item["kind"] == "trial" else 3, instance_id=instance_id)
 
+
+
+
+def load_website_sites():
+    data = read_json(WEBSITE_SITES_PATH, {"schema_version": 1, "sites": {}})
+    if not isinstance(data.get("sites"), dict):
+        raise RuntimeError("Invalid UMN Website Hosting site registry.")
+    return data
 
 @app.get("/dashboard/websites/licenses")
 def dashboard_website_licenses():
