@@ -249,6 +249,11 @@
       "attempts": 0,
       "created_at": 1796650518,
       "email": "iustin@mail.umn.internal",
+      "email_code_binding": "ed97962fed8e1e3ca2b34d3cb131c76e5a31d685d38ff5d74f29b75f7e52b3ad",
+      "email_code_expires_at": 1796650824,
+      "email_code_hash": "643b60018bf8f39700b621fb3f8bda7adc082af0ae5289452a559f3f31a2c494",
+      "email_sent_at": 1796650524,
+      "email_verified": false,
       "expires_at": 1796651118,
       "instance_id": "umn-1473573546",
       "kind": "login",
@@ -260,5 +265,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T13:35:18+00:00"
+  "updated_at": "2026-12-07T13:35:24+00:00"
 }
