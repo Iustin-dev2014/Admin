@@ -5793,7 +5793,7 @@ def dashboard_create_website_license():
         return jsonify(ok=False, error="custom_license_requires_at_least_one_feature"), 400
     if kind == "trial":
         days, max_activations = min(days, 14), 1
-        features = ["custom_title", "custom_description", "seo", "theme", "navigation", "images", "links", "minecraft_status", "minecraft_version", "minecraft_players", "footer", "language", "visibility"]
+        features = list(WEBSITE_SIMPLE_FEATURE_IDS)
     elif kind == "full" and not features:
         features = WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS
     try:
