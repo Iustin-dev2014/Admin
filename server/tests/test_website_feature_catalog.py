@@ -27,6 +27,31 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertEqual(len(set(values["WEBSITE_ADVANCED_FEATURE_IDS"])), 25)
         self.assertFalse(set(values["WEBSITE_SIMPLE_FEATURE_IDS"]) & set(values["WEBSITE_ADVANCED_FEATURE_IDS"]))
 
+    def test_tenant_content_is_encrypted_before_persistence(self):
+        functions = {
+            node.name: node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef)
+        }
+        writer = functions["website_put_site_content"]
+        calls = {node.func.id for node in ast.walk(writer)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+        self.assertIn("website_content_encrypt", calls)
+        self.assertIn("content_envelope", ast.unparse(writer))
+        self.assertIn('site.pop("html", None)', ast.unparse(writer))
+        self.assertIn('site.pop("config", None)', ast.unparse(writer))
+
+    def test_public_site_resolver_decrypts_content_from_admin_store(self):
+        functions = {
+            node.name: node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef)
+        }
+        resolver = ast.unparse(functions["website_resolve_published_site"])
+        state = ast.unparse(functions["website_state_for_runner"])
+        self.assertIn("website_content_decrypt", resolver)
+        self.assertIn("website_content_decrypt", state)
+        self.assertIn("website_runner_context", resolver)
+        self.assertIn("website_runner_context", state)
+
     def test_free_trial_uses_the_simple_feature_ids(self):
         tree = ast.parse(self.source)
         trial = next(node for node in ast.walk(tree)
