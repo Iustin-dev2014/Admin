@@ -101,10 +101,20 @@
         "wrapped_key": "svANmJmcmzufgUtqqOPlURxsNW56zFnTiMgDbW0yLhSwRfWbyVTJ7U+mRy+OXhuKfeeLfRg2MmcTn7f+i4g+Rvs3uMSUZaMdoVvkrvon1Z3n9cQMEUvu8AQqnsUy+t7fo5lSBc2cy9XflsK/OrJITaY+SStyKb9aI4ZYi4lZyU47EfIuXKxRIFuztGmMYybWDXI2b6HAbyPqKzpjji7L9Nn4RGQIwdyAgZL4dv4fYhu4adnElzRZlzPu2U7HLM3K8trsULx1IGEoMVpd6TpDjxA/Mpk+jHXIe5JV/7cVtI0p6qINmLF/Lk/grjFjgQ2pkvD5ny3ZMyDEleMBjyJHsA=="
       },
       "secret_created_at": 1796656044
+    },
+    "f2c43ad94b8a387cd83c67f6891f7223e822593b791d54fc99d76a85c37ceab5": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796657258,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796657858,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443"
     }
   },
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:20:04+00:00"
+  "updated_at": "2026-12-07T15:27:38+00:00"
 }
