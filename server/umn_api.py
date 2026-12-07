@@ -5699,6 +5699,54 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.get("/api/v1/websites/<instance_id>/sites/<site_id>/content")
+def website_get_site_content(instance_id, site_id):
+    _, account_id = website_runner_context(instance_id)
+    sites = load_website_sites()
+    site = sites.get("sites", {}).get(site_id)
+    if (not isinstance(site, dict) or site.get("instance_id") != instance_id
+            or site.get("account_id") != account_id or site.get("status") != "published"):
+        return jsonify(ok=False, error="published_site_not_found"), 404
+    return jsonify(ok=True, site_id=site_id, hostname=site.get("hostname"),
+                   title=site.get("title", "UMN Website"),
+                   html=site.get("html", "<main><h1>Website UMN</h1></main>"),
+                   config=site.get("config", {}), classification="umn-user-website")
+
+
+@app.put("/api/v1/websites/<instance_id>/sites/<site_id>/content")
+def website_put_site_content(instance_id, site_id):
+    _, account_id = website_runner_context(instance_id)
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title", "UMN Website"))[:120]
+    page_html = payload.get("html", "")
+    config = payload.get("config", {})
+    if not isinstance(page_html, str) or len(page_html.encode("utf-8")) > 400 * 1024:
+        return jsonify(ok=False, error="invalid_or_oversized_site_html"), 400
+    if not isinstance(config, dict) or len(config) > 50:
+        return jsonify(ok=False, error="invalid_site_configuration"), 400
+    sites = load_website_sites()
+    site = sites.get("sites", {}).get(site_id)
+    if (not isinstance(site, dict) or site.get("instance_id") != instance_id
+            or site.get("account_id") != account_id or site.get("status") == "deleted"):
+        return jsonify(ok=False, error="site_not_found"), 404
+    licenses = load_website_licenses()
+    lic = next((x for x in licenses.get("licenses", {}).values()
+                if x.get("license_id") == site.get("license_id")), None)
+    if (not isinstance(lic, dict) or lic.get("status") != "active"
+            or int(lic.get("expires_at", 0)) <= int(time.time())):
+        return jsonify(ok=False, error="active_license_required"), 402
+    allowed = set(lic.get("features", []))
+    if any(key not in allowed for key in config):
+        return jsonify(ok=False, error="feature_not_in_license"), 403
+    site.update({"title": title or "UMN Website", "html": page_html,
+                 "config": config, "updated_at": int(time.time()),
+                 "classification": "umn-user-website"})
+    sites["sites"][site_id] = site
+    atomic_json(WEBSITE_SITES_PATH, sites)
+    persist_paths([WEBSITE_SITES_PATH], "UMN Website Hosting: persist tenant website content")
+    return jsonify(ok=True, site_id=site_id, updated_at=site["updated_at"])
+
+
 @app.post("/api/v1/websites/<instance_id>/sites/<site_id>/change-license")
 def website_change_site_license(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
