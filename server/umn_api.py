@@ -5722,6 +5722,34 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.post("/api/v1/websites/<instance_id>/sites/<site_id>/change-license")
+def website_change_site_license(instance_id, site_id):
+    _, account_id = website_runner_context(instance_id)
+    payload = request.get_json(silent=True) or {}
+    license_id = str(payload.get("license_id", ""))
+    sites = load_website_sites()
+    site = sites["sites"].get(site_id)
+    if not isinstance(site, dict) or site.get("instance_id") != instance_id or site.get("account_id") != account_id:
+        return jsonify(ok=False, error="site_not_found"), 404
+    licenses = load_website_licenses()
+    lic = next((x for x in licenses["licenses"].values() if x.get("license_id") == license_id), None)
+    if not isinstance(lic, dict) or lic.get("status") != "active":
+        return jsonify(ok=False, error="new_license_must_be_redeemed_first"), 402
+    if lic.get("account_id") != account_id or (lic.get("instance_id") and lic.get("instance_id") != instance_id):
+        return jsonify(ok=False, error="license_owner_or_instance_mismatch"), 403
+    if int(lic.get("expires_at", 0)) <= int(time.time()):
+        return jsonify(ok=False, error="license_expired"), 402
+    owned = [x for x in sites["sites"].values() if x.get("instance_id") == instance_id and x.get("status") != "deleted"]
+    if lic.get("kind") == "trial" and len(owned) > 1:
+        return jsonify(ok=False, error="trial_site_quota_exceeded"), 409
+    site["license_id"] = license_id
+    site["updated_at"] = int(time.time())
+    sites["sites"][site_id] = site
+    atomic_json(WEBSITE_SITES_PATH, sites)
+    persist_paths([WEBSITE_SITES_PATH], "UMN Website Hosting: change product license for tenant site")
+    return jsonify(ok=True, license_id=license_id, kind=lic["kind"], expires=lic["expires_at"])
+
+
 @app.delete("/api/v1/websites/<instance_id>/sites/<site_id>")
 def website_delete_hostname(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
