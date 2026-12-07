@@ -5572,6 +5572,7 @@ def _website_license_issue(instance_id, account_id, recipient, kind, days, max_a
     return key, claims
 
 
+@app.post("/api/v2/<instance_id>/api/website/trial")
 @app.post("/api/v1/websites/<instance_id>/trial")
 def website_trial_for_instance(instance_id):
     remote_ip = require_tag("tag:umn-instance")
@@ -5594,6 +5595,7 @@ def website_trial_for_instance(instance_id):
                    kind="trial", features=claims["features"], delivered_to=recipient), 201
 
 
+@app.post("/api/v2/<instance_id>/api/website/redeem")
 @app.post("/api/v1/websites/<instance_id>/redeem")
 def website_redeem_for_instance(instance_id):
     remote_ip = require_tag("tag:umn-instance")
@@ -5682,6 +5684,7 @@ def website_content_decrypt(instance_id, site_id, site):
             "config": data.get("config", {})}
 
 
+@app.get("/api/v2/<instance_id>/api/website/hostnames")
 @app.get("/api/v1/websites/<instance_id>/hostnames")
 def website_hostnames_for_certificate(instance_id):
     website_runner_context(instance_id)
@@ -5697,6 +5700,7 @@ def website_hostnames_for_certificate(instance_id):
     return jsonify(ok=True, hostnames=names)
 
 
+@app.post("/api/v2/<instance_id>/api/website/register")
 @app.post("/api/v1/websites/<instance_id>/register")
 def website_register_hostname(instance_id):
     _, account_id = website_runner_context(instance_id)
@@ -5727,6 +5731,7 @@ def website_register_hostname(instance_id):
     return jsonify(ok=True, site_id=site_id, hostname=hostname, classification="umn-user-website"), 201
 
 
+@app.post("/api/v2/<instance_id>/api/website/sites/<site_id>/publish")
 @app.post("/api/v1/websites/<instance_id>/sites/<site_id>/publish")
 def website_publish_hostname(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
@@ -5748,6 +5753,7 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.get("/api/v2/<instance_id>/api/website/health")
 @app.get("/api/v1/websites/<instance_id>/health")
 def website_health_for_runner(instance_id):
     _, account_id = website_runner_context(instance_id)
@@ -5770,6 +5776,7 @@ def website_health_for_runner(instance_id):
                    timestamp=int(time.time()))
 
 
+@app.get("/api/v2/<instance_id>/api/website/state")
 @app.get("/api/v1/websites/<instance_id>/state")
 def website_state_for_runner(instance_id):
     _, account_id = website_runner_context(instance_id)
@@ -5800,6 +5807,7 @@ def website_state_for_runner(instance_id):
     return jsonify(ok=True, licenses=licenses, sites=sites)
 
 
+@app.get("/api/v2/<instance_id>/api/website/resolve/<label>")
 @app.get("/api/v1/websites/<instance_id>/resolve/<label>")
 def website_resolve_published_site(instance_id, label):
     _, account_id = website_runner_context(instance_id)
@@ -5825,6 +5833,7 @@ def website_resolve_published_site(instance_id, label):
                    recipient=lic.get("recipient", ""), classification="umn-user-website")
 
 
+@app.get("/api/v2/<instance_id>/api/website/sites/<site_id>/content")
 @app.get("/api/v1/websites/<instance_id>/sites/<site_id>/content")
 def website_get_site_content(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
@@ -5839,6 +5848,7 @@ def website_get_site_content(instance_id, site_id):
                    config=content["config"], classification="umn-user-website")
 
 
+@app.put("/api/v2/<instance_id>/api/website/sites/<site_id>/content")
 @app.put("/api/v1/websites/<instance_id>/sites/<site_id>/content")
 def website_put_site_content(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
@@ -5877,6 +5887,7 @@ def website_put_site_content(instance_id, site_id):
     return jsonify(ok=True, site_id=site_id, updated_at=site["updated_at"])
 
 
+@app.post("/api/v2/<instance_id>/api/website/sites/<site_id>/change-license")
 @app.post("/api/v1/websites/<instance_id>/sites/<site_id>/change-license")
 def website_change_site_license(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
@@ -5905,6 +5916,7 @@ def website_change_site_license(instance_id, site_id):
     return jsonify(ok=True, license_id=license_id, kind=lic["kind"], expires=lic["expires_at"])
 
 
+@app.delete("/api/v2/<instance_id>/api/website/sites/<site_id>")
 @app.delete("/api/v1/websites/<instance_id>/sites/<site_id>")
 def website_delete_hostname(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
