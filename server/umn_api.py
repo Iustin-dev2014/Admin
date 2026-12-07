@@ -2907,6 +2907,7 @@ def create_owner_2fa_challenge(instance_id, action):
     return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'activate' if action == 'setup' else page_kind}/{token}")
 
 
+@app.route("/account/2fa/activate/<token>", methods=["GET", "POST"])
 @app.route("/account/2fa/configure/<token>", methods=["GET", "POST"])
 @owner_2fa_serialized
 def owner_2fa_configure_page(token):
@@ -2997,12 +2998,7 @@ async function activate(){{try{{const d=await post({{action:'activate',code:docu
 @owner_2fa_serialized
 def owner_2fa_login_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "login")
-    # The passkey RP ID is dashboard.umn.internal. Keep the WebAuthn ceremony
-    # on the exact Hosting Dashboard origin, not api.umn.internal (the signed
-    # entry point used by the login launcher).
-    if request.method == "GET" and request.host.split(":", 1)[0].lower() == "api.umn.internal":
-        dashboard_page = challenge["origin"].rstrip("/") + "/api/2fa/page/login/" + token
-        return redirect(dashboard_page, code=302)
+    # The central Auth origin serves this page; challenge origin is only the parent Dashboard target.
     account = data["accounts"].get(challenge["account_id"], {})
     if request.method == "GET":
         body = f"""<p>Parola a fost acceptată. Alege metoda de verificare. Authenticator rămâne metoda implicită.</p>
@@ -3020,7 +3016,7 @@ async function sendEmail(){{try{{await post({{action:'send_login_email'}});docum
 async function verifyEmail(){{try{{await finish(await post({{action:'verify_login_email',email_code:document.getElementById('emailCode').value}}));}}catch(e){{report(e.message,true);}}}}
 async function verifyPasskey(){{
  const token=location.pathname.split('/').filter(Boolean).pop();
- history.replaceState({{}},'', '/api/2fa/page/login/'+token);
+ history.replaceState({{}},'', '/account/2fa/confirm/passkey/'+token);
  document.body.style.cssText='margin:0;padding:0;background:#fff;display:block;color:#172033';
  document.body.innerHTML='<div style="min-height:100vh;background:#fff;color:#172033;display:grid;place-items:center;padding:24px;font-family:Arial,sans-serif"><main style="width:min(520px,100%);text-align:center"><div style="font-size:12px;letter-spacing:2px;font-weight:800;color:#526579">UMN · SECURE PASSKEY CONFIRMATION</div><div style="width:46px;height:46px;border:4px solid #e5e7eb;border-top-color:#2563eb;border-radius:50%;margin:34px auto 22px;animation:umnSpin .8s linear infinite"></div><h1 style="font-size:25px">Așteptăm confirmarea browserului</h1><p style="color:#526579;line-height:1.6">Confirmă solicitarea Passkey în fereastra browserului sau pe dispozitivul tău. Nu închide această pagină. Autentificarea va continua automat după verificarea criptografică.</p><p id="status" role="status" aria-live="polite" style="margin-top:22px;color:#526579"></p><button id="retryPasskey" onclick="verifyPasskey()" style="display:none;padding:12px 20px;border:0;border-radius:9px;background:#1d4ed8;color:#fff;font-weight:bold">Try again</button></main></div><style>.error{{color:#b91c1c!important}}@keyframes umnSpin{{to{{transform:rotate(360deg)}}}}</style>';
  try{{
@@ -3116,6 +3112,13 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
         app.logger.exception("UMN Hosting 2FA login verification failed.")
         return jsonify(ok=False, error="Admin could not complete the security verification."), 503
 
+
+
+@app.route("/account/2fa/confirm/<method>/<token>", methods=["GET", "POST"])
+def owner_2fa_login_confirm_route(method, token):
+    if method not in {"passkey", "email-verification", "authenticator", "recovery-code"}:
+        abort(404)
+    return owner_2fa_login_page(token)
 
 @app.route("/account/2fa/disable/<token>", methods=["GET", "POST"])
 @owner_2fa_serialized
