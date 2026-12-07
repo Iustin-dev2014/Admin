@@ -674,6 +674,28 @@ def write_hosts(registry):
         if target_ip:
             lines.append(f"{target_ip} {fqdn}")
 
+    # Private tenant websites are resolved separately from UMN service records.
+    website_registry = load_website_sites()
+    for website in website_registry.get("sites", {}).values():
+        if not isinstance(website, dict) or website.get("status") != "published":
+            continue
+        fqdn = str(website.get("hostname", "")).strip().lower()
+        if not fqdn.endswith(".umn.internal") or fqdn.count(".") != 2:
+            continue
+        instance = instances.get(str(website.get("instance_id", "")), {})
+        target_ip = ADMIN_IP
+        try:
+            candidate = str(instance.get("tailscale_ip", ""))
+            address = ipaddress.ip_address(candidate)
+            last = datetime.fromisoformat(str(instance.get("last_seen", "")).replace("Z", "+00:00"))
+            fresh = (now - last).total_seconds() <= 45
+            if fresh and isinstance(address, ipaddress.IPv4Address) and address in ipaddress.ip_network("100.64.0.0/10") and not instance.get("revoked") and not instance.get("resetted"):
+                target_ip = candidate
+        except Exception:
+            pass
+        if target_ip:
+            lines.append(f"{target_ip} {fqdn}")
+
     for instance_id, instance in instances.items():
         if instance.get("status") not in {"starting", "online"}:
             continue
