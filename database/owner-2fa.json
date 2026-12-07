@@ -121,37 +121,10 @@
         "wrapped_key": "svANmJmcmzufgUtqqOPlURxsNW56zFnTiMgDbW0yLhSwRfWbyVTJ7U+mRy+OXhuKfeeLfRg2MmcTn7f+i4g+Rvs3uMSUZaMdoVvkrvon1Z3n9cQMEUvu8AQqnsUy+t7fo5lSBc2cy9XflsK/OrJITaY+SStyKb9aI4ZYi4lZyU47EfIuXKxRIFuztGmMYybWDXI2b6HAbyPqKzpjji7L9Nn4RGQIwdyAgZL4dv4fYhu4adnElzRZlzPu2U7HLM3K8trsULx1IGEoMVpd6TpDjxA/Mpk+jHXIe5JV/7cVtI0p6qINmLF/Lk/grjFjgQ2pkvD5ny3ZMyDEleMBjyJHsA=="
       },
       "secret_created_at": 1796656044
-    },
-    "f2c43ad94b8a387cd83c67f6891f7223e822593b791d54fc99d76a85c37ceab5": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1796657258,
-      "email": "iustin@mail.umn.internal",
-      "email_code_binding": "f2c43ad94b8a387cd83c67f6891f7223e822593b791d54fc99d76a85c37ceab5",
-      "email_code_expires_at": 1796657612,
-      "email_sent_at": 1796657312,
-      "email_verified": true,
-      "expires_at": 1796657858,
-      "instance_id": "umn-1473573546",
-      "kind": "setup",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "recovery_codes_once": {
-        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
-        "ciphertext": "iT8hG7umRMSIbcP5O4BMJOqRXDwWBy5lqja2KiL9cy3hx0ucYyQZHR6FI1HsbeDYR3TTxX1Oxe7xxVBcGFHXJ3jLUrQNePzpDvQY93uoW/JTixvOxcemzG2qDDixKM/To2MtzxtLiQ4K2NbFQrruwYwCjUQgVHGlMwuHrzYp1FLTn4LUuu1j9QET+8G+6ZxWM+7SsEsiSKNsa1YgfKUxIX0cqzQ1nUO0pJV0RJS8IP1EDVirvgbBzu4=",
-        "nonce": "nxoOcsh1M79siV+v",
-        "wrapped_key": "cCnyWNg5yVjCAQ8qNG+ZoKfJkjnRbrOu+IRQq/xPH+72JsQ/lfsULHj5MrwR3CJeeSEG0bAsQwhhyZgFnWzoVSl78ws34gPdZNKKAOtHwxTGIMQ4mUopr6FM2iMs9DF8aXRh2J2D7FmtzjIvg5MfMAEa+SalNEzLf09tAvnB80AfKDTdbTkOzcdwciTSN8w7WRB+kzP8a2O1xO10MUfFBriV9+g863gOOHzdKPYHP7v3cufaKmB44Hkvr6yboOAoX1gO2mxPQWauUQHchM525b4mU/7LAN6fXIB8pcVl104ribfVhJiNvgj4EKYnTsI9Q70bYIVUVUCP7gYjL5duBg=="
-      },
-      "secret": {
-        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
-        "ciphertext": "eZ6uI48DFmOTcYIFVc28Z87EUgKKQbCUanG6ZNJpZdvAE5PUgOpD7GKPHcfoHG4S",
-        "nonce": "jFCObJXUGEFloUWA",
-        "wrapped_key": "pqIeiLWltZxmC5WtbBiZP38frUXo2BdxvOP2oYbJQQ6u99JPZqFq5dhuu8HFKNPaNG97qBmXWd6LY8Kwa8iBkL6d+wQ1vMUOcRzbLe385+hv2NCPlWYYgW9L7hXGD52dpNCy00q4e9r7mJlArMtFzCoXQLlCacQwZ+EzUi3AaOZDqPzW+CvbWzztvPmS6Go3D5+JkeIPLOWI2DyEJQWNGr0FbR8dM4g52gaJdbmqoCvq1t7ViJghIgVYvJo17kSYvpeB8f1UG3QuQJsQ9kYv5liB8q08jGhGIQ+QPgrsEwmTEoHJUVaI1vVonMo/gKFHmkKLmDrkEotIU0tMQFT6wA=="
-      },
-      "secret_created_at": 1796657259
     }
   },
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:29:26+00:00"
+  "updated_at": "2026-12-07T15:29:27+00:00"
 }
