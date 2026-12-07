@@ -194,7 +194,9 @@
       "expires_at": 1796652788,
       "instance_id": "umn-1473573546",
       "kind": "passkey-enroll",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "passkey_enroll_challenge": "VpIx3bc5S23JjYzVvjo8eiSlAwcN1tfC3WdH6XhnXkkoqQadBKhYEBWtoq15UwGwq8eCAa_5jWND0u9wGafOoA",
+      "passkey_enroll_created_at": 1796652188
     },
     "708bc7c6770e4b41ceec55c797a257cf33c53b91a0b93f117da30acac16ba765": {
       "account_id": "344413631",
