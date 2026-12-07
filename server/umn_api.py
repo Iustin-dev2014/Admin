@@ -5748,6 +5748,28 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.get("/api/v1/websites/<instance_id>/health")
+def website_health_for_runner(instance_id):
+    _, account_id = website_runner_context(instance_id)
+    license_store = load_website_licenses().get("licenses", {})
+    site_store = load_website_sites().get("sites", {})
+    active_licenses = sum(
+        1 for item in license_store.values()
+        if isinstance(item, dict) and item.get("account_id") == account_id
+        and item.get("status") == "active"
+        and (not item.get("instance_id") or item.get("instance_id") == instance_id)
+        and int(item.get("expires_at", 0)) > int(time.time())
+    )
+    owned_sites = sum(
+        1 for item in site_store.values()
+        if isinstance(item, dict) and item.get("account_id") == account_id
+        and item.get("instance_id") == instance_id and item.get("status") != "deleted"
+    )
+    return jsonify(ok=True, service="umn-website-registry", instance_authenticated=True,
+                   active_licenses=active_licenses, sites=owned_sites,
+                   timestamp=int(time.time()))
+
+
 @app.get("/api/v1/websites/<instance_id>/state")
 def website_state_for_runner(instance_id):
     _, account_id = website_runner_context(instance_id)
