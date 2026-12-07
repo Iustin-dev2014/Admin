@@ -1,5 +1,14 @@
 {
   "mailboxes": {
+    "344413631": {
+      "account_id": "344413631",
+      "created_at": "2026-12-07T15:05:49+00:00",
+      "email": "iustin@mail.umn.internal",
+      "instance_id": "umn-1473573546",
+      "localpart": "iustin",
+      "password_ciphertext": "NsRi2msNVmNn1O41JDKUaUpt5aBI1yW2i3xfTCi2LshpQD2W9A8hyURrjmlNovOYMATmPubVnJYI0Iu+ZdEe8imk+P2LPtRtpD4so4nE7HDga/qCXtGtTH94kwwy6j37yt66rpc6MRKwZsfaLXic//7is7KpXBQ3P5+jzb7Bj8LaZ80CYXFEpiAPsnfZsjOxmc30JQ+nHxwZV7WJ8vxpov0j+LHs/m5SwB46v0dp3cgnsoYrl3L9nmiHQSn/c8V/oOZ0tFPTf+Zsgt9/phTsUH4EevXmMOVyLnNXZmAJnVST13tgkI+xk4Bu2DeDyu5DVqLN1j4griR26Ucv6cOwbg==",
+      "status": "pending"
+    },
     "__admin_mailbox__": {
       "created_at": "2026-12-05T17:28:54+00:00",
       "domain": "admin.umn.internal",
@@ -22,5 +31,5 @@
     "purpose": "internal-notifications-with-auto-reply",
     "updated_at": "2026-12-07T15:03:11+00:00"
   },
-  "updated_at": "2026-12-07T15:03:11+00:00"
+  "updated_at": "2026-12-07T15:05:49+00:00"
 }
