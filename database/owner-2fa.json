@@ -3,6 +3,10 @@
     "344413631": {
       "disabled_at": "2026-12-07T15:20:04+00:00",
       "email": "iustin@mail.umn.internal",
+      "email_factor_attempts": 0,
+      "email_factor_code_expires_at": 1796657729,
+      "email_factor_code_hash": "76e440c000af650af1ea2a4bec9032272e6b2923e6fbdd2ed87eb842062ab2d4",
+      "email_factor_code_sent_at": 1796657429,
       "enabled": true,
       "failed_attempts": 0,
       "last_counter": 59888580,
@@ -126,5 +130,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:30:18+00:00"
+  "updated_at": "2026-12-07T15:30:29+00:00"
 }
