@@ -2580,7 +2580,7 @@ def owner_2fa_account_context(instance_id, remote_ip):
     email_address = ""
     if isinstance(mailbox, dict) and mailbox.get("status") == "active":
         candidate = str(mailbox.get("email") or "").strip().lower()
-        if re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", candidate):
+        if re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", candidate):
             email_address = candidate
     # A missing mailbox must not make the Owner's account or password login unusable.
     # The status/login paths below safely deactivate stale 2FA state and require mailbox recreation before re-enrollment.
@@ -4343,6 +4343,7 @@ def create_instance_mailbox(instance_id):
 
 
 @app.delete("/api/v1/mail/<instance_id>")
+@owner_2fa_serialized
 def delete_instance_mailbox(instance_id):
     remote_ip = require_tag("tag:umn-instance")
     account_id = owner_mailbox_context(instance_id, remote_ip)
