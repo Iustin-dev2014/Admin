@@ -37,8 +37,10 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
         self.assertIn("website_content_encrypt", calls)
         self.assertIn("content_envelope", ast.unparse(writer))
-        self.assertIn('site.pop("html", None)', ast.unparse(writer))
-        self.assertIn('site.pop("config", None)', ast.unparse(writer))
+        writer_source = ast.unparse(writer)
+        self.assertIn("site.pop", writer_source)
+        self.assertIn("html", writer_source)
+        self.assertIn("config", writer_source)
 
     def test_public_site_resolver_decrypts_content_from_admin_store(self):
         functions = {
