@@ -695,7 +695,7 @@ def write_hosts(registry):
         if not fqdn.endswith(".umn.internal") or fqdn.count(".") != 2:
             continue
         instance = instances.get(str(website.get("instance_id", "")), {})
-        target_ip = ADMIN_IP
+        target_ip = ""
         try:
             candidate = str(instance.get("tailscale_ip", ""))
             address = ipaddress.ip_address(candidate)
