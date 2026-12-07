@@ -1,0 +1,43 @@
+import ast
+import unittest
+from pathlib import Path
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "umn_api.py"
+
+
+class WebsiteFeatureCatalogTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = SOURCE.read_text(encoding="utf-8")
+        cls.tree = ast.parse(cls.source)
+
+    def test_feature_catalog_has_exactly_25_simple_and_25_advanced(self):
+        values = {}
+        for node in self.tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id in {
+                        "WEBSITE_SIMPLE_FEATURE_IDS", "WEBSITE_ADVANCED_FEATURE_IDS"
+                    }:
+                        values[target.id] = ast.literal_eval(node.value)
+        self.assertEqual(len(values["WEBSITE_SIMPLE_FEATURE_IDS"]), 25)
+        self.assertEqual(len(values["WEBSITE_ADVANCED_FEATURE_IDS"]), 25)
+        self.assertEqual(len(set(values["WEBSITE_SIMPLE_FEATURE_IDS"])), 25)
+        self.assertEqual(len(set(values["WEBSITE_ADVANCED_FEATURE_IDS"])), 25)
+        self.assertFalse(set(values["WEBSITE_SIMPLE_FEATURE_IDS"]) & set(values["WEBSITE_ADVANCED_FEATURE_IDS"]))
+
+    def test_free_trial_uses_the_simple_feature_ids(self):
+        tree = ast.parse(self.source)
+        trial = next(node for node in ast.walk(tree)
+                     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                     and node.name == "website_trial_for_instance")
+        calls = [node for node in ast.walk(trial) if isinstance(node, ast.Call)
+                 and isinstance(node.func, ast.Name) and node.func.id == "_website_license_issue"]
+        self.assertEqual(len(calls), 1)
+        self.assertIsInstance(calls[0].args[-1], ast.Name)
+        self.assertEqual(calls[0].args[-1].id, "WEBSITE_SIMPLE_FEATURE_IDS")
+
+
+if __name__ == "__main__":
+    unittest.main()
