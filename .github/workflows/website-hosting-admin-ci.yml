@@ -7,6 +7,7 @@ on:
       - umn-runtime
     paths:
       - "server/umn_api.py"
+      - "server/tests/test_website_feature_catalog.py"
       - ".github/workflows/website-hosting-admin-ci.yml"
 
 permissions:
