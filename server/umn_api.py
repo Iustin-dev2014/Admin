@@ -5728,6 +5728,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
+<button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -5854,6 +5855,19 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 </section>
 
+<section id="page-websites" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">UMN WEBSITE HOSTING</div><h1>Website license center</h1><p class="sub">Create and manage trial, full and custom licenses. Keys are delivered through UMN Mail.</p></div><button class="ghost" onclick="loadWebsiteLicenses()">↻ Refresh</button></div>
+<div class="layout2">
+<section class="panel"><div class="panelhead"><h2>Generate license</h2><span class="badge online">ADMIN ONLY</span></div>
+<label>License type<select id="websiteLicenseKind"><option value="trial">Trial · 14 days · limited features</option><option value="full">Full · all features</option><option value="custom">Custom · selected features</option></select></label>
+<label>Recipient UMN Mail<input id="websiteLicenseRecipient" placeholder="user@mail.umn.internal"></label>
+<label>Bind to instance (optional)<input id="websiteLicenseInstance" placeholder="umn-..."></label>
+<label>Validity in days<input id="websiteLicenseDays" type="number" min="1" max="3650" value="365"></label>
+<label>Maximum activations<input id="websiteLicenseActivations" type="number" min="1" max="100" value="1"></label>
+<label>Custom features (one per line)<textarea id="websiteLicenseFeatures" rows="6" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px" placeholder="Editor vizual&#10;HTTPS&#10;Publicare programată"></textarea></label>
+<button onclick="createWebsiteLicense()">Generate and email license</button><p id="websiteLicenseStatus" class="muted" role="status"></p></section>
+<section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
+</div></section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -5873,7 +5887,21 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();}
+async function loadWebsiteLicenses(){
+ const root=document.getElementById('websiteLicenseList');if(!root)return;
+ try{const r=await fetch('/dashboard/websites/licenses',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load licenses');root.replaceChildren();
+ (d.licenses||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',(x.kind||'').toUpperCase()+' · '+(x.recipient||'')),node('div','muted','Status: '+x.status+' · Expiry: '+new Date((x.expires_at||0)*1000).toLocaleString()+' · Activations: '+(x.activations||[]).length+'/'+x.max_activations+' · Instance: '+(x.instance_id||'unbound')));root.append(row);});
+ if(!(d.licenses||[]).length)root.append(node('div','empty','No licenses have been issued.'));
+ }catch(e){root.textContent=e.message;}
+}
+async function createWebsiteLicense(){
+ const status=document.getElementById('websiteLicenseStatus');status.textContent='Creating license and sending UMN Mail…';
+ const payload={csrf,kind:document.getElementById('websiteLicenseKind').value,recipient:document.getElementById('websiteLicenseRecipient').value.trim(),instance_id:document.getElementById('websiteLicenseInstance').value.trim(),days:Number(document.getElementById('websiteLicenseDays').value),max_activations:Number(document.getElementById('websiteLicenseActivations').value),features:document.getElementById('websiteLicenseFeatures').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)};
+ try{const r=await fetch('/dashboard/websites/licenses',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payload)});const d=await r.json();if(!r.ok)throw Error(d.detail||d.error||'License creation failed');status.textContent='License created and sent to '+d.recipient+'.';await loadWebsiteLicenses();}
+ catch(e){status.textContent=e.message;}
+}
+
 async function loadNewsletter(){
  const status=document.getElementById('newsletterStatus');
  if(status)status.textContent='Se încarcă lista de abonați…';
