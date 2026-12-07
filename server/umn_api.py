@@ -2442,6 +2442,21 @@ def load_owner_2fa():
     data = read_json(OWNER_2FA_PATH, {"schema_version": 1, "accounts": {}, "challenges": {}})
     if data.get("schema_version") != 1 or not isinstance(data.get("accounts"), dict) or not isinstance(data.get("challenges"), dict):
         raise RuntimeError("The Minecraft Hosting 2FA database has an invalid structure.")
+    # One-time RP migration: old dashboard-bound Passkeys cannot be used by UMN Auth.
+    # Remove only Passkey credentials; retain TOTP, email factor, recovery codes and identities.
+    if data.get("passkey_rp_migration") != OWNER_2FA_RP_ID:
+        removed = 0
+        for account in data["accounts"].values():
+            if isinstance(account, dict):
+                if isinstance(account.get("passkeys"), list):
+                    removed += len(account["passkeys"])
+                account.pop("passkeys", None)
+                for key in ("passkey_registration_challenge", "passkey_registration_origin", "passkey_registration_created_at"):
+                    account.pop(key, None)
+        data["passkey_rp_migration"] = OWNER_2FA_RP_ID
+        data["passkey_rp_migration_at"] = utc_now()
+        save_owner_2fa(data, "one-time WebAuthn migration to central UMN Auth")
+        app.logger.warning("UMN Auth RP migration removed %s legacy dashboard-bound Passkeys.", removed)
     return data
 
 
