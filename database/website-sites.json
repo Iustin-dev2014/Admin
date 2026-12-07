@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "sites": {
+    "5fprW41A-3JNQc-7u86UZbZp": {
+      "account_id": "344413631",
+      "classification": "umn-user-website",
+      "created_at": 1796676104,
+      "hostname": "iustin.umn.internal",
+      "instance_id": "umn-1473573546",
+      "license_id": "W--bNv1xfHluN5XvJ5sKN2OX",
+      "site_id": "5fprW41A-3JNQc-7u86UZbZp",
+      "status": "draft",
+      "updated_at": 1796676104
+    }
+  }
+}
