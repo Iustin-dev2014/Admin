@@ -5045,6 +5045,43 @@ def reveal_instance_owner_password(instance_id):
     return response
 
 
+@app.post("/api/v1/credentials/<instance_id>/verify")
+def verify_instance_owner_password(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    supplied = str(payload.get("password", ""))
+    if not supplied or len(supplied) > 256:
+        return jsonify(ok=False, error="owner_password_required"), 400
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        path = CREDENTIALS_DIR / f"{instance_id}.json"
+        users = read_json(path, {}) if path.is_file() else {}
+        owner = users.get("owner") if isinstance(users, dict) else None
+        if not isinstance(owner, dict) or owner.get("role") != "Owner":
+            return jsonify(ok=False, error="owner_credential_unavailable"), 409
+        if not verify_owner_password(supplied, owner.get("password", "")):
+            return jsonify(ok=False, error="owner_reauthentication_failed"), 403
+        ciphertext = str(owner.get("password_ciphertext", ""))
+        if ciphertext:
+            try:
+                stored_password = decrypt_owner_password(ciphertext)
+            except Exception:
+                app.logger.exception("Unable to verify escrowed Owner password for %s", instance_id)
+                return jsonify(ok=False, error="owner_password_verification_unavailable"), 503
+            if not hmac.compare_digest(stored_password, supplied):
+                return jsonify(ok=False, error="owner_password_escrow_mismatch"), 409
+    response = jsonify(ok=True, verified=True, instance_id=instance_id)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    return response
+
+
 @app.get("/api/v1/certificates/<instance_id>/status")
 def get_instance_root_ca_status(instance_id):
     remote_ip = require_tag("tag:umn-instance")
