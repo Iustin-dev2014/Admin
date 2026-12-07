@@ -21,4 +21,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile Admin API
-        run: python -m py_compile server/umn_api.py
+        run: python -m py_compile server/umn_api.py server/tests/test_website_feature_catalog.py
+      - name: Test Website feature catalog and trial entitlements
+        run: python -m unittest discover -s server/tests -p "test_website_feature_catalog.py" -v
