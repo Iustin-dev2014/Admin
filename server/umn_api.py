@@ -5699,6 +5699,32 @@ def website_publish_hostname(instance_id, site_id):
     return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
 
 
+@app.get("/api/v1/websites/<instance_id>/resolve/<label>")
+def website_resolve_published_site(instance_id, label):
+    _, account_id = website_runner_context(instance_id)
+    label = str(label).strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label):
+        return jsonify(ok=False, error="invalid_hostname"), 400
+    sites = load_website_sites().get("sites", {})
+    site = next((x for x in sites.values()
+                 if isinstance(x, dict) and x.get("instance_id") == instance_id
+                 and x.get("account_id") == account_id
+                 and x.get("hostname") == label + ".umn.internal"
+                 and x.get("status") == "published"), None)
+    if not site:
+        return jsonify(ok=False, error="published_site_not_found"), 404
+    licenses = load_website_licenses()
+    lic = next((x for x in licenses.get("licenses", {}).values()
+                if x.get("license_id") == site.get("license_id")), None)
+    if not isinstance(lic, dict) or lic.get("status") != "active" or int(lic.get("expires_at", 0)) <= int(time.time()):
+        return jsonify(ok=False, error="active_license_required"), 402
+    return jsonify(ok=True, site_id=site.get("site_id"), hostname=site.get("hostname"),
+                   title=site.get("title", "UMN Website"),
+                   html=site.get("html", "<main><h1>Bun venit pe website-ul meu!</h1></main>"),
+                   config=site.get("config", {}), recipient=lic.get("recipient", ""),
+                   classification="umn-user-website")
+
+
 @app.get("/api/v1/websites/<instance_id>/sites/<site_id>/content")
 def website_get_site_content(instance_id, site_id):
     _, account_id = website_runner_context(instance_id)
