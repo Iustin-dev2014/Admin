@@ -5603,8 +5603,7 @@ def website_trial_for_instance(instance_id):
             return jsonify(ok=False, error="trial_already_claimed"), 409
         key, claims = _website_license_issue(
             instance_id, account_id, recipient, "trial", 14, 1,
-            ["Editor vizual", "Hostname .umn.internal", "Teme și pagini statice",
-             "Linkuri și imagini", "Info public Minecraft"]
+            WEBSITE_SIMPLE_FEATURE_IDS
         )
     return jsonify(ok=True, license=key, expires=claims["expires_at"], days=14,
                    kind="trial", features=claims["features"], delivered_to=recipient), 201
