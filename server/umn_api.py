@@ -5813,6 +5813,12 @@ def dashboard_create_website_license():
     if not mailbox:
         return jsonify(ok=False, error="active_umn_mailbox_not_found"), 404
     account_id, _ = mailbox
+    if instance_id:
+        bound_instance = load_registry().get("instances", {}).get(instance_id)
+        if (not isinstance(bound_instance, dict) or bound_instance.get("revoked")
+                or bound_instance.get("resetted") or bound_instance.get("unregistered")
+                or str(bound_instance.get("account_id", "")) != account_id):
+            return jsonify(ok=False, error="instance_binding_does_not_match_mailbox_owner"), 403
     features = payload.get("features", [])
     if (not isinstance(features, list) or len(features) > 50
             or any(not isinstance(x, str) or x not in set(WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS) for x in features)):
