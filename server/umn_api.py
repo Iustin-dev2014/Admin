@@ -3004,8 +3004,8 @@ async function activate(){{try{{await post({{action:'activate',code:document.get
 </script>"""
             return owner_2fa_html_page("Activează 2FA · Pasul 3", body, challenge["origin"])
 
-        encrypted_codes = str(challenge.get("recovery_codes_once") or "")
-        if not encrypted_codes:
+        encrypted_codes = challenge.get("recovery_codes_once")
+        if not isinstance(encrypted_codes, dict):
             abort(410, description="Codurile de recuperare au fost deja afișate sau nu mai sunt disponibile.")
         recovery_codes = owner_2fa_decrypt_secret(encrypted_codes).splitlines()
         challenge.pop("recovery_codes_once", None)
