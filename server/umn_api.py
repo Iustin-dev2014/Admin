@@ -5642,7 +5642,8 @@ def website_redeem_for_instance(instance_id):
             persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: redeem license")
     return jsonify(ok=True, license_id=item["license_id"], kind=item["kind"],
                    expires=item["expires_at"], features=item.get("features", []),
-                   max_sites=1 if item["kind"] == "trial" else 3, instance_id=instance_id)
+                   recipient=item.get("recipient", ""), max_sites=1 if item["kind"] == "trial" else 3,
+                   instance_id=instance_id)
 
 
 
