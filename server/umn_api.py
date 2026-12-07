@@ -5553,6 +5553,81 @@ def load_website_sites():
         raise RuntimeError("Invalid UMN Website Hosting site registry.")
     return data
 
+
+def website_runner_context(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    return remote_ip, account_id
+
+
+@app.post("/api/v1/websites/<instance_id>/register")
+def website_register_hostname(instance_id):
+    _, account_id = website_runner_context(instance_id)
+    payload = request.get_json(silent=True) or {}
+    label = str(payload.get("label", "")).strip().lower()
+    if not label or len(label) > 63 or not label[0].isalnum() or not label[-1].isalnum() or any(not (c.isalnum() or c == "-") for c in label):
+        return jsonify(ok=False, error="invalid_hostname"), 400
+    if label in {"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","assets","static","cdn","vpn","tailscale"}:
+        return jsonify(ok=False, error="reserved_hostname"), 409
+    license_id = str(payload.get("license_id", ""))
+    licenses = load_website_licenses()
+    lic = next((x for x in licenses["licenses"].values() if x.get("license_id") == license_id), None)
+    if not isinstance(lic, dict) or lic.get("status") != "active" or instance_id not in lic.get("activations", []):
+        return jsonify(ok=False, error="active_license_required"), 402
+    sites = load_website_sites()
+    hostname = label + ".umn.internal"
+    if any(x.get("hostname") == hostname and x.get("status") != "deleted" for x in sites["sites"].values()):
+        return jsonify(ok=False, error="hostname_taken"), 409
+    owned = [x for x in sites["sites"].values() if x.get("instance_id") == instance_id and x.get("status") != "deleted"]
+    if len(owned) >= (1 if lic.get("kind") == "trial" else 3):
+        return jsonify(ok=False, error="site_quota_exceeded"), 409
+    site_id = secrets.token_urlsafe(18)
+    sites["sites"][site_id] = {"site_id":site_id,"instance_id":instance_id,"account_id":account_id,
+        "hostname":hostname,"status":"draft","license_id":license_id,"classification":"umn-user-website",
+        "created_at":int(time.time()),"updated_at":int(time.time())}
+    atomic_json(WEBSITE_SITES_PATH, sites)
+    persist_paths([WEBSITE_SITES_PATH], "UMN Website Hosting: reserve isolated tenant hostname")
+    return jsonify(ok=True, site_id=site_id, hostname=hostname, classification="umn-user-website"), 201
+
+
+@app.post("/api/v1/websites/<instance_id>/sites/<site_id>/publish")
+def website_publish_hostname(instance_id, site_id):
+    _, account_id = website_runner_context(instance_id)
+    sites = load_website_sites()
+    site = sites["sites"].get(site_id)
+    if not isinstance(site, dict) or site.get("instance_id") != instance_id or site.get("account_id") != account_id:
+        return jsonify(ok=False, error="site_not_found"), 404
+    licenses = load_website_licenses()
+    lic = next((x for x in licenses["licenses"].values() if x.get("license_id") == site.get("license_id")), None)
+    if not isinstance(lic, dict) or lic.get("status") != "active" or int(lic.get("expires_at",0)) <= int(time.time()):
+        return jsonify(ok=False, error="active_license_required"), 402
+    site["status"] = "published"
+    site["updated_at"] = int(time.time())
+    sites["sites"][site_id] = site
+    atomic_json(WEBSITE_SITES_PATH, sites)
+    registry = load_registry()
+    write_hosts(registry)
+    persist_paths([WEBSITE_SITES_PATH, HOSTS_PATH], "UMN Website Hosting: publish private tenant hostname")
+    return jsonify(ok=True, hostname=site["hostname"], classification="umn-user-website")
+
+
+@app.delete("/api/v1/websites/<instance_id>/sites/<site_id>")
+def website_delete_hostname(instance_id, site_id):
+    _, account_id = website_runner_context(instance_id)
+    sites = load_website_sites()
+    site = sites["sites"].get(site_id)
+    if not isinstance(site, dict) or site.get("instance_id") != instance_id or site.get("account_id") != account_id:
+        return jsonify(ok=False, error="site_not_found"), 404
+    site["status"] = "deleted"
+    site["updated_at"] = int(time.time())
+    sites["sites"][site_id] = site
+    atomic_json(WEBSITE_SITES_PATH, sites)
+    registry = load_registry()
+    write_hosts(registry)
+    persist_paths([WEBSITE_SITES_PATH, HOSTS_PATH], "UMN Website Hosting: release private tenant hostname")
+    return jsonify(ok=True, deleted=True)
+
+
 @app.get("/dashboard/websites/licenses")
 def dashboard_website_licenses():
     if not dashboard_authenticated():
