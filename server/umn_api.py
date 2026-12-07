@@ -5788,6 +5788,8 @@ def dashboard_create_website_license():
     if (not isinstance(features, list) or len(features) > 50
             or any(not isinstance(x, str) or x not in set(WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS) for x in features)):
         return jsonify(ok=False, error="invalid_feature_selection"), 400
+    if kind == "custom" and not features:
+        return jsonify(ok=False, error="custom_license_requires_at_least_one_feature"), 400
     if kind == "trial":
         days, max_activations = min(days, 14), 1
         features = ["custom_title", "custom_description", "seo", "theme", "navigation", "images", "links", "minecraft_status", "minecraft_version", "minecraft_players", "footer", "language", "visibility"]
@@ -6058,7 +6060,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <label>Bind to instance (optional)<input id="websiteLicenseInstance" placeholder="umn-..."></label>
 <label>Validity in days<input id="websiteLicenseDays" type="number" min="1" max="3650" value="365"></label>
 <label>Maximum activations<input id="websiteLicenseActivations" type="number" min="1" max="100" value="1"></label>
-<label>Custom features (one per line)<textarea id="websiteLicenseFeatures" rows="6" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px" placeholder="Editor vizual&#10;HTTPS&#10;Publicare programată"></textarea></label>
+<label>Custom features (one per line)<textarea id="websiteLicenseFeatures" rows="6" style="width:100%;background:#0b1427;color:var(--text);border:1px solid #344968;border-radius:10px;padding:11px" placeholder="custom_title&#10;theme&#10;minecraft_status&#10;visitor_start&#10;rate_limit"></textarea></label>
 <button onclick="createWebsiteLicense()">Generate and email license</button><p id="websiteLicenseStatus" class="muted" role="status"></p></section>
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
