@@ -51,6 +51,7 @@ DOMAINS_PATH = ROOT / "database" / "domains.json"
 CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
 MAIL_NEWSLETTERS_PATH = ROOT / "database" / "mail-newsletters.json"
+WEBSITE_LICENSES_PATH = ROOT / "database" / "website-licenses.json"
 OWNER_2FA_PATH = ROOT / "database" / "owner-2fa.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
@@ -5401,6 +5402,211 @@ def dashboard_csrf_ok(payload=None):
     supplied = (payload or {}).get("csrf") or request.headers.get("X-CSRF-Token", "")
     expected = session.get("umn_dashboard_csrf", "")
     return bool(expected) and hmac.compare_digest(str(supplied), str(expected))
+
+
+
+def load_website_licenses():
+    data = read_json(WEBSITE_LICENSES_PATH, {"schema_version": 1, "licenses": {}})
+    if data.get("schema_version") != 1 or not isinstance(data.get("licenses"), dict):
+        raise RuntimeError("Invalid UMN Website Hosting license registry.")
+    return data
+
+
+def _website_license_key():
+    return "".join(str(secrets.randbelow(10)) for _ in range(25))
+
+
+def _website_license_email(recipient, key, claims):
+    recipient = str(recipient or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
+        raise RuntimeError("Website Hosting license recipient is not a valid UMN Mail address.")
+    sender, password = ensure_umn_welcome_sender()
+    kind = str(claims.get("kind", "custom")).upper()
+    expires = datetime.fromtimestamp(int(claims["expires_at"]), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    features = claims.get("features") or []
+    feature_html = "".join("<li>" + html.escape(str(x)) + "</li>" for x in features[:50])
+    message = EmailMessage()
+    message["Subject"] = "Licența UMN Website Hosting — " + kind
+    message["From"] = "UMN Website Hosting <" + sender + ">"
+    message["To"] = recipient
+    message["Reply-To"] = "admin@admin.umn.internal"
+    message["Auto-Submitted"] = "auto-generated"
+    message["X-UMN-Notification"] = "website-hosting-license"
+    plain = ("Licență UMN Website Hosting\n\nTip: " + kind + "\nCheie: " + key +
+             "\nExpiră: " + expires + "\nInstanță: " + str(claims.get("instance_id") or "prima activare eligibilă") +
+             "\n\nActivează cheia în Minecraft Hosting > Website Hosting. Păstrează acest mesaj privat. " +
+             "Nu trimite cheia altor persoane. Dacă ai deja o licență activă, folosește Change product " +
+             "și introdu noua cheie.\n\nFuncții incluse:\n- " + "\n- ".join(str(x) for x in features) +
+             "\n\nTrial-ul include acces limitat pentru 14 zile. Funcțiile avansate pot necesita licență Full/Custom.\n")
+    html_body = (
+        '<div style="background:#eef3f8;padding:28px;font-family:Arial,sans-serif;color:#172033">'
+        '<div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
+        '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · WEBSITE HOSTING</div>'
+        '<h1>Licența ta este pregătită</h1><p>Tip licență: <strong>' + html.escape(kind) + '</strong></p>'
+        '<div style="background:#101b2e;color:#fff;padding:18px;border-radius:12px;font-size:23px;letter-spacing:2px;word-break:break-all">' + html.escape(key) + '</div>'
+        '<p>Valabilă până la <strong>' + html.escape(expires) + '</strong></p>'
+        '<h2>Funcții incluse</h2><ul>' + feature_html + '</ul>'
+        '<p>Activează cheia în Minecraft Hosting → Website Hosting. Pentru înlocuirea unei licențe, alege <strong>Change product</strong>.</p>'
+        '<p style="color:#a22">Nu distribui cheia. UMN nu îți va cere să o trimiți într-un chat.</p>'
+        '<hr><small>Mesaj automat UMN · admin@admin.umn.internal</small></div></div>'
+    )
+    message.set_content(plain)
+    message.add_alternative(html_body, subtype="html")
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
+        smtp.ehlo()
+        smtp.login(sender, password)
+        refused = smtp.sendmail(sender, [recipient], message.as_bytes())
+        if refused:
+            raise RuntimeError("Stalwart refused the Website Hosting license email.")
+
+
+def _website_license_issue(instance_id, account_id, recipient, kind, days, max_activations, features):
+    now = int(time.time())
+    key = _website_license_key()
+    digest = hashlib.sha256(key.encode("ascii")).hexdigest()
+    claims = {
+        "license_id": secrets.token_urlsafe(18), "kind": kind,
+        "instance_id": instance_id or None, "account_id": account_id, "recipient": recipient,
+        "created_at": now, "expires_at": now + int(days) * 86400,
+        "max_activations": int(max_activations), "activations": [],
+        "features": list(features), "status": "pending_delivery",
+    }
+    store = load_website_licenses()
+    if digest in store["licenses"]:
+        raise RuntimeError("License key collision; retry the operation.")
+    store["licenses"][digest] = claims
+    atomic_json(WEBSITE_LICENSES_PATH, store)
+    persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: create " + kind + " license")
+    _website_license_email(recipient, key, claims)
+    claims["status"] = "issued"
+    claims["delivered_at"] = int(time.time())
+    store["licenses"][digest] = claims
+    atomic_json(WEBSITE_LICENSES_PATH, store)
+    persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: confirm license email delivery")
+    return key, claims
+
+
+@app.post("/api/v1/websites/<instance_id>/trial")
+def website_trial_for_instance(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    with LOCK:
+        mailboxes = load_mailboxes()
+        mailbox = mailboxes.get("mailboxes", {}).get(account_id)
+        if not isinstance(mailbox, dict) or mailbox.get("status") != "active":
+            return jsonify(ok=False, error="active_umn_mailbox_required"), 409
+        recipient = str(mailbox.get("selected_email") or mailbox.get("email") or "").strip().lower()
+        store = load_website_licenses()
+        if any(x.get("instance_id") == instance_id and x.get("kind") == "trial"
+               for x in store["licenses"].values()):
+            return jsonify(ok=False, error="trial_already_claimed"), 409
+        key, claims = _website_license_issue(
+            instance_id, account_id, recipient, "trial", 14, 1,
+            ["Editor vizual", "Hostname .umn.internal", "Teme și pagini statice",
+             "Linkuri și imagini", "Info public Minecraft"]
+        )
+    return jsonify(ok=True, license=key, expires=claims["expires_at"], days=14,
+                   kind="trial", features=claims["features"], delivered_to=recipient), 201
+
+
+@app.post("/api/v1/websites/<instance_id>/redeem")
+def website_redeem_for_instance(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    account_id = owner_mailbox_context(instance_id, remote_ip)
+    payload = request.get_json(silent=True) or {}
+    key = re.sub(r"\D", "", str(payload.get("license", "")))
+    if len(key) != 25:
+        return jsonify(ok=False, error="invalid_license_format"), 400
+    digest = hashlib.sha256(key.encode("ascii")).hexdigest()
+    with LOCK:
+        store = load_website_licenses()
+        item = store["licenses"].get(digest)
+        if not isinstance(item, dict) or item.get("status") not in {"issued", "active"}:
+            return jsonify(ok=False, error="license_invalid_or_not_delivered"), 402
+        if int(item.get("expires_at", 0)) <= int(time.time()):
+            return jsonify(ok=False, error="license_expired"), 402
+        if item.get("account_id") != account_id:
+            return jsonify(ok=False, error="license_owner_mismatch"), 403
+        if item.get("instance_id") and item.get("instance_id") != instance_id:
+            return jsonify(ok=False, error="license_instance_mismatch"), 403
+        activations = item.setdefault("activations", [])
+        if instance_id not in activations and len(activations) >= int(item.get("max_activations", 1)):
+            return jsonify(ok=False, error="license_activation_limit"), 409
+        if instance_id not in activations:
+            activations.append(instance_id)
+            item["status"] = "active"
+            item["activated_at"] = int(time.time())
+            store["licenses"][digest] = item
+            atomic_json(WEBSITE_LICENSES_PATH, store)
+            persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: redeem license")
+    return jsonify(ok=True, license_id=item["license_id"], kind=item["kind"],
+                   expires=item["expires_at"], features=item.get("features", []),
+                   max_sites=1 if item["kind"] == "trial" else 3, instance_id=instance_id)
+
+
+@app.get("/dashboard/websites/licenses")
+def dashboard_website_licenses():
+    if not dashboard_authenticated():
+        abort(401)
+    store = load_website_licenses()
+    items = [{
+        "license_id": x.get("license_id"), "kind": x.get("kind"), "recipient": x.get("recipient"),
+        "instance_id": x.get("instance_id"), "created_at": x.get("created_at"),
+        "expires_at": x.get("expires_at"), "status": x.get("status"),
+        "activations": x.get("activations", []), "max_activations": x.get("max_activations"),
+        "features": x.get("features", []),
+    } for x in store["licenses"].values()]
+    items.sort(key=lambda x: int(x.get("created_at") or 0), reverse=True)
+    return jsonify(ok=True, licenses=items)
+
+
+@app.post("/dashboard/websites/licenses")
+def dashboard_create_website_license():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    kind = str(payload.get("kind", "trial")).lower()
+    if kind not in {"trial", "full", "custom"}:
+        return jsonify(ok=False, error="invalid_license_type"), 400
+    try:
+        days = int(payload.get("days", 14 if kind == "trial" else 365))
+        max_activations = int(payload.get("max_activations", 1))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="invalid_expiry_or_activation_limit"), 400
+    if not 1 <= days <= 3650 or not 1 <= max_activations <= 100:
+        return jsonify(ok=False, error="expiry_or_activation_limit_out_of_range"), 400
+    instance_id = str(payload.get("instance_id", "")).strip()
+    if instance_id and not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    recipient = str(payload.get("recipient", "")).strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
+        return jsonify(ok=False, error="recipient_must_be_umn_mail"), 400
+    mailbox_data = load_mailboxes()
+    mailbox = next(((str(k), v) for k, v in mailbox_data.get("mailboxes", {}).items()
+                    if isinstance(v, dict) and v.get("status") == "active"
+                    and recipient in {str(v.get("email", "")).lower(), str(v.get("selected_email", "")).lower()}), None)
+    if not mailbox:
+        return jsonify(ok=False, error="active_umn_mailbox_not_found"), 404
+    account_id, _ = mailbox
+    features = payload.get("features", [])
+    if not isinstance(features, list) or len(features) > 50 or any(not isinstance(x, str) or len(x) > 80 for x in features):
+        return jsonify(ok=False, error="invalid_feature_selection"), 400
+    if kind == "trial":
+        days, max_activations = min(days, 14), 1
+        features = ["Editor vizual", "Hostname .umn.internal", "Teme și pagini statice", "Linkuri și imagini", "Info public Minecraft"]
+    elif kind == "full" and not features:
+        features = ["Toate cele 25 funcții simple", "Toate cele 25 funcții avansate",
+                    "Site-uri multiple", "HTTPS și publicare", "Funcții Minecraft cu autorizare"]
+    try:
+        key, claims = _website_license_issue(instance_id or None, account_id, recipient,
+                                             kind, days, max_activations, features)
+    except Exception as exc:
+        app.logger.exception("Unable to issue UMN Website Hosting license.")
+        return jsonify(ok=False, error="license_delivery_failed", detail=str(exc)[:240]), 503
+    return jsonify(ok=True, license_id=claims["license_id"], recipient=recipient,
+                   expires=claims["expires_at"], kind=kind), 201
 
 
 
