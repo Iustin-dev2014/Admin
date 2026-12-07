@@ -2814,32 +2814,8 @@ def create_owner_2fa_challenge(instance_id, action):
             return jsonify(ok=False, error="Activează mai întâi Authenticator 2FA."), 409
         if len([item for item in account.get("passkeys", []) if isinstance(item, dict)]) >= 10:
             return jsonify(ok=False, error="Poți înregistra maximum 10 Passkeys pentru acest cont."), 409
-        try:
-            from webauthn import generate_registration_options, options_to_json
-            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement
-            rp_id = OWNER_2FA_RP_ID
-            options = generate_registration_options(
-                rp_id=rp_id, rp_name="UMN Minecraft Hosting",
-                user_id=hashlib.sha256(account_id.encode()).digest()[:32],
-                user_name=email_address, user_display_name=email_address,
-                exclude_credentials=[
-                    PublicKeyCredentialDescriptor(id=__import__("webauthn", fromlist=["base64url_to_bytes"]).base64url_to_bytes(item["id"]))
-                    for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id")
-                ],
-                authenticator_selection=AuthenticatorSelectionCriteria(
-                    resident_key=ResidentKeyRequirement.REQUIRED,
-                ),
-                timeout=60000,
-            )
-            options_json = json.loads(options_to_json(options))
-            account["passkey_registration_challenge"] = options_json["challenge"]
-            account["passkey_registration_origin"] = origin
-            account["passkey_registration_created_at"] = int(time.time())
-            save_owner_2fa(data, "create Owner passkey registration challenge")
-            return jsonify(ok=True, options=options_json)
-        except Exception as exc:
-            app.logger.exception("UMN Owner passkey registration options failed")
-            return jsonify(ok=False, error="Passkey registration is unavailable: " + str(exc)), 503
+        token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, "passkey-enroll")
+        return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/activate/passkey/{token}")
     if action == "passkey-verify":
         payload = request.get_json(silent=True) or {}
         credential = payload.get("credential")
@@ -3119,6 +3095,60 @@ def owner_2fa_login_confirm_route(method, token):
     if method not in {"passkey", "email-verification", "authenticator", "recovery-code"}:
         abort(404)
     return owner_2fa_login_page(token)
+
+
+@app.route("/account/2fa/activate/passkey/<token>", methods=["GET", "POST"])
+@owner_2fa_serialized
+def owner_2fa_passkey_enroll_page(token):
+    data, digest, challenge = owner_2fa_challenge(token, "passkey-enroll")
+    account = data["accounts"].get(challenge["account_id"], {})
+    if not account.get("enabled"):
+        abort(409, description="Activează mai întâi Authenticator 2FA.")
+    if request.method == "GET":
+        try:
+            from webauthn import generate_registration_options, options_to_json
+            from webauthn.helpers.structs import PublicKeyCredentialDescriptor, AuthenticatorSelectionCriteria, ResidentKeyRequirement
+            options = generate_registration_options(
+                rp_id=OWNER_2FA_RP_ID, rp_name="UMN Security",
+                user_id=hashlib.sha256(challenge["account_id"].encode()).digest()[:32],
+                user_name=challenge["email"], user_display_name=challenge["email"],
+                exclude_credentials=[PublicKeyCredentialDescriptor(id=__import__("webauthn", fromlist=["base64url_to_bytes"]).base64url_to_bytes(item["id"])) for item in account.get("passkeys", []) if isinstance(item, dict) and item.get("id")],
+                authenticator_selection=AuthenticatorSelectionCriteria(resident_key=ResidentKeyRequirement.REQUIRED),
+                timeout=60000,
+            )
+            challenge["passkey_enroll_challenge"] = json.loads(options_to_json(options))["challenge"]
+            challenge["passkey_enroll_created_at"] = int(time.time())
+            save_owner_2fa(data, "create central UMN Auth passkey enrollment challenge")
+            body = """<p>Înregistrează o Passkey pe domeniul central UMN Auth. Aceasta va funcționa chiar dacă adresa Dashboard-ului se schimbă.</p><button onclick="enroll()">Creează Passkey</button><script>
+function dec(s){const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));}
+function enc(b){return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');}
+async function enroll(){try{const p=JSON.parse(document.getElementById('webauthn-options').textContent);p.challenge=dec(p.challenge);p.user.id=dec(p.user.id);if(p.excludeCredentials)p.excludeCredentials=p.excludeCredentials.map(x=>({...x,id:dec(x.id)}));const c=await navigator.credentials.create({publicKey:p});if(!c)throw new Error('Browserul nu a returnat o Passkey.');const r=c.response;const credential={id:c.id,rawId:enc(c.rawId),type:c.type,response:{clientDataJSON:enc(r.clientDataJSON),attestationObject:enc(r.attestationObject),transports:r.getTransports?r.getTransports():[]},clientExtensionResults:c.getClientExtensionResults()};const out=await post({action:'verify',credential});report('Passkey înregistrată cu succes!');notifyParent({type:'umn-hosting-passkey-enrolled'});setTimeout(()=>window.close(),1200);}catch(e){report(e.message||'Înregistrarea Passkey a eșuat.',true);}}</script>"""
+            options_json = json.dumps(json.loads(options_to_json(options))).replace("</", "<\\/")
+            body = body.replace("</script>", "</script>")
+            body = body.replace("<button onclick=", "<script type='application/json' id='webauthn-options'>" + options_json + "</script><button onclick=", 1)
+            return owner_2fa_html_page("Înregistrează o Passkey UMN", body, challenge.get("parent_origin", challenge["origin"]))
+        except Exception:
+            app.logger.exception("Central UMN passkey enrollment options failed")
+            return jsonify(ok=False, error="Passkey enrollment is temporarily unavailable."), 503
+    payload = request.get_json(silent=True) or {}
+    credential = payload.get("credential")
+    challenge_value = str(challenge.get("passkey_enroll_challenge") or "")
+    if payload.get("action") != "verify" or not isinstance(credential, dict) or not challenge_value or int(challenge.get("passkey_enroll_created_at", 0)) < int(time.time()) - 300:
+        return jsonify(ok=False, error="Cererea Passkey a expirat sau este invalidă."), 400
+    try:
+        from webauthn import verify_registration_response, base64url_to_bytes
+        verification = verify_registration_response(credential=credential, expected_challenge=base64url_to_bytes(challenge_value), expected_rp_id=OWNER_2FA_RP_ID, expected_origin=OWNER_2FA_AUTH_ORIGIN, require_user_verification=True)
+        credential_id = __import__("base64").urlsafe_b64encode(verification.credential_id).rstrip(b"=").decode("ascii")
+        passkeys = account.setdefault("passkeys", [])
+        if any(item.get("id") == credential_id for item in passkeys if isinstance(item, dict)):
+            return jsonify(ok=False, error="Această Passkey este deja înregistrată."), 409
+        passkeys.append({"id": credential_id, "public_key": __import__("base64").urlsafe_b64encode(verification.credential_public_key).rstrip(b"=").decode("ascii"), "sign_count": int(verification.sign_count), "device_type": str(verification.credential_device_type), "backed_up": bool(verification.credential_backed_up), "transports": credential.get("response", {}).get("transports", []), "name": "Passkey UMN", "created_at": utc_now()})
+        data["challenges"].pop(digest, None)
+        save_owner_2fa(data, "register Passkey on central UMN Auth RP")
+        return jsonify(ok=True)
+    except Exception:
+        app.logger.exception("Central UMN passkey registration verification failed")
+        return jsonify(ok=False, error="Passkey-ul nu a putut fi verificat criptografic."), 400
 
 @app.route("/account/2fa/disable/<token>", methods=["GET", "POST"])
 @owner_2fa_serialized
