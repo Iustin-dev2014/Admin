@@ -5087,6 +5087,13 @@ def issue_instance_tls_certificate(instance_id):
             or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
                    for label in expected_name.split("."))):
         return jsonify(ok=False, error="runner_dns_assignment_invalid"), 409
+    expected_names = [expected_name]
+    for website in load_website_sites().get("sites", {}).values():
+        if isinstance(website, dict) and website.get("instance_id") == instance_id and website.get("status") == "published":
+            host = str(website.get("hostname", "")).strip().lower()
+            if host.endswith(".umn.internal") and host.count(".") == 2 and "*" not in host:
+                expected_names.append(host)
+    expected_names = sorted(set(expected_names))
     payload = request.get_json(silent=True) or {}
     csr_pem = str(payload.get("csr_pem", ""))
     if not csr_pem.startswith("-----BEGIN CERTIFICATE REQUEST-----") or len(csr_pem) > 32768:
@@ -5100,9 +5107,9 @@ def issue_instance_tls_certificate(instance_id):
             return jsonify(ok=False, error="csr_key_must_be_rsa_2048_or_stronger"), 400
         san = csr.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         requested_names = san.get_values_for_type(x509.DNSName)
-        if requested_names != [expected_name]:
-            return jsonify(ok=False, error="csr_san_must_match_exact_runner_dns_assignment",
-                           expected_dns_name=expected_name), 403
+        if requested_names != expected_names:
+            return jsonify(ok=False, error="csr_san_must_match_runner_and_published_website_names",
+                           expected_dns_names=expected_names), 403
         if not ROOT_CA_PATH.is_file():
             return jsonify(ok=False, error="root_ca_not_created"), 409
         ca_record = read_json(ROOT_CA_PATH, {})
@@ -5139,14 +5146,14 @@ def issue_instance_tls_certificate(instance_id):
                 encipher_only=None, decipher_only=None,
             ), critical=True)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-            .add_extension(x509.SubjectAlternativeName([x509.DNSName(expected_name)]), critical=False)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(name) for name in expected_names]), critical=False)
             .add_extension(x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False)
             .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_private_key.public_key()), critical=False)
             .sign(ca_private_key, hashes.SHA256())
         )
         certificate_pem = leaf.public_bytes(serialization.Encoding.PEM).decode("ascii")
         response = jsonify(
-            ok=True, instance_id=instance_id, dns_name=expected_name,
+            ok=True, instance_id=instance_id, dns_name=expected_name, dns_names=expected_names,
             certificate_pem=certificate_pem,
             root_ca_pem=ca_certificate.public_bytes(serialization.Encoding.PEM).decode("ascii"),
             fingerprint_sha256=leaf.fingerprint(hashes.SHA256()).hex(),
