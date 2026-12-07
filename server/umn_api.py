@@ -688,8 +688,15 @@ def write_hosts(registry):
 
     # User websites have their own tenant registry and never share the UMN service registry.
     website_registry = load_website_sites()
+    website_licenses = load_website_licenses().get("licenses", {})
+    active_website_license_ids = {
+        str(license_item.get("license_id")) for license_item in website_licenses.values()
+        if isinstance(license_item, dict) and license_item.get("status") == "active"
+        and int(license_item.get("expires_at", 0)) > int(time.time())
+    }
     for website in website_registry.get("sites", {}).values():
-        if not isinstance(website, dict) or website.get("status") != "published":
+        if (not isinstance(website, dict) or website.get("status") != "published"
+                or str(website.get("license_id", "")) not in active_website_license_ids):
             continue
         fqdn = str(website.get("hostname", "")).strip().lower()
         if not fqdn.endswith(".umn.internal") or fqdn.count(".") != 2:
@@ -5679,9 +5686,14 @@ def website_content_decrypt(instance_id, site_id, site):
 def website_hostnames_for_certificate(instance_id):
     website_runner_context(instance_id)
     sites = load_website_sites().get("sites", {})
+    licenses = load_website_licenses().get("licenses", {})
+    active_ids = {str(x.get("license_id")) for x in licenses.values()
+                  if isinstance(x, dict) and x.get("status") == "active"
+                  and int(x.get("expires_at", 0)) > int(time.time())}
     names = sorted({str(x.get("hostname")) for x in sites.values()
                     if isinstance(x, dict) and x.get("instance_id") == instance_id
-                    and x.get("status") == "published"})
+                    and x.get("status") == "published"
+                    and str(x.get("license_id", "")) in active_ids})
     return jsonify(ok=True, hostnames=names)
 
 
