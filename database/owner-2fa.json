@@ -2,10 +2,30 @@
   "accounts": {
     "344413631": {
       "disabled_at": "2026-12-07T15:17:43+00:00",
-      "enabled": false,
-      "last_counter": -1,
-      "recovery_hashes": [],
-      "updated_at": "2026-12-07T15:17:43+00:00"
+      "email": "iustin@mail.umn.internal",
+      "enabled": true,
+      "failed_attempts": 0,
+      "last_counter": 59888557,
+      "locked_until": 0,
+      "recovery_hashes": [
+        "f3f6c7d4c369d8fdab276a4f42a060182d924e37ce3de5872353756debe93789",
+        "287f6f34bb6ce0f4f5106dc1256210269c4b2363150a45b09b519afb959dec3b",
+        "290220fc44bed15b6784bbde9de5935450c7a3974d7a69d18d758e5626798748",
+        "1ea4bdf800d8eff16e6bac4bb474133f89ebb759b3b32ede143d30f7e3bf3196",
+        "8a1054e5c8efb23101ebbd2d45eb3a259f32b18e6a39b4bb2f5daf225516c833",
+        "4d4bb8885051ac09829cf33f841d99a1b1004abefa4b97f2c1aa32f0f35b9454",
+        "fa41b7f76fa0f7304b192a84c56dca74ffb93ef5084e84c47b0083690190642c",
+        "6ea046254b4bb540dfd37bb9464c7ef746307e5b769abb21592b2e3dbd394bc1",
+        "4950db7c17c0ec9d6d56dc98ea65fd98556546ce0d99ce5f1979e16652e80b7f",
+        "3adc9162a7093be81f6ac9d285e2061c4669c402c8f32d51f6e73424268c58b5"
+      ],
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "cD8/ES4vfeUHm67C3aRUy5zCdzN01XTq0BvnXZy/gjh1Hv9zx/hHQ1ReGC9GAK9V",
+        "nonce": "fMGfq5z+VdLiKtRN",
+        "wrapped_key": "exnquNSoGxzmx2L6HuTGsj8r9yIcvcqwKWT6UlDHssSuZFunYa7RY5qU1KSkxUYzHrhM9WoE1JdX/uIA8RxDDmmsOfFf0JgPQdUbk3faTnGsYtYBHLqyZqukL+S2fbzJi+f8yX0yEAKkvWfW/8S03qpWH/LsA1uL7TEwREKR61w6FKEEYC3YzaF3L9V4Bhyjq+XDFc4mmYm5xZw+V93BaxOsiP5E+BqApl8Gl3zqEaE9cZk+91DDBKlpBnlLJ3RIyB3FZ9IoeHnbppH/TdDoTaMXVTQsqhtMNhMoCmHHQzuwjwEX8vsYG4lEgd7GpJNNtoWUxkl4wEhhZvKeaGHnXQ=="
+      },
+      "updated_at": "2026-12-07T15:19:02+00:00"
     }
   },
   "challenges": {
@@ -49,6 +69,12 @@
       "instance_id": "umn-1473573546",
       "kind": "setup",
       "origin": "https://iustin.dashboard.umn.internal:8443",
+      "recovery_codes_once": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "Fyy7yffG/aS1wavSaAW9Pel+WNwkOmVdcdRdSsTbEulYiQDy0Wif7km6a2j3WWc+fV/pV+MfeazqvSeGM3rrsLpXj1DCQAKAEnnZ1mSEMzZDVufCDtRNDO4UealdC8doXDBcaCilseN3Lrq3ouf00AdxoI0lNn5/Cab4bY0JgPLTIwYitiroJ1aKcCqYN9gcR0rx9SLoY4DpmnlDgSiqoUgiUr7hfdKq295Br3AsarSbq9d0kbwaQro=",
+        "nonce": "IWO/GdVjS09P+P9L",
+        "wrapped_key": "sPs4L3bCLrldpMkVjTYw3C2FHLwJswbVNWQtycE0J+9WXhUrmomJ9kjMPaDwcM9Ib7XlkabNw1DCVRDJz9jlwHOrEnbqvMHZCFn2CGb/+YkgdQY1we4B7VuAbqMd8Iyllrn8nDUq51kYte2I8ea2eHqY6O9TyfVGrFPoFkpAWktD33crxa4z5saLS2Xq3eIMIBhTJ46KZ0NOUKNh1yxLEm3NZQjI8K0Lz3JWu0UvxrkbrDd/afjufZzaCDz/tHWWXTtAzsixgPvzKV+/j1vF3H8y+EFreBC0tJS3WdXpHRTBrykOfUnMtutrmp0fveA1T0qgSxTLuqsSJ/CU+DTPDQ=="
+      },
       "secret": {
         "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
         "ciphertext": "cD8/ES4vfeUHm67C3aRUy5zCdzN01XTq0BvnXZy/gjh1Hv9zx/hHQ1ReGC9GAK9V",
@@ -100,5 +126,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:18:50+00:00"
+  "updated_at": "2026-12-07T15:19:02+00:00"
 }
