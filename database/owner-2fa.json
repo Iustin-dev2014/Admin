@@ -5,7 +5,7 @@
       "email": "iustin@mail.umn.internal",
       "enabled": true,
       "failed_attempts": 0,
-      "last_counter": 59888578,
+      "last_counter": 59888580,
       "locked_until": 0,
       "recovery_hashes": [
         "ede2c399afa873707efc37c53d6ba19d555d4a943b622c7f490c01c5fa7a527b",
@@ -83,18 +83,6 @@
       },
       "secret_created_at": 1796656674
     },
-    "bde1d92e3090d6af05be764cec34dd098d885afc9b7eb4aaf7fa3e2a86d33cd0": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1796657407,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796658007,
-      "instance_id": "umn-1473573546",
-      "kind": "login",
-      "nonce": "WZSZCGCAMEFPq4c41YvDPNhI8XdQr19XQKy5yf3Bn4M",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "username": "owner"
-    },
     "e4b48778fafdde1cf13b654ccd10212f297dbec8c83c6dfcec59d861565d042e": {
       "account_id": "344413631",
       "attempts": 0,
@@ -138,5 +126,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:30:07+00:00"
+  "updated_at": "2026-12-07T15:30:18+00:00"
 }
