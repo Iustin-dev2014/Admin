@@ -54,7 +54,7 @@ MAIL_NEWSLETTERS_PATH = ROOT / "database" / "mail-newsletters.json"
 WEBSITE_LICENSES_PATH = ROOT / "database" / "website-licenses.json"
 WEBSITE_SITES_PATH = ROOT / "database" / "website-sites.json"
 WEBSITE_SIMPLE_FEATURE_IDS = [
-    "custom_title", "custom_description", "theme", "navigation", "favicon", "contact",
+    "custom_title", "custom_description", "seo", "theme", "navigation", "favicon", "contact",
     "images", "links", "minecraft_status", "minecraft_version", "minecraft_players",
     "maintenance", "custom_404", "analytics", "language", "social", "downloads",
     "footer", "cookie_notice", "csp", "compression", "cache", "visibility", "redirects"
@@ -5790,7 +5790,7 @@ def dashboard_create_website_license():
         return jsonify(ok=False, error="invalid_feature_selection"), 400
     if kind == "trial":
         days, max_activations = min(days, 14), 1
-        features = ["custom_title", "custom_description", "theme", "navigation", "images", "links", "minecraft_status", "minecraft_version", "minecraft_players", "footer", "language", "visibility"]
+        features = ["custom_title", "custom_description", "seo", "theme", "navigation", "images", "links", "minecraft_status", "minecraft_version", "minecraft_players", "footer", "language", "visibility"]
     elif kind == "full" and not features:
         features = WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS
     try:
