@@ -2577,11 +2577,13 @@ def owner_2fa_account_context(instance_id, remote_ip):
         raise RuntimeError("The registered private Hosting Dashboard URL is unavailable; refusing cross-window authentication.")
     mailboxes = load_mailboxes().get("mailboxes", {})
     mailbox = mailboxes.get(account_id)
-    if not isinstance(mailbox, dict) or mailbox.get("status") != "active":
-        raise RuntimeError("The Owner's active UMN Mail address could not be verified.")
-    email_address = str(mailbox.get("email") or "").strip().lower()
-    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal", email_address):
-        raise RuntimeError("The registered Owner email address is invalid.")
+    email_address = ""
+    if isinstance(mailbox, dict) and mailbox.get("status") == "active":
+        candidate = str(mailbox.get("email") or "").strip().lower()
+        if re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\\.umn\\.internal", candidate):
+            email_address = candidate
+    # A missing mailbox must not make the Owner's account or password login unusable.
+    # The status/login paths below safely deactivate stale 2FA state and require mailbox recreation before re-enrollment.
     return account_id, email_address, origin_match.group(1), instance
 
 
@@ -2760,17 +2762,37 @@ def owner_2fa_html_page(title, body, origin):
 
 
 @app.get("/api/v1/owner-2fa/<instance_id>")
+@owner_2fa_serialized
 def get_owner_2fa_status(instance_id):
     remote_ip = require_tag("tag:umn-instance")
     account_id, email_address, _, _ = owner_2fa_account_context(instance_id, remote_ip)
     data = load_owner_2fa()
     account = data["accounts"].get(account_id, {})
+    mailbox_active = bool(email_address)
+    if not mailbox_active and isinstance(account, dict) and account.get("enabled"):
+        now = utc_now()
+        # Self-heal legacy/stale records too: never leave a password login blocked by a deleted mailbox.
+        account = {
+            "enabled": False, "last_counter": -1, "recovery_hashes": [],
+            "passkeys": [], "email_factor_enabled": False,
+            "updated_at": now, "disabled_at": now,
+            "disabled_reason": "mailbox_deleted",
+            "requires_mailbox_recreation": True,
+        }
+        data["accounts"][account_id] = account
+        data["challenges"] = {
+            key: value for key, value in data["challenges"].items()
+            if not isinstance(value, dict) or value.get("account_id") != account_id
+        }
+        save_owner_2fa(data, "UMN Auth: automatically disable Owner 2FA because the UMN mailbox is missing")
     return jsonify(
-        ok=True, enabled=bool(account.get("enabled")), email=email_address,
-        email_factor_enabled=bool(account.get("email_factor_enabled")),
+        ok=True, enabled=bool(account.get("enabled")) if mailbox_active else False,
+        email=email_address, mailbox_active=mailbox_active,
+        mailbox_required=not mailbox_active,
+        email_factor_enabled=bool(account.get("email_factor_enabled")) if mailbox_active else False,
         passkeys=[{"id": item.get("id"), "name": item.get("name", "Passkey"),
                    "created_at": item.get("created_at")} for item in account.get("passkeys", [])
-                  if isinstance(item, dict)],
+                  if isinstance(item, dict)] if mailbox_active else [],
         updated_at=account.get("updated_at"),
     )
 
@@ -2785,6 +2807,27 @@ def create_owner_2fa_challenge(instance_id, action):
     account_id, email_address, origin, instance = owner_2fa_account_context(instance_id, remote_ip)
     data = load_owner_2fa()
     account = data["accounts"].setdefault(account_id, {"enabled": False, "last_counter": -1, "recovery_hashes": []})
+    if not email_address:
+        if account.get("enabled"):
+            now = utc_now()
+            account = {
+                "enabled": False, "last_counter": -1, "recovery_hashes": [],
+                "passkeys": [], "email_factor_enabled": False,
+                "updated_at": now, "disabled_at": now,
+                "disabled_reason": "mailbox_deleted",
+                "requires_mailbox_recreation": True,
+            }
+            data["accounts"][account_id] = account
+            data["challenges"] = {
+                key: value for key, value in data["challenges"].items()
+                if not isinstance(value, dict) or value.get("account_id") != account_id
+            }
+            save_owner_2fa(data, "UMN Auth: disable stale Owner 2FA after mailbox deletion")
+        if action == "login":
+            return jsonify(ok=False, error="2fa_not_enabled", mailbox_required=True,
+                           message="Căsuța UMN Mail a fost ștearsă. 2FA a fost dezactivată; autentifică-te cu parola și recreează căsuța înainte de a activa din nou 2FA."), 409
+        return jsonify(ok=False, error="mailbox_required",
+                       message="Recreează și verifică o căsuță UMN Mail înainte de a configura sau modifica 2FA."), 409
 
     if action == "email-send":
         if not account.get("enabled"):
@@ -4324,10 +4367,32 @@ def delete_instance_mailbox(instance_id):
                 destroyed = stalwart_jmap("x:Account/set", {"destroy": [account_id_in_stalwart]})
                 if account_id_in_stalwart in (destroyed.get("notDestroyed") or {}):
                     raise RuntimeError("Stalwart refused to delete this Owner mailbox.")
+            # Mailbox deletion invalidates every mailbox-bound 2FA enrollment for this Owner.
+            # Keep the Owner identity/password, but remove TOTP, Passkeys, email factor,
+            # recovery codes and outstanding challenges so the account can still sign in.
+            owner_2fa_data = load_owner_2fa()
+            now = utc_now()
+            if isinstance(owner_2fa_data.get("accounts", {}).get(account_id), dict):
+                owner_2fa_data["accounts"][account_id] = {
+                    "enabled": False, "last_counter": -1, "recovery_hashes": [],
+                    "passkeys": [], "email_factor_enabled": False,
+                    "updated_at": now, "disabled_at": now,
+                    "disabled_reason": "mailbox_deleted",
+                    "requires_mailbox_recreation": True,
+                }
+            owner_2fa_data["challenges"] = {
+                key: value for key, value in owner_2fa_data.get("challenges", {}).items()
+                if not isinstance(value, dict) or value.get("account_id") != account_id
+            }
+            owner_2fa_data["updated_at"] = now
             data.get("mailboxes", {}).pop(account_id, None)
-            data["updated_at"] = utc_now()
+            data["updated_at"] = now
             atomic_json(MAILBOXES_PATH, data)
-            persist_paths([MAILBOXES_PATH], f"UMN Mail: delete {email_address} for Owner {account_id}")
+            atomic_json(OWNER_2FA_PATH, owner_2fa_data)
+            persist_paths(
+                [MAILBOXES_PATH, OWNER_2FA_PATH],
+                f"UMN Mail: delete {email_address} and reset Owner 2FA for {account_id}",
+            )
         except Exception as exc:
             app.logger.exception("UMN mailbox deletion failed for Owner %s", account_id)
             return jsonify(ok=False, error="mailbox_deletion_failed", message=str(exc)[:260]), 503
