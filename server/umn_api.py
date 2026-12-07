@@ -5538,7 +5538,7 @@ def _website_license_email(recipient, key, claims):
              "\n\nActivează cheia în Minecraft Hosting > Website Hosting. Păstrează acest mesaj privat. " +
              "Nu trimite cheia altor persoane. Dacă ai deja o licență activă, folosește Change product " +
              "și introdu noua cheie.\n\nFuncții incluse:\n- " + "\n- ".join(str(x) for x in features) +
-             "\n\nTrial-ul include acces limitat pentru 14 zile. Funcțiile avansate pot necesita licență Full/Custom.\n")
+             "\n\nTrial-ul durează 14 zile și include exact 25 din 50 de funcții: toate cele 25 simple. Cele 25 avansate necesită o licență Full sau Custom.\n")
     html_body = (
         '<div style="background:#eef3f8;padding:28px;font-family:Arial,sans-serif;color:#172033">'
         '<div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
@@ -5547,7 +5547,7 @@ def _website_license_email(recipient, key, claims):
         '<div style="background:#101b2e;color:#fff;padding:18px;border-radius:12px;font-size:23px;letter-spacing:2px;word-break:break-all">' + html.escape(key) + '</div>'
         '<p>Valabilă până la <strong>' + html.escape(expires) + '</strong></p>'
         '<h2>Funcții incluse</h2><ul>' + feature_html + '</ul>'
-        '<p>Activează cheia în Minecraft Hosting → Website Hosting. Pentru înlocuirea unei licențe, alege <strong>Change product</strong>.</p>'
+        '<p>Trial: 14 zile, 25 din 50 de funcții incluse (toate cele simple); cele 25 avansate necesită Full/Custom. Activează cheia în Minecraft Hosting → Website Hosting. Pentru înlocuirea unei licențe, alege <strong>Change product</strong>.</p>'
         '<p style="color:#a22">Nu distribui cheia. UMN nu îți va cere să o trimiți într-un chat.</p>'
         '<hr><small>Mesaj automat UMN · admin@admin.umn.internal</small></div></div>'
     )
