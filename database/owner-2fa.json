@@ -21,7 +21,14 @@
       "expires_at": 1796657003,
       "instance_id": "umn-1473573546",
       "kind": "setup",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "Y/nJPmpy1CTUg1sOIY1E/MTe/tqIIqGHDied6l0KsNkR5rsHZs+PrZbe+dSX4649",
+        "nonce": "OC3n6SD/p72hVjFS",
+        "wrapped_key": "KZth4hiQeMq1U9R3R7NJnWadPRpGSI5/qXfA/Gw/2zXfJk4Jv16uHQ8j7/03r1DH1YwoC8Zqf8GCRGbGVVZxzfSGsVpL968WfU9t8mJT/UpSluR7cF8jn0rXCpr2A8K8Dv3qEzxxbJTElJtcGhHGO1nv5Po2e8FpSNTnzpcJNlk3HrzdzFnvDbnZ7wmVQrxLXibEsWKQbQP8LSsWx/p4xYjFbGNVCSkAInhnz68cTPR5xYFthjondOIIiHdNFib3EFxesV3XQkPImJmQMv53U89ZV7wJmVtCl0FWd3YGDpVUlH8f3xYOwY5/BJT2DlSaaDLYgAtjaiJ/QS2NBzAtmg=="
+      },
+      "secret_created_at": 1796656404
     },
     "e4b48778fafdde1cf13b654ccd10212f297dbec8c83c6dfcec59d861565d042e": {
       "account_id": "344413631",
@@ -66,5 +73,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:13:23+00:00"
+  "updated_at": "2026-12-07T15:13:24+00:00"
 }
