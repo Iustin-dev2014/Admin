@@ -45,7 +45,10 @@
     },
     "c42616686db15ed60fdf77c5607b1c8f3adacb87b770fbc439c59ec2c317959f": {
       "account_id": "344413631",
-      "activations": [],
+      "activated_at": 1796676273,
+      "activations": [
+        "umn-1473573546"
+      ],
       "created_at": 1796673059,
       "delivered_at": 1796673066,
       "expires_at": 1796759459,
@@ -106,7 +109,7 @@
       "license_id": "NUZnId5l7Zek_-l0oOIaFbPw",
       "max_activations": 1,
       "recipient": "iustin@mail.umn.internal",
-      "status": "issued"
+      "status": "active"
     }
   },
   "schema_version": 1
