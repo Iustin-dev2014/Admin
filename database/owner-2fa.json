@@ -21,11 +21,18 @@
       "expires_at": 1796656617,
       "instance_id": "umn-1473573546",
       "kind": "setup",
-      "origin": "https://iustin.dashboard.umn.internal:8443"
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "OlIGz6lVdvm/uo8DU9tKwGHEnyuoY3GUV4hF/7XtjpeizgAVvfTtmltTAd+sFbKa",
+        "nonce": "wvaFnwpl+d1doX4W",
+        "wrapped_key": "DqMR5Hi3Ab4T0P3WbMsCEOoL02XjH2yK17lHa7klGMwUZy0/HA6/68tsvBYnaniuJGccHB5BhU64LrQ8yaXqYVsdCdleY4kx7PeW17CmyZK3Qliww3Kku7R0c2Me3teLIDcVsRlbxQ7nSIRC24wfUPAWTI8dzATy6+8mkrCb38rxVPVjXR0tBvwJhvCQWV/71vYm0Oqknm2utwWmjAkenS6bRaG1ifDBL0c2vJUAEw5RBS4wp96PloFudriow+uzeFoYFLtdC7X2GcWvdhsO69E5z+0WvGuiPXv83HvF2tfCWlzlNu7kCReFTTcOgJPdjFXnx5StXf1tY1p83+SJeQ=="
+      },
+      "secret_created_at": 1796656018
     }
   },
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-07T15:06:57+00:00"
+  "updated_at": "2026-12-07T15:06:58+00:00"
 }
