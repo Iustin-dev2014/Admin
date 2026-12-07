@@ -5638,6 +5638,43 @@ def website_runner_context(instance_id):
     return remote_ip, account_id
 
 
+def website_content_encrypt(instance_id, site_id, title, page_html, config):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = secrets.token_bytes(12)
+    aad = ("UMN-WEBSITE-CONTENT-V1:" + instance_id + ":" + site_id).encode("utf-8")
+    payload = json.dumps({"title": title, "html": page_html, "config": config},
+                         ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    encrypted = AESGCM(tailscale_state_encryption_key()).encrypt(nonce, payload, aad)
+    b64 = __import__("base64").b64encode
+    return {"version": 1, "nonce": b64(nonce).decode("ascii"),
+            "ciphertext": b64(encrypted).decode("ascii")}
+
+
+def website_content_decrypt(instance_id, site_id, site):
+    envelope = site.get("content_envelope")
+    if not isinstance(envelope, dict):
+        # Backward compatibility for tenant records created before encrypted content storage.
+        return {"title": site.get("title", "UMN Website"),
+                "html": site.get("html", "<main><h1>Bun venit pe website-ul meu!</h1></main>"),
+                "config": site.get("config", {})}
+    if envelope.get("version") != 1:
+        raise RuntimeError("Unsupported UMN website content envelope.")
+    b64 = __import__("base64").b64decode
+    nonce = b64(envelope.get("nonce", ""), validate=True)
+    ciphertext = b64(envelope.get("ciphertext", ""), validate=True)
+    if len(nonce) != 12 or len(ciphertext) > 450 * 1024:
+        raise RuntimeError("Malformed UMN website content envelope.")
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    aad = ("UMN-WEBSITE-CONTENT-V1:" + instance_id + ":" + site_id).encode("utf-8")
+    raw = AESGCM(tailscale_state_encryption_key()).decrypt(nonce, ciphertext, aad)
+    data = json.loads(raw.decode("utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("config", {}), dict):
+        raise RuntimeError("Invalid decrypted UMN website content.")
+    return {"title": str(data.get("title", "UMN Website"))[:120],
+            "html": str(data.get("html", "")),
+            "config": data.get("config", {})}
+
+
 @app.get("/api/v1/websites/<instance_id>/hostnames")
 def website_hostnames_for_certificate(instance_id):
     website_runner_context(instance_id)
@@ -5713,17 +5750,19 @@ def website_state_for_runner(instance_id):
       and x.get("status") == "active"
       and (not x.get("instance_id") or x.get("instance_id") == instance_id)]
     site_store = load_website_sites().get("sites", {})
-    sites = [{
-        "site_id": x.get("site_id"), "hostname": x.get("hostname"),
-        "status": x.get("status"), "license_id": x.get("license_id"),
-        "title": x.get("title", "UMN Website"),
-        "html": x.get("html", "<main><h1>Bun venit pe website-ul meu!</h1></main>"),
-        "config": x.get("config", {}),
-        "created_at": x.get("created_at", int(time.time())),
-        "updated_at": x.get("updated_at", int(time.time()))
-    } for x in site_store.values()
-      if isinstance(x, dict) and x.get("instance_id") == instance_id
-      and x.get("account_id") == account_id and x.get("status") != "deleted"]
+    sites = []
+    for item in site_store.values():
+        if (not isinstance(item, dict) or item.get("instance_id") != instance_id
+                or item.get("account_id") != account_id or item.get("status") == "deleted"):
+            continue
+        content = website_content_decrypt(instance_id, str(item.get("site_id", "")), item)
+        sites.append({
+            "site_id": item.get("site_id"), "hostname": item.get("hostname"),
+            "status": item.get("status"), "license_id": item.get("license_id"),
+            "title": content["title"], "html": content["html"], "config": content["config"],
+            "created_at": item.get("created_at", int(time.time())),
+            "updated_at": item.get("updated_at", int(time.time()))
+        })
     return jsonify(ok=True, licenses=licenses, sites=sites)
 
 
@@ -5746,11 +5785,10 @@ def website_resolve_published_site(instance_id, label):
                 if x.get("license_id") == site.get("license_id")), None)
     if not isinstance(lic, dict) or lic.get("status") != "active" or int(lic.get("expires_at", 0)) <= int(time.time()):
         return jsonify(ok=False, error="active_license_required"), 402
+    content = website_content_decrypt(instance_id, str(site.get("site_id", "")), site)
     return jsonify(ok=True, site_id=site.get("site_id"), hostname=site.get("hostname"),
-                   title=site.get("title", "UMN Website"),
-                   html=site.get("html", "<main><h1>Bun venit pe website-ul meu!</h1></main>"),
-                   config=site.get("config", {}), recipient=lic.get("recipient", ""),
-                   classification="umn-user-website")
+                   title=content["title"], html=content["html"], config=content["config"],
+                   recipient=lic.get("recipient", ""), classification="umn-user-website")
 
 
 @app.get("/api/v1/websites/<instance_id>/sites/<site_id>/content")
@@ -5761,10 +5799,10 @@ def website_get_site_content(instance_id, site_id):
     if (not isinstance(site, dict) or site.get("instance_id") != instance_id
             or site.get("account_id") != account_id or site.get("status") != "published"):
         return jsonify(ok=False, error="published_site_not_found"), 404
+    content = website_content_decrypt(instance_id, site_id, site)
     return jsonify(ok=True, site_id=site_id, hostname=site.get("hostname"),
-                   title=site.get("title", "UMN Website"),
-                   html=site.get("html", "<main><h1>Website UMN</h1></main>"),
-                   config=site.get("config", {}), classification="umn-user-website")
+                   title=content["title"], html=content["html"],
+                   config=content["config"], classification="umn-user-website")
 
 
 @app.put("/api/v1/websites/<instance_id>/sites/<site_id>/content")
@@ -5792,9 +5830,13 @@ def website_put_site_content(instance_id, site_id):
     allowed = set(lic.get("features", []))
     if any(key not in allowed for key in config):
         return jsonify(ok=False, error="feature_not_in_license"), 403
-    site.update({"title": title or "UMN Website", "html": page_html,
-                 "config": config, "updated_at": int(time.time()),
-                 "classification": "umn-user-website"})
+    site["content_envelope"] = website_content_encrypt(
+        instance_id, site_id, title or "UMN Website", page_html, config
+    )
+    site.pop("title", None)
+    site.pop("html", None)
+    site.pop("config", None)
+    site.update({"updated_at": int(time.time()), "classification": "umn-user-website"})
     sites["sites"][site_id] = site
     atomic_json(WEBSITE_SITES_PATH, sites)
     persist_paths([WEBSITE_SITES_PATH], "UMN Website Hosting: persist tenant website content")
