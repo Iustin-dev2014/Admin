@@ -4,13 +4,18 @@
     "5fprW41A-3JNQc-7u86UZbZp": {
       "account_id": "344413631",
       "classification": "umn-user-website",
+      "content_envelope": {
+        "ciphertext": "ltevyGKNWU0GpsIbRbTNmHGMesC7UM4peskpoZAunZ25USd4b8LvvQFTU7YSfJcjRIxOqcBQeLgtydRTXuO70lP4B304/i9QtDhit5UUYKOlREcQe+2ARLPkP8U77kfUB0zDQlh6xqknF0gCRyoQ3pds0/YaRXaDTkUSsg+FWq0b0gKhxFoijzU88G+kDN6eBjI2BsohymngmbII8E0cwEq1MZPw0xJmtAhPiU+4vH8IhGVnTI330vXDQewnHZAysLcj/Q/xGoYoQA/sNoYb7NjtA9JwbsRqPBFEl+035637CEudXsbdArc6pisv0fDSfqu3m8BL41E04TheWxge3Kh1iVgJmAASpjI4JXNOjXL/Nurgdj+hpl+vf1LO6zqbyrjSva+nNaIv4FduxL2JoSVAInODObLQVMajetoshb++k2cNZnwMRBd3ydISsiRR2tsZpjL+hLzSJjW9jVF4XK/F6foA9BcCaexagMwzany2tNuO",
+        "nonce": "jL1/DwM7+SUAJfQL",
+        "version": 1
+      },
       "created_at": 1796676104,
       "hostname": "iustin.umn.internal",
       "instance_id": "umn-1473573546",
       "license_id": "W--bNv1xfHluN5XvJ5sKN2OX",
       "site_id": "5fprW41A-3JNQc-7u86UZbZp",
       "status": "draft",
-      "updated_at": 1796676104
+      "updated_at": 1796676108
     }
   }
 }
