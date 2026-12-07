@@ -5611,6 +5611,16 @@ def website_runner_context(instance_id):
     return remote_ip, account_id
 
 
+@app.get("/api/v1/websites/<instance_id>/hostnames")
+def website_hostnames_for_certificate(instance_id):
+    website_runner_context(instance_id)
+    sites = load_website_sites().get("sites", {})
+    names = sorted({str(x.get("hostname")) for x in sites.values()
+                    if isinstance(x, dict) and x.get("instance_id") == instance_id
+                    and x.get("status") == "published"})
+    return jsonify(ok=True, hostnames=names)
+
+
 @app.post("/api/v1/websites/<instance_id>/register")
 def website_register_hostname(instance_id):
     _, account_id = website_runner_context(instance_id)
