@@ -9112,6 +9112,97 @@ def umn_system_sender_worker():
         time.sleep(30)
 
 
+
+# UMN Finance — central Admin-controlled balance authority.
+FINANCE_LEDGER_PATH = ROOT / "database" / "finance-ledger.json"
+FINANCE_LOCK = threading.RLock()
+
+def load_finance_ledger():
+    data = read_json(FINANCE_LEDGER_PATH, {"schema_version": 1, "accounts": {}, "transactions": []})
+    if data.get("schema_version") != 1 or not isinstance(data.get("accounts"), dict) or not isinstance(data.get("transactions"), list):
+        raise RuntimeError("Invalid UMN Finance ledger; refusing to overwrite it.")
+    return data
+
+@app.get("/dashboard/finance")
+def dashboard_finance_page():
+    if not dashboard_authenticated():
+        return redirect("/dashboard", code=303)
+    csrf = session.setdefault("umn_dashboard_csrf", secrets.token_urlsafe(24))
+    page = r'''<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DASHBIRD · UMN Finance</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#edf3ff;font:15px system-ui}.wrap{max-width:1050px;margin:32px auto;padding:18px}.panel{background:#17243a;border:1px solid #344968;border-radius:18px;padding:20px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}input,select{width:100%;padding:12px;margin:6px 0 14px;border:1px solid #405474;border-radius:10px;background:#0b1427;color:white}button{padding:12px 16px;border:0;border-radius:10px;background:#587dff;color:white;font-weight:800;cursor:pointer}.muted{color:#9aabc7}.entry{padding:12px 0;border-bottom:1px solid #344968;overflow-wrap:anywhere}#notice{white-space:pre-wrap;color:#9ff0d0}</style>
+<main class="wrap"><a href="/dashboard" style="color:#9aabc7">← DASHBIRD</a><h1>🏦 UMN Finance Control</h1><p class="muted">Control central pentru soldurile virtuale UMN. Modificările sunt rezervate exclusiv sesiunii Master Admin și sunt înregistrate într-un jurnal persistent.</p>
+<section class="panel"><h2>Creditare / retragere</h2><div class="grid"><label>Identificator cont / utilizator<input id="owner" maxlength="128" autocomplete="off"></label><label>Operațiune<select id="kind"><option value="CREDIT">Adaugă fonduri</option><option value="DEBIT">Retrage fonduri</option></select></label><label>Sumă (RON)<input id="amount" type="number" min="0.01" max="10000000" step="0.01"></label></div><label>Motiv obligatoriu<input id="reason" maxlength="240" placeholder="Motivul operațiunii"></label><label>Confirmare exactă<input id="confirm" placeholder="CONFIRM UMN FINANCE"></label><button id="submit">Execută operațiunea</button><p id="notice"></p></section>
+<section class="panel"><h2>Conturi</h2><div id="accounts" class="muted">Se încarcă…</div></section><section class="panel"><h2>Jurnal tranzacții</h2><div id="transactions"></div></section></main>
+<script>
+const csrf=__CSRF__;
+async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body?JSON.stringify({...body,csrf}):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Operațiunea a eșuat');return d}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function load(){try{const d=await call('/dashboard/finance/data');document.getElementById('accounts').innerHTML=d.accounts.length?d.accounts.map(x=>'<div class="entry"><b>'+esc(x.owner)+'</b> · '+(x.balance_minor/100).toFixed(2)+' RON</div>').join(''):'Nu există conturi.';document.getElementById('transactions').innerHTML=d.transactions.length?d.transactions.map(x=>'<div class="entry"><b>'+esc(x.kind)+'</b> · '+esc(x.owner)+' · '+(x.amount_minor/100).toFixed(2)+' RON · '+esc(x.reason)+'<div class="muted">'+esc(x.reference)+' · '+esc(x.created_at)+'</div></div>').join(''):'Nicio operațiune.'}catch(e){document.getElementById('notice').textContent=e.message}}
+document.getElementById('submit').onclick=async()=>{const b={owner:document.getElementById('owner').value,kind:document.getElementById('kind').value,amount:document.getElementById('amount').value,reason:document.getElementById('reason').value,confirmation:document.getElementById('confirm').value};try{const d=await call('/dashboard/finance/adjust',b);document.getElementById('notice').textContent='Operațiune înregistrată: '+d.reference+' · sold nou '+(d.balance_minor/100).toFixed(2)+' RON';document.getElementById('amount').value='';document.getElementById('reason').value='';document.getElementById('confirm').value='';load()}catch(e){document.getElementById('notice').textContent=e.message}};
+load();
+</script></html>'''
+    return page.replace("__CSRF__", json.dumps(csrf))
+
+@app.get("/dashboard/finance/data")
+def dashboard_finance_data():
+    if not dashboard_authenticated():
+        abort(401)
+    with FINANCE_LOCK:
+        data = load_finance_ledger()
+        accounts = [{"owner": owner, "balance_minor": int(item.get("balance_minor", 0))}
+                    for owner, item in data["accounts"].items() if isinstance(item, dict)]
+        accounts.sort(key=lambda item: item["owner"].casefold())
+        transactions = list(reversed(data["transactions"][-100:]))
+    return jsonify(ok=True, accounts=accounts, transactions=transactions)
+
+@app.post("/dashboard/finance/adjust")
+def dashboard_finance_adjust():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    owner = str(payload.get("owner", "")).strip()
+    kind = str(payload.get("kind", "")).upper()
+    reason = str(payload.get("reason", "")).strip()
+    confirmation = str(payload.get("confirmation", ""))
+    try:
+        amount = round(float(payload.get("amount")), 2)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Sumă invalidă."), 400
+    if not owner or len(owner) > 128 or any(ord(ch) < 32 for ch in owner):
+        return jsonify(ok=False, error="Identificator de cont invalid."), 400
+    if kind not in {"CREDIT", "DEBIT"} or not 0.01 <= amount <= 10000000:
+        return jsonify(ok=False, error="Operațiune sau sumă în afara limitelor."), 400
+    if not reason or len(reason) > 240:
+        return jsonify(ok=False, error="Motivul este obligatoriu (maxim 240 caractere)."), 400
+    if not hmac.compare_digest(confirmation, "CONFIRM UMN FINANCE"):
+        return jsonify(ok=False, error="Confirmarea exactă nu a fost introdusă."), 403
+    amount_minor = int(round(amount * 100))
+    with FINANCE_LOCK:
+        data = load_finance_ledger()
+        account = data["accounts"].setdefault(owner, {"balance_minor": 0, "created_at": utc_now()})
+        balance = int(account.get("balance_minor", 0))
+        delta = amount_minor if kind == "CREDIT" else -amount_minor
+        if balance + delta < 0:
+            return jsonify(ok=False, error="Sold insuficient pentru retragere."), 409
+        account["balance_minor"] = balance + delta
+        account["updated_at"] = utc_now()
+        reference = "UMN-FIN-" + secrets.token_hex(12).upper()
+        data["transactions"].append({
+            "reference": reference, "owner": owner, "kind": kind,
+            "amount_minor": delta, "balance_after_minor": balance + delta,
+            "reason": reason, "created_at": utc_now(),
+            "admin_session": hashlib.sha256(str(session.get("umn_dashboard_csrf", "")).encode()).hexdigest()[:16]
+        })
+        data["transactions"] = data["transactions"][-10000:]
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: " + kind + " " + reference)
+    app.logger.warning("UMN Finance %s recorded for account %s (%s minor units), reference %s",
+                       kind, owner, amount_minor, reference)
+    return jsonify(ok=True, reference=reference, balance_minor=balance + delta)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
