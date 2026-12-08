@@ -32,6 +32,17 @@
       "site_id": "IAUeRRPYXFr2DW4x2Tb3AStd",
       "status": "deleted",
       "updated_at": 1796753564
+    },
+    "r1L895IECEAFvhiIWi52XMwF": {
+      "account_id": "344413631",
+      "classification": "umn-user-website",
+      "created_at": 1796753629,
+      "hostname": "iustin.umn.internal",
+      "instance_id": "umn-1473573546",
+      "license_id": "W--bNv1xfHluN5XvJ5sKN2OX",
+      "site_id": "r1L895IECEAFvhiIWi52XMwF",
+      "status": "draft",
+      "updated_at": 1796753629
     }
   }
 }
