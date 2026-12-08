@@ -1,1 +1,1 @@
-Restart Admin Node to load the current UMN Root CA and HTTPS certificate configuration.
+Restart Admin Node to load the corrected runner and published-website HTTPS certificate SAN discovery policy.
