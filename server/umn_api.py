@@ -9204,6 +9204,78 @@ def dashboard_finance_adjust():
     return jsonify(ok=True, reference=reference, balance_minor=balance + delta)
 
 
+
+@app.get("/api/v1/finance/<instance_id>")
+def get_runner_finance_account(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    owner = str(request.args.get("owner", "")).strip()
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        account = data["accounts"].get(owner, {})
+        return jsonify(ok=True, owner=owner, balance_minor=int(account.get("balance_minor", 0)),
+                       currency="RON", authority="DASHBIRD_ADMIN")
+
+@app.post("/api/v1/finance/<instance_id>/debit")
+def debit_runner_finance_account(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    reference = str(payload.get("reference", "")).strip()
+    try:
+        amount_minor = int(payload.get("amount_minor"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="invalid_amount"), 400
+    if not re.fullmatch(r"UMN-SHOP-[A-Za-z0-9-]{8,100}", reference):
+        return jsonify(ok=False, error="invalid_reference"), 400
+    if not 1 <= amount_minor <= 1000000000:
+        return jsonify(ok=False, error="invalid_amount"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        existing = next((item for item in data["transactions"] if item.get("reference") == reference), None)
+        if existing:
+            if existing.get("owner") != owner or int(existing.get("amount_minor", 0)) != -amount_minor:
+                return jsonify(ok=False, error="idempotency_reference_conflict"), 409
+            balance = int(data["accounts"].get(owner, {}).get("balance_minor", 0))
+            return jsonify(ok=True, debited=True, replayed=True, reference=reference, balance_minor=balance)
+        account = data["accounts"].get(owner)
+        balance = int(account.get("balance_minor", 0)) if isinstance(account, dict) else 0
+        if balance < amount_minor:
+            return jsonify(ok=False, error="insufficient_funds", balance_minor=balance), 402
+        account["balance_minor"] = balance - amount_minor
+        account["updated_at"] = utc_now()
+        data["transactions"].append({
+            "reference": reference, "owner": owner, "kind": "SHOP_PAYMENT",
+            "amount_minor": -amount_minor, "balance_after_minor": balance - amount_minor,
+            "reason": "UMN Shop order payment", "created_at": utc_now(),
+            "instance_id": instance_id
+        })
+        data["transactions"] = data["transactions"][-10000:]
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: debit Shop payment " + reference)
+    return jsonify(ok=True, debited=True, replayed=False, reference=reference,
+                   balance_minor=balance - amount_minor)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
