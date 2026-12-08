@@ -9442,6 +9442,46 @@ def notify_runner_finance_decline(instance_id):
     return jsonify(ok=True, delivered_to=recipient)
 
 
+
+@app.get("/api/v1/finance/<instance_id>/card-key")
+def get_runner_finance_card_key(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        if len(_dashboard_recovery_password) < 32:
+            return jsonify(ok=False, error="finance_key_protection_not_configured"), 503
+        try:
+            from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            data = load_finance_ledger()
+            record = data.get("card_key_record")
+            wrapping_key = hashlib.sha256(
+                b"UMN-FINANCE-CARD-KEY-WRAP-v1" + _dashboard_recovery_password.encode()
+            ).digest()
+            if not isinstance(record, dict):
+                key = secrets.token_bytes(32)
+                nonce = secrets.token_bytes(12)
+                ciphertext = AESGCM(wrapping_key).encrypt(nonce, key, b"UMN-FINANCE-CARD-KEY-v1")
+                data["card_key_record"] = {"version": 1, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()}
+                atomic_json(FINANCE_LEDGER_PATH, data)
+                persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: initialize encrypted card key")
+            else:
+                if record.get("version") != 1:
+                    raise RuntimeError("Unsupported finance card-key version.")
+                nonce = bytes.fromhex(record["nonce"])
+                ciphertext = bytes.fromhex(record["ciphertext"])
+                key = AESGCM(wrapping_key).decrypt(nonce, ciphertext, b"UMN-FINANCE-CARD-KEY-v1")
+            return jsonify(ok=True, key=key.hex(), version=1)
+        except Exception:
+            app.logger.exception("UMN Finance card-key retrieval failed.")
+            return jsonify(ok=False, error="finance_card_key_unavailable"), 503
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
