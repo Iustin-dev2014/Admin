@@ -33,7 +33,7 @@
       "run_id": "48138279393",
       "server_software": "",
       "sha": "bd8bb08c82f4ee4452e62abbfd797c62052aa8e7",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -49,5 +49,5 @@
   },
   "registration_epoch": 2026120102,
   "schema_version": 1,
-  "updated_at": "2026-12-08T19:09:20+00:00"
+  "updated_at": "2026-12-08T19:11:49+00:00"
 }
