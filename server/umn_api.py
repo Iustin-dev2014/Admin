@@ -9132,14 +9132,14 @@ def dashboard_finance_page():
     page = r'''<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DASHBIRD · UMN Finance</title>
 <style>*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#edf3ff;font:15px system-ui}.wrap{max-width:1050px;margin:32px auto;padding:18px}.panel{background:#17243a;border:1px solid #344968;border-radius:18px;padding:20px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}input,select{width:100%;padding:12px;margin:6px 0 14px;border:1px solid #405474;border-radius:10px;background:#0b1427;color:white}button{padding:12px 16px;border:0;border-radius:10px;background:#587dff;color:white;font-weight:800;cursor:pointer}.muted{color:#9aabc7}.entry{padding:12px 0;border-bottom:1px solid #344968;overflow-wrap:anywhere}#notice{white-space:pre-wrap;color:#9ff0d0}</style>
 <main class="wrap"><a href="/dashboard" style="color:#9aabc7">← DASHBIRD</a><h1>🏦 UMN Finance Control</h1><p class="muted">Control central pentru soldurile virtuale UMN. Modificările sunt rezervate exclusiv sesiunii Master Admin și sunt înregistrate într-un jurnal persistent.</p>
-<section class="panel"><h2>Creditare / retragere</h2><div class="grid"><label>Identificator cont / utilizator<input id="owner" maxlength="128" autocomplete="off"></label><label>Operațiune<select id="kind"><option value="CREDIT">Adaugă fonduri</option><option value="DEBIT">Retrage fonduri</option></select></label><label>Sumă (RON)<input id="amount" type="number" min="0.01" max="10000000" step="0.01"></label></div><label>Motiv obligatoriu<input id="reason" maxlength="240" placeholder="Motivul operațiunii"></label><label>Confirmare exactă<input id="confirm" placeholder="CONFIRM UMN FINANCE"></label><button id="submit">Execută operațiunea</button><p id="notice"></p></section>
-<section class="panel"><h2>Conturi</h2><div id="accounts" class="muted">Se încarcă…</div></section><section class="panel"><h2>Jurnal tranzacții</h2><div id="transactions"></div></section></main>
+<section class="panel"><h2>Creditare / retragere</h2><div class="grid"><label>Identificator cont / utilizator<input id="owner" maxlength="128" autocomplete="off"></label><label>Identificator instanță (pentru sold de card)<input id="instance_id" maxlength="110" autocomplete="off"></label><label>ID card (gol = sold cont)<input id="card_id" maxlength="40" autocomplete="off"></label><label>Operațiune<select id="kind"><option value="CREDIT">Adaugă fonduri</option><option value="DEBIT">Retrage fonduri</option></select></label><label>Sumă (RON)<input id="amount" type="number" min="0.01" max="10000000" step="0.01"></label></div><label>Motiv obligatoriu<input id="reason" maxlength="240" placeholder="Motivul operațiunii"></label><label>Confirmare exactă<input id="confirm" placeholder="CONFIRM UMN FINANCE"></label><button id="submit">Execută operațiunea</button><p id="notice"></p></section>
+<section class="panel"><h2>Conturi</h2><div id="accounts" class="muted">Se încarcă…</div></section><section class="panel"><h2>Solduri carduri virtuale</h2><div id="card_accounts" class="muted">Se încarcă…</div></section><section class="panel"><h2>Jurnal tranzacții</h2><div id="transactions"></div></section></main>
 <script>
 const csrf=__CSRF__;
 async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body?JSON.stringify({...body,csrf}):undefined,cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Operațiunea a eșuat');return d}
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-async function load(){try{const d=await call('/dashboard/finance/data');document.getElementById('accounts').innerHTML=d.accounts.length?d.accounts.map(x=>'<div class="entry"><b>'+esc(x.owner)+'</b> · '+(x.balance_minor/100).toFixed(2)+' RON</div>').join(''):'Nu există conturi.';document.getElementById('transactions').innerHTML=d.transactions.length?d.transactions.map(x=>'<div class="entry"><b>'+esc(x.kind)+'</b> · '+esc(x.owner)+' · '+(x.amount_minor/100).toFixed(2)+' RON · '+esc(x.reason)+'<div class="muted">'+esc(x.reference)+' · '+esc(x.created_at)+'</div></div>').join(''):'Nicio operațiune.'}catch(e){document.getElementById('notice').textContent=e.message}}
-document.getElementById('submit').onclick=async()=>{const b={owner:document.getElementById('owner').value,kind:document.getElementById('kind').value,amount:document.getElementById('amount').value,reason:document.getElementById('reason').value,confirmation:document.getElementById('confirm').value};try{const d=await call('/dashboard/finance/adjust',b);document.getElementById('notice').textContent='Operațiune înregistrată: '+d.reference+' · sold nou '+(d.balance_minor/100).toFixed(2)+' RON';document.getElementById('amount').value='';document.getElementById('reason').value='';document.getElementById('confirm').value='';load()}catch(e){document.getElementById('notice').textContent=e.message}};
+async function load(){try{const d=await call('/dashboard/finance/data');document.getElementById('accounts').innerHTML=d.accounts.length?d.accounts.map(x=>'<div class="entry"><b>'+esc(x.owner)+'</b> · '+(x.balance_minor/100).toFixed(2)+' RON</div>').join(''):'Nu există conturi.';document.getElementById('card_accounts').innerHTML=d.card_accounts.length?d.card_accounts.map(x=>'<div class="entry"><b>'+esc(x.owner)+'</b> · '+esc(x.card_id)+' · '+esc(x.instance_id)+' · '+(x.balance_minor/100).toFixed(2)+' RON</div>').join(''):'Niciun card înregistrat.';document.getElementById('transactions').innerHTML=d.transactions.length?d.transactions.map(x=>'<div class="entry"><b>'+esc(x.kind)+'</b> · '+esc(x.owner)+' · '+(x.amount_minor/100).toFixed(2)+' RON · '+esc(x.reason)+'<div class="muted">'+esc(x.reference)+' · '+esc(x.created_at)+'</div></div>').join(''):'Nicio operațiune.'}catch(e){document.getElementById('notice').textContent=e.message}}
+document.getElementById('submit').onclick=async()=>{const b={owner:document.getElementById('owner').value,instance_id:document.getElementById('instance_id').value,card_id:document.getElementById('card_id').value,kind:document.getElementById('kind').value,amount:document.getElementById('amount').value,reason:document.getElementById('reason').value,confirmation:document.getElementById('confirm').value};try{const target=b.card_id?'/dashboard/finance/card-adjust':'/dashboard/finance/adjust';const d=await call(target,b);document.getElementById('notice').textContent='Operațiune înregistrată: '+d.reference+' · sold nou '+(d.balance_minor/100).toFixed(2)+' RON';document.getElementById('amount').value='';document.getElementById('reason').value='';document.getElementById('confirm').value='';load()}catch(e){document.getElementById('notice').textContent=e.message}};
 load();
 </script></html>'''
     return page.replace("__CSRF__", json.dumps(csrf))
@@ -9154,7 +9154,11 @@ def dashboard_finance_data():
                     for owner, item in data["accounts"].items() if isinstance(item, dict)]
         accounts.sort(key=lambda item: item["owner"].casefold())
         transactions = list(reversed(data["transactions"][-100:]))
-    return jsonify(ok=True, accounts=accounts, transactions=transactions)
+        card_accounts = [{"owner": item.get("owner", ""), "instance_id": item.get("instance_id", ""),
+                          "card_id": item.get("card_id", ""), "balance_minor": int(item.get("balance_minor", 0))}
+                         for item in data.get("card_accounts", {}).values() if isinstance(item, dict)]
+        card_accounts.sort(key=lambda item: (item["owner"].casefold(), item["card_id"]))
+    return jsonify(ok=True, accounts=accounts, card_accounts=card_accounts, transactions=transactions)
 
 @app.post("/dashboard/finance/adjust")
 def dashboard_finance_adjust():
@@ -9204,6 +9208,181 @@ def dashboard_finance_adjust():
     return jsonify(ok=True, reference=reference, balance_minor=balance + delta)
 
 
+
+
+@app.post("/dashboard/finance/card-adjust")
+def dashboard_finance_card_adjust():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    owner = str(payload.get("owner", "")).strip()
+    instance_id = str(payload.get("instance_id", "")).strip()
+    card_id = str(payload.get("card_id", "")).strip().upper()
+    kind = str(payload.get("kind", "")).upper()
+    reason = str(payload.get("reason", "")).strip()
+    confirmation = str(payload.get("confirmation", ""))
+    try:
+        amount = round(float(payload.get("amount")), 2)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="Sumă invalidă."), 400
+    if not owner or len(owner) > 128 or not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="Cont sau instanță invalidă."), 400
+    if not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id):
+        return jsonify(ok=False, error="Identificator card invalid."), 400
+    if kind not in {"CREDIT", "DEBIT"} or not 0.01 <= amount <= 10000000:
+        return jsonify(ok=False, error="Operațiune sau sumă în afara limitelor."), 400
+    if not reason or len(reason) > 240:
+        return jsonify(ok=False, error="Motivul este obligatoriu (maxim 240 caractere)."), 400
+    if not hmac.compare_digest(confirmation, "CONFIRM UMN FINANCE"):
+        return jsonify(ok=False, error="Confirmarea exactă nu a fost introdusă."), 403
+    amount_minor = int(round(amount * 100))
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or str(instance.get("account_login") or "").strip() != owner):
+            return jsonify(ok=False, error="Instanța nu aparține contului selectat sau nu este activă."), 403
+        data = load_finance_ledger()
+        cards = data.setdefault("card_accounts", {})
+        key = instance_id + ":" + card_id
+        account = cards.setdefault(key, {
+            "owner": owner, "instance_id": instance_id, "card_id": card_id,
+            "balance_minor": 0, "created_at": utc_now()
+        })
+        if account.get("owner") != owner:
+            return jsonify(ok=False, error="Cardul este asociat altui cont."), 403
+        balance = int(account.get("balance_minor", 0))
+        delta = amount_minor if kind == "CREDIT" else -amount_minor
+        if balance + delta < 0:
+            return jsonify(ok=False, error="Sold insuficient pentru retragere."), 409
+        account["balance_minor"] = balance + delta
+        account["updated_at"] = utc_now()
+        reference = "UMN-CARD-FIN-" + secrets.token_hex(10).upper()
+        data["transactions"].append({
+            "reference": reference, "owner": owner, "kind": "CARD_" + kind,
+            "amount_minor": delta, "balance_after_minor": balance + delta,
+            "reason": reason, "created_at": utc_now(), "instance_id": instance_id,
+            "card_id": card_id
+        })
+        data["transactions"] = data["transactions"][-10000:]
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: " + kind + " card " + reference)
+    app.logger.warning("UMN Finance card %s recorded for %s / %s (%s minor units), reference %s",
+                       kind, owner, card_id, amount_minor, reference)
+    return jsonify(ok=True, reference=reference, balance_minor=balance + delta)
+
+
+@app.get("/api/v1/finance/<instance_id>/cards")
+def get_runner_finance_cards(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    owner = str(request.args.get("owner", "")).strip()
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        cards = []
+        for key, item in data.setdefault("card_accounts", {}).items():
+            if item.get("instance_id") == instance_id and item.get("owner") == owner:
+                cards.append({"card_id": item.get("card_id"), "balance_minor": int(item.get("balance_minor", 0))})
+    return jsonify(ok=True, owner=owner, cards=cards, authority="DASHBIRD_ADMIN")
+
+
+@app.post("/api/v1/finance/<instance_id>/cards/register")
+def register_runner_finance_card(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    card_id = str(payload.get("card_id", "")).strip().upper()
+    if not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id):
+        return jsonify(ok=False, error="invalid_card_id"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        cards = data.setdefault("card_accounts", {})
+        key = instance_id + ":" + card_id
+        existing = cards.get(key)
+        if existing and existing.get("owner") != owner:
+            return jsonify(ok=False, error="card_owner_conflict"), 409
+        if not existing:
+            cards[key] = {"owner": owner, "instance_id": instance_id, "card_id": card_id,
+                          "balance_minor": 0, "created_at": utc_now()}
+            atomic_json(FINANCE_LEDGER_PATH, data)
+            persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: register zero-balance card " + card_id)
+        return jsonify(ok=True, card_id=card_id,
+                       balance_minor=int(cards[key].get("balance_minor", 0)), created=not bool(existing)), 201
+
+
+@app.post("/api/v1/finance/<instance_id>/cards/<card_id>/debit")
+def debit_runner_finance_card(instance_id, card_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id) or not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id):
+        return jsonify(ok=False, error="invalid_instance_or_card_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    reference = str(payload.get("reference", "")).strip()
+    try:
+        amount_minor = int(payload.get("amount_minor"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="invalid_amount"), 400
+    if not re.fullmatch(r"UMN-SHOP-[A-Za-z0-9-]{8,100}", reference) or not 1 <= amount_minor <= 1000000000:
+        return jsonify(ok=False, error="invalid_payment"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        cards = data.setdefault("card_accounts", {})
+        key = instance_id + ":" + card_id
+        account = cards.get(key)
+        if not isinstance(account, dict) or account.get("owner") != owner:
+            return jsonify(ok=False, error="card_finance_account_not_registered"), 404
+        existing = next((item for item in data["transactions"] if item.get("reference") == reference), None)
+        if existing:
+            if (existing.get("owner") != owner or existing.get("card_id") != card_id
+                    or int(existing.get("amount_minor", 0)) != -amount_minor):
+                return jsonify(ok=False, error="idempotency_reference_conflict"), 409
+            return jsonify(ok=True, debited=True, replayed=True, reference=reference,
+                           balance_minor=int(account.get("balance_minor", 0)))
+        balance = int(account.get("balance_minor", 0))
+        if balance < amount_minor:
+            return jsonify(ok=False, error="insufficient_funds", balance_minor=balance), 402
+        account["balance_minor"] = balance - amount_minor
+        account["updated_at"] = utc_now()
+        data["transactions"].append({
+            "reference": reference, "owner": owner, "kind": "CARD_SHOP_PAYMENT",
+            "amount_minor": -amount_minor, "balance_after_minor": balance - amount_minor,
+            "reason": "UMN Shop card payment", "created_at": utc_now(),
+            "instance_id": instance_id, "card_id": card_id
+        })
+        data["transactions"] = data["transactions"][-10000:]
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: debit card Shop payment " + reference)
+    return jsonify(ok=True, debited=True, replayed=False, reference=reference,
+                   balance_minor=balance - amount_minor)
 
 @app.get("/api/v1/finance/<instance_id>")
 def get_runner_finance_account(instance_id):
