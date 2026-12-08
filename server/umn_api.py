@@ -9349,10 +9349,13 @@ def fulfill_runner_finance_order(instance_id):
         recipient = str(mailbox.get("selected_email") or mailbox.get("email") or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
             return jsonify(ok=False, error="invalid_umn_mailbox"), 409
-        license_key = _website_license_key()
-        license_id = "UMN-LIC-" + secrets.token_hex(12).upper()
+        license_features = (WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS) if plan == "FULL" else features
+        license_key, license_claims = _website_license_issue(
+            instance_id, account_id, recipient, plan.lower(), months * 30, 1, license_features
+        )
+        license_id = str(license_claims["license_id"])
         now = int(time.time())
-        expires = now + months * 30 * 86400
+        expires = int(license_claims["expires_at"])
         feature_text = "Pachet complet UMN" if plan == "FULL" else ", ".join(features)
         amount_text = f"{amount_minor / 100:.2f} RON"
         plain_receipt = (
@@ -9374,26 +9377,6 @@ def fulfill_runner_finance_order(instance_id):
             '<p>Funcții: ' + html.escape(feature_text) + '</p><p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
             '<small>UMN Shop · Monedă virtuală internă UMN</small></div></div>'
         )
-        license_plain = (
-            "Licența ta UMN este pregătită\n\n"
-            f"Cod licență: {license_key}\nID: {license_id}\nComandă: {order_id}\n"
-            f"Pachet: {plan}\nDurată: {months} luni\nFuncții: {feature_text}\n"
-            f"Expiră: {datetime.fromtimestamp(expires, timezone.utc).isoformat()}\n"
-            "Păstrează codul privat. UMN nu îți va cere să îl trimiți într-un chat.\n"
-        )
-        license_html = (
-            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
-            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · LICENSE DELIVERY</div>'
-            '<h1>Licența ta este gata 🎉</h1><p>' + html.escape(plan) + ' · ' + str(months) + ' luni</p>'
-            '<div style="background:#101b2e;color:#fff;padding:18px;border-radius:12px;font-size:23px;letter-spacing:2px;word-break:break-all">' + html.escape(license_key) + '</div>'
-            '<p>ID licență: ' + html.escape(license_id) + '</p><p>Funcții: ' + html.escape(feature_text) + '</p>'
-            '<p>Expiră la ' + html.escape(datetime.fromtimestamp(expires, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")) + '</p>'
-            '<p style="color:#a22">Nu distribui codul. Pentru achiziții neautorizate: admin@admin.umn.internal.</p></div></div>'
-        )
-        _finance_send_message(recipient, "UMN Shop — confirmare comandă " + order_id,
-                              plain_receipt, receipt_html, "shop-order-receipt")
-        _finance_send_message(recipient, "Licența UMN — " + plan + " · " + order_id,
-                              license_plain, license_html, "shop-license-delivery")
         order_record = {
             "order_id": order_id, "invoice": invoice, "owner": owner, "instance_id": instance_id,
             "account_id": account_id, "recipient": recipient, "plan": plan, "months": months,
