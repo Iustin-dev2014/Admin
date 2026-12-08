@@ -18,13 +18,16 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
             if isinstance(node, ast.Assign):
                 for target in node.targets:
                     if isinstance(target, ast.Name) and target.id in {
-                        "WEBSITE_SIMPLE_FEATURE_IDS", "WEBSITE_ADVANCED_FEATURE_IDS"
+                        "WEBSITE_SIMPLE_FEATURE_IDS", "WEBSITE_ADVANCED_FEATURE_IDS",
+                        "WEBSITE_TRIAL_FEATURE_IDS"
                     }:
                         values[target.id] = ast.literal_eval(node.value)
         self.assertEqual(len(values["WEBSITE_SIMPLE_FEATURE_IDS"]), 25)
         self.assertEqual(len(values["WEBSITE_ADVANCED_FEATURE_IDS"]), 25)
         self.assertEqual(len(set(values["WEBSITE_SIMPLE_FEATURE_IDS"])), 25)
         self.assertEqual(len(set(values["WEBSITE_ADVANCED_FEATURE_IDS"])), 25)
+        self.assertEqual(len(values["WEBSITE_TRIAL_FEATURE_IDS"]), 5)
+        self.assertTrue(set(values["WEBSITE_TRIAL_FEATURE_IDS"]).issubset(values["WEBSITE_ADVANCED_FEATURE_IDS"]))
         self.assertFalse(set(values["WEBSITE_SIMPLE_FEATURE_IDS"]) & set(values["WEBSITE_ADVANCED_FEATURE_IDS"]))
 
     def test_tenant_content_is_encrypted_before_persistence(self):
@@ -54,7 +57,7 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertIn("website_runner_context", resolver)
         self.assertIn("website_runner_context", state)
 
-    def test_free_trial_uses_the_simple_feature_ids(self):
+    def test_free_trial_uses_all_simple_and_five_gifted_advanced_features(self):
         tree = ast.parse(self.source)
         trial = next(node for node in ast.walk(tree)
                      if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
@@ -62,8 +65,13 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         calls = [node for node in ast.walk(trial) if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Name) and node.func.id == "_website_license_issue"]
         self.assertEqual(len(calls), 1)
-        self.assertIsInstance(calls[0].args[-1], ast.Name)
-        self.assertEqual(calls[0].args[-1].id, "WEBSITE_SIMPLE_FEATURE_IDS")
+        feature_arg = calls[0].args[-1]
+        self.assertIsInstance(feature_arg, ast.BinOp)
+        self.assertIsInstance(feature_arg.op, ast.Add)
+        self.assertIsInstance(feature_arg.left, ast.Name)
+        self.assertEqual(feature_arg.left.id, "WEBSITE_SIMPLE_FEATURE_IDS")
+        self.assertIsInstance(feature_arg.right, ast.Name)
+        self.assertEqual(feature_arg.right.id, "WEBSITE_TRIAL_FEATURE_IDS")
 
 
 if __name__ == "__main__":
