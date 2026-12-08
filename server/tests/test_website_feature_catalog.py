@@ -74,5 +74,22 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertEqual(feature_arg.right.id, "WEBSITE_TRIAL_FEATURE_IDS")
 
 
+
+    def test_tls_hostname_discovery_matches_certificate_issuer_scope(self):
+        functions = {
+            node.name: node for node in self.tree.body
+            if isinstance(node, ast.FunctionDef)
+        }
+        discovery = ast.unparse(functions["website_hostnames_for_certificate"])
+        issuer = ast.unparse(functions["issue_instance_tls_certificate"])
+        for source in (discovery, issuer):
+            self.assertIn('"status" == \'published\'', source)
+            self.assertIn('".umn.internal"', source)
+            self.assertIn('count(".") == 2', source)
+            self.assertIn('"*" not in', source)
+        self.assertIn("website_runner_context(instance_id)", discovery)
+        self.assertNotIn("load_website_licenses", discovery)
+        self.assertIn("expected_names = sorted(set(expected_names))", issuer)
+
 if __name__ == "__main__":
     unittest.main()
