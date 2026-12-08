@@ -9295,6 +9295,114 @@ def _finance_send_message(recipient, subject, plain, html_body, notification):
         if refused:
             raise RuntimeError("Stalwart refused the UMN Shop notification.")
 
+
+def _finance_wrap_order_license_key(license_key, order_id):
+    if len(str(_dashboard_recovery_password)) < 32:
+        raise RuntimeError("finance_order_key_protection_not_configured")
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    wrapping_key = hashlib.sha256(
+        b"UMN-FINANCE-ORDER-LICENSE-v1" + _dashboard_recovery_password.encode()
+    ).digest()
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(wrapping_key).encrypt(
+        nonce, license_key.encode("ascii"), order_id.encode("ascii")
+    )
+    return {"version": 1, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()}
+
+
+def _finance_unwrap_order_license_key(record, order_id):
+    if len(str(_dashboard_recovery_password)) < 32:
+        raise RuntimeError("finance_order_key_protection_not_configured")
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    if not isinstance(record, dict) or record.get("version") != 1:
+        raise RuntimeError("finance_order_license_key_unavailable")
+    wrapping_key = hashlib.sha256(
+        b"UMN-FINANCE-ORDER-LICENSE-v1" + _dashboard_recovery_password.encode()
+    ).digest()
+    return AESGCM(wrapping_key).decrypt(
+        bytes.fromhex(record["nonce"]), bytes.fromhex(record["ciphertext"]),
+        order_id.encode("ascii")
+    ).decode("ascii")
+
+
+def _finance_persist_order_delivery(order_record):
+    data = load_finance_ledger()
+    data.setdefault("orders", {})[order_record["order_id"]] = order_record
+    atomic_json(FINANCE_LEDGER_PATH, data)
+    persist_paths([FINANCE_LEDGER_PATH], "UMN Shop: delivery status " + order_record["order_id"])
+
+
+def _finance_deliver_order_emails(order_record, license_key):
+    order_id = order_record["order_id"]
+    recipient = order_record["recipient"]
+    invoice = order_record["invoice"]
+    plan = order_record["plan"]
+    months = int(order_record["months"])
+    amount_minor = int(order_record["amount_minor"])
+    license_id = order_record["license_id"]
+    expires = int(order_record["expires"])
+    feature_text = "Pachet complet UMN" if plan == "FULL" else ", ".join(order_record["features"])
+    amount_text = f"{amount_minor / 100:.2f} RON"
+    expiry_text = datetime.fromtimestamp(expires, timezone.utc).isoformat()
+
+    if not order_record.get("receipt_delivered_at"):
+        receipt_plain = (
+            "Confirmare comandă UMN Shop\n\n"
+            f"Comandă: {order_id}\nFactură: {invoice}\nPachet: {plan}\n"
+            f"Durată: {months} luni\nTotal achitat: {amount_text}\n"
+            "Metodă: sold virtual intern UMN\n"
+            f"Licență: {license_id}\nValabilă până la: {expiry_text}\n"
+            "Codul licenței este trimis separat într-un al doilea e-mail.\n"
+            "Dacă nu ai autorizat această comandă, contactează imediat admin@admin.umn.internal.\n"
+        )
+        receipt_html = (
+            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
+            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · SHOP</div>'
+            '<h1>Comanda ta a fost confirmată ✓</h1><p>Plata internă UMN a fost procesată cu succes.</p>'
+            '<table style="width:100%;border-collapse:collapse"><tr><td>Comandă</td><td>' + html.escape(order_id) + '</td></tr>'
+            '<tr><td>Factură</td><td>' + html.escape(invoice) + '</td></tr><tr><td>Pachet</td><td>' + html.escape(plan) + '</td></tr>'
+            '<tr><td>Durată</td><td>' + str(months) + ' luni</td></tr><tr><td>Total</td><td><b>' + html.escape(amount_text) + '</b></td></tr>'
+            '<tr><td>Licență</td><td>' + html.escape(license_id) + '</td></tr><tr><td>Expiră</td><td>' + html.escape(expiry_text) + '</td></tr></table>'
+            '<p>Funcții: ' + html.escape(feature_text) + '</p><p>Codul licenței sosește separat, într-un al doilea e-mail.</p>'
+            '<p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
+            '<small>UMN Shop · Monedă virtuală internă UMN</small></div></div>'
+        )
+        _finance_send_message(recipient, "UMN Shop — confirmare comandă " + order_id,
+                              receipt_plain, receipt_html, "shop-order-receipt")
+        order_record["receipt_delivered_at"] = int(time.time())
+        _finance_persist_order_delivery(order_record)
+
+    if not order_record.get("license_delivered_at"):
+        license_plain = (
+            "Livrare licență UMN Website Hosting\n\n"
+            f"Comandă: {order_id}\nPachet: {plan}\nDurată: {months} luni\n"
+            f"Licență: {license_key}\nIdentificator licență: {license_id}\n"
+            f"Valabilă până la: {expiry_text}\nFuncții: {feature_text}\n\n"
+            "Păstrează acest cod în siguranță și introdu-l în secțiunea Website Hosting → Licență.\n"
+            "Dacă nu ai autorizat această comandă, contactează imediat admin@admin.umn.internal.\n"
+        )
+        license_html = (
+            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
+            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · LICENSE DELIVERY</div>'
+            '<h1>Licența ta este pregătită ✓</h1><p>Comanda ' + html.escape(order_id) + ' a fost livrată.</p>'
+            '<div style="padding:18px;background:#101a2d;color:#fff;border-radius:12px;font:700 20px ui-monospace,monospace;overflow-wrap:anywhere">'
+            + html.escape(license_key) + '</div>'
+            '<p><b>Pachet:</b> ' + html.escape(plan) + ' · <b>Durată:</b> ' + str(months) + ' luni</p>'
+            '<p><b>Valabilă până la:</b> ' + html.escape(expiry_text) + '</p>'
+            '<p><b>Funcții:</b> ' + html.escape(feature_text) + '</p>'
+            '<p>Activează codul în Website Hosting → Licență. Nu îl distribui altor persoane.</p>'
+            '<p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
+            '<small>UMN Shop · Licență internă UMN</small></div></div>'
+        )
+        _finance_send_message(recipient, "UMN Shop — livrare licență " + order_id,
+                              license_plain, license_html, "shop-license-delivery")
+        order_record["license_delivered_at"] = int(time.time())
+        _finance_persist_order_delivery(order_record)
+
+    order_record["status"] = "FULFILLED"
+    order_record["delivered_at"] = int(time.time())
+    _finance_persist_order_delivery(order_record)
+
 @app.post("/api/v1/finance/<instance_id>/fulfill")
 def fulfill_runner_finance_order(instance_id):
     remote_ip = require_tag("tag:umn-instance")
@@ -9341,6 +9449,15 @@ def fulfill_runner_finance_order(instance_id):
         if existing and existing.get("status") == "FULFILLED":
             return jsonify(ok=True, order_id=order_id, license_id=existing["license_id"],
                            expires=existing["expires"], replayed=True)
+        if existing and existing.get("status") == "DELIVERY_PENDING":
+            try:
+                pending_key = _finance_unwrap_order_license_key(existing.get("license_key_cipher"), order_id)
+                _finance_deliver_order_emails(existing, pending_key)
+            except Exception:
+                app.logger.exception("UMN Shop pending e-mail delivery failed for %s", order_id)
+                return jsonify(ok=False, error="payment_recorded_license_delivery_pending", order_id=order_id), 503
+            return jsonify(ok=True, order_id=order_id, license_id=existing["license_id"],
+                           expires=existing["expires"], delivered_to=existing["recipient"], replayed=True)
         account_id = str(instance.get("account_id") or "")
         mailbox_data = load_mailboxes()
         mailbox = mailbox_data.get("mailboxes", {}).get(account_id)
@@ -9356,38 +9473,23 @@ def fulfill_runner_finance_order(instance_id):
         license_id = str(license_claims["license_id"])
         now = int(time.time())
         expires = int(license_claims["expires_at"])
-        feature_text = "Pachet complet UMN" if plan == "FULL" else ", ".join(features)
-        amount_text = f"{amount_minor / 100:.2f} RON"
-        plain_receipt = (
-            "Confirmare comandă UMN Shop\n\n"
-            f"Comandă: {order_id}\nFactură: {invoice}\nPachet: {plan}\n"
-            f"Durată: {months} luni\nTotal achitat: {amount_text}\n"
-            f"Metodă: sold virtual intern UMN\nLicență: {license_id}\n"
-            f"Valabilă până la: {datetime.fromtimestamp(expires, timezone.utc).isoformat()}\n"
-            "Dacă nu ai autorizat această comandă, contactează imediat admin@admin.umn.internal.\n"
-        )
-        receipt_html = (
-            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
-            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · SHOP</div>'
-            '<h1>Comanda ta a fost confirmată ✓</h1><p>Mulțumim! Plata internă UMN a fost procesată.</p>'
-            '<table style="width:100%;border-collapse:collapse"><tr><td>Comandă</td><td>' + html.escape(order_id) + '</td></tr>'
-            '<tr><td>Factură</td><td>' + html.escape(invoice) + '</td></tr><tr><td>Pachet</td><td>' + html.escape(plan) + '</td></tr>'
-            '<tr><td>Durată</td><td>' + str(months) + ' luni</td></tr><tr><td>Total</td><td><b>' + html.escape(amount_text) + '</b></td></tr>'
-            '<tr><td>Licență</td><td>' + html.escape(license_id) + '</td></tr></table>'
-            '<p>Funcții: ' + html.escape(feature_text) + '</p><p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
-            '<small>UMN Shop · Monedă virtuală internă UMN</small></div></div>'
-        )
         order_record = {
             "order_id": order_id, "invoice": invoice, "owner": owner, "instance_id": instance_id,
             "account_id": account_id, "recipient": recipient, "plan": plan, "months": months,
             "features": features, "amount_minor": amount_minor, "license_id": license_id,
             "license_digest": hashlib.sha256(license_key.encode("ascii")).hexdigest(),
-            "created_at": now, "expires": expires, "status": "FULFILLED",
-            "delivered_at": int(time.time()), "debit_reference": debit_reference
+            "license_key_cipher": _finance_wrap_order_license_key(license_key, order_id),
+            "created_at": now, "expires": expires, "status": "DELIVERY_PENDING",
+            "debit_reference": debit_reference
         }
         data.setdefault("orders", {})[order_id] = order_record
         atomic_json(FINANCE_LEDGER_PATH, data)
-        persist_paths([FINANCE_LEDGER_PATH], "UMN Shop: fulfill and deliver " + order_id)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Shop: persist fulfillment and encrypted license delivery " + order_id)
+        try:
+            _finance_deliver_order_emails(order_record, license_key)
+        except Exception:
+            app.logger.exception("UMN Shop e-mail delivery pending for %s", order_id)
+            return jsonify(ok=False, error="payment_recorded_license_delivery_pending", order_id=order_id), 503
     return jsonify(ok=True, order_id=order_id, license_id=license_id, expires=expires,
                    delivered_to=recipient, replayed=False), 201
 
