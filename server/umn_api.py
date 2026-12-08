@@ -9247,10 +9247,9 @@ def dashboard_finance_card_adjust():
         data = load_finance_ledger()
         cards = data.setdefault("card_accounts", {})
         key = instance_id + ":" + card_id
-        account = cards.setdefault(key, {
-            "owner": owner, "instance_id": instance_id, "card_id": card_id,
-            "balance_minor": 0, "created_at": utc_now()
-        })
+        account = cards.get(key)
+        if not isinstance(account, dict):
+            return jsonify(ok=False, error="card_finance_account_not_registered"), 404
         if account.get("owner") != owner:
             return jsonify(ok=False, error="Cardul este asociat altui cont."), 403
         balance = int(account.get("balance_minor", 0))
