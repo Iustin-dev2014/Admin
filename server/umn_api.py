@@ -5690,14 +5690,20 @@ def website_content_decrypt(instance_id, site_id, site):
 def website_hostnames_for_certificate(instance_id):
     website_runner_context(instance_id)
     sites = load_website_sites().get("sites", {})
-    licenses = load_website_licenses().get("licenses", {})
-    active_ids = {str(x.get("license_id")) for x in licenses.values()
-                  if isinstance(x, dict) and x.get("status") == "active"
-                  and int(x.get("expires_at", 0)) > int(time.time())}
-    names = sorted({str(x.get("hostname")) for x in sites.values()
-                    if isinstance(x, dict) and x.get("instance_id") == instance_id
-                    and x.get("status") == "published"
-                    and str(x.get("license_id", "")) in active_ids})
+    # Keep this scope identical to issue_instance_tls_certificate(): every
+    # published hostname owned by this runner must be present in the CSR,
+    # regardless of license renewal state. The certificate issuer is the
+    # authority that independently verifies publication and runner ownership.
+    names = sorted({
+        str(site.get("hostname", "")).strip().lower()
+        for site in sites.values()
+        if isinstance(site, dict)
+        and site.get("instance_id") == instance_id
+        and site.get("status") == "published"
+        and str(site.get("hostname", "")).strip().lower().endswith(".umn.internal")
+        and str(site.get("hostname", "")).strip().lower().count(".") == 2
+        and "*" not in str(site.get("hostname", ""))
+    })
     return jsonify(ok=True, hostnames=names)
 
 
