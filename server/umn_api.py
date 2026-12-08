@@ -65,6 +65,7 @@ WEBSITE_ADVANCED_FEATURE_IDS = [
     "ddos", "tls_policy", "redirect_rules", "quotas", "scheduled", "versions",
     "forms", "webhooks", "backups", "audit", "errors", "logs", "origin_lock", "security"
 ]
+WEBSITE_TRIAL_FEATURE_IDS = ["visitor_start", "visitor_stop", "visitor_restart", "versions", "audit"]
 OWNER_2FA_PATH = ROOT / "database" / "owner-2fa.json"
 MAIL_CA_CERT_PATH = ROOT / "runtime" / "umn-mail-ca.crt"
 ROOT_CA_PATH = ROOT / "database" / "umn-root-ca.json"
@@ -5523,7 +5524,7 @@ def _website_license_email(recipient, key, claims):
              "\n\nActivează cheia în Minecraft Hosting > Website Hosting. Păstrează acest mesaj privat. " +
              "Nu trimite cheia altor persoane. Dacă ai deja o licență activă, folosește Change product " +
              "și introdu noua cheie.\n\nFuncții incluse:\n- " + "\n- ".join(str(x) for x in features) +
-             "\n\nTrial-ul durează 14 zile și include exact 25 din 50 de funcții: toate cele 25 simple. Cele 25 avansate necesită o licență Full sau Custom.\n")
+             "\n\nTrial-ul durează 14 zile și include 30 din 50 de funcții: toate cele 25 simple și 5 funcții avansate (pornire, oprire, restart Minecraft, istoric versiuni și audit).\n")
     html_body = (
         '<div style="background:#eef3f8;padding:28px;font-family:Arial,sans-serif;color:#172033">'
         '<div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
@@ -5532,7 +5533,7 @@ def _website_license_email(recipient, key, claims):
         '<div style="background:#101b2e;color:#fff;padding:18px;border-radius:12px;font-size:23px;letter-spacing:2px;word-break:break-all">' + html.escape(key) + '</div>'
         '<p>Valabilă până la <strong>' + html.escape(expires) + '</strong></p>'
         '<h2>Funcții incluse</h2><ul>' + feature_html + '</ul>'
-        '<p>Trial: 14 zile, 25 din 50 de funcții incluse (toate cele simple); cele 25 avansate necesită Full/Custom. Activează cheia în Minecraft Hosting → Website Hosting. Pentru înlocuirea unei licențe, alege <strong>Change product</strong>.</p>'
+        '<p>Trial: 14 zile, 30 din 50 de funcții incluse — toate cele 25 simple și 5 avansate: pornire, oprire și restart Minecraft, istoric versiuni și audit. Celelalte 20 de funcții avansate necesită Full/Custom. Activează cheia în Minecraft Hosting → Website Hosting. Pentru înlocuirea unei licențe, alege <strong>Change product</strong>.</p>'
         '<p style="color:#a22">Nu distribui cheia. UMN nu îți va cere să o trimiți într-un chat.</p>'
         '<hr><small>Mesaj automat UMN · admin@admin.umn.internal</small></div></div>'
     )
@@ -5589,7 +5590,7 @@ def website_trial_for_instance(instance_id):
             return jsonify(ok=False, error="trial_already_claimed"), 409
         key, claims = _website_license_issue(
             instance_id, account_id, recipient, "trial", 14, 1,
-            WEBSITE_SIMPLE_FEATURE_IDS
+            WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_TRIAL_FEATURE_IDS
         )
     return jsonify(ok=True, license=key, expires=claims["expires_at"], days=14,
                    kind="trial", features=claims["features"], delivered_to=recipient), 201
@@ -5994,7 +5995,7 @@ def dashboard_create_website_license():
         return jsonify(ok=False, error="custom_license_requires_at_least_one_feature"), 400
     if kind == "trial":
         days, max_activations = min(days, 14), 1
-        features = list(WEBSITE_SIMPLE_FEATURE_IDS)
+        features = WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_TRIAL_FEATURE_IDS
     elif kind == "full" and not features:
         features = WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS
     try:
@@ -6257,7 +6258,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="pagehead"><div><div class="eyebrow">UMN WEBSITE HOSTING</div><h1>Website license center</h1><p class="sub">Create and manage trial, full and custom licenses. Keys are delivered through UMN Mail.</p></div><button class="ghost" onclick="loadWebsiteLicenses()">↻ Refresh</button></div>
 <div class="layout2">
 <section class="panel"><div class="panelhead"><h2>Generate license</h2><span class="badge online">ADMIN ONLY</span></div>
-<label>License type<select id="websiteLicenseKind"><option value="trial">Trial · 14 days · limited features</option><option value="full">Full · all features</option><option value="custom">Custom · selected features</option></select></label>
+<label>License type<select id="websiteLicenseKind"><option value="trial">Trial · 14 days · 30/50 features</option><option value="full">Full · all features</option><option value="custom">Custom · selected features</option></select></label>
 <label>Recipient UMN Mail<input id="websiteLicenseRecipient" placeholder="user@mail.umn.internal"></label>
 <label>Bind to instance (optional)<input id="websiteLicenseInstance" placeholder="umn-..."></label>
 <label>Validity in days<input id="websiteLicenseDays" type="number" min="1" max="3650" value="365"></label>
