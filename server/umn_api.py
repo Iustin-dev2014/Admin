@@ -9276,6 +9276,172 @@ def debit_runner_finance_account(instance_id):
                    balance_minor=balance - amount_minor)
 
 
+
+def _finance_send_message(recipient, subject, plain, html_body, notification):
+    sender, password = ensure_umn_welcome_sender()
+    message = EmailMessage()
+    message["Subject"] = subject
+    message["From"] = "UMN Shop <" + sender + ">"
+    message["To"] = recipient
+    message["Reply-To"] = "admin@admin.umn.internal"
+    message["Auto-Submitted"] = "auto-generated"
+    message["X-UMN-Notification"] = notification
+    message.set_content(plain)
+    message.add_alternative(html_body, subtype="html")
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=30) as smtp:
+        smtp.ehlo()
+        smtp.login(sender, password)
+        refused = smtp.sendmail(sender, [recipient], message.as_bytes())
+        if refused:
+            raise RuntimeError("Stalwart refused the UMN Shop notification.")
+
+@app.post("/api/v1/finance/<instance_id>/fulfill")
+def fulfill_runner_finance_order(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    order_id = str(payload.get("order_id", "")).strip()
+    invoice = str(payload.get("invoice", "")).strip()
+    plan = str(payload.get("plan", "")).upper()
+    try:
+        months = int(payload.get("months"))
+        amount_minor = int(payload.get("amount_minor"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="invalid_order_amount_or_duration"), 400
+    features = payload.get("features", [])
+    if (not re.fullmatch(r"UMN-ORDER-[A-F0-9]{20}", order_id)
+            or not re.fullmatch(r"UMN-INV-[A-F0-9]{18}", invoice)
+            or plan not in {"FULL", "CUSTOM"} or not 1 <= months <= 24
+            or not isinstance(features, list) or len(set(features)) != len(features)
+            or any(not isinstance(x, str) or not re.fullmatch(r"[a-z][a-z0-9_]{1,48}", x) for x in features)):
+        return jsonify(ok=False, error="invalid_order_details"), 400
+    if (plan == "FULL" and features) or (plan == "CUSTOM" and not features):
+        return jsonify(ok=False, error="invalid_plan_features"), 400
+    expected_amount = (3000 if plan == "FULL" else 1000 + 500 * len(features)) * months
+    if amount_minor != expected_amount:
+        return jsonify(ok=False, error="server_price_mismatch"), 409
+    debit_reference = "UMN-SHOP-" + order_id
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        debit = next((x for x in data["transactions"] if x.get("reference") == debit_reference), None)
+        if (not debit or debit.get("owner") != owner
+                or int(debit.get("amount_minor", 0)) != -amount_minor):
+            return jsonify(ok=False, error="payment_debit_not_found"), 409
+        existing = data.setdefault("orders", {}).get(order_id)
+        if existing and existing.get("status") == "FULFILLED":
+            return jsonify(ok=True, order_id=order_id, license_id=existing["license_id"],
+                           expires=existing["expires"], replayed=True)
+        account_id = str(instance.get("account_id") or "")
+        mailbox_data = load_mailboxes()
+        mailbox = mailbox_data.get("mailboxes", {}).get(account_id)
+        if not account_id or not isinstance(mailbox, dict) or mailbox.get("status") != "active":
+            return jsonify(ok=False, error="active_umn_mailbox_required_for_receipt"), 409
+        recipient = str(mailbox.get("selected_email") or mailbox.get("email") or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
+            return jsonify(ok=False, error="invalid_umn_mailbox"), 409
+        license_key = _website_license_key()
+        license_id = "UMN-LIC-" + secrets.token_hex(12).upper()
+        now = int(time.time())
+        expires = now + months * 30 * 86400
+        feature_text = "Pachet complet UMN" if plan == "FULL" else ", ".join(features)
+        amount_text = f"{amount_minor / 100:.2f} RON"
+        plain_receipt = (
+            "Confirmare comandă UMN Shop\n\n"
+            f"Comandă: {order_id}\nFactură: {invoice}\nPachet: {plan}\n"
+            f"Durată: {months} luni\nTotal achitat: {amount_text}\n"
+            f"Metodă: sold virtual intern UMN\nLicență: {license_id}\n"
+            f"Valabilă până la: {datetime.fromtimestamp(expires, timezone.utc).isoformat()}\n"
+            "Dacă nu ai autorizat această comandă, contactează imediat admin@admin.umn.internal.\n"
+        )
+        receipt_html = (
+            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
+            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · SHOP</div>'
+            '<h1>Comanda ta a fost confirmată ✓</h1><p>Mulțumim! Plata internă UMN a fost procesată.</p>'
+            '<table style="width:100%;border-collapse:collapse"><tr><td>Comandă</td><td>' + html.escape(order_id) + '</td></tr>'
+            '<tr><td>Factură</td><td>' + html.escape(invoice) + '</td></tr><tr><td>Pachet</td><td>' + html.escape(plan) + '</td></tr>'
+            '<tr><td>Durată</td><td>' + str(months) + ' luni</td></tr><tr><td>Total</td><td><b>' + html.escape(amount_text) + '</b></td></tr>'
+            '<tr><td>Licență</td><td>' + html.escape(license_id) + '</td></tr></table>'
+            '<p>Funcții: ' + html.escape(feature_text) + '</p><p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
+            '<small>UMN Shop · Monedă virtuală internă UMN</small></div></div>'
+        )
+        license_plain = (
+            "Licența ta UMN este pregătită\n\n"
+            f"Cod licență: {license_key}\nID: {license_id}\nComandă: {order_id}\n"
+            f"Pachet: {plan}\nDurată: {months} luni\nFuncții: {feature_text}\n"
+            f"Expiră: {datetime.fromtimestamp(expires, timezone.utc).isoformat()}\n"
+            "Păstrează codul privat. UMN nu îți va cere să îl trimiți într-un chat.\n"
+        )
+        license_html = (
+            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
+            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · LICENSE DELIVERY</div>'
+            '<h1>Licența ta este gata 🎉</h1><p>' + html.escape(plan) + ' · ' + str(months) + ' luni</p>'
+            '<div style="background:#101b2e;color:#fff;padding:18px;border-radius:12px;font-size:23px;letter-spacing:2px;word-break:break-all">' + html.escape(license_key) + '</div>'
+            '<p>ID licență: ' + html.escape(license_id) + '</p><p>Funcții: ' + html.escape(feature_text) + '</p>'
+            '<p>Expiră la ' + html.escape(datetime.fromtimestamp(expires, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")) + '</p>'
+            '<p style="color:#a22">Nu distribui codul. Pentru achiziții neautorizate: admin@admin.umn.internal.</p></div></div>'
+        )
+        _finance_send_message(recipient, "UMN Shop — confirmare comandă " + order_id,
+                              plain_receipt, receipt_html, "shop-order-receipt")
+        _finance_send_message(recipient, "Licența UMN — " + plan + " · " + order_id,
+                              license_plain, license_html, "shop-license-delivery")
+        order_record = {
+            "order_id": order_id, "invoice": invoice, "owner": owner, "instance_id": instance_id,
+            "account_id": account_id, "recipient": recipient, "plan": plan, "months": months,
+            "features": features, "amount_minor": amount_minor, "license_id": license_id,
+            "license_digest": hashlib.sha256(license_key.encode("ascii")).hexdigest(),
+            "created_at": now, "expires": expires, "status": "FULFILLED",
+            "delivered_at": int(time.time()), "debit_reference": debit_reference
+        }
+        data.setdefault("orders", {})[order_id] = order_record
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Shop: fulfill and deliver " + order_id)
+    return jsonify(ok=True, order_id=order_id, license_id=license_id, expires=expires,
+                   delivered_to=recipient, replayed=False), 201
+
+@app.post("/api/v1/finance/<instance_id>/notify")
+def notify_runner_finance_decline(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    order_id = str(payload.get("order_id", "")).strip()
+    reason = str(payload.get("reason", "Plata nu a putut fi procesată.")).strip()[:240]
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        account_id = str(instance.get("account_id") or "")
+        mailbox = load_mailboxes().get("mailboxes", {}).get(account_id)
+        recipient = str((mailbox or {}).get("selected_email") or (mailbox or {}).get("email") or "").strip().lower()
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
+            return jsonify(ok=False, error="active_umn_mailbox_required"), 409
+        plain = ("Plata UMN Shop nu a fost acceptată.\n\nComandă: " + order_id +
+                 "\nMotiv: " + reason +
+                 "\nVerifică soldul virtual UMN, starea cardului și datele introduse. Dacă ai nevoie de ajutor, contactează admin@admin.umn.internal.\n")
+        body = ('<div style="font-family:Arial;background:#eef3f8;padding:28px;color:#172033"><div style="max-width:600px;margin:auto;background:white;padding:28px;border-radius:16px">'
+                '<h1>Plata nu a fost finalizată</h1><p>Comandă: ' + html.escape(order_id) + '</p><p>Motiv: ' + html.escape(reason) + '</p>'
+                '<p>Verifică soldul virtual UMN, starea cardului și datele introduse. Pentru ajutor: admin@admin.umn.internal.</p></div></div>')
+        _finance_send_message(recipient, "UMN Shop — plata nu a fost acceptată",
+                              plain, body, "shop-payment-declined")
+    return jsonify(ok=True, delivered_to=recipient)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
