@@ -6,6 +6,11 @@ receives only short-lived, authenticated responses and never receives API keys.
 import json
 import os
 import re
+import smtplib
+import ssl
+from email.message import EmailMessage
+from pathlib import Path
+import re
 import threading
 import time
 from urllib.parse import quote
@@ -159,7 +164,7 @@ def _parse_answer(raw):
                 action = {"name":name,"args":clean}
     return {"reply": reply or "Am pregătit răspunsul.", "action": action}
 
-def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re):
+def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password):
     @app.post("/api/v1/ai/chat/<instance_id>")
     def umn_ai_chat(instance_id):
         if not instance_id_re.fullmatch(str(instance_id)):
@@ -201,3 +206,55 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re):
         except Exception as exc:
             app.logger.warning("UMN AI provider request failed (%s): %s", provider, str(exc)[:600])
             return jsonify(ok=False, error=str(exc)[:600]), 502
+
+    @app.post("/api/v1/ai/mail/<instance_id>")
+    def umn_ai_send_mail(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False,error="Invalid UMN instance identity."),400
+        remote_ip=require_tag("tag:umn-instance")
+        account_id=owner_mailbox_context(instance_id,remote_ip)
+        payload=request.get_json(silent=True) or {}
+        subject=str(payload.get("subject") or "").strip()
+        body=str(payload.get("body") or "")
+        raw_to=payload.get("to")
+        if not isinstance(raw_to,(str,list)):
+            return jsonify(ok=False,error="Destinatar invalid."),400
+        recipients=[x.strip() for x in (raw_to if isinstance(raw_to,list) else re.split(r"[,;]",raw_to)) if str(x).strip()]
+        if not recipients or len(recipients)>10:
+            return jsonify(ok=False,error="Adaugă între 1 și 10 destinatari."),400
+        if any(not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?",x) for x in recipients):
+            return jsonify(ok=False,error="Unul dintre destinatari nu are o adresă de e-mail validă."),400
+        if not subject or len(subject)>200 or "\r" in subject or "\n" in subject:
+            return jsonify(ok=False,error="Subiectul trebuie să aibă 1–200 de caractere și să nu conțină linii noi."),400
+        if not body.strip() or len(body)>30000:
+            return jsonify(ok=False,error="Mesajul trebuie să conțină între 1 și 30000 de caractere."),400
+        mailboxes=load_mailboxes().get("mailboxes",{})
+        entry=mailboxes.get(account_id)
+        if not isinstance(entry,dict) or entry.get("status")!="active":
+            return jsonify(ok=False,error="Activează mai întâi căsuța UMN Mail a contului Owner."),409
+        try:
+            password=decrypt_mail_password(str(entry.get("password_ciphertext","")))
+            login_address=str(entry.get("email") or "").strip().lower()
+            sender=str(entry.get("selected_email") or login_address).strip().lower()
+            if not password or not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal",login_address):
+                raise RuntimeError("Credențialele căsuței UMN Mail nu sunt valide.")
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal",sender):
+                sender=login_address
+            message=EmailMessage()
+            message["Subject"]=subject
+            message["From"]=sender
+            message["To"]=", ".join(recipients)
+            message["Reply-To"]=sender
+            message["X-UMN-Instance"]=instance_id
+            message.set_content(body)
+            with smtplib.SMTP_SSL("127.0.0.1",465,context=ssl._create_unverified_context(),timeout=25) as smtp:
+                smtp.ehlo()
+                smtp.login(login_address,password)
+                refused=smtp.sendmail(sender,recipients,message.as_bytes())
+                if refused:
+                    raise RuntimeError("Stalwart a refuzat destinatarii: "+", ".join(sorted(refused.keys())))
+            return jsonify(ok=True,sent=True,from_address=sender,recipients=recipients,
+                           message="Mesajul a fost acceptat de serverul UMN Mail pentru livrare.")
+        except Exception as exc:
+            app.logger.warning("UMN owner mail submission failed for instance %s: %s",instance_id,str(exc)[:400])
+            return jsonify(ok=False,error=str(exc)[:500]),502
