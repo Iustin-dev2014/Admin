@@ -6,6 +6,11 @@
       "updated_at": "2026-12-08T19:06:43+00:00"
     }
   },
+  "card_key_record": {
+    "ciphertext": "84e6e5501db996d828898b36dd9901cf39d0a7389060300d277cae1290d2e13c27cdb337523208f22e8d7d0df490ea65",
+    "nonce": "3305a039cdf8266877ff0b95",
+    "version": 2
+  },
   "schema_version": 1,
   "transactions": [
     {
