@@ -14,3 +14,5 @@ Restart after correcting GitHub App JWT issuer types for PyJWT 2.10 in the Admin
 Restart with resilient managed-Root-CA fallback and automatic repair of incomplete Mail CA pairs for Outlook-compatible TLS.
 
 Restart after correcting the final PyJWT issuer in the UMN Mail signed-backup publisher; the prior run verified IMAPS/SMTPS certificates and then stopped Stalwart only because backup JWT signing failed.
+
+Restart after replacing Gemini startup generation probe with the official model-metadata GET, short bounded timeouts, one retry, and transient-network fail-open so Admin startup cannot disable configured AI.
