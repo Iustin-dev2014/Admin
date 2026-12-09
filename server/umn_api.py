@@ -781,7 +781,7 @@ def github_installation_token(repository, required_permission="actions"):
     if not app_id.isdigit() or not private_key:
         raise RuntimeError("GitHub App credentials are not configured in the existing Admin environment.")
     now = int(time.time())
-    app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": int(app_id)},
+    app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": str(app_id)},
                          private_key, algorithm="RS256")
     headers = {
         "Accept": "application/vnd.github+json",
