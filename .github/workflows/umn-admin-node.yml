@@ -140,7 +140,7 @@ jobs:
 
           def enable_ai():
               with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-                  env_file.write("UMN_AI_ENABLED=true\\n")
+                  env_file.write("UMN_AI_ENABLED=true\n")
 
           if provider == "Gemini":
               # Read model metadata; do not run inference during Admin startup.
