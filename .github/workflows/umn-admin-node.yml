@@ -165,6 +165,9 @@ jobs:
           PYTHON_BIN="$(readlink -f "$(command -v python)")"
           sudo setcap cap_net_bind_service=+ep "$PYTHON_BIN"
           getcap "$PYTHON_BIN" || true
+          # Hosted runners may ignore file capabilities on toolcache interpreters;
+          # allow non-root listeners from port 80 upward for this ephemeral VM.
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
           docker pull coredns/coredns:1.13.1
           mkdir -p database logs runtime
           git config user.name "UMN Admin Bot"
