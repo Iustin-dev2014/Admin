@@ -5,3 +5,4 @@ Reload Admin with the final Finance card-key and Shop fulfillment APIs.
 Load redeemable Shop license fulfillment and two-email delivery integration.
 
 Reload Admin Node with UMN per-card ledger, Admin-only card adjustments, and retryable two-email Shop fulfillment.
+Reload UMN Finance card encryption using the persistent Admin App root; remove the recovery-password dependency.
