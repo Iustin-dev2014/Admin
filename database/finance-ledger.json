@@ -76,6 +76,7 @@
       "order_id": "UMN-ORDER-5935FEFF9FD2C3075D53",
       "owner": "Iustin-dev2014",
       "plan": "CUSTOM",
+      "receipt_delivered_at": 1796839122,
       "recipient": "iustin@mail.umn.internal",
       "status": "DELIVERY_PENDING"
     },
