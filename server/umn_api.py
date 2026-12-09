@@ -9866,11 +9866,11 @@ def get_runner_finance_card_key(instance_id):
                     )
                 except Exception:
                     legacy_private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-                    legacy_private_key = legacy_private_key.replace("\\\\r\\\\n", "\\\\n").replace("\\\\n", "\\\\n")
+                    legacy_private_key = legacy_private_key.replace("\\r\\n", "\\n").replace("\\n", "\\n")
                     if not legacy_private_key:
                         raise RuntimeError("Legacy v2 finance card key needs the original Admin GitHub App credential.")
                     legacy_wrapping_key = hashlib.sha256(
-                        b"UMN-FINANCE-CARD-KEY-WRAP-v2\\\\0" + legacy_private_key.encode("utf-8")
+                        b"UMN-FINANCE-CARD-KEY-WRAP-v2\\0" + legacy_private_key.encode("utf-8")
                     ).digest()
                     key = AESGCM(legacy_wrapping_key).decrypt(
                         nonce, ciphertext, b"UMN-FINANCE-CARD-KEY-v1"
