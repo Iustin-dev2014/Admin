@@ -147,7 +147,14 @@ def _parse_answer(raw):
                 "file_save": {"path","content"},
                 "send_email": {"to","subject","body"},
             }
-            clean = {k:str(v)[:400000 if k == "content" else 30000 if k == "body" else 1200 if k == "to" else 200 if k == "subject" else 160] for k,v in args.items() if k in schemas.get(name,set())}
+            clean = {}
+            for k, value in args.items():
+                if k not in schemas.get(name,set()):
+                    continue
+                if name == "send_email" and k == "to" and isinstance(value, list):
+                    value = ", ".join(str(item) for item in value[:10])
+                limit = 400000 if k == "content" else 30000 if k == "body" else 1200 if k == "to" else 200 if k == "subject" else 160
+                clean[k] = str(value)[:limit]
             required = {
                 "server_install":("minecraft","software"), "backup_restore":("name",),
                 "mod_install":("type",), "account_user_create":("username","role"),
