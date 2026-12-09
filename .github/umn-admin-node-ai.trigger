@@ -16,3 +16,5 @@ Restart with resilient managed-Root-CA fallback and automatic repair of incomple
 Restart after correcting the final PyJWT issuer in the UMN Mail signed-backup publisher; the prior run verified IMAPS/SMTPS certificates and then stopped Stalwart only because backup JWT signing failed.
 
 Restart after replacing Gemini startup generation probe with the official model-metadata GET, short bounded timeouts, one retry, and transient-network fail-open so Admin startup cannot disable configured AI.
+
+Restart after fixing the GITHUB_ENV newline export so UMN_AI_ENABLED=true reaches the Admin server process and the AI gateway accepts Hosting requests.
