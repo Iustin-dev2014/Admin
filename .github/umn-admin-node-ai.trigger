@@ -12,3 +12,5 @@ Restart with the Minecraft HTTP landing gateway on 18080 behind Tailscale port-8
 Restart after correcting GitHub App JWT issuer types for PyJWT 2.10 in the Admin API and encrypted state bridge.
 
 Restart with resilient managed-Root-CA fallback and automatic repair of incomplete Mail CA pairs for Outlook-compatible TLS.
+
+Restart after correcting the final PyJWT issuer in the UMN Mail signed-backup publisher; the prior run verified IMAPS/SMTPS certificates and then stopped Stalwart only because backup JWT signing failed.
