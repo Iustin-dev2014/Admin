@@ -139,13 +139,13 @@ jobs:
               raise SystemExit(0)
           try:
               if provider == "ChatGPT":
-                  r=requests.get("https://api.openai.com/v1/models",headers={"Authorization":"Bearer "+key},timeout=20)
+                  r=requests.post("https://api.openai.com/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK only."}],"max_completion_tokens":8},timeout=25)
               elif provider == "Grok":
-                  r=requests.get("https://api.x.ai/v1/models",headers={"Authorization":"Bearer "+key},timeout=20)
+                  r=requests.post("https://api.x.ai/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"grok-4.6","messages":[{"role":"user","content":"Reply with OK only."}],"max_tokens":8},timeout=25)
               elif provider == "Claude":
-                  r=requests.get("https://api.anthropic.com/v1/models",headers={"x-api-key":key,"anthropic-version":"2023-06-01"},timeout=20)
+                  r=requests.post("https://api.anthropic.com/v1/messages",headers={"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},json={"model":"claude-haiku-5-5","max_tokens":8,"messages":[{"role":"user","content":"Reply with OK only."}]},timeout=25)
               else:
-                  r=requests.get("https://generativelanguage.googleapis.com/v1beta/models",params={"key":key},timeout=20)
+                  r=requests.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",headers={"x-goog-api-key":key,"content-type":"application/json"},json={"contents":[{"role":"user","parts":[{"text":"Reply with OK only."}]}],"generationConfig":{"maxOutputTokens":8}},timeout=25)
               if not r.ok:
                   try: data=r.json(); error=data.get("error",{}).get("message") or data.get("message") or r.text[:500]
                   except Exception: error=r.text[:500]
@@ -153,9 +153,10 @@ jobs:
                   print("::warning::UMN AI provider validation failed: "+error)
                   raise SystemExit(0)
               with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f: f.write("UMN_AI_ENABLED=true\n")
-              print("[UMN AI] Provider credentials verified successfully; API key remains on Admin only.")
+              print("[UMN AI] Provider credentials verified with a minimal generation request; API key remains on Admin only.")
           except requests.RequestException as exc:
-              print("::warning::UMN AI provider validation failed: "+type(exc).__name__+": "+str(exc)[:300])
+              detail=str(exc).replace(key,"[redacted]")[:300]
+              print("::warning::UMN AI provider validation failed: "+type(exc).__name__+": "+detail)
               raise SystemExit(0)
           PY
           python -m py_compile server/umn_api.py server/umn_ai.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
