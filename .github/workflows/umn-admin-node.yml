@@ -131,33 +131,68 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
-          import os, requests, sys
-          provider=os.environ.get("UMN_AI_API_PROVIDER", "")
-          key=os.environ.get("UMN_AI_API_KEY", "")
-          if provider not in {"ChatGPT", "Gemini", "Claude", "Grok"}:
-              print("::warning::UMN AI setup skipped: UMN_AI_API_PROVIDER must be exactly ChatGPT, Gemini, Claude or Grok.")
+          import os, requests, time
+          provider=os.environ.get("UMN_AI_API_PROVIDER", "").strip()
+          key=os.environ.get("UMN_AI_API_KEY", "").strip()
+          if provider not in {"ChatGPT", "Gemini", "Claude", "Grok"} or not key:
+              print("::warning::UMN AI setup skipped: provider/key configuration is incomplete.")
               raise SystemExit(0)
+
+          def enable_ai():
+              with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+                  env_file.write("UMN_AI_ENABLED=true\\n")
+
+          if provider == "Gemini":
+              # Read model metadata; do not run inference during Admin startup.
+              url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash"
+              headers = {"x-goog-api-key": key, "Accept": "application/json"}
+              request_provider = lambda: requests.get(url, headers=headers, timeout=(6, 10))
+          elif provider == "ChatGPT":
+              request_provider = lambda: requests.post("https://api.openai.com/v1/chat/completions", headers={"Authorization":"Bearer "+key}, json={"model":"gpt-6.2-sol","messages":[{"role":"user","content":"OK"}],"max_completion_tokens":8}, timeout=(6, 12))
+          elif provider == "Grok":
+              request_provider = lambda: requests.post("https://api.x.ai/v1/chat/completions", headers={"Authorization":"Bearer "+key}, json={"model":"grok-4.6","messages":[{"role":"user","content":"OK"}],"max_tokens":8}, timeout=(6, 12))
+          else:
+              request_provider = lambda: requests.post("https://api.anthropic.com/v1/messages", headers={"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"}, json={"model":"claude-haiku-5-5","max_tokens":8,"messages":[{"role":"user","content":"OK"}]}, timeout=(6, 12))
+
           try:
-              if provider == "ChatGPT":
-                  r=requests.post("https://api.openai.com/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"gpt-6.2-sol","messages":[{"role":"user","content":"Reply with OK only."}],"max_completion_tokens":8},timeout=25)
-              elif provider == "Grok":
-                  r=requests.post("https://api.x.ai/v1/chat/completions",headers={"Authorization":"Bearer "+key},json={"model":"grok-4.6","messages":[{"role":"user","content":"Reply with OK only."}],"max_tokens":8},timeout=25)
-              elif provider == "Claude":
-                  r=requests.post("https://api.anthropic.com/v1/messages",headers={"x-api-key":key,"anthropic-version":"2023-06-01","content-type":"application/json"},json={"model":"claude-haiku-5-5","max_tokens":8,"messages":[{"role":"user","content":"Reply with OK only."}]},timeout=25)
+              response = None
+              for attempt in range(2):
+                  try:
+                      response = request_provider()
+                      break
+                  except requests.Timeout:
+                      if attempt == 1:
+                          raise
+                      time.sleep(1)
+              if response is not None and response.ok:
+                  if provider == "Gemini":
+                      methods = response.json().get("supportedGenerationMethods", [])
+                      if "generateContent" not in methods:
+                          print("::warning::Gemini model metadata does not advertise generateContent support.")
+                          raise SystemExit(0)
+                  enable_ai()
+                  print("[UMN AI] Provider endpoint and credentials verified; Gemini validation uses model metadata only. API key remains on Admin only.")
+              elif response is not None:
+                  try:
+                      data = response.json()
+                      error = data.get("error", {}).get("message") or data.get("message") or response.text[:500]
+                  except Exception:
+                      error = response.text[:500]
+                  error = str(error).replace(key, "[redacted]")[:500]
+                  if response.status_code == 429 or response.status_code >= 500:
+                      enable_ai()
+                      print("::warning::UMN AI provider returned transient HTTP "+str(response.status_code)+"; AI remains enabled for live requests: "+error)
+                  else:
+                      print("::warning::UMN AI provider credentials/model validation failed (HTTP "+str(response.status_code)+"): "+error)
               else:
-                  r=requests.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",headers={"x-goog-api-key":key,"content-type":"application/json"},json={"contents":[{"role":"user","parts":[{"text":"Reply with OK only."}]}],"generationConfig":{"maxOutputTokens":8}},timeout=25)
-              if not r.ok:
-                  try: data=r.json(); error=data.get("error",{}).get("message") or data.get("message") or r.text[:500]
-                  except Exception: error=r.text[:500]
-                  error=str(error).replace(key,"[redacted]")[:500]
-                  print("::warning::UMN AI provider validation failed: "+error)
-                  raise SystemExit(0)
-              with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f: f.write("UMN_AI_ENABLED=true\n")
-              print("[UMN AI] Provider credentials verified with a minimal generation request; API key remains on Admin only.")
+                  raise RuntimeError("Provider validation returned no response.")
+          except requests.Timeout as exc:
+              enable_ai()
+              print("::warning::UMN AI provider metadata validation timed out; AI remains enabled for live requests. "+type(exc).__name__)
           except requests.RequestException as exc:
-              detail=str(exc).replace(key,"[redacted]")[:300]
-              print("::warning::UMN AI provider validation failed: "+type(exc).__name__+": "+detail)
-              raise SystemExit(0)
+              enable_ai()
+              detail=str(exc).replace(key, "[redacted]")[:250]
+              print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
           python -m py_compile server/umn_api.py server/umn_ai.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
