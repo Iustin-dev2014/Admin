@@ -161,13 +161,7 @@ jobs:
           PY
           python -m py_compile server/umn_api.py server/umn_ai.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dnsutils libcap2-bin
-          PYTHON_BIN="$(readlink -f "$(command -v python)")"
-          sudo setcap cap_net_bind_service=+ep "$PYTHON_BIN"
-          getcap "$PYTHON_BIN" || true
-          # Hosted runners may ignore file capabilities on toolcache interpreters;
-          # allow non-root listeners from port 80 upward for this ephemeral VM.
-          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
+          sudo apt-get install -y --no-install-recommends dnsutils iptables
           docker pull coredns/coredns:1.13.1
           mkdir -p database logs runtime
           git config user.name "UMN Admin Bot"
@@ -515,6 +509,12 @@ jobs:
           echo "============================================================"
           echo "UMN ADMIN NODE ONLINE"
           echo "Tailscale IPv4 : $ADMIN_IP"
+          # Keep the HTTP landing page reachable on the normal port 80 while
+          # the Python gateway itself listens on unprivileged port 18080.
+          sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080 2>/dev/null || \
+            sudo iptables -t nat -A PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080
+          sudo iptables -t nat -C OUTPUT -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080 2>/dev/null || \
+            sudo iptables -t nat -A OUTPUT -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080
           echo "Registry API   : http://admin.umn.internal:8787"
           echo "Private DNS    : admin.umn.internal / *.umn.internal"
           echo "============================================================"
