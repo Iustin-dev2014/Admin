@@ -365,7 +365,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\\n\\n"
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
                             if not line or not line.startswith("data:"): continue
@@ -376,7 +376,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
                             if delta:
                                 raw+=str(delta)
-                                yield "event: delta\\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\\n\\n"
+                                yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
                 else:
                     body={"model":"claude-haiku-5-5","max_tokens":1400,"system":_SYSTEM_PROMPT,
                           "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
@@ -386,7 +386,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\\n\\n"
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
                             if not line: continue
@@ -396,7 +396,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                                 delta=packet.get("delta",{}).get("text") or ""
                                 if delta:
                                     raw+=str(delta)
-                                    yield "event: delta\\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\\n\\n"
+                                    yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
                 answer = _parse_answer(raw)
                 yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=False)+"\n\n"
             except requests.Timeout:
@@ -451,10 +451,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             try:
                 lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
                 lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
-                admin_docs.append(doc.name + ":\\n" + "\\n".join(lines)[:7000])
+                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
             except Exception:
                 pass
-        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\\n\\nDASHBIRD Admin documentation (sanitized):\\n" + "\\n\\n".join(admin_docs)[:10000]})
+        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
         try:
             answer = _parse_answer(_provider_text(provider, api_key, safe))
             return jsonify(ok=True, provider=provider, **answer)
