@@ -30,6 +30,11 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["action"]["args"]["body"], body)
         self.assertNotIn("api_key", result["action"]["args"])
 
+    def test_email_recipient_lists_are_normalized(self):
+        import json
+        result = umn_ai._parse_answer(json.dumps({"reply":"Confirmă","action":{"name":"send_email","args":{"to":["one@example.com","two@example.com"],"subject":"Salut","body":"Bună"}}}))
+        self.assertEqual(result["action"]["args"]["to"], "one@example.com, two@example.com")
+
     def test_rejects_unsupported_user_role(self):
         result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"account_user_create","args":{"username":"helper","role":"Owner"}}}')
         self.assertIsNone(result["action"])
