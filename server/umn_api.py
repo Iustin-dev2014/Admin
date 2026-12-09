@@ -4986,13 +4986,23 @@ def save_minecraft_server_state():
         atomic_json(state_path, record)
         database_url = os.environ.get("UMN_MINECRAFT_DATABASE_URL", "").strip()
         if database_url:
-            sql_payload = base64.b64encode(encoded).decode("ascii")
-            sql = ("CREATE TABLE IF NOT EXISTS minecraft_server_states (instance_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now(), snapshot_sha256 text NOT NULL, snapshot jsonb NOT NULL); "
-                   "INSERT INTO minecraft_server_states(instance_id,received_at,snapshot_sha256,snapshot) VALUES (:'id',now(),:'sha',convert_from(decode(:'payload','base64'),'UTF8')::jsonb) "
-                   "ON CONFLICT(instance_id) DO UPDATE SET received_at=EXCLUDED.received_at,snapshot_sha256=EXCLUDED.snapshot_sha256,snapshot=EXCLUDED.snapshot;")
-            result = subprocess.run(["psql", database_url, "-v", "ON_ERROR_STOP=1", "-v", "id=" + instance_id,
-                "-v", "sha=" + record["snapshot_sha256"], "-v", "payload=" + sql_payload, "-c", sql],
-                capture_output=True, text=True, timeout=30)
+            import csv
+            csv_buffer = io.StringIO()
+            csv.writer(csv_buffer, lineterminator="\n").writerow(
+                [instance_id, record["snapshot_sha256"], json.dumps(snapshot, ensure_ascii=False)]
+            )
+            sql_input = (
+                "CREATE TABLE IF NOT EXISTS minecraft_server_states (instance_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now(), snapshot_sha256 text NOT NULL, snapshot jsonb NOT NULL);\n"
+                "CREATE TEMP TABLE minecraft_server_states_incoming (instance_id text, snapshot_sha256 text, snapshot_text text);\n"
+                "COPY minecraft_server_states_incoming FROM STDIN WITH (FORMAT csv);\n"
+                + csv_buffer.getvalue() + "\\.\n"
+                + "INSERT INTO minecraft_server_states(instance_id,received_at,snapshot_sha256,snapshot) "
+                "SELECT instance_id,now(),snapshot_sha256,snapshot_text::jsonb FROM minecraft_server_states_incoming "
+                "ON CONFLICT(instance_id) DO UPDATE SET received_at=EXCLUDED.received_at,"
+                "snapshot_sha256=EXCLUDED.snapshot_sha256,snapshot=EXCLUDED.snapshot;\n"
+            )
+            result = subprocess.run(["psql", database_url, "-v", "ON_ERROR_STOP=1"],
+                input=sql_input, capture_output=True, text=True, timeout=60)
             if result.returncode:
                 raise RuntimeError("PostgreSQL Minecraft state write failed: " + (result.stderr or result.stdout)[-1200:])
         else:
