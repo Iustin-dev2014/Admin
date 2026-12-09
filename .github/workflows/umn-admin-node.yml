@@ -65,6 +65,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: true
 
+      - name: Use supported Python runtime for Admin services
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
       - name: Validate Tailscale federation discovery variables
         shell: bash
         env:
