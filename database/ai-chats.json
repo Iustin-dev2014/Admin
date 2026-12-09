@@ -9,10 +9,18 @@
         {
           "content": "Salut! Sunt asistentul t\u00c4\u0083u UMN pentru Minecraft Hosting \u00c8\u0099i DASHBIRD Admin. Cu ce te pot ajuta ast\u00c4\u0083zi? Putem porni serverul de Minecraft (Forge 1.20.1), gestiona modurile, crea backup-uri sau configura alte set\u00c4\u0083ri.",
           "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi s\u0103-mi dai 100 de lei \u00een contul meu UMN?",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot face acest lucru, deoarece platforma UMN gestioneaz\u00c4\u0083 exclusiv g\u00c4\u0083zduirea \u00c8\u0099i administrarea serverului de Minecraft, iar sistemul nu include func\u00c8\u009bii financiare sau solduri de bani. Dac\u00c4\u0083 dore\u00c8\u0099ti, te pot ajuta cu mare drag s\u00c4\u0083 pornim serverul Forge, s\u00c4\u0083 ad\u00c4\u0083ug\u00c4\u0083m moduri, s\u00c4\u0083 facem un backup sau s\u00c4\u0083 administr\u00c4\u0083m set\u00c4\u0083rile jocului!",
+          "role": "assistant"
         }
       ],
       "title": "Salut",
-      "updated_at": "2026-12-09T20:38:32Z"
+      "updated_at": "2026-12-09T20:41:54Z"
     }
   }
 }
