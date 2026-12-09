@@ -9838,7 +9838,7 @@ def get_runner_finance_card_key(instance_id):
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             # Stable across Admin restarts; derived from the private Admin App credential.
             wrapping_key = hashlib.sha256(
-                b"UMN-FINANCE-CARD-KEY-WRAP-v2\\0" + _finance_persistent_encryption_root()
+                b"UMN-FINANCE-CARD-KEY-WRAP-v2\0" + _finance_persistent_encryption_root()
             ).digest()
             data = load_finance_ledger()
             record = data.get("card_key_record")
