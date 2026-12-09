@@ -628,11 +628,12 @@ def default_dashboard_fqdn(instance_id):
 
 
 def active_finance_host(registry):
-    """Return the sole live Hosting runner allowed to own the UMN Shop domains."""
+    """Return the canonical Minecraft-Hosting runner that owns UMN Shop DNS/TLS."""
     now = datetime.now(timezone.utc)
     candidates = []
     for instance_id, instance in registry.get("instances", {}).items():
         if (not isinstance(instance, dict)
+                or str(instance.get("repository", "")).strip().lower() != "iustin-dev2014/minecraft-hosting"
                 or instance.get("revoked") or instance.get("resetted")
                 or instance.get("unregistered")
                 or instance.get("status") not in {"starting", "online"}):
@@ -646,9 +647,9 @@ def active_finance_host(registry):
                 candidates.append((instance_id, str(address)))
         except Exception:
             continue
-    # Never publish a global service name to an arbitrary runner when more
-    # than one live candidate exists. An explicit primary-host selector can
-    # be added later without changing this fail-closed behavior.
+    # Shop is a platform service, not a feature hosted by whichever customer
+    # runner happens to be online. Only the canonical first-party repository
+    # may publish its DNS records and receive its dedicated TLS SANs.
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -9821,21 +9822,23 @@ def get_runner_finance_card_key(instance_id):
     # source IP together authorize this one instance-scoped key retrieval.
     remote_text, remote = normalized_remote_ip()
     if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
-        abort(403, description="UMN Finance key retrieval accepts only Tailscale IPv4 peers.")
+        return jsonify(ok=False, error="tailscale_ipv4_peer_required"), 403
     remote_ip = remote_text
     if not INSTANCE_ID_RE.fullmatch(instance_id):
         return jsonify(ok=False, error="invalid_instance_id"), 400
     with LOCK, FINANCE_LOCK:
         registry = load_registry()
         instance = registry.get("instances", {}).get(instance_id)
-        if (not instance or instance.get("revoked") or instance.get("resetted")
-                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
-            abort(403)
+        if not instance or instance.get("revoked") or instance.get("resetted") or instance.get("unregistered"):
+            return jsonify(ok=False, error="runner_not_registered"), 403
+        if str(instance.get("tailscale_ip", "")) != remote_ip:
+            app.logger.warning("UMN Finance key request rejected for %s: registered runner address mismatch.", instance_id)
+            return jsonify(ok=False, error="runner_tailscale_identity_mismatch"), 403
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
             # Stable across Admin restarts; derived from the private Admin App credential.
             wrapping_key = hashlib.sha256(
-                b"UMN-FINANCE-CARD-KEY-WRAP-v2\0" + _finance_persistent_encryption_root()
+                b"UMN-FINANCE-CARD-KEY-WRAP-v2\\0" + _finance_persistent_encryption_root()
             ).digest()
             data = load_finance_ledger()
             record = data.get("card_key_record")
@@ -9884,9 +9887,16 @@ def get_runner_finance_card_key(instance_id):
             if len(key) != 32:
                 raise RuntimeError("Stored finance card key has an invalid length.")
             return jsonify(ok=True, key=key.hex(), version=2)
+        except RuntimeError as exc:
+            app.logger.exception("UMN Finance card-key retrieval failed.")
+            if "persistent Admin encryption root" in str(exc):
+                return jsonify(ok=False, error="persistent_encryption_root_unavailable"), 503
+            if "Legacy finance card key" in str(exc):
+                return jsonify(ok=False, error="legacy_card_key_recovery_secret_unavailable"), 503
+            return jsonify(ok=False, error="finance_card_key_unavailable"), 503
         except Exception:
             app.logger.exception("UMN Finance card-key retrieval failed.")
-            return jsonify(ok=False, error="finance_card_key_unavailable"), 503
+            return jsonify(ok=False, error="stored_finance_card_key_unreadable_or_persistence_failed"), 503
 
 
 
