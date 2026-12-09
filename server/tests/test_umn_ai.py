@@ -1,0 +1,39 @@
+import importlib.util
+import pathlib
+import sys
+import unittest
+
+SERVER = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+import umn_ai
+
+
+class UmnAiGatewayTests(unittest.TestCase):
+    def test_parses_plain_reply_without_action(self):
+        result = umn_ai._parse_answer('{"reply":"Salut!","action":null}')
+        self.assertEqual(result["reply"], "Salut!")
+        self.assertIsNone(result["action"])
+
+    def test_accepts_only_allowlisted_server_install(self):
+        result = umn_ai._parse_answer('{"reply":"Gata","action":{"name":"server_install","args":{"minecraft":"1.20.1","software":"Forge","memory":"4G"}}}')
+        self.assertEqual(result["action"]["name"], "server_install")
+        self.assertEqual(result["action"]["args"]["software"], "Forge")
+
+    def test_rejects_unknown_action(self):
+        result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"run_shell","args":{"command":"rm -rf /"}}}')
+        self.assertIsNone(result["action"])
+
+    def test_preserves_email_body_and_restricts_schema(self):
+        body = "Mesaj de test " * 100
+        import json
+        result = umn_ai._parse_answer(json.dumps({"reply":"Confirmă trimiterea","action":{"name":"send_email","args":{"to":"test@example.com","subject":"Salut","body":body,"api_key":"do-not-copy"}}}))
+        self.assertEqual(result["action"]["args"]["body"], body)
+        self.assertNotIn("api_key", result["action"]["args"])
+
+    def test_rejects_unsupported_user_role(self):
+        result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"account_user_create","args":{"username":"helper","role":"Owner"}}}')
+        self.assertIsNone(result["action"])
+
+
+if __name__ == "__main__":
+    unittest.main()
