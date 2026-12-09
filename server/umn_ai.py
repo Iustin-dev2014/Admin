@@ -16,11 +16,13 @@ import time
 from urllib.parse import quote
 
 import requests
-from flask import jsonify, request
+from flask import Response, jsonify, request, stream_with_context
 
 PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
 _RATE_LOCK = threading.RLock()
 _RATE_BUCKETS = {}
+_AI_CONTEXT_LOCK = threading.RLock()
+_AI_CONTEXT_CACHE = {}
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
 Folosește numai informațiile de context furnizate de aplicație și nu inventa stări.
@@ -174,7 +176,238 @@ def _parse_answer(raw):
                 action = {"name":name,"args":clean}
     return {"reply": reply or "Am pregătit răspunsul.", "action": action}
 
-def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password):
+def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None):
+
+    # Chats are stored only on Admin and scoped to the authenticated instance + Owner.
+    _chat_path = Path(__file__).resolve().parent.parent / "database" / "ai-chats.json"
+    _chat_lock = threading.RLock()
+
+    def _chat_store():
+        try:
+            value = json.loads(_chat_path.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+        except (FileNotFoundError, ValueError, OSError):
+            return {}
+
+    def _chat_save(store, message):
+        if atomic_json:
+            atomic_json(_chat_path, store)
+        else:
+            _chat_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _chat_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(_chat_path)
+        # Queue persistence outside the request; never block token delivery on Git/Vault.
+        if persist_paths:
+            def _persist():
+                try:
+                    persist_paths([_chat_path], message)
+                except Exception:
+                    app.logger.exception("UMN AI chat persistence is delayed.")
+            threading.Thread(target=_persist, daemon=True, name="umn-ai-chat-persist").start()
+
+    def _chat_owner(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return None, (jsonify(ok=False, error="Invalid UMN instance identity."), 400)
+        remote_ip = require_tag("tag:umn-instance")
+        return owner_mailbox_context(instance_id, remote_ip), None
+
+    @app.get("/api/v1/ai/chats/<instance_id>")
+    def umn_ai_chats_list(instance_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        with _chat_lock:
+            records = _chat_store().get(instance_id + ":" + str(account_id), {})
+        items = [{"id": k, "title": str(v.get("title") or "Conversație nouă")[:100],
+                  "updated_at": v.get("updated_at"), "message_count": len(v.get("messages", []))}
+                 for k, v in records.items() if isinstance(v, dict)]
+        items.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+        return jsonify(ok=True, chats=items[:100])
+
+    @app.get("/api/v1/ai/chats/<instance_id>/<chat_id>")
+    def umn_ai_chat_get(instance_id, chat_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        with _chat_lock:
+            record = _chat_store().get(instance_id + ":" + str(account_id), {}).get(chat_id)
+        if not isinstance(record, dict):
+            return jsonify(ok=False, error="Conversația nu există."), 404
+        return jsonify(ok=True, chat=record)
+
+    @app.post("/api/v1/ai/chats/<instance_id>")
+    def umn_ai_chat_save(instance_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        payload = request.get_json(silent=True) or {}
+        chat_id = str(payload.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or len(messages) > 200:
+            return jsonify(ok=False, error="Istoric invalid."), 400
+        clean = []
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or len(content) > 8000:
+                return jsonify(ok=False, error="Mesaj prea lung."), 400
+            clean.append({"role": item["role"], "content": content})
+        title = str(payload.get("title") or "Conversație nouă")[:100]
+        key = instance_id + ":" + str(account_id)
+        with _chat_lock:
+            store = _chat_store()
+            records = store.setdefault(key, {})
+            records[chat_id] = {"title": title, "messages": clean, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            # Bound storage per Owner.
+            if len(records) > 100:
+                oldest = sorted(records, key=lambda k: str(records[k].get("updated_at") or ""))[:-100]
+                for old in oldest: records.pop(old, None)
+            _chat_save(store, "UMN: save AI conversation")
+        return jsonify(ok=True, saved=True)
+
+    @app.delete("/api/v1/ai/chats/<instance_id>/<chat_id>")
+    def umn_ai_chat_delete(instance_id, chat_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        key = instance_id + ":" + str(account_id)
+        with _chat_lock:
+            store = _chat_store()
+            records = store.get(key, {})
+            if chat_id not in records:
+                return jsonify(ok=False, error="Conversația nu există."), 404
+            records.pop(chat_id, None)
+            _chat_save(store, "UMN: delete AI conversation")
+        return jsonify(ok=True, deleted=True)
+
+    @app.post("/api/v1/ai/chat/stream/<instance_id>")
+    def umn_ai_chat_stream(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        provider, api_key = _provider_config()
+        if not provider:
+            return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin."), 503
+        if _rate_limited(instance_id):
+            return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
+        payload = request.get_json(silent=True) or {}
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or len(messages) > 16:
+            return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
+        safe, total = [], 0
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 8000:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            total += len(content); safe.append({"role": item["role"], "content": content})
+        if total > 24000:
+            return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
+        context = payload.get("context", {})
+        if not isinstance(context, dict): context = {}
+        chat_id = str(payload.get("chat_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        cache_key = instance_id + ":" + chat_id
+        with _AI_CONTEXT_LOCK:
+            cached = _AI_CONTEXT_CACHE.get(cache_key)
+            if context:
+                _AI_CONTEXT_CACHE[cache_key] = {"context": context, "updated": time.time()}
+                cached = _AI_CONTEXT_CACHE[cache_key]
+            elif cached and time.time() - cached.get("updated", 0) < 86400:
+                context = cached.get("context", {})
+            else:
+                context = {}
+            for key, value in list(_AI_CONTEXT_CACHE.items()):
+                if time.time() - value.get("updated", 0) > 86400: _AI_CONTEXT_CACHE.pop(key, None)
+        mailbox = load_mailboxes().get("mailboxes", {}).get(owner_mailbox_context(instance_id, remote_ip), {})
+        context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
+            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
+        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
+        if safe_context != "{}":
+            safe.insert(0, {"role":"user","content":"Context sigur UMN (reutilizat pentru această conversație): " + safe_context})
+        def events():
+            raw = ""
+            try:
+                if provider == "Gemini":
+                    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
+                    body = {"systemInstruction":{"parts":[{"text":_SYSTEM_PROMPT}]},
+                        "contents":[{"role":"model" if m["role"]=="assistant" else "user","parts":[{"text":m["content"]}]} for m in safe],
+                        "generationConfig":{"temperature":0.3,"maxOutputTokens":1400,"responseMimeType":"application/json"}}
+                    with requests.post(url, headers={"x-goog-api-key":api_key}, json=body,
+                                       timeout=(8,120), stream=True) as upstream:
+                        if not upstream.ok:
+                            try: data=upstream.json()
+                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            return
+                        for line in upstream.iter_lines(decode_unicode=True):
+                            if not line or not line.startswith("data:"): continue
+                            try: packet=json.loads(line[5:].strip())
+                            except Exception: continue
+                            parts=packet.get("candidates",[{}])[0].get("content",{}).get("parts",[])
+                            for part in parts:
+                                delta=str(part.get("text") or "")
+                                if delta:
+                                    raw += delta
+                                    yield "event: delta\ndata: "+json.dumps({"text":delta},ensure_ascii=False)+"\n\n"
+                elif provider in {"ChatGPT", "Grok"}:
+                    base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
+                    model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
+                    body = {"model":model,"messages":[{"role":"system","content":_SYSTEM_PROMPT}]+safe,
+                            "max_completion_tokens":1400,"stream":True}
+                    with requests.post(base,headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json"},
+                                       json=body,timeout=(8,120),stream=True) as upstream:
+                        if not upstream.ok:
+                            try: data=upstream.json()
+                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            return
+                        for line in upstream.iter_lines(decode_unicode=True):
+                            if not line or not line.startswith("data:"): continue
+                            value=line[5:].strip()
+                            if value=="[DONE]": break
+                            try: packet=json.loads(value)
+                            except Exception: continue
+                            delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
+                            if delta:
+                                raw+=str(delta)
+                                yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
+                else:
+                    body={"model":"claude-haiku-5-5","max_tokens":1400,"system":_SYSTEM_PROMPT,
+                          "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
+                    with requests.post("https://api.anthropic.com/v1/messages",
+                        headers={"x-api-key":api_key,"anthropic-version":"2023-06-01","content-type":"application/json"},
+                        json=body,timeout=(8,120),stream=True) as upstream:
+                        if not upstream.ok:
+                            try: data=upstream.json()
+                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            return
+                        for line in upstream.iter_lines(decode_unicode=True):
+                            if not line: continue
+                            if line.startswith("data:"):
+                                try: packet=json.loads(line[5:].strip())
+                                except Exception: continue
+                                delta=packet.get("delta",{}).get("text") or ""
+                                if delta:
+                                    raw+=str(delta)
+                                    yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
+                answer = _parse_answer(raw)
+                yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=False)+"\n\n"
+            except requests.Timeout:
+                yield "event: error\ndata: "+json.dumps({"error":"Furnizorul AI a depășit limita de 120 de secunde."},ensure_ascii=False)+"\n\n"
+            except Exception as exc:
+                message=str(exc).replace(api_key,"[redacted]")[:600]
+                app.logger.warning("UMN AI streaming provider request failed (%s): %s",provider,message)
+                yield "event: error\ndata: "+json.dumps({"error":message},ensure_ascii=False)+"\n\n"
+        return Response(stream_with_context(events()), mimetype="text/event-stream",
+                        headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no","Connection":"keep-alive"})
+
     @app.post("/api/v1/ai/chat/<instance_id>")
     def umn_ai_chat(instance_id):
         if not instance_id_re.fullmatch(str(instance_id)):
@@ -218,15 +451,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             try:
                 lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
                 lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
-                admin_docs.append(doc.name + ":\\n" + "\\n".join(lines)[:7000])
+                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
             except Exception:
                 pass
-        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\\n\\nDASHBIRD Admin documentation (sanitized):\\n" + "\\n\\n".join(admin_docs)[:10000]})
+        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
         try:
             answer = _parse_answer(_provider_text(provider, api_key, safe))
             return jsonify(ok=True, provider=provider, **answer)
         except requests.Timeout:
-            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 45 de secunde. Încearcă din nou."), 504
+            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 120 de secunde. Încearcă din nou."), 504
         except Exception as exc:
             safe_error=str(exc).replace(api_key, "[redacted]")[:600]
             app.logger.warning("UMN AI provider request failed (%s): %s", provider, safe_error)
