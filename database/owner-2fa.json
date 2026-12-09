@@ -6,7 +6,7 @@
       "email_factor_code_sent_at": 1796657429,
       "email_factor_enabled": true,
       "enabled": true,
-      "failed_attempts": 0,
+      "failed_attempts": 1,
       "last_counter": 59894539,
       "locked_until": 0,
       "recovery_hashes": [
@@ -99,7 +99,7 @@
     },
     "c377d86e3b420c64026ee559d53bb7529c4af5039409695f61594edf34bf5171": {
       "account_id": "344413631",
-      "attempts": 0,
+      "attempts": 1,
       "created_at": 1796836203,
       "email": "iustin@mail.umn.internal",
       "expires_at": 1796836803,
@@ -152,5 +152,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-09T17:10:03+00:00"
+  "updated_at": "2026-12-09T17:10:06+00:00"
 }
