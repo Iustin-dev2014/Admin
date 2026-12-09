@@ -1,11 +1,19 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-09T18:41:06+00:00",
+  "received_at": "2026-12-09T18:42:11+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-09T18:41:06.218075+00:00",
-    "configuration_bytes": 12660,
+    "captured_at": "2026-12-09T18:42:11.091460+00:00",
+    "configuration_bytes": 30746,
     "configuration_files": [
+      {
+        "content": "[]",
+        "path": "server-data/banned-ips.json"
+      },
+      {
+        "content": "[]",
+        "path": "server-data/banned-players.json"
+      },
       {
         "content": "\n#.\n#Modify Create's impact on your terrain\n[worldgen]\n\t#.\n\t#.\n\t#Prevents all worldgen added by Create from taking effect\n\tdisableWorldGen = false\n\n",
         "path": "server-data/config/create-common.toml"
@@ -27,7 +35,11 @@
         "path": "server-data/libraries/net/minecraftforge/forge/1.20.1-47.4.29/win_args.txt"
       },
       {
-        "content": "server-port=25565\nmax-players=20\nmotd=Ultimate Minecraft Hosting\nonline-mode=true\n",
+        "content": "[]",
+        "path": "server-data/ops.json"
+      },
+      {
+        "content": "#Minecraft server properties\n#Wed Dec 09 18:41:07 UTC 2026\nallow-flight=false\nallow-nether=true\nbroadcast-console-to-ops=true\nbroadcast-rcon-to-ops=true\ndifficulty=easy\nenable-command-block=false\nenable-jmx-monitoring=false\nenable-query=false\nenable-rcon=false\nenable-status=true\nenforce-secure-profile=true\nenforce-whitelist=false\nentity-broadcast-range-percentage=100\nforce-gamemode=false\nfunction-permission-level=2\ngamemode=survival\ngenerate-structures=true\ngenerator-settings={}\nhardcore=false\nhide-online-players=false\ninitial-disabled-packs=\ninitial-enabled-packs=vanilla\nlevel-name=world\nlevel-seed=\nlevel-type=minecraft\\:normal\nmax-chained-neighbor-updates=1000000\nmax-players=20\nmax-tick-time=60000\nmax-world-size=29999984\nmotd=Ultimate Minecraft Hosting\nnetwork-compression-threshold=256\nonline-mode=true\nop-permission-level=4\nplayer-idle-timeout=0\nprevent-proxy-connections=false\npvp=true\nquery.port=25565\nrate-limit=0\nrcon.password=\n[REDACTED]\nrequire-resource-pack=false\nresource-pack=\nresource-pack-prompt=\nresource-pack-sha1=\nserver-ip=\nserver-port=25565\nsimulation-distance=10\nspawn-animals=true\nspawn-monsters=true\nspawn-npcs=true\nspawn-protection=16\nsync-chunk-writes=true\ntext-filtering-config=\nuse-native-transport=true\nview-distance=10\nwhite-list=false\n",
         "path": "server-data/server.properties"
       },
       {
@@ -41,6 +53,22 @@
       {
         "content": "# Xmx and Xms set the maximum and minimum RAM usage, respectively.\n# They can take any number, followed by an M or a G.\n# M means Megabyte, G means Gigabyte.\n# For example, to set the maximum to 3GB: -Xmx3G\n# To set the minimum to 2.5GB: -Xms2500M\n\n# A good default for a modded server is 4GB.\n# Uncomment the next line to set it.\n# -Xmx4G",
         "path": "server-data/user_jvm_args.txt"
+      },
+      {
+        "content": "[]",
+        "path": "server-data/usercache.json"
+      },
+      {
+        "content": "[]",
+        "path": "server-data/whitelist.json"
+      },
+      {
+        "content": "\n#.\n#The Backbone of Create\n[infrastructure]\n\t#.\n\t#[in Ticks]\n\t#The amount of time a server waits before sending out tickrate synchronization packets.\n\t#These packets help animations to be more accurate when tps is below 20.\n\t#Range: > 5\n\ttickrateSyncTimer = 20\n\n#.\n#Packmakers' control panel for internal recipe compat\n[recipes]\n\t#.\n\t#.\n\t#Allow the Mechanical Press to process entire stacks at a time.\n\tbulkPressing = false\n\t#.\n\t#Allow the Mechanical Saw to process entire stacks at a time.\n\tbulkCutting = false\n\t#.\n\t#Allow supported potions to be brewed by a Mechanical Mixer + Basin.\n\tallowBrewingInMixer = true\n\t#.\n\t#Allow any shapeless crafting recipes to be processed by a Mechanical Mixer + Basin.\n\tallowShapelessInMixer = true\n\t#.\n\t#Allow any single-ingredient 2x2 or 3x3 crafting recipes to be processed by a Mechanical Press + Basin.\n\tallowShapedSquareInPress = true\n\t#.\n\t#Allow any standard crafting recipes to be processed by Mechanical Crafters.\n\tallowRegularCraftingInCrafter = true\n\t#.\n\t#The Maximum amount of ingredients that can be used to craft Firework Rockets using Mechanical Crafters.\n\t#Range: > 1\n\tmaxFireworkIngredientsInCrafter = 9\n\t#.\n\t#Allow any stonecutting recipes to be processed by a Mechanical Saw.\n\tallowStonecuttingOnSaw = true\n\t#.\n\t#Allow Spouts to interact with Casting Tables and Basins from Tinkers' Construct.\n\tallowCastingBySpout = true\n\t#.\n\t#Display vanilla Log-stripping interactions in JEI.\n\tdisplayLogStrippingRecipes = true\n\t#.\n\t#The amount of Light sources destroyed before Chromatic Compound turns into Refined Radiance.\n\t#Range: > 1\n\tlightSourceCountForRefinedRadiance = 10\n\t#.\n\t#Allow the standard in-world Refined Radiance recipes.\n\tenableRefinedRadianceRecipe = true\n\t#.\n\t#Allow the standard in-world Shadow Steel recipe.\n\tenableShadowSteelRecipe = true\n\n#.\n#Parameters and abilities of Create's kinetic mechanisms\n[kinetics]\n\t#.\n\t#.\n\t#Disable the Stress mechanic altogether.\n\tdisableStress = false\n\t#.\n\t#Maximum length in blocks of mechanical belts.\n\t#Range: > 5\n\tmaxBeltLength = 20\n\t#.\n\t#Maximum length in blocks of chain conveyor connections.\n\t#Range: > 5\n\tmaxChainConveyorLength = 32\n\t#.\n\t#Maximum amount of connections each chain conveyor can have.\n\t#Range: > 1\n\tmaxChainConveyorConnections = 4\n\t#.\n\t#Damage dealt by active Crushing Wheels.\n\t#Range: > 0\n\tcrushingDamage = 4\n\t#.\n\t#[in Revolutions per Minute]\n\t#Maximum allowed rotation speed for any Kinetic Block.\n\t#Range: > 64\n\tmaxRotationSpeed = 256\n\t#.\n\t#Select what mobs should ignore Deployers when attacked by them.\n\t#Allowed Values: ALL, CREEPERS, NONE\n\tignoreDeployerAttacks = \"CREEPERS\"\n\t#.\n\t#Game ticks between Kinetic Blocks checking whether their source is still valid.\n\t#Range: > 5\n\tkineticValidationFrequency = 60\n\t#.\n\t#multiplier used for calculating exhaustion from speed when a crank is turned.\n\t#Range: 0.0 ~ 1.0\n\tcrankHungerMultiplier = 0.009999999776482582\n\t#.\n\t#Amount of sail-type blocks required for a windmill to assemble successfully.\n\t#Range: > 0\n\tminimumWindmillSails = 8\n\t#.\n\t#Number of sail-type blocks required to increase windmill speed by 1RPM.\n\t#Range: > 1\n\twindmillSailsPerRPM = 8\n\t#.\n\t#Max Distance in blocks a Weighted Ejector can throw\n\t#Range: > 0\n\tmaxEjectorDistance = 32\n\t#.\n\t#Time in ticks until the next item launched by an ejector scans blocks for potential collisions\n\t#Range: > 10\n\tejectorScanInterval = 120\n\n\t#.\n\t#Encased Fan\n\t[kinetics.encasedFan]\n\t\t#.\n\t\t#Maximum distance in blocks Fans can push entities.\n\t\t#Range: > 5\n\t\tfanPushDistance = 20\n\t\t#.\n\t\t#Maximum distance in blocks from where Fans can pull entities.\n\t\t#Range: > 5\n\t\tfanPullDistance = 20\n\t\t#.\n\t\t#Game ticks between Fans checking for anything blocking their air flow.\n\t\t#Range: > 10\n\t\tfanBlockCheckRate = 30\n\t\t#.\n\t\t#[in Revolutions per Minute]\n\t\t#Rotation speed at which the maximum stats of fans are reached.\n\t\t#Range: > 64\n\t\tfanRotationArgmax = 256\n\t\t#.\n\t\t#Game ticks required for a Fan-based processing recipe to take effect.\n\t\t#Range: > 0\n\t\tfanProcessingTime = 150\n\n\t#.\n\t#Moving Contraptions\n\t[kinetics.contraptions]\n\t\t#.\n\t\t#Maximum amount of blocks in a structure movable by Pistons, Bearings or other means.\n\t\t#Range: > 1\n\t\tmaxBlocksMoved = 2048\n\t\t#.\n\t\t#Maximum value of a chassis attachment range.\n\t\t#Range: > 1\n\t\tmaxChassisRange = 16\n\t\t#.\n\t\t#Maximum amount of extension poles behind a Mechanical Piston.\n\t\t#Range: > 1\n\t\tmaxPistonPoles = 64\n\t\t#.\n\t\t#Max length of rope available off a Rope Pulley.\n\t\t#Range: > 1\n\t\tmaxRopeLength = 384\n\t\t#.\n\t\t#Maximum allowed distance of two coupled minecarts.\n\t\t#Range: > 1\n\t\tmaxCartCouplingLength = 32\n\t\t#.\n\t\t#Maximum depth of blocks filled in using a Mechanical Roller.\n\t\t#Range: > 1\n\t\trollerFillDepth = 12\n\t\t#.\n\t\t#Whether minecart contraptions can be picked up in survival mode.\n\t\tsurvivalContraptionPickup = true\n\t\t#.\n\t\t#Configure how Spawner blocks can be moved by contraptions.\n\t\t#Allowed Values: MOVABLE, NO_PICKUP, UNMOVABLE\n\t\tmovableSpawners = \"NO_PICKUP\"\n\t\t#.\n\t\t#Configure how Budding Amethyst can be moved by contraptions.\n\t\t#Allowed Values: MOVABLE, NO_PICKUP, UNMOVABLE\n\t\tamethystMovement = \"NO_PICKUP\"\n\t\t#.\n\t\t#Configure how Obsidian blocks can be moved by contraptions.\n\t\t#Allowed Values: MOVABLE, NO_PICKUP, UNMOVABLE\n\t\tmovableObsidian = \"UNMOVABLE\"\n\t\t#.\n\t\t#Configure how Reinforced Deepslate blocks can be moved by contraptions.\n\t\t#Allowed Values: MOVABLE, NO_PICKUP, UNMOVABLE\n\t\tmovableReinforcedDeepslate = \"UNMOVABLE\"\n\t\t#.\n\t\t#Whether items mined or harvested by contraptions should be placed in their mounted storage.\n\t\tmoveItemsToStorage = true\n\t\t#.\n\t\t#Whether harvesters should break crops that aren't fully grown.\n\t\tharvestPartiallyGrown = false\n\t\t#.\n\t\t#Whether harvesters should replant crops after harvesting.\n\t\tharvesterReplants = true\n\t\t#.\n\t\t#Whether minecart contraptions can be placed into container items.\n\t\tminecartContraptionInContainers = false\n\t\t#.\n\t\t#Whether stabilised bearings create a separated entity even on non-rotating contraptions.\n\t\t#[Technical]\n\t\tstabiliseStableContraptions = false\n\t\t#.\n\t\t#Whether the players hitbox should be expanded to the size of the contraption hitbox.\n\t\t#[Technical]\n\t\tsyncPlayerPickupHitboxWithContraptionHitbox = false\n\t\t#.\n\t\t#Whether to prevent block dropping when contraption is placed inside in-world blocks.\n\t\tnoDropWhenContraptionReplaceBlocks = false\n\n\t#.\n\t#Configure speed/capacity levels for requirements and indicators.\n\t[kinetics.stats]\n\t\t#.\n\t\t#[in Revolutions per Minute]\n\t\t#Minimum speed of rotation to be considered 'medium'\n\t\t#Range: 0.0 ~ 4096.0\n\t\tmediumSpeed = 30.0\n\t\t#.\n\t\t#[in Revolutions per Minute]\n\t\t#Minimum speed of rotation to be considered 'fast'\n\t\t#Range: 0.0 ~ 65535.0\n\t\tfastSpeed = 100.0\n\t\t#.\n\t\t#[in Stress Units]\n\t\t#Minimum stress impact to be considered 'medium'\n\t\t#Range: 0.0 ~ 4096.0\n\t\tmediumStressImpact = 4.0\n\t\t#.\n\t\t#[in Stress Units]\n\t\t#Minimum stress impact to be considered 'high'\n\t\t#Range: 0.0 ~ 65535.0\n\t\thighStressImpact = 8.0\n\t\t#.\n\t\t#[in Stress Units]\n\t\t#Minimum added Capacity by sources to be considered 'medium'\n\t\t#Range: 0.0 ~ 4096.0\n\t\tmediumCapacity = 256.0\n\t\t#.\n\t\t#[in Stress Units]\n\t\t#Minimum added Capacity by sources to be considered 'high'\n\t\t#Range: 0.0 ~ 65535.0\n\t\thighCapacity = 1024.0\n\n\t[kinetics.stressValues]\n\n\t\t#.\n\t\t#Fine tune the kinetic stats of individual components\n\t\t[kinetics.stressValues.v2]\n\n\t\t\t#.\n\t\t\t#.\n\t\t\t#[in Stress Units]\n\t\t\t#Configure the individual stress impact of mechanical blocks. Note that this cost is doubled for every speed increase it receives.\n\t\t\t[kinetics.stressValues.v2.impact]\n\t\t\t\tbrass_encased_shaft = 0.0\n\t\t\t\tturntable = 4.0\n\t\t\t\tclutch = 0.0\n\t\t\t\tmechanical_mixer = 4.0\n\t\t\t\tgearbox = 0.0\n\t\t\t\tmechanical_bearing = 4.0\n\t\t\t\tcopper_backtank = 4.0\n\t\t\t\those_pulley = 4.0\n\t\t\t\tdisplay_board = 0.0\n\t\t\t\tcrushing_wheel = 8.0\n\t\t\t\tadjustable_chain_gearshift = 0.0\n\t\t\t\tmillstone = 4.0\n\t\t\t\trotation_speed_controller = 0.0\n\t\t\t\tsticky_mechanical_piston = 4.0\n\t\t\t\tmechanical_crafter = 2.0\n\t\t\t\tdeployer = 4.0\n\t\t\t\televator_pulley = 4.0\n\t\t\t\tstressometer = 0.0\n\t\t\t\tcogwheel = 0.0\n\t\t\t\tencased_chain_drive = 0.0\n\t\t\t\tbelt = 0.0\n\t\t\t\tbrass_encased_large_cogwheel = 0.0\n\t\t\t\tweighted_ejector = 2.0\n\t\t\t\tchain_conveyor = 1.0\n\t\t\t\tmechanical_saw = 4.0\n\t\t\t\tflywheel = 0.0\n\t\t\t\tmechanical_piston = 4.0\n\t\t\t\tspeedometer = 0.0\n\t\t\t\tbrass_encased_cogwheel = 0.0\n\t\t\t\tclockwork_bearing = 4.0\n\t\t\t\tmechanical_press = 8.0\n\t\t\t\tmechanical_drill = 4.0\n\t\t\t\tandesite_encased_shaft = 0.0\n\t\t\t\tnetherite_backtank = 4.0\n\t\t\t\tmechanical_arm = 2.0\n\t\t\t\tsequenced_gearshift = 0.0\n\t\t\t\tandesite_encased_large_cogwheel = 0.0\n\t\t\t\tshaft = 0.0\n\t\t\t\tcuckoo_clock = 1.0\n\t\t\t\tgearshift = 0.0\n\t\t\t\trope_pulley = 4.0\n\t\t\t\tandesite_encased_cogwheel = 0.0\n\t\t\t\tlarge_cogwheel = 0.0\n\t\t\t\tencased_fan = 2.0\n\t\t\t\tmysterious_cuckoo_clock = 1.0\n\t\t\t\tgantry_shaft = 0.0\n\t\t\t\tmechanical_pump = 4.0\n\n\t\t\t#.\n\t\t\t#[in Stress Units]\n\t\t\t#Configure how much stress a source can accommodate for.\n\t\t\t[kinetics.stressValues.v2.capacity]\n\t\t\t\tsteam_engine = 1024.0\n\t\t\t\twater_wheel = 32.0\n\t\t\t\tcopper_valve_handle = 8.0\n\t\t\t\thand_crank = 8.0\n\t\t\t\tcreative_motor = 16384.0\n\t\t\t\tlarge_water_wheel = 128.0\n\t\t\t\twindmill_bearing = 512.0\n\n#.\n#Create's liquid manipulation tools\n[fluids]\n\t#.\n\t#.\n\t#[in Buckets]\n\t#The amount of liquid a tank can hold per block.\n\t#Range: > 1\n\tfluidTankCapacity = 8\n\t#.\n\t#[in Blocks]\n\t#The maximum height a fluid tank can reach.\n\t#Range: > 1\n\tfluidTankMaxHeight = 32\n\t#.\n\t#[in Blocks]\n\t#The maximum distance a mechanical pump can push or pull liquids on either side.\n\t#Range: > 1\n\tmechanicalPumpRange = 16\n\t#.\n\t#[in Blocks]\n\t#The maximum distance a hose pulley can draw fluid blocks from.\n\t#Range: > 1\n\thosePulleyRange = 128\n\t#.\n\t#[in Blocks]\n\t#[-1 to disable this behaviour]\n\t#The minimum amount of fluid blocks the hose pulley needs to find before deeming it an infinite source.\n\t#Range: > -1\n\thosePulleyBlockThreshold = 10000\n\t#.\n\t#Whether hose pulleys should continue filling up above-threshold sources.\n\tfillInfinite = false\n\t#.\n\t#Configure which fluids can be drained infinitely.\n\t#Allowed Values: ALLOW_ALL, DENY_ALL, ALLOW_BY_TAG, DENY_BY_TAG\n\tbottomlessFluidMode = \"ALLOW_BY_TAG\"\n\t#.\n\t#Whether hose pulleys should be allowed to place fluid sources.\n\tfluidFillPlaceFluidSourceBlocks = true\n\t#.\n\t#Whether open-ended pipes should be allowed to place fluid sources.\n\tpipesPlaceFluidSourceBlocks = true\n\n#.\n#Tweaks for logistical components\n[logistics]\n\t#.\n\t#.\n\t#The amount of ticks a funnel waits between item transferrals, when it is not re-activated by redstone.\n\t#Range: > 1\n\tdefaultExtractionTimer = 8\n\t#.\n\t#The amount of ticks a portable storage interface waits for transfers until letting contraptions move along.\n\t#Range: > 1\n\tpsiTimeout = 60\n\t#.\n\t#Maximum distance in blocks a Mechanical Arm can reach across.\n\t#Range: > 1\n\tmechanicalArmRange = 5\n\t#.\n\t#Maximum distance in blocks a Package Port can be placed at from its target.\n\t#Range: > 1\n\tpackagePortRange = 5\n\t#.\n\t#Maximum possible range in blocks of redstone link connections.\n\t#Range: > 1\n\tlinkRange = 256\n\t#.\n\t#Maximum possible distance in blocks between display links and their target.\n\t#Range: > 1\n\tdisplayLinkRange = 64\n\t#.\n\t#The total amount of stacks a vault can hold per block in size.\n\t#Range: 1 ~ 2048\n\tvaultCapacity = 20\n\t#.\n\t#The amount of packages a chain conveyor can carry at a time.\n\t#Range: > 1\n\tchainConveyorCapacity = 20\n\t#.\n\t#The amount of ticks a brass tunnel waits between distributions.\n\t#Range: 1 ~ 10\n\tbrassTunnelTimer = 10\n\t#.\n\t#The amount of ticks a factory gauge waits between requests.\n\t#Range: > 5\n\tfactoryGaugeTimer = 100\n\t#.\n\t#Whether hostile mobs walking near a seat will start riding it.\n\tseatHostileMobs = true\n\n#.\n#Everything related to Schematic tools\n[schematics]\n\t#.\n\t#.\n\t#Whether placing a Schematic directly in Creative Mode should replace world blocks with Air\n\tcreativePrintIncludesAir = false\n\t#.\n\t#The amount of Schematics a player can upload until previous ones are overwritten.\n\t#Range: > 1\n\tmaxSchematics = 10\n\t#.\n\t#[in KiloBytes]\n\t#The maximum allowed file size of uploaded Schematics.\n\t#Range: > 16\n\tmaxTotalSchematicSize = 256\n\t#.\n\t#[in Bytes]\n\t#The maximum packet size uploaded Schematics are split into.\n\t#Range: 256 ~ 32767\n\tmaxSchematicPacketSize = 1024\n\t#.\n\t#Amount of game ticks without new packets arriving until an active schematic upload process is discarded.\n\t#Range: > 100\n\tschematicIdleTimeout = 600\n\n\t#.\n\t#Schematicannon\n\t[schematics.schematicannon]\n\t\t#.\n\t\t#Amount of game ticks between shots of the cannon. Higher => Slower\n\t\t#Range: > 1\n\t\tschematicannonDelay = 10\n\t\t#.\n\t\t#Amount of blocks a Schematicannon can print per Gunpowder item provided.\n\t\t#Range: > 1\n\t\tschematicannonShotsPerGunpowder = 400\n\n#.\n#Equipment and gadgets added by Create\n[equipment]\n\t#.\n\t#.\n\t#The Maximum Distance to an active mirror for the symmetry wand to trigger.\n\t#Range: > 10\n\tmaxSymmetryWandRange = 50\n\t#.\n\t#The Maximum Distance a Block placed by Create's placement assist will have to its interaction point.\n\t#Range: > 3\n\tplacementAssistRange = 12\n\t#.\n\t#The Maximum Distance at which a Toolbox can interact with Players' Inventories.\n\t#Range: > 1\n\ttoolboxRange = 10\n\t#.\n\t#The Maximum volume of Air that can be stored in a backtank = Seconds of underwater breathing\n\t#Range: > 1\n\tairInBacktank = 900\n\t#.\n\t#The volume of Air added by each level of the backtanks Capacity Enchantment\n\t#Range: > 1\n\tenchantedBacktankCapacity = 300\n\t#.\n\t#Amount of free Extendo Grip actions provided by one filled Copper Backtank. Set to 0 makes Extendo Grips unbreakable\n\t#Range: > 0\n\tmaxExtendoGripActions = 1000\n\t#.\n\t#Amount of free Potato Cannon shots provided by one filled Copper Backtank. Set to 0 makes Potato Cannons unbreakable\n\t#Range: > 0\n\tmaxPotatoCannonShots = 200\n\n#.\n#Create's builtin Railway systems\n[trains]\n\t#.\n\t#.\n\t#Whether moving Trains can hurt colliding mobs and players.\n\ttrainsCauseDamage = true\n\t#.\n\t#Maximum length of track that can be placed as one batch or turn.\n\t#Range: 16 ~ 128\n\tmaxTrackPlacementLength = 32\n\t#.\n\t#Maximum length of a Train Stations' assembly track.\n\t#Range: > 5\n\tmaxAssemblyLength = 128\n\t#.\n\t#Maximum amount of bogeys assembled as a single Train.\n\t#Range: > 1\n\tmaxBogeyCount = 20\n\t#.\n\t#Relative speed of a manually controlled Train compared to a Scheduled one.\n\t#Range: 0.0 ~ 3.4028234663852886E38\n\tmanualTrainSpeedModifier = 0.75\n\n\t#.\n\t#Standard Trains\n\t[trains.trainStats]\n\t\t#.\n\t\t#[in Blocks/Second]\n\t\t#The top speed of any assembled Train.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\ttrainTopSpeed = 28.0\n\t\t#.\n\t\t#[in Blocks/Second]\n\t\t#The top speed of Trains during a turn.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\ttrainTurningTopSpeed = 14.0\n\t\t#.\n\t\t#[in Blocks/Second\u00b2]\n\t\t#The acceleration of any assembled Train.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\ttrainAcceleration = 3.0\n\n\t#.\n\t#Powered Trains\n\t[trains.poweredTrainStats]\n\t\t#.\n\t\t#[in Blocks/Second]\n\t\t#The top speed of powered Trains.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\tpoweredTrainTopSpeed = 40.0\n\t\t#.\n\t\t#[in Blocks/Second]\n\t\t#The top speed of powered Trains during a turn.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\tpoweredTrainTurningTopSpeed = 20.0\n\t\t#.\n\t\t#[in Blocks/Second\u00b2]\n\t\t#The acceleration of powered Trains.\n\t\t#Range: 0.0 ~ 3.4028234663852886E38\n\t\tpoweredTrainAcceleration = 3.0\n\n",
+        "path": "server-data/world/serverconfig/create-server.toml"
+      },
+      {
+        "content": "\n#Server configuration settings\n[server]\n\t#Set this to true to remove any BlockEntity that throws an error in its update method instead of closing the server and reporting a crash log. BE WARNED THIS COULD SCREW UP EVERYTHING USE SPARINGLY WE ARE NOT RESPONSIBLE FOR DAMAGES.\n\tremoveErroringBlockEntities = false\n\t#Set this to true to remove any Entity (Note: Does not include BlockEntities) that throws an error in its tick method instead of closing the server and reporting a crash log. BE WARNED THIS COULD SCREW UP EVERYTHING USE SPARINGLY WE ARE NOT RESPONSIBLE FOR DAMAGES.\n\tremoveErroringEntities = false\n\t#Set this to true to check the entire entity's collision bounding box for ladders instead of just the block they are in. Causes noticeable differences in mechanics so default is vanilla behavior. Default: false.\n\tfullBoundingBoxLadders = false\n\t#Base zombie summoning spawn chance. Allows changing the bonus zombie summoning mechanic.\n\t#Range: 0.0 ~ 1.0\n\tzombieBaseSummonChance = 0.1\n\t#Chance that a zombie (or subclass) is a baby. Allows changing the zombie spawning mechanic.\n\t#Range: 0.0 ~ 1.0\n\tzombieBabyChance = 0.05\n\t#The permission handler used by the server. Defaults to forge:default_handler if no such handler with that name is registered.\n\tpermissionHandler = \"forge:default_handler\"\n\t#Set this to true to enable advertising the dedicated server to local LAN clients so that it shows up in the Multiplayer screen automatically.\n\tadvertiseDedicatedServerToLan = true\n\t#Set this to true to enable living entities to use items with durations of 0. Fixes being able to use Eyes of Ender repeatedly by holding down the use button. Disabled by default as it could change interactions with items of existing mods.\n\tuseItemWithDurationZero = false\n\n",
+        "path": "server-data/world/serverconfig/forge-server.toml"
       }
     ],
     "directories": [
@@ -278,9 +306,32 @@
       "server-data/umn-bank",
       "server-data/umn-financial-network",
       "server-data/umn-financial-network/tests",
-      "server-data/website-hosting"
+      "server-data/website-hosting",
+      "server-data/world",
+      "server-data/world/DIM-1",
+      "server-data/world/DIM-1/data",
+      "server-data/world/DIM1",
+      "server-data/world/DIM1/data",
+      "server-data/world/data",
+      "server-data/world/datapacks",
+      "server-data/world/entities",
+      "server-data/world/playerdata",
+      "server-data/world/region",
+      "server-data/world/serverconfig"
     ],
     "files": [
+      {
+        "modified_at": "2026-12-09T18:41:11.246219+00:00",
+        "path": "server-data/banned-ips.json",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
+      },
+      {
+        "modified_at": "2026-12-09T18:41:11.246109+00:00",
+        "path": "server-data/banned-players.json",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
+      },
       {
         "modified_at": "2026-12-09T18:41:05.131224+00:00",
         "path": "server-data/config/create-common.toml",
@@ -936,22 +987,28 @@
         "size": 361155
       },
       {
-        "modified_at": "2026-12-09T18:41:05.677236+00:00",
+        "modified_at": "2026-12-09T18:41:47.548129+00:00",
         "path": "server-data/logs/debug.log",
-        "sha256": "3a7688f5b9d37b48d133ab4a989a3718a02cc8dc23b932f008356804eef64930",
-        "size": 697194
+        "sha256": "c10c3bf28c936a2c290ad8d8baaf323d49aeb34c3b332fe9c630cf94853fa453",
+        "size": 786940
       },
       {
-        "modified_at": "2026-12-09T18:41:05.677236+00:00",
+        "modified_at": "2026-12-09T18:41:47.538309+00:00",
         "path": "server-data/logs/latest.log",
-        "sha256": "eb8454dc35b224ca345afa0d0f3d3392a7570aadc8cbf8a8bc4a69dc00550860",
-        "size": 4760
+        "sha256": "44cd455ae775c051a755e771c347d8a1a4e22b4e51f1e96b17e1a4835f2b9be1",
+        "size": 52729
       },
       {
         "modified_at": "2026-12-09T17:48:46.539462+00:00",
         "path": "server-data/mods/create-1.20.1-6.0.8.jar",
         "sha256": "6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0",
         "size": 19170905
+      },
+      {
+        "modified_at": "2026-12-09T18:41:11.246316+00:00",
+        "path": "server-data/ops.json",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
       },
       {
         "modified_at": "2026-12-09T17:48:46.539462+00:00",
@@ -966,10 +1023,10 @@
         "size": 366
       },
       {
-        "modified_at": "2026-12-09T17:48:46.539462+00:00",
+        "modified_at": "2026-12-09T18:41:07.645278+00:00",
         "path": "server-data/server.properties",
-        "sha256": "039e87b7f2b2ae59a6578b72d45ebf66982ff3b766934aa53cd5d4c869b4b9a0",
-        "size": 82
+        "sha256": "172144c4760c1e98e842122c34ce8d25ec8a2ac434c2fb712a180be6875f651c",
+        "size": 1280
       },
       {
         "modified_at": "2026-12-09T18:36:48.270742+00:00",
@@ -1044,10 +1101,136 @@
         "size": 339
       },
       {
+        "modified_at": "2026-12-09T18:41:11.241354+00:00",
+        "path": "server-data/usercache.json",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
+      },
+      {
         "modified_at": "2026-12-09T18:39:07.006707+00:00",
         "path": "server-data/website-hosting/websites.sqlite3",
         "sha256": "d35c410ecf90423e018cb6597db96ceab710698a9000a03079f89ec2e6a4dfcf",
         "size": 65536
+      },
+      {
+        "modified_at": "2026-12-09T18:41:11.246381+00:00",
+        "path": "server-data/whitelist.json",
+        "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "size": 2
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.502946+00:00",
+        "path": "server-data/world/DIM-1/data/capabilities.dat",
+        "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
+        "size": 48
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.503063+00:00",
+        "path": "server-data/world/DIM-1/data/raids.dat",
+        "sha256": "117b54eee1541a43c90705db3e2b060908167299a0709f012eaecf465f18e940",
+        "size": 88
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.503559+00:00",
+        "path": "server-data/world/DIM1/data/capabilities.dat",
+        "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
+        "size": 48
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.503641+00:00",
+        "path": "server-data/world/DIM1/data/raids_end.dat",
+        "sha256": "117b54eee1541a43c90705db3e2b060908167299a0709f012eaecf465f18e940",
+        "size": 88
+      },
+      {
+        "modified_at": "2026-12-09T18:41:46.342217+00:00",
+        "path": "server-data/world/data/capabilities.dat",
+        "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
+        "size": 48
+      },
+      {
+        "modified_at": "2026-12-09T18:41:46.343107+00:00",
+        "path": "server-data/world/data/raids.dat",
+        "sha256": "117b54eee1541a43c90705db3e2b060908167299a0709f012eaecf465f18e940",
+        "size": 88
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.543129+00:00",
+        "path": "server-data/world/entities/r.-1.-1.mca",
+        "sha256": "f680fa2eb8302b38e4b0a885e290a56338c4fe4fc3abbc4df7cbc35ee52cf11c",
+        "size": 20480
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.544129+00:00",
+        "path": "server-data/world/entities/r.-1.0.mca",
+        "sha256": "31cc44cd63c47e27e055e6c9f1b1bcc4d4e5c2e19837c2c55cb34d5a9a3679c8",
+        "size": 36864
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.544129+00:00",
+        "path": "server-data/world/entities/r.0.-1.mca",
+        "sha256": "2970233bfb356ef1ab6218f79e307a7bce1a2b8506860afcda1c107e3b7a97fa",
+        "size": 61440
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.543129+00:00",
+        "path": "server-data/world/entities/r.0.0.mca",
+        "sha256": "3a70a3e9eceb3cac6679f998a4f7a7770b1f31556981056097ba044c98988948",
+        "size": 49152
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.537129+00:00",
+        "path": "server-data/world/level.dat",
+        "sha256": "7f56b9185cb99262c0c3865b02414fdc898097beb8bc1011ec41694ad01ed34b",
+        "size": 49371
+      },
+      {
+        "modified_at": "2026-12-09T18:41:10.987348+00:00",
+        "path": "server-data/world/level.dat_old",
+        "sha256": "f3354539a0d1e1e7c4128cd1e63b7fbd3c91cf9696fc1d48508ec172ce3b7877",
+        "size": 49270
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.542129+00:00",
+        "path": "server-data/world/region/r.-1.-1.mca",
+        "sha256": "16d4a915016d150c3fe5813dceba229f637fd8ac7a2fd9e4519bd0cb3a0d507c",
+        "size": 2408448
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.541129+00:00",
+        "path": "server-data/world/region/r.-1.0.mca",
+        "sha256": "b81da854a3c6b36f58244351c2a7bbca18f6f696137fdb14340cd08af97566ed",
+        "size": 3051520
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.542129+00:00",
+        "path": "server-data/world/region/r.0.-1.mca",
+        "sha256": "f88f4b6588ce08f1167f3ec01bd625c53af79deccc5a0d28201b6bbd3f66e707",
+        "size": 2506752
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.542129+00:00",
+        "path": "server-data/world/region/r.0.0.mca",
+        "sha256": "efe95c0a92f707a2b9c9bba221ad7bba84eecee13c35a10ba6dd7818ac3057ad",
+        "size": 3227648
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.550129+00:00",
+        "path": "server-data/world/serverconfig/create-server.toml",
+        "sha256": "02d76e674a677f296b153e7d30d5fa47dc89e82be1c9d331a67e0d3c11114f99",
+        "size": 15118
+      },
+      {
+        "modified_at": "2026-12-09T18:41:47.549129+00:00",
+        "path": "server-data/world/serverconfig/forge-server.toml",
+        "sha256": "56196ac767c162f0c40e1d1bdcd088c94fd558302532927da36d57b96294f8f7",
+        "size": 1765
+      },
+      {
+        "modified_at": "2026-12-09T18:41:07.679278+00:00",
+        "path": "server-data/world/session.lock",
+        "sha256": "51643361c79ecaef25a8de802de24f570ba25d9c2df1d22d94fade11b4f466cc",
+        "size": 3
       }
     ],
     "instance_id": "umn-1473573546",
@@ -1071,15 +1254,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "2370e18e1d5e1faa5edc654c34f001cd4ae19e8a",
+    "server_repository_commit": "9465a4c19a65b744cf00c31647c0aeb466a73352",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-09T18:41:06.166135+00:00",
+        "modified_at": "2026-12-09T18:42:10.832138+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "aa222727d592ae939f4ad81213cb72b6590169dc2a210b138ca2ef6d6e92309a",
+        "sha256": "7989fefd477e7c65b99dea72795e3532e2edc950732d2d5572b17b5e26bd2598",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1089,7 +1272,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-09T18:41:06.167625+00:00",
+        "modified_at": "2026-12-09T18:42:10.832937+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1104,5 +1287,5 @@
       "sha": "ce6758e2ff8c1c51a5c66146660ebe487436f640"
     }
   },
-  "snapshot_sha256": "100910214c71413d218be0602e40709e10a03805f03a16e201e47d22449942cd"
+  "snapshot_sha256": "4ddb7bff601e106b32102bf7dcec774bf90edf3224f96713b0eed6c3330e0a82"
 }
