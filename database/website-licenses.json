@@ -2,7 +2,10 @@
   "licenses": {
     "2675993fc7484ca699dae499c07f45ce39b02006dc20ef0fb627438575ba6aaa": {
       "account_id": "344413631",
-      "activations": [],
+      "activated_at": 1796841516,
+      "activations": [
+        "umn-1473573546"
+      ],
       "created_at": 1796841376,
       "delivered_at": 1796841383,
       "expires_at": 1799433376,
@@ -63,7 +66,7 @@
       "license_id": "BPo-6N6pSSz2nOSOhlx4MZKG",
       "max_activations": 1,
       "recipient": "iustin@mail.umn.internal",
-      "status": "issued"
+      "status": "active"
     },
     "51d3b4c9bbc454b6895d57bc0a228bc964a2520d4d84d961b79a482f7414e380": {
       "account_id": "344413631",
