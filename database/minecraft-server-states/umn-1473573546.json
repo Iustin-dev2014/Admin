@@ -1,11 +1,15 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-09T14:20:45+00:00",
+  "received_at": "2026-12-09T14:21:49+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-09T14:20:44.887448+00:00",
-    "configuration_bytes": 11303,
+    "captured_at": "2026-12-09T14:21:49.579913+00:00",
+    "configuration_bytes": 11395,
     "configuration_files": [
+      {
+        "content": "eula=true\n",
+        "path": "server-data/eula.txt"
+      },
       {
         "content": "-p libraries/cpw/mods/bootstraplauncher/1.1.2/bootstraplauncher-1.1.2.jar:libraries/cpw/mods/securejarhandler/2.1.10/securejarhandler-2.1.10.jar:libraries/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar:libraries/org/ow2/asm/asm-util/9.9.1/asm-util-9.9.1.jar:libraries/org/ow2/asm/asm-analysis/9.9.1/asm-analysis-9.9.1.jar:libraries/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar:libraries/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar:libraries/net/minecraftforge/JarJarFileSystems/0.3.19/JarJarFileSystems-0.3.19.jar\n--add-modules ALL-MODULE-PATH\n--add-opens java.base/java.util.jar=cpw.mods.securejarhandler\n--add-opens java.base/java.lang.invoke=cpw.mods.securejarhandler\n--add-exports java.base/sun.security.util=cpw.mods.securejarhandler\n--add-exports jdk.naming.dns/com.sun.jndi.dns=java.naming\n-Djava.net.preferIPv6Addresses=system\n-DignoreList=bootstraplauncher-1.1.2.jar,securejarhandler-2.1.10.jar,asm-commons-9.9.1.jar,asm-util-9.9.1.jar,asm-analysis-9.9.1.jar,asm-tree-9.9.1.jar,asm-9.9.1.jar,JarJarFileSystems-0.3.19.jar\n-DlibraryDirectory=libraries\n-DlegacyClassPath=libraries/cpw/mods/securejarhandler/2.1.10/securejarhandler-2.1.10.jar:libraries/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar:libraries/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar:libraries/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar:libraries/org/ow2/asm/asm-util/9.9.1/asm-util-9.9.1.jar:libraries/org/ow2/asm/asm-analysis/9.9.1/asm-analysis-9.9.1.jar:libraries/net/minecraftforge/accesstransformers/8.0.4/accesstransformers-8.0.4.jar:libraries/org/antlr/antlr4-runtime/4.9.1/antlr4-runtime-4.9.1.jar:libraries/net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar:libraries/net/minecraftforge/forgespi/7.0.1/forgespi-7.0.1.jar:libraries/net/minecraftforge/coremods/5.2.4/coremods-5.2.4.jar:libraries/cpw/mods/modlauncher/10.0.9/modlauncher-10.0.9.jar:libraries/net/minecraftforge/unsafe/0.2.0/unsafe-0.2.0.jar:libraries/net/minecraftforge/mergetool/1.1.5/mergetool-1.1.5-api.jar:libraries/com/electronwill/night-config/core/3.6.4/core-3.6.4.jar:libraries/com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar:libraries/org/apache/maven/maven-artifact/3.8.5/maven-artifact-3.8.5.jar:libraries/net/jodah/typetools/0.6.3/typetools-0.6.3.jar:libraries/net/minecrell/terminalconsoleappender/1.2.0/terminalconsoleappender-1.2.0.jar:libraries/org/jline/jline-reader/3.12.1/jline-reader-3.12.1.jar:libraries/org/jline/jline-terminal/3.12.1/jline-terminal-3.12.1.jar:libraries/org/spongepowered/mixin/0.8.5/mixin-0.8.5.jar:libraries/org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar:libraries/net/minecraftforge/JarJarSelector/0.3.19/JarJarSelector-0.3.19.jar:libraries/net/minecraftforge/JarJarMetadata/0.3.19/JarJarMetadata-0.3.19.jar:libraries/net/minecraftforge/fmlloader/1.20.1-47.4.29/fmlloader-1.20.1-47.4.29.jar:libraries/net/minecraft/server/1.20.1-20230612.114412/server-1.20.1-20230612.114412-extra.jar:libraries/com/github/oshi/oshi-core/6.2.2/oshi-core-6.2.2.jar:libraries/com/google/code/gson/gson/2.10/gson-2.10.jar:libraries/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar:libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar:libraries/com/mojang/authlib/4.0.43/authlib-4.0.43.jar:libraries/com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar:libraries/com/mojang/datafixerupper/6.0.8/datafixerupper-6.0.8.jar:libraries/com/mojang/logging/1.1.1/logging-1.1.1.jar:libraries/commons-io/commons-io/2.11.0/commons-io-2.11.0.jar:libraries/io/netty/netty-buffer/4.1.82.Final/netty-buffer-4.1.82.Final.jar:libraries/io/netty/netty-codec/4.1.82.Final/netty-codec-4.1.82.Final.jar:libraries/io/netty/netty-common/4.1.82.Final/netty-common-4.1.82.Final.jar:libraries/io/netty/netty-handler/4.1.82.Final/netty-handler-4.1.82.Final.jar:libraries/io/netty/netty-resolver/4.1.82.Final/netty-resolver-4.1.82.Final.jar:libraries/io/netty/netty-transport/4.1.82.Final/netty-transport-4.1.82.Final.jar:libraries/io/netty/netty-transport-classes-epoll/4.1.82.Final/netty-transport-classes-epoll-4.1.82.Final.jar:libraries/io/netty/netty-transport-native-epoll/4.1.82.Final/netty-transport-native-epoll-4.1.82.Final-linux-x86_64.jar:libraries/io/netty/netty-transport-native-epoll/4.1.82.Final/netty-transport-native-epoll-4.1.82.Final-linux-aarch_64.jar:libraries/io/netty/netty-transport-native-unix-common/4.1.82.Final/netty-transport-native-unix-common-4.1.82.Final.jar:libraries/it/unimi/dsi/fastutil/8.5.9/fastutil-8.5.9.jar:libraries/net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar:libraries/net/java/dev/jna/jna-platform/5.12.1/jna-platform-5.12.1.jar:libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar:libraries/org/apache/commons/commons-lang3/3.12.0/commons-lang3-3.12.0.jar:libraries/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar:libraries/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar:libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar:libraries/org/joml/joml/1.10.5/joml-1.10.5.jar:libraries/org/slf4j/slf4j-api/2.0.1/slf4j-api-2.0.1.jar\ncpw.mods.bootstraplauncher.BootstrapLauncher\n--launchTarget forgeserver\n--fml.forgeVersion 47.4.29\n--fml.mcVersion 1.20.1\n--fml.forgeGroup net.minecraftforge\n--fml.mcpVersion 20230612.114412",
         "path": "server-data/libraries/net/minecraftforge/forge/1.20.1-47.4.29/unix_args.txt"
@@ -13,6 +17,10 @@
       {
         "content": "-p libraries/cpw/mods/bootstraplauncher/1.1.2/bootstraplauncher-1.1.2.jar;libraries/cpw/mods/securejarhandler/2.1.10/securejarhandler-2.1.10.jar;libraries/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar;libraries/org/ow2/asm/asm-util/9.9.1/asm-util-9.9.1.jar;libraries/org/ow2/asm/asm-analysis/9.9.1/asm-analysis-9.9.1.jar;libraries/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar;libraries/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar;libraries/net/minecraftforge/JarJarFileSystems/0.3.19/JarJarFileSystems-0.3.19.jar\n--add-modules ALL-MODULE-PATH\n--add-opens java.base/java.util.jar=cpw.mods.securejarhandler\n--add-opens java.base/java.lang.invoke=cpw.mods.securejarhandler\n--add-exports java.base/sun.security.util=cpw.mods.securejarhandler\n--add-exports jdk.naming.dns/com.sun.jndi.dns=java.naming\n-Djava.net.preferIPv6Addresses=system\n-DignoreList=bootstraplauncher-1.1.2.jar,securejarhandler-2.1.10.jar,asm-commons-9.9.1.jar,asm-util-9.9.1.jar,asm-analysis-9.9.1.jar,asm-tree-9.9.1.jar,asm-9.9.1.jar,JarJarFileSystems-0.3.19.jar\n-DlibraryDirectory=libraries\n-DlegacyClassPath=libraries/cpw/mods/securejarhandler/2.1.10/securejarhandler-2.1.10.jar;libraries/org/ow2/asm/asm/9.9.1/asm-9.9.1.jar;libraries/org/ow2/asm/asm-commons/9.9.1/asm-commons-9.9.1.jar;libraries/org/ow2/asm/asm-tree/9.9.1/asm-tree-9.9.1.jar;libraries/org/ow2/asm/asm-util/9.9.1/asm-util-9.9.1.jar;libraries/org/ow2/asm/asm-analysis/9.9.1/asm-analysis-9.9.1.jar;libraries/net/minecraftforge/accesstransformers/8.0.4/accesstransformers-8.0.4.jar;libraries/org/antlr/antlr4-runtime/4.9.1/antlr4-runtime-4.9.1.jar;libraries/net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar;libraries/net/minecraftforge/forgespi/7.0.1/forgespi-7.0.1.jar;libraries/net/minecraftforge/coremods/5.2.4/coremods-5.2.4.jar;libraries/cpw/mods/modlauncher/10.0.9/modlauncher-10.0.9.jar;libraries/net/minecraftforge/unsafe/0.2.0/unsafe-0.2.0.jar;libraries/net/minecraftforge/mergetool/1.1.5/mergetool-1.1.5-api.jar;libraries/com/electronwill/night-config/core/3.6.4/core-3.6.4.jar;libraries/com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar;libraries/org/apache/maven/maven-artifact/3.8.5/maven-artifact-3.8.5.jar;libraries/net/jodah/typetools/0.6.3/typetools-0.6.3.jar;libraries/net/minecrell/terminalconsoleappender/1.2.0/terminalconsoleappender-1.2.0.jar;libraries/org/jline/jline-reader/3.12.1/jline-reader-3.12.1.jar;libraries/org/jline/jline-terminal/3.12.1/jline-terminal-3.12.1.jar;libraries/org/spongepowered/mixin/0.8.5/mixin-0.8.5.jar;libraries/org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar;libraries/net/minecraftforge/JarJarSelector/0.3.19/JarJarSelector-0.3.19.jar;libraries/net/minecraftforge/JarJarMetadata/0.3.19/JarJarMetadata-0.3.19.jar;libraries/net/minecraftforge/fmlloader/1.20.1-47.4.29/fmlloader-1.20.1-47.4.29.jar;libraries/net/minecraft/server/1.20.1-20230612.114412/server-1.20.1-20230612.114412-extra.jar;libraries/com/github/oshi/oshi-core/6.2.2/oshi-core-6.2.2.jar;libraries/com/google/code/gson/gson/2.10/gson-2.10.jar;libraries/com/google/guava/failureaccess/1.0.1/failureaccess-1.0.1.jar;libraries/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar;libraries/com/mojang/authlib/4.0.43/authlib-4.0.43.jar;libraries/com/mojang/brigadier/1.1.8/brigadier-1.1.8.jar;libraries/com/mojang/datafixerupper/6.0.8/datafixerupper-6.0.8.jar;libraries/com/mojang/logging/1.1.1/logging-1.1.1.jar;libraries/commons-io/commons-io/2.11.0/commons-io-2.11.0.jar;libraries/io/netty/netty-buffer/4.1.82.Final/netty-buffer-4.1.82.Final.jar;libraries/io/netty/netty-codec/4.1.82.Final/netty-codec-4.1.82.Final.jar;libraries/io/netty/netty-common/4.1.82.Final/netty-common-4.1.82.Final.jar;libraries/io/netty/netty-handler/4.1.82.Final/netty-handler-4.1.82.Final.jar;libraries/io/netty/netty-resolver/4.1.82.Final/netty-resolver-4.1.82.Final.jar;libraries/io/netty/netty-transport/4.1.82.Final/netty-transport-4.1.82.Final.jar;libraries/io/netty/netty-transport-classes-epoll/4.1.82.Final/netty-transport-classes-epoll-4.1.82.Final.jar;libraries/io/netty/netty-transport-native-epoll/4.1.82.Final/netty-transport-native-epoll-4.1.82.Final-linux-x86_64.jar;libraries/io/netty/netty-transport-native-epoll/4.1.82.Final/netty-transport-native-epoll-4.1.82.Final-linux-aarch_64.jar;libraries/io/netty/netty-transport-native-unix-common/4.1.82.Final/netty-transport-native-unix-common-4.1.82.Final.jar;libraries/it/unimi/dsi/fastutil/8.5.9/fastutil-8.5.9.jar;libraries/net/java/dev/jna/jna/5.12.1/jna-5.12.1.jar;libraries/net/java/dev/jna/jna-platform/5.12.1/jna-platform-5.12.1.jar;libraries/net/sf/jopt-simple/jopt-simple/5.0.4/jopt-simple-5.0.4.jar;libraries/org/apache/commons/commons-lang3/3.12.0/commons-lang3-3.12.0.jar;libraries/org/apache/logging/log4j/log4j-api/2.19.0/log4j-api-2.19.0.jar;libraries/org/apache/logging/log4j/log4j-core/2.19.0/log4j-core-2.19.0.jar;libraries/org/apache/logging/log4j/log4j-slf4j2-impl/2.19.0/log4j-slf4j2-impl-2.19.0.jar;libraries/org/joml/joml/1.10.5/joml-1.10.5.jar;libraries/org/slf4j/slf4j-api/2.0.1/slf4j-api-2.0.1.jar\ncpw.mods.bootstraplauncher.BootstrapLauncher\n--launchTarget forgeserver\n--fml.forgeVersion 47.4.29\n--fml.mcVersion 1.20.1\n--fml.forgeGroup net.minecraftforge\n--fml.mcpVersion 20230612.114412",
         "path": "server-data/libraries/net/minecraftforge/forge/1.20.1-47.4.29/win_args.txt"
+      },
+      {
+        "content": "server-port=25565\nmax-players=20\nmotd=Ultimate Minecraft Hosting\nonline-mode=true\n",
+        "path": "server-data/server.properties"
       },
       {
         "content": "services:\n  umn-financial-network:\n    build: .\n    container_name: umn-financial-network\n    restart: unless-stopped\n    environment:\n      UMN_FINANCE_API_KEY: [REDACTED]}\n      UMN_FINANCE_HOST: 0.0.0.0\n      UMN_FINANCE_PORT: 8787\n      UMN_FINANCE_DB: /data/umn-finance.sqlite3\n    ports:\n      - \"127.0.0.1:8787:8787\"\n    volumes:\n      - umn-finance-data:/data\n    read_only: true\n    tmpfs:\n      - /tmp\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\nvolumes:\n  umn-finance-data:\n",
@@ -255,6 +263,7 @@
       "server-data/libraries/trove",
       "server-data/libraries/trove/trove",
       "server-data/libraries/trove/trove/1.0.2",
+      "server-data/mods",
       "server-data/umn-bank",
       "server-data/umn-financial-network",
       "server-data/umn-financial-network/tests",
@@ -262,16 +271,22 @@
     ],
     "files": [
       {
+        "modified_at": "2026-12-09T14:20:48.456112+00:00",
+        "path": "server-data/eula.txt",
+        "sha256": "ee27072e4a23e088522f740ddaab0c7c4145c186969e90a86254faa3a5ec5ce6",
+        "size": 10
+      },
+      {
         "modified_at": "2026-12-09T14:20:34.232690+00:00",
         "path": "server-data/forge-installer.jar",
         "sha256": "a60f4e219abc6ae5ab5c9c0458741fbb8aba15deaf444810ff61bf3e94e907f4",
         "size": 8873545
       },
       {
-        "modified_at": "2026-12-09T14:20:44.757793+00:00",
+        "modified_at": "2026-12-09T14:20:48.085826+00:00",
         "path": "server-data/forge-installer.jar.log",
-        "sha256": "55341615b19f950650309b286fdd43d491ecd67995477ec7a1951b60b5da4fb3",
-        "size": 685417
+        "sha256": "712d854765fb6f14b755ab9456928946ceeda463cfc2119898ce53ff3e3487b0",
+        "size": 1197138
       },
       {
         "modified_at": "2026-12-09T14:20:36.459712+00:00",
@@ -550,10 +565,10 @@
         "size": 142
       },
       {
-        "modified_at": "2026-12-09T14:20:44.841727+00:00",
+        "modified_at": "2026-12-09T14:20:45.624801+00:00",
         "path": "server-data/libraries/net/minecraft/server/1.20.1-20230612.114412/server-1.20.1-20230612.114412-srg.jar",
-        "sha256": "69ca725a5289a8796e9c0b8ea8e9ed587bc69d7ceb01a9744c5461af9661a231",
-        "size": 5286185
+        "sha256": "cba463381db0c98d6da71ab879c8eee4e66146cb1af5449cf1525f159f56bba2",
+        "size": 14086905
       },
       {
         "modified_at": "2026-12-09T14:20:38.230729+00:00",
@@ -626,6 +641,12 @@
         "path": "server-data/libraries/net/minecraftforge/fmlloader/1.20.1-47.4.29/fmlloader-1.20.1-47.4.29.jar",
         "sha256": "911f45338087e38eaaff8745b935e206ec6c4d772413d427cc85fd6b93b531b0",
         "size": 270957
+      },
+      {
+        "modified_at": "2026-12-09T14:20:48.085826+00:00",
+        "path": "server-data/libraries/net/minecraftforge/forge/1.20.1-47.4.29/forge-1.20.1-47.4.29-server.jar",
+        "sha256": "993c0ee3f6c3a4e6cf47119a929f490c5b59a8e8ca0a4f3624e1fdb80508f26c",
+        "size": 4848997
       },
       {
         "modified_at": "2026-12-09T14:20:37.528723+00:00",
@@ -904,6 +925,12 @@
         "size": 366
       },
       {
+        "modified_at": "2026-12-09T14:20:48.456296+00:00",
+        "path": "server-data/server.properties",
+        "sha256": "039e87b7f2b2ae59a6578b72d45ebf66982ff3b766934aa53cd5d4c869b4b9a0",
+        "size": 82
+      },
+      {
         "modified_at": "2026-12-09T14:16:37.281228+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
         "sha256": "88ea2357227aec169cb4799f988d756408b15299f10d383fa7548efd3d6e52cf",
@@ -988,18 +1015,30 @@
       "backups": "Full file manifest with SHA-256; backup archives remain durably checkpointed in the Hosting repository.",
       "server_data": "Full file manifest with SHA-256; file contents remain durably checkpointed in the Hosting repository."
     },
-    "server": {},
+    "server": {
+      "command": [
+        "@/home/runner/work/Minecraft-Hosting/Minecraft-Hosting/server-data/libraries/net/minecraftforge/forge/1.20.1-47.4.29/unix_args.txt",
+        "nogui"
+      ],
+      "installed": true,
+      "installed_at": "2026-12-09T14:20:48.456306+00:00",
+      "loader_version": "1.20.1-47.4.29",
+      "max_players": 20,
+      "memory": "4G",
+      "type": "Forge",
+      "version": "1.20.1"
+    },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "3e7072645414caccaea34887dd01c05e8fec9f3d",
+    "server_repository_commit": "ac16b61dde5e9b76106985173261bd1c7b8e9e64",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-09T14:20:43.958237+00:00",
+        "modified_at": "2026-12-09T14:21:49.415126+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "61db99b20cb8d676e4a3c6eeed1aef1dbcfb3153ef64e4608bd733e410c935b3",
+        "sha256": "805262cc844c02c40b1ea1207b040955b2e9ea07fb46941ca8a3d092c71d0367",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1009,7 +1048,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-09T14:20:43.959316+00:00",
+        "modified_at": "2026-12-09T14:21:49.415954+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1024,5 +1063,5 @@
       "sha": "0dfcbffcbf0443ed3d48245b0e6f59ef141c012b"
     }
   },
-  "snapshot_sha256": "504a7401f48c0ea8887095021d12fb6fabe97c835c9471aa3d43c13473bdc588"
+  "snapshot_sha256": "084c4dd0818ccb0df560bda4ab3536232ebc64cb972b1c085fc874c2bac53e2c"
 }
