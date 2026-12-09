@@ -359,6 +359,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             if not line or not line.startswith("data:"): continue
                             try: packet=json.loads(line[5:].strip())
                             except Exception: continue
+                            if isinstance(packet.get("error"), dict):
+                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                return
                             parts=packet.get("candidates",[{}])[0].get("content",{}).get("parts",[])
                             for part in parts:
                                 delta=str(part.get("text") or "")
@@ -383,6 +386,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             if value=="[DONE]": break
                             try: packet=json.loads(value)
                             except Exception: continue
+                            if isinstance(packet.get("error"), dict):
+                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                return
                             delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
                             if delta:
                                 raw+=str(delta)
@@ -403,6 +409,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             if line.startswith("data:"):
                                 try: packet=json.loads(line[5:].strip())
                                 except Exception: continue
+                                if packet.get("type") == "error" or isinstance(packet.get("error"), dict):
+                                    yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                    return
                                 delta=packet.get("delta",{}).get("text") or ""
                                 if delta:
                                     raw+=str(delta)
