@@ -33,13 +33,14 @@ Returnează exclusiv un obiect JSON: {"reply":"răspuns pentru utilizator",
 "action":null} sau {"reply":"explicație","action":{"name":"server_start",
 "args":{}}}. Acțiuni permise: server_start, server_stop, server_restart,
 server_install, backup_create, backup_restore, mod_install, account_user_create,
-player_action, file_save. Pentru server_install: minecraft, software și opțional
+player_action, file_save, send_email. Pentru server_install: minecraft, software și opțional
 loader, memory. Pentru backup_restore: name. Pentru mod_install: version_id și
 type (mods/plugins). Pentru account_user_create: username și role; parola este
 generată local de Hosting și nu trebuie cerută ori inclusă în prompt. Pentru
 player_action: name și action (kick, ban, pardon, op, deop, whitelist_add,
-whitelist_remove). Pentru file_save: path și content, numai pentru fișierele
-serverului. Nu propune alte nume de acțiuni. Fiecare modificare cere aprobarea
+whitelist_remove). Pentru file_save: path și content, numai pentru fișierele serverului. Pentru send_email:
+to (1–10 adrese), subject și body. Expeditorul este întotdeauna căsuța UMN Mail
+activă a Owner-ului; nu inventa adrese și nu cere parola. Nu propune alte nume de acțiuni. Fiecare modificare cere aprobarea
 explicită a utilizatorului în interfață.
 Dacă informația nu este disponibilă, spune clar ce lipsește.
 """
@@ -129,7 +130,7 @@ def _parse_answer(raw):
         return {"reply": "Nu am putut interpreta răspunsul AI.", "action": None}
     reply = str(data.get("reply") or "")[:6000]
     action = data.get("action")
-    allowed_actions = {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save"}
+    allowed_actions = {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save","send_email"}
     if not isinstance(action, dict) or action.get("name") not in allowed_actions:
         action = None
     else:
@@ -145,12 +146,13 @@ def _parse_answer(raw):
                 "account_user_create": {"username","role"},
                 "player_action": {"name","action"},
                 "file_save": {"path","content"},
+                "send_email": {"to","subject","body"},
             }
             clean = {k:str(v)[:400000 if k == "content" else 160] for k,v in args.items() if k in schemas.get(name,set())}
             required = {
                 "server_install":("minecraft","software"), "backup_restore":("name",),
                 "mod_install":("version_id","type"), "account_user_create":("username","role"),
-                "player_action":("name","action"), "file_save":("path","content")
+                "player_action":("name","action"), "file_save":("path","content"), "send_email":("to","subject","body")
             }.get(name,())
             if any(not clean.get(k) for k in required):
                 action = None
@@ -159,6 +161,8 @@ def _parse_answer(raw):
             elif name == "account_user_create" and clean.get("role") not in {"Admin","Moderator"}:
                 action = None
             elif name == "player_action" and clean.get("action") not in {"kick","ban","pardon","op","deop","whitelist_add","whitelist_remove"}:
+                action = None
+            elif name == "send_email" and len(re.split(r"[,;]",clean.get("to",""))) > 10:
                 action = None
             else:
                 action = {"name":name,"args":clean}
@@ -197,7 +201,16 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             context = {}
         # The runner sends only sanitized, current-session information.
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
-        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context})
+        admin_docs = []
+        root = Path(__file__).resolve().parent.parent
+        for doc in (root / "README.md", root / "docs" / "README.md"):
+            try:
+                lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
+                lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
+                admin_docs.append(doc.name + ":\\n" + "\\n".join(lines)[:7000])
+            except Exception:
+                pass
+        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\\n\\nDASHBIRD Admin documentation (sanitized):\\n" + "\\n\\n".join(admin_docs)[:10000]})
         try:
             answer = _parse_answer(_provider_text(provider, api_key, safe))
             return jsonify(ok=True, provider=provider, **answer)
