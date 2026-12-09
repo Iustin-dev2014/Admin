@@ -7,7 +7,7 @@
       "email_factor_enabled": true,
       "enabled": true,
       "failed_attempts": 0,
-      "last_counter": 59894603,
+      "last_counter": 59894604,
       "locked_until": 0,
       "recovery_hashes": [
         "ede2c399afa873707efc37c53d6ba19d555d4a943b622c7f490c01c5fa7a527b",
@@ -58,18 +58,6 @@
       },
       "secret_created_at": 1796656404
     },
-    "0395be006952e2f4b7d90e1c898284b3190e3bb23a2e77c1706468310d2c0a54": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1796838122,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796838722,
-      "instance_id": "umn-1473573546",
-      "kind": "login",
-      "nonce": "7CK6XyNkNlm1c8WCwTWecNhQEwZ4agq-dk0-gotTEsA",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "username": "owner"
-    },
     "124dd754ce3e88369d0c31477748652fe3e261d18389194a0037cfe1602d853e": {
       "account_id": "344413631",
       "attempts": 0,
@@ -108,6 +96,18 @@
         "wrapped_key": "exnquNSoGxzmx2L6HuTGsj8r9yIcvcqwKWT6UlDHssSuZFunYa7RY5qU1KSkxUYzHrhM9WoE1JdX/uIA8RxDDmmsOfFf0JgPQdUbk3faTnGsYtYBHLqyZqukL+S2fbzJi+f8yX0yEAKkvWfW/8S03qpWH/LsA1uL7TEwREKR61w6FKEEYC3YzaF3L9V4Bhyjq+XDFc4mmYm5xZw+V93BaxOsiP5E+BqApl8Gl3zqEaE9cZk+91DDBKlpBnlLJ3RIyB3FZ9IoeHnbppH/TdDoTaMXVTQsqhtMNhMoCmHHQzuwjwEX8vsYG4lEgd7GpJNNtoWUxkl4wEhhZvKeaGHnXQ=="
       },
       "secret_created_at": 1796656674
+    },
+    "aa88ffc11de546af61a88bf43d9be0b5a1bf5fb9497a8a7b97d296839bdd49ef": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796838131,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796838731,
+      "instance_id": "umn-1473573546",
+      "kind": "login",
+      "nonce": "kCmY25iNBkJoO5mRAP5ei9gDE-KjstnXYKPf-mthRoo",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "owner"
     },
     "e4b48778fafdde1cf13b654ccd10212f297dbec8c83c6dfcec59d861565d042e": {
       "account_id": "344413631",
@@ -152,5 +152,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-09T17:42:02+00:00"
+  "updated_at": "2026-12-09T17:42:11+00:00"
 }
