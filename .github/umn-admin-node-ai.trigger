@@ -8,3 +8,5 @@ Verified API models: GPT-6.2 Sol, Gemini 3.8 Flash, Claude Haiku 5.5, Grok 4.6.
 Restart after enabling unprivileged port 80 for the Admin browser gateway.
 
 Restart with the Minecraft HTTP landing gateway on 18080 behind Tailscale port-80 NAT redirect; avoids privileged Python socket binding.
+
+Restart after correcting GitHub App JWT issuer types for PyJWT 2.10 in the Admin API and encrypted state bridge.
