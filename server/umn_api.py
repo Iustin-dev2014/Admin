@@ -3187,7 +3187,7 @@ async function verifyPasskey(){{
  }}
 }}
 function decode(s){{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(b,c=>c.charCodeAt(0));}}
-function encode(b){{return btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}}
+function encode(b){{return btoa(String.fromCharCode(...new Uint8Array(b))).split('+').join('-').split('/').join('_').replace(/=+$/,'');}}
 function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,response:{{clientDataJSON:encode(c.response.clientDataJSON),authenticatorData:encode(c.response.authenticatorData),signature:encode(c.response.signature),userHandle:c.response.userHandle?encode(c.response.userHandle):null}} ,clientExtensionResults:c.getClientExtensionResults()}};}}
 </script>"""
         return owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge["origin"])
