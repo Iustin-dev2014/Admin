@@ -9,3 +9,4 @@ Reload UMN Finance card encryption using the persistent Admin App root; remove t
 Reload Admin with stable Finance encryption root, Shop/Checkout DNS ownership and certificate SAN authorization.
 
 Reload Admin API with the no-design api.umn.internal/processing/<token> page; preserve existing API routes and enforce a five-second interstitial before returning to checkout.
+Reload UMN Admin with stable Finance card-key fallback and registered-runner key authorization (2026-12-09).
