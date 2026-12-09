@@ -550,7 +550,7 @@ jobs:
           private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
           if len(private_key) < 32:
               raise SystemExit("::error::UMN Admin Finance persistent encryption root cannot be initialized: the existing GitHub App private key is unavailable.")
-          root = hashlib.sha256(b"UMN-FINANCE-PERSISTENT-ROOT-v1\\0" + private_key.encode("utf-8")).digest()
+          root = hashlib.sha256(b"UMN-FINANCE-PERSISTENT-ROOT-v1\0" + private_key.encode("utf-8")).digest()
           if len(root) != 32:
               raise SystemExit("::error::UMN Admin Finance persistent encryption root self-check failed.")
           print("[UMN Finance] Stable persistent encryption root is available before API startup.")
