@@ -75,6 +75,17 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
 
 
 
+    def test_checkout_processing_route_is_plain_and_waits_at_least_five_seconds(self):
+        route = next(node for node in ast.walk(self.tree)
+                     if isinstance(node, ast.FunctionDef)
+                     and node.name == "umn_checkout_processing")
+        source = ast.unparse(route)
+        self.assertIn("Processing...", source)
+        self.assertIn("checkout.api.umn.internal", source)
+        self.assertIn("5000", source)
+        self.assertIn("Cache-Control", source)
+        self.assertIn("no-referrer", source)
+
     def test_tls_hostname_discovery_matches_certificate_issuer_scope(self):
         functions = {
             node.name: node for node in self.tree.body
