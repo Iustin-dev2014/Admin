@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             server/umn_api.py \
+            server/umn_ai.py \
             server/umn_mc_gateway.py \
             server/umn_state_github_bridge.py \
             server/umn_v2_updates.py \
@@ -64,6 +65,7 @@ jobs:
             "scripts/umn-mail-service.py"
             "scripts/umn-self-healing.py"
             "server/umn_api.py"
+            "server/umn_ai.py"
             "server/umn_mc_gateway.py"
             "server/umn_state_github_bridge.py"
             "server/umn_v2_updates.py"
