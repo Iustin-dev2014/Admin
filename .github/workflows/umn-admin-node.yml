@@ -147,7 +147,7 @@ jobs:
                   error=str(error).replace(key,"[redacted]")[:500]
                   print("::warning::UMN AI provider validation failed: "+error)
                   raise SystemExit(0)
-              with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f: f.write("UMN_AI_ENABLED=true\\n")
+              with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f: f.write("UMN_AI_ENABLED=true\n")
               print("[UMN AI] Provider credentials verified successfully; API key remains on Admin only.")
           except requests.RequestException as exc:
               print("::warning::UMN AI provider validation failed: "+type(exc).__name__+": "+str(exc)[:300])
