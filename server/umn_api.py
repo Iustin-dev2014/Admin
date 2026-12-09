@@ -9474,29 +9474,46 @@ def _finance_send_message(recipient, subject, plain, html_body, notification):
             raise RuntimeError("Stalwart refused the UMN Shop notification.")
 
 
+def _finance_persistent_encryption_root():
+    private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    private_key = private_key.replace("\r\n", "\n").replace("\\n", "\n")
+    if not private_key:
+        raise RuntimeError("The persistent Admin encryption root is unavailable.")
+    return hashlib.sha256(
+        b"UMN-FINANCE-PERSISTENT-ROOT-v1\0" + private_key.encode("utf-8")
+    ).digest()
+
+
 def _finance_wrap_order_license_key(license_key, order_id):
-    if len(str(_dashboard_recovery_password)) < 32:
-        raise RuntimeError("finance_order_key_protection_not_configured")
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     wrapping_key = hashlib.sha256(
-        b"UMN-FINANCE-ORDER-LICENSE-v1" + _dashboard_recovery_password.encode()
+        b"UMN-FINANCE-ORDER-LICENSE-v2\0" + _finance_persistent_encryption_root()
     ).digest()
     nonce = secrets.token_bytes(12)
     ciphertext = AESGCM(wrapping_key).encrypt(
         nonce, license_key.encode("ascii"), order_id.encode("ascii")
     )
-    return {"version": 1, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()}
+    return {"version": 2, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()}
 
 
 def _finance_unwrap_order_license_key(record, order_id):
-    if len(str(_dashboard_recovery_password)) < 32:
-        raise RuntimeError("finance_order_key_protection_not_configured")
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    if not isinstance(record, dict) or record.get("version") != 1:
+    if not isinstance(record, dict):
         raise RuntimeError("finance_order_license_key_unavailable")
-    wrapping_key = hashlib.sha256(
-        b"UMN-FINANCE-ORDER-LICENSE-v1" + _dashboard_recovery_password.encode()
-    ).digest()
+    if record.get("version") == 2:
+        wrapping_key = hashlib.sha256(
+            b"UMN-FINANCE-ORDER-LICENSE-v2\0" + _finance_persistent_encryption_root()
+        ).digest()
+    elif record.get("version") == 1:
+        # Legacy records remain readable while the old recovery secret is configured.
+        legacy_password = str(_dashboard_recovery_password or "")
+        if len(legacy_password) < 32:
+            raise RuntimeError("finance_legacy_order_key_needs_recovery_secret")
+        wrapping_key = hashlib.sha256(
+            b"UMN-FINANCE-ORDER-LICENSE-v1" + legacy_password.encode()
+        ).digest()
+    else:
+        raise RuntimeError("finance_order_license_key_unavailable")
     return AESGCM(wrapping_key).decrypt(
         bytes.fromhex(record["nonce"]), bytes.fromhex(record["ciphertext"]),
         order_id.encode("ascii")
@@ -9719,15 +9736,9 @@ def get_runner_finance_card_key(instance_id):
             abort(403)
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-            private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
-            private_key = private_key.replace("\\r\\n", "\\n").replace("\\n", "\\n")
-            if not private_key:
-                raise RuntimeError("The persistent Admin GitHub App key is unavailable.")
-            # This root is derived from the long-lived Admin App credential, not the
-            # ephemeral DASHBIRD recovery/session password. It remains stable across
-            # Admin workflow restarts and is never returned to the Hosting runner.
+            # Stable across Admin restarts; derived from the private Admin App credential.
             wrapping_key = hashlib.sha256(
-                b"UMN-FINANCE-CARD-KEY-WRAP-v2\\0" + private_key.encode("utf-8")
+                b"UMN-FINANCE-CARD-KEY-WRAP-v2\0" + _finance_persistent_encryption_root()
             ).digest()
             data = load_finance_ledger()
             record = data.get("card_key_record")
