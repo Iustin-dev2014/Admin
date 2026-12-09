@@ -627,6 +627,31 @@ def default_dashboard_fqdn(instance_id):
     return f"{label}.dashboard.{DOMAIN.lower()}"
 
 
+def active_finance_host(registry):
+    """Return the sole live Hosting runner allowed to own the UMN Shop domains."""
+    now = datetime.now(timezone.utc)
+    candidates = []
+    for instance_id, instance in registry.get("instances", {}).items():
+        if (not isinstance(instance, dict)
+                or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered")
+                or instance.get("status") not in {"starting", "online"}):
+            continue
+        try:
+            address = ipaddress.ip_address(str(instance.get("tailscale_ip", "")))
+            last = datetime.fromisoformat(str(instance.get("last_seen", "")).replace("Z", "+00:00"))
+            if (isinstance(address, ipaddress.IPv4Address)
+                    and address in ipaddress.ip_network("100.64.0.0/10")
+                    and (now - last).total_seconds() <= 45):
+                candidates.append((instance_id, str(address)))
+        except Exception:
+            continue
+    # Never publish a global service name to an arbitrary runner when more
+    # than one live candidate exists. An explicit primary-host selector can
+    # be added later without changing this fail-closed behavior.
+    return candidates[0] if len(candidates) == 1 else None
+
+
 def write_hosts(registry):
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
@@ -686,6 +711,11 @@ def write_hosts(registry):
             pass
         if target_ip:
             lines.append(f"{target_ip} {fqdn}")
+
+    finance_host = active_finance_host(registry)
+    if finance_host:
+        _, finance_ip = finance_host
+        lines.append(f"{finance_ip} shop.{DOMAIN.lower()} checkout.api.{DOMAIN.lower()}")
 
     # User websites have their own tenant registry and never share the UMN service registry.
     website_registry = load_website_sites()
@@ -5123,6 +5153,9 @@ def issue_instance_tls_certificate(instance_id):
                    for label in expected_name.split("."))):
         return jsonify(ok=False, error="runner_dns_assignment_invalid"), 409
     expected_names = [expected_name]
+    finance_host = active_finance_host(load_registry())
+    if finance_host and finance_host[0] == instance_id:
+        expected_names.extend([f"shop.{DOMAIN.lower()}", f"checkout.api.{DOMAIN.lower()}"])
     for website in load_website_sites().get("sites", {}).values():
         if isinstance(website, dict) and website.get("instance_id") == instance_id and website.get("status") == "published":
             host = str(website.get("hostname", "")).strip().lower()
@@ -5694,7 +5727,7 @@ def website_hostnames_for_certificate(instance_id):
     # published hostname owned by this runner must be present in the CSR,
     # regardless of license renewal state. The certificate issuer is the
     # authority that independently verifies publication and runner ownership.
-    names = sorted({
+    names = {
         str(site.get("hostname", "")).strip().lower()
         for site in sites.values()
         if isinstance(site, dict)
@@ -5703,8 +5736,11 @@ def website_hostnames_for_certificate(instance_id):
         and str(site.get("hostname", "")).strip().lower().endswith(".umn.internal")
         and str(site.get("hostname", "")).strip().lower().count(".") == 2
         and "*" not in str(site.get("hostname", ""))
-    })
-    return jsonify(ok=True, hostnames=names)
+    }
+    finance_host = active_finance_host(load_registry())
+    if finance_host and finance_host[0] == instance_id:
+        names.update({f"shop.{DOMAIN.lower()}", f"checkout.api.{DOMAIN.lower()}"})
+    return jsonify(ok=True, hostnames=sorted(names))
 
 
 @app.post("/api/v2/<instance_id>/api/website/register")
@@ -5715,7 +5751,7 @@ def website_register_hostname(instance_id):
     label = str(payload.get("label", "")).strip().lower()
     if not label or len(label) > 63 or not label[0].isalnum() or not label[-1].isalnum() or any(not (c.isalnum() or c == "-") for c in label):
         return jsonify(ok=False, error="invalid_hostname"), 400
-    if label in {"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","assets","static","cdn","vpn","tailscale"}:
+    if label in {"admin","api","auth","mail","dns","status","www","dashboard","minecraft","umn","root","support","billing","license","assets","static","cdn","vpn","tailscale","shop"}:
         return jsonify(ok=False, error="reserved_hostname"), 409
     license_id = str(payload.get("license_id", ""))
     licenses = load_website_licenses()
