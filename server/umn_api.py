@@ -9829,6 +9829,30 @@ def get_runner_finance_card_key(instance_id):
 
 
 
+
+@app.get("/processing/<token>")
+def umn_checkout_processing(token):
+    # The central API host serves only the requested plain-text interstitial.
+    # Payment credentials stay in checkout.api's origin-scoped sessionStorage.
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", str(token or "")):
+        abort(404)
+    destination = "https://checkout.api.umn.internal/checkout/payment/session/" + token + "?process=1"
+    page = (
+        "<!doctype html><html lang='en'><meta charset='utf-8'>"
+        "<meta name='referrer' content='no-referrer'><title>UMN</title>"
+        "<body>Processing...<script>setTimeout(function(){window.location.replace("
+        + json.dumps(destination) +
+        ");},5000);</script></body></html>"
+    )
+    response = app.response_class(page, status=200, content_type="text/html; charset=utf-8")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
+    return response
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
