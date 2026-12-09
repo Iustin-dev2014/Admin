@@ -9513,11 +9513,16 @@ def _finance_send_message(recipient, subject, plain, html_body, notification):
 def _finance_persistent_encryption_root():
     private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
     private_key = private_key.replace("\r\n", "\n").replace("\\n", "\n")
-    if not private_key:
-        raise RuntimeError("The persistent Admin encryption root is unavailable.")
-    return hashlib.sha256(
-        b"UMN-FINANCE-PERSISTENT-ROOT-v1\0" + private_key.encode("utf-8")
-    ).digest()
+    if private_key:
+        material = b"UMN-FINANCE-PERSISTENT-ROOT-v1\0" + private_key.encode("utf-8")
+    else:
+        # The Admin node also receives this stable recovery secret at service
+        # startup. It is a deterministic fallback, never a per-process random key.
+        recovery = os.environ.get("UMN_DASHBOARD_RECOVERY_PASSWORD", "").strip()
+        if len(recovery) < 32:
+            raise RuntimeError("The persistent Admin encryption root is unavailable.")
+        material = b"UMN-FINANCE-PERSISTENT-ROOT-RECOVERY-v1\0" + recovery.encode("utf-8")
+    return hashlib.sha256(material).digest()
 
 
 def _finance_wrap_order_license_key(license_key, order_id):
@@ -9761,7 +9766,13 @@ def notify_runner_finance_decline(instance_id):
 
 @app.get("/api/v1/finance/<instance_id>/card-key")
 def get_runner_finance_card_key(instance_id):
-    remote_ip = require_tag("tag:umn-instance")
+    # This route is pinned to the registered runner's exact Tailscale address.
+    # Do not additionally require a mutable ACL tag: the registry identity and
+    # source IP together authorize this one instance-scoped key retrieval.
+    remote_text, remote = normalized_remote_ip()
+    if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
+        abort(403, description="UMN Finance key retrieval accepts only Tailscale IPv4 peers.")
+    remote_ip = remote_text
     if not INSTANCE_ID_RE.fullmatch(instance_id):
         return jsonify(ok=False, error="invalid_instance_id"), 400
     with LOCK, FINANCE_LOCK:
