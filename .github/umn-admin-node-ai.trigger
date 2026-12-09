@@ -10,3 +10,5 @@ Restart after enabling unprivileged port 80 for the Admin browser gateway.
 Restart with the Minecraft HTTP landing gateway on 18080 behind Tailscale port-80 NAT redirect; avoids privileged Python socket binding.
 
 Restart after correcting GitHub App JWT issuer types for PyJWT 2.10 in the Admin API and encrypted state bridge.
+
+Restart with resilient managed-Root-CA fallback and automatic repair of incomplete Mail CA pairs for Outlook-compatible TLS.
