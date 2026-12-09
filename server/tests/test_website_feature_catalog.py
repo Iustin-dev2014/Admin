@@ -102,5 +102,22 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertNotIn("load_website_licenses", discovery)
         self.assertIn("expected_names = sorted(set(expected_names))", issuer)
 
+    def test_finance_card_key_migrates_legacy_v2_without_rotating_key(self):
+        self.assertIn('elif record.get("version") == 2:', self.source)
+        self.assertIn('elif record.get("version") == 3:', self.source)
+        self.assertIn("legacy_private_key.encode", self.source)
+        self.assertIn('"version": 3', self.source)
+        self.assertIn("migrate persistent card key to stable Admin root v3", self.source)
+
+    def test_umn_shop_host_is_pinned_to_canonical_hosting_repository(self):
+        function = next(node for node in ast.walk(self.tree)
+                        if isinstance(node, ast.FunctionDef) and node.name == "active_finance_host")
+        source = ast.unparse(function)
+        self.assertIn("iustin-dev2014/minecraft-hosting", source)
+        self.assertIn("repository", source)
+        self.assertIn("status", source)
+        self.assertIn("100.64.0.0/10", source)
+
+
 if __name__ == "__main__":
     unittest.main()
