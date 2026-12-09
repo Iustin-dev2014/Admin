@@ -1,2 +1,2 @@
 UMN Admin V-2.0 redeployment request
-Activate central Java SRV routing to admin.umn.internal so unregistered Minecraft hostnames also reach the gateway and receive the correct MOTD.
+Deploy lossless Finance card-key v2 to v3 migration, verify persistent encryption root at startup, and publish Shop DNS/TLS only from the canonical Minecraft-Hosting runner.
