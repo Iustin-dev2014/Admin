@@ -1,7 +1,9 @@
 import importlib.util
 import pathlib
 import sys
+import re
 import unittest
+from flask import Flask
 
 SERVER = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVER))
@@ -34,6 +36,23 @@ class UmnAiGatewayTests(unittest.TestCase):
         import json
         result = umn_ai._parse_answer(json.dumps({"reply":"Confirmă","action":{"name":"send_email","args":{"to":["one@example.com","two@example.com"],"subject":"Salut","body":"Bună"}}}))
         self.assertEqual(result["action"]["args"]["to"], "one@example.com, two@example.com")
+
+    def test_mail_send_requires_an_active_owner_mailbox(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        response = app.test_client().post("/api/v1/ai/mail/umn-123", json={
+            "to": "person@example.com", "subject": "Salut", "body": "Mesaj de test"
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Activează mai întâi", response.get_json()["error"])
 
     def test_rejects_unsupported_user_role(self):
         result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"account_user_create","args":{"username":"helper","role":"Owner"}}}')
