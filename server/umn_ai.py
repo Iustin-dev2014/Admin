@@ -117,21 +117,39 @@ def _parse_answer(raw):
         return {"reply": "Nu am putut interpreta răspunsul AI.", "action": None}
     reply = str(data.get("reply") or "")[:6000]
     action = data.get("action")
-    if not isinstance(action, dict) or action.get("name") not in {
-        "server_start", "server_stop", "server_restart", "server_install"
-    }:
+    allowed_actions = {"server_start","server_stop","server_restart","server_install","backup_create","backup_restore","mod_install","account_user_create","player_action","file_save"}
+    if not isinstance(action, dict) or action.get("name") not in allowed_actions:
         action = None
     else:
+        name = action["name"]
         args = action.get("args", {})
         if not isinstance(args, dict):
             action = None
-        elif action.get("name") == "server_install":
-            allowed = {"minecraft", "software", "loader", "memory"}
-            action = {"name":"server_install","args":{k:str(v)[:80] for k,v in args.items() if k in allowed}}
-            if not action["args"].get("minecraft") or not action["args"].get("software"):
-                action = None
         else:
-            action = {"name": action["name"], "args": {}}
+            schemas = {
+                "server_install": {"minecraft","software","loader","memory"},
+                "backup_restore": {"name"},
+                "mod_install": {"version_id","type"},
+                "account_user_create": {"username","role"},
+                "player_action": {"name","action"},
+                "file_save": {"path","content"},
+            }
+            clean = {k:str(v)[:400000 if k == "content" else 160] for k,v in args.items() if k in schemas.get(name,set())}
+            required = {
+                "server_install":("minecraft","software"), "backup_restore":("name",),
+                "mod_install":("version_id","type"), "account_user_create":("username","role"),
+                "player_action":("name","action"), "file_save":("path","content")
+            }.get(name,())
+            if any(not clean.get(k) for k in required):
+                action = None
+            elif name == "mod_install" and clean.get("type") not in {"mods","plugins"}:
+                action = None
+            elif name == "account_user_create" and clean.get("role") not in {"Admin","Moderator"}:
+                action = None
+            elif name == "player_action" and clean.get("action") not in {"kick","ban","pardon","op","deop","whitelist_add","whitelist_remove"}:
+                action = None
+            else:
+                action = {"name":name,"args":clean}
     return {"reply": reply or "Am pregătit răspunsul.", "action": action}
 
 def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re):
