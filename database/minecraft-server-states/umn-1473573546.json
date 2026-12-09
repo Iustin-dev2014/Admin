@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-09T20:23:54+00:00",
+  "received_at": "2026-12-09T20:25:00+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-09T20:23:54.277707+00:00",
+    "captured_at": "2026-12-09T20:25:00.800521+00:00",
     "configuration_bytes": 30746,
     "configuration_files": [
       {
@@ -996,6 +996,24 @@
         "size": 52729
       },
       {
+        "modified_at": "2026-12-09T20:25:00.437430+00:00",
+        "path": "server-data/mods/Immersive Vehicles-1.20.1-22.18.1.jar",
+        "sha256": "2d4f584febbd043d9b3e2d9f82c76367843443d0e47baeaac9ecc80d9ba398ba",
+        "size": 6210313
+      },
+      {
+        "modified_at": "2026-12-09T20:24:34.715363+00:00",
+        "path": "server-data/mods/Immersive Vehicles-1.20.1-24.0.0.jar",
+        "sha256": "274c68a6b6cf9bd5fd97af8358ce2d58fed2a49685f20079d744e8b74800277b",
+        "size": 6254897
+      },
+      {
+        "modified_at": "2026-12-09T20:24:47.496384+00:00",
+        "path": "server-data/mods/MTS Official Pack-1.20.1-V29.jar",
+        "sha256": "a6ca5d37a89fd398cafd96fc8f87673cec5b0247c1651bc0b9f02b23f86c7908",
+        "size": 70997298
+      },
+      {
         "modified_at": "2026-12-09T20:08:09.222546+00:00",
         "path": "server-data/mods/[1.20.1] SecurityCraft v1.10.2.1.jar",
         "sha256": "f7c637b291cccd2c4a4f94048a6d08a48065c0618fec03043d6f9e15af27948a",
@@ -1257,15 +1275,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "a2e0a06f33a39d3a0df91cda44eb127d259f984b",
+    "server_repository_commit": "ed03d197e1f2a0b2ea255d2f94906cf11fca6869",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-09T20:23:53.541974+00:00",
+        "modified_at": "2026-12-09T20:24:59.983595+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "212c64a605f6c787d235f79f89fbcc6e289147bb2543a86bfe17e63ca0cb8409",
+        "sha256": "528810baa86c356f722f19e370e6c1a7fb9cb1760d5ac832f835869f4992656a",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1275,7 +1293,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-09T20:23:53.542962+00:00",
+        "modified_at": "2026-12-09T20:24:59.984610+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1290,5 +1308,5 @@
       "sha": "023fd2d69f4d951c67d1f49d375ac137ab67e4e5"
     }
   },
-  "snapshot_sha256": "6a0c36af4b9826f8de8da90bf887c3eeb5517283868d645d553c3833aaf21a47"
+  "snapshot_sha256": "6252f8a26a8fae1ff8ec50561785c7c9bfdd68b6fe0d17d1b3357b3de525e5f6"
 }
