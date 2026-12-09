@@ -53,6 +53,9 @@ jobs:
       UMN_DOMAIN: umn.internal
       UMN_ADMIN_API_TAILSCALE_PORT: '8787'
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
+      UMN_AI_API_PROVIDER: ${{ secrets.UMN_AI_API_PROVIDER }}
+      UMN_AI_API_KEY: ${{ secrets.UMN_AI_API_KEY }}
+      UMN_AI_ENABLED: 'false'
       PYTHONUNBUFFERED: '1'
     steps:
       - name: Checkout official Admin main branch
@@ -115,7 +118,42 @@ jobs:
           done
 
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0
-          python -m py_compile server/umn_api.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+
+
+      - name: Validate optional UMN AI provider credentials
+        if: ${{ env.UMN_AI_API_PROVIDER != '' && env.UMN_AI_API_KEY != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, requests, sys
+          provider=os.environ.get("UMN_AI_API_PROVIDER", "")
+          key=os.environ.get("UMN_AI_API_KEY", "")
+          if provider not in {"ChatGPT", "Gemini", "Claude", "Grok"}:
+              print("::warning::UMN AI setup skipped: UMN_AI_API_PROVIDER must be exactly ChatGPT, Gemini, Claude or Grok.")
+              raise SystemExit(0)
+          try:
+              if provider == "ChatGPT":
+                  r=requests.get("https://api.openai.com/v1/models",headers={"Authorization":"Bearer "+key},timeout=20)
+              elif provider == "Grok":
+                  r=requests.get("https://api.x.ai/v1/models",headers={"Authorization":"Bearer "+key},timeout=20)
+              elif provider == "Claude":
+                  r=requests.get("https://api.anthropic.com/v1/models",headers={"x-api-key":key,"anthropic-version":"2023-06-01"},timeout=20)
+              else:
+                  r=requests.get("https://generativelanguage.googleapis.com/v1beta/models",params={"key":key},timeout=20)
+              if not r.ok:
+                  try: data=r.json(); error=data.get("error",{}).get("message") or data.get("message") or r.text[:500]
+                  except Exception: error=r.text[:500]
+                  error=str(error).replace(key,"[redacted]")[:500]
+                  print("::warning::UMN AI provider validation failed: "+error)
+                  raise SystemExit(0)
+              with open(os.environ["GITHUB_ENV"],"a",encoding="utf-8") as f: f.write("UMN_AI_ENABLED=true\\n")
+              print("[UMN AI] Provider credentials verified successfully; API key remains on Admin only.")
+          except requests.RequestException as exc:
+              print("::warning::UMN AI provider validation failed: "+type(exc).__name__+": "+str(exc)[:300])
+              raise SystemExit(0)
+          PY
+          python -m py_compile server/umn_api.py server/umn_ai.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dnsutils libcap2-bin
           PYTHON_BIN="$(readlink -f "$(command -v python)")"
