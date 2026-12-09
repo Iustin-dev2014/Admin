@@ -328,8 +328,18 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
-        if safe_context != "{}":
-            safe.insert(0, {"role":"user","content":"Context sigur UMN (reutilizat pentru această conversație): " + safe_context})
+        admin_docs = []
+        root = Path(__file__).resolve().parent.parent
+        for doc in (root / "README.md", root / "docs" / "README.md"):
+            try:
+                lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
+                lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
+                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
+            except Exception:
+                pass
+        context_bundle = safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]
+        if context_bundle.strip():
+            safe.insert(0, {"role":"user","content":"Context sigur UMN și documentație Admin: " + context_bundle})
         def events():
             raw = ""
             try:
