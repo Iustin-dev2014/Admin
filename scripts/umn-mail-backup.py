@@ -88,7 +88,7 @@ def vault_installation_token():
         raise RuntimeError("Admin-Vault mirror requires the configured UMN GitHub App credentials.")
     raw_key = raw_key.replace("\\r\\n", "\\n").replace("\\n", "\n")
     now = int(time.time())
-    app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": int(app_id)},
+    app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": str(app_id)},
                          raw_key, algorithm="RS256")
     headers = {
         "Accept": "application/vnd.github+json",
