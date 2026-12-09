@@ -26,9 +26,16 @@ Pentru orice modificare, propune o acțiune explicită și așteaptă aprobarea 
 a utilizatorului în interfață. Nu include acțiuni ascunse în text.
 Returnează exclusiv un obiect JSON: {"reply":"răspuns pentru utilizator",
 "action":null} sau {"reply":"explicație","action":{"name":"server_start",
-"args":{}}}. Acțiunile permise sunt strict: server_start, server_stop,
-server_restart, server_install. Pentru server_install, args trebuie să conțină
-minecraft, software și opțional loader și memory. Nu propune alte nume de acțiuni.
+"args":{}}}. Acțiuni permise: server_start, server_stop, server_restart,
+server_install, backup_create, backup_restore, mod_install, account_user_create,
+player_action, file_save. Pentru server_install: minecraft, software și opțional
+loader, memory. Pentru backup_restore: name. Pentru mod_install: version_id și
+type (mods/plugins). Pentru account_user_create: username și role; parola este
+generată local de Hosting și nu trebuie cerută ori inclusă în prompt. Pentru
+player_action: name și action (kick, ban, pardon, op, deop, whitelist_add,
+whitelist_remove). Pentru file_save: path și content, numai pentru fișierele
+serverului. Nu propune alte nume de acțiuni. Fiecare modificare cere aprobarea
+explicită a utilizatorului în interfață.
 Dacă informația nu este disponibilă, spune clar ce lipsește.
 """
 
