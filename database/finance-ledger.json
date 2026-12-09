@@ -52,6 +52,7 @@
       "amount_minor": 3000,
       "created_at": 1796841387,
       "debit_reference": "UMN-SHOP-UMN-ORDER-40780D8B0DA995C68AC8",
+      "delivered_at": 1796841404,
       "expires": 1799433376,
       "features": [],
       "instance_id": "umn-1473573546",
@@ -70,7 +71,7 @@
       "plan": "FULL",
       "receipt_delivered_at": 1796841393,
       "recipient": "iustin@mail.umn.internal",
-      "status": "DELIVERY_PENDING"
+      "status": "FULFILLED"
     },
     "UMN-ORDER-5935FEFF9FD2C3075D53": {
       "account_id": "344413631",
