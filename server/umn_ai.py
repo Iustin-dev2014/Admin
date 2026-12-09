@@ -342,6 +342,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             safe.insert(0, {"role":"user","content":"Context sigur UMN și documentație Admin: " + context_bundle})
         def events():
             raw = ""
+            deadline = time.monotonic() + 120
             try:
                 if provider == "Gemini":
                     url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
@@ -356,6 +357,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             try: packet=json.loads(line[5:].strip())
                             except Exception: continue
@@ -374,13 +377,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     body = {"model":model,"messages":[{"role":"system","content":_SYSTEM_PROMPT}]+safe,
                             "max_completion_tokens":1400,"stream":True}
                     with requests.post(base,headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json"},
-                                       json=body,timeout=(8,120),stream=True) as upstream:
+                                       json=body,timeout=(5,115),stream=True) as upstream:
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             value=line[5:].strip()
                             if value=="[DONE]": break
@@ -398,13 +403,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                           "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
                     with requests.post("https://api.anthropic.com/v1/messages",
                         headers={"x-api-key":api_key,"anthropic-version":"2023-06-01","content-type":"application/json"},
-                        json=body,timeout=(8,120),stream=True) as upstream:
+                        json=body,timeout=(5,115),stream=True) as upstream:
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
+                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line: continue
                             if line.startswith("data:"):
                                 try: packet=json.loads(line[5:].strip())
