@@ -7,7 +7,7 @@
       "email_factor_enabled": true,
       "enabled": true,
       "failed_attempts": 0,
-      "last_counter": 59894822,
+      "last_counter": 59894879,
       "locked_until": 0,
       "recovery_hashes": [
         "ede2c399afa873707efc37c53d6ba19d555d4a943b622c7f490c01c5fa7a527b",
@@ -147,22 +147,10 @@
         "wrapped_key": "svANmJmcmzufgUtqqOPlURxsNW56zFnTiMgDbW0yLhSwRfWbyVTJ7U+mRy+OXhuKfeeLfRg2MmcTn7f+i4g+Rvs3uMSUZaMdoVvkrvon1Z3n9cQMEUvu8AQqnsUy+t7fo5lSBc2cy9XflsK/OrJITaY+SStyKb9aI4ZYi4lZyU47EfIuXKxRIFuztGmMYybWDXI2b6HAbyPqKzpjji7L9Nn4RGQIwdyAgZL4dv4fYhu4adnElzRZlzPu2U7HLM3K8trsULx1IGEoMVpd6TpDjxA/Mpk+jHXIe5JV/7cVtI0p6qINmLF/Lk/grjFjgQ2pkvD5ny3ZMyDEleMBjyJHsA=="
       },
       "secret_created_at": 1796656044
-    },
-    "fd8616d12baf487de6b746ff1d604ebde14430458af57b121544e09102b90651": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1796846394,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1796846994,
-      "instance_id": "umn-1473573546",
-      "kind": "login",
-      "nonce": "7wWhqiEnKo5jgBlQYunV6-rAwNMJ19T9x9sWOn_XHxI",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "username": "owner"
     }
   },
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-09T19:59:54+00:00"
+  "updated_at": "2026-12-09T20:00:03+00:00"
 }
