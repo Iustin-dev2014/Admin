@@ -174,7 +174,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not instance_id_re.fullmatch(str(instance_id)):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
+        account_id = owner_mailbox_context(instance_id, remote_ip)
         provider, api_key = _provider_config()
         if not provider:
             return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin. Configurează ambele secrete opționale UMN_AI_API_PROVIDER și UMN_AI_API_KEY."), 503
@@ -199,6 +199,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         context = payload.get("context", {})
         if not isinstance(context, dict):
             context = {}
+        mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
+        context["owner_mailbox"] = {
+            "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
+            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
+        }
         # The runner sends only sanitized, current-session information.
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         admin_docs = []
