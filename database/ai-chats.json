@@ -1,0 +1,18 @@
+{
+  "umn-1473573546:344413631": {
+    "bdc2c7bba410449b9749c342b8971ba7": {
+      "messages": [
+        {
+          "content": "Salut",
+          "role": "user"
+        },
+        {
+          "content": "Salut! Sunt asistentul t\u00c4\u0083u UMN pentru Minecraft Hosting \u00c8\u0099i DASHBIRD Admin. Cu ce te pot ajuta ast\u00c4\u0083zi? Putem porni serverul de Minecraft (Forge 1.20.1), gestiona modurile, crea backup-uri sau configura alte set\u00c4\u0083ri.",
+          "role": "assistant"
+        }
+      ],
+      "title": "Salut",
+      "updated_at": "2026-12-09T20:38:32Z"
+    }
+  }
+}
