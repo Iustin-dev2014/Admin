@@ -200,6 +200,6 @@ def start_gateway(bind_host, resolve_domain, is_online, dispatch_start, status_p
     # Bind synchronously so a port conflict is reported during Admin startup,
     # rather than silently leaving DNS pointed at a dead gateway.
     tcp = TCPServer((bind_host, 25565), MinecraftHandler)
-    http = ReusableHTTPServer((bind_host, 80), BrowserHandler)
+    http = ReusableHTTPServer((bind_host, 18080), BrowserHandler)
     threading.Thread(target=http.serve_forever, daemon=True, name="umn-mc-browser").start()
     threading.Thread(target=tcp.serve_forever, daemon=True, name="umn-mc-java-gateway").start()
