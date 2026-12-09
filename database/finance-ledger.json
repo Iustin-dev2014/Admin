@@ -6,9 +6,9 @@
       "updated_at": "2026-12-08T19:06:43+00:00"
     },
     "Iustin-dev2014": {
-      "balance_minor": 30000,
+      "balance_minor": 3970500,
       "created_at": "2026-12-09T12:17:13+00:00",
-      "updated_at": "2026-12-09T12:17:13+00:00"
+      "updated_at": "2026-12-09T17:04:06+00:00"
     },
     "UMN-84A1AEE2F51267C2": {
       "balance_minor": 240000,
@@ -167,6 +167,16 @@
       "owner": "Iustin-dev2014",
       "reason": "UMN Shop card payment",
       "reference": "UMN-SHOP-UMN-ORDER-7B25B03A120CEB24746B"
+    },
+    {
+      "admin_session": "c8635cf8d43d24f8",
+      "amount_minor": 3940500,
+      "balance_after_minor": 3970500,
+      "created_at": "2026-12-09T17:04:06+00:00",
+      "kind": "CREDIT",
+      "owner": "Iustin-dev2014",
+      "reason": "UMN ACCOUNT",
+      "reference": "UMN-FIN-563A3FC85A410FDB523F6BCB"
     }
   ]
 }
