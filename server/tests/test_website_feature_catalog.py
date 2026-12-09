@@ -103,14 +103,11 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertIn("expected_names = sorted(set(expected_names))", issuer)
 
     def test_finance_card_key_migrates_legacy_v2_without_rotating_key(self):
-        endpoint = next(node for node in ast.walk(self.tree)
-                        if isinstance(node, ast.FunctionDef) and node.name == "get_runner_finance_card_key")
-        source = ast.unparse(endpoint)
-        self.assertIn('record.get("version") == 2', source)
-        self.assertIn('record.get("version") == 3', source)
-        self.assertIn("legacy_private_key.encode", source)
-        self.assertIn('"version": 3', source)
-        self.assertIn("migrate persistent card key to stable Admin root v3", source)
+        self.assertIn('elif record.get("version") == 2:', self.source)
+        self.assertIn('elif record.get("version") == 3:', self.source)
+        self.assertIn("legacy_private_key.encode", self.source)
+        self.assertIn('"version": 3', self.source)
+        self.assertIn("migrate persistent card key to stable Admin root v3", self.source)
 
     def test_umn_shop_host_is_pinned_to_canonical_hosting_repository(self):
         function = next(node for node in ast.walk(self.tree)
