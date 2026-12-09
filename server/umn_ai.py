@@ -68,7 +68,7 @@ def _provider_config():
 def _provider_text(provider, api_key, messages):
     conversation = [{"role": "system", "content": _SYSTEM_PROMPT}]
     conversation.extend(messages)
-    timeout = (8, 120)
+    timeout = (5, 115)
     if provider in {"ChatGPT", "Grok"}:
         base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
         model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
