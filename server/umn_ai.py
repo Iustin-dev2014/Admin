@@ -69,10 +69,10 @@ def _provider_text(provider, api_key, messages):
     timeout = (8, 45)
     if provider in {"ChatGPT", "Grok"}:
         base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
-        model = "gpt-4o-mini" if provider == "ChatGPT" else "grok-3-mini"
+        model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
         response = requests.post(base, headers={"Authorization": "Bearer " + api_key,
             "Content-Type": "application/json"}, json={"model": model, "messages": conversation,
-            "temperature": 0.3, "max_tokens": 1400}, timeout=timeout)
+            "max_completion_tokens": 1400}, timeout=timeout)
         data = response.json()
         if not response.ok:
             raise RuntimeError(_error_text(data, response.status_code))
@@ -81,7 +81,7 @@ def _provider_text(provider, api_key, messages):
         response = requests.post("https://api.anthropic.com/v1/messages",
             headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
                      "content-type": "application/json"},
-            json={"model": "claude-3-5-haiku-latest", "max_tokens": 1400,
+            json={"model": "claude-haiku-5-5", "max_tokens": 1400,
                   "system": _SYSTEM_PROMPT,
                   "messages":[{"role": m["role"], "content": m["content"]} for m in messages]},
             timeout=timeout)
@@ -90,8 +90,8 @@ def _provider_text(provider, api_key, messages):
             raise RuntimeError(_error_text(data, response.status_code))
         return "".join(str(x.get("text", "")) for x in data.get("content", []) if x.get("type") == "text")
     response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
-        params={"key": api_key},
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        headers={"x-goog-api-key": api_key},
         json={"systemInstruction":{"parts":[{"text":_SYSTEM_PROMPT}]},
               "contents":[{"role":"model" if m["role"] == "assistant" else "user",
                            "parts":[{"text":m["content"]}]} for m in messages],
