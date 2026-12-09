@@ -26,11 +26,12 @@
       "updated_at": "2026-12-09T17:53:58+00:00"
     },
     "umn-1473573546:UMN-CARD-4EF1E27A9E6975AA6B": {
-      "balance_minor": 0,
+      "balance_minor": 64646400,
       "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
       "created_at": "2026-12-09T17:01:25+00:00",
       "instance_id": "umn-1473573546",
-      "owner": "Iustin-dev2014"
+      "owner": "Iustin-dev2014",
+      "updated_at": "2026-12-09T17:57:33+00:00"
     },
     "umn-1473573546:UMN-CARD-6F20195210814DAB6A": {
       "balance_minor": 0,
@@ -188,6 +189,17 @@
       "owner": "Iustin-dev2014",
       "reason": "ACCOUNT",
       "reference": "UMN-CARD-FIN-F1C52FFF85A4607F8868"
+    },
+    {
+      "amount_minor": 64646400,
+      "balance_after_minor": 64646400,
+      "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
+      "created_at": "2026-12-09T17:57:33+00:00",
+      "instance_id": "umn-1473573546",
+      "kind": "CARD_CREDIT",
+      "owner": "Iustin-dev2014",
+      "reason": "O",
+      "reference": "UMN-CARD-FIN-669E80D09098A5B4ABAB"
     }
   ]
 }
