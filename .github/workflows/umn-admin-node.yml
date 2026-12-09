@@ -544,7 +544,17 @@ jobs:
           fi
           echo "Runner-local HTTPS hostname verified: mail.umn.internal -> $LOCAL_MAIL_RESULT (Tailscale IP)."
 
-          export UMN_GH_APP_ID UMN_GH_APP_PRIVATE_KEY
+          export UMN_GH_APP_ID UMN_GH_APP_PRIVATE_KEY UMN_DASHBOARD_RECOVERY_PASSWORD
+          python - <<'PY'
+          import hashlib, os
+          private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+          if len(private_key) < 32:
+              raise SystemExit("::error::UMN Admin Finance persistent encryption root cannot be initialized: the existing GitHub App private key is unavailable.")
+          root = hashlib.sha256(b"UMN-FINANCE-PERSISTENT-ROOT-v1\0" + private_key.encode("utf-8")).digest()
+          if len(root) != 32:
+              raise SystemExit("::error::UMN Admin Finance persistent encryption root self-check failed.")
+          print("[UMN Finance] Stable persistent encryption root is available before API startup.")
+          PY
           nohup python server/umn_api.py --host "$UMN_ADMIN_TAILSCALE_IP" --port 8787 > logs/umn-api.log 2>&1 &
           echo $! > runtime/umn-api.pid
 
