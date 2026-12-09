@@ -25,6 +25,7 @@ _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
+Scrie diacriticele folosind Unicode UTF-8 corect; nu produce text mojibake precum „tÄƒu” sau „Èi”.
 Folosește numai informațiile de context furnizate de aplicație și nu inventa stări.
 Nu cere, nu divulga și nu încerca să obții parole, chei API, tokenuri, cookie-uri,
 chei private, date de autentificare sau alte secrete. Nu expune informații ale altor
@@ -328,21 +329,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
-        admin_docs = []
-        root = Path(__file__).resolve().parent.parent
-        for doc in (root / "README.md", root / "docs" / "README.md"):
-            try:
-                lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
-                lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
-                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
-            except Exception:
-                pass
-        # Avoid injecting large README files on every turn: this adds thousands of
-        # input tokens and delays first-token latency. The live sanitized instance context
-        # plus the system prompt remain available to the assistant.
+        # Keep the prompt lean: live sanitized instance context and the system prompt
+        # provide the needed context without re-reading/injecting bulky README files.
         context_bundle = safe_context
         if context_bundle.strip():
-            safe.insert(0, {"role":"user","content":"Context sigur UMN și documentație Admin: " + context_bundle})
+            safe.insert(0, {"role":"user","content":"Context tehnic sigur UMN: " + context_bundle})
         def events():
             raw = ""
             deadline = time.monotonic() + 120
@@ -357,7 +348,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
                             return
                         upstream.encoding = "utf-8"
                         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
@@ -366,14 +357,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             try: packet=json.loads(line[5:].strip())
                             except Exception: continue
                             if isinstance(packet.get("error"), dict):
-                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
                                 return
                             parts=packet.get("candidates",[{}])[0].get("content",{}).get("parts",[])
                             for part in parts:
                                 delta=str(part.get("text") or "")
                                 if delta:
                                     raw += delta
-                                    yield "event: delta\ndata: "+json.dumps({"text":delta},ensure_ascii=False)+"\n\n"
+                                    yield "event: delta\ndata: "+json.dumps({"text":delta},ensure_ascii=True)+"\n\n"
                 elif provider in {"ChatGPT", "Grok"}:
                     base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
                     model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
@@ -384,7 +375,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
                             return
                         upstream.encoding = "utf-8"
                         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
@@ -395,12 +386,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             try: packet=json.loads(value)
                             except Exception: continue
                             if isinstance(packet.get("error"), dict):
-                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
                                 return
                             delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
                             if delta:
                                 raw+=str(delta)
-                                yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
+                                yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=True)+"\n\n"
                 else:
                     body={"model":"claude-haiku-5-5","max_tokens":1400,"system":_SYSTEM_PROMPT,
                           "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
@@ -410,7 +401,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
+                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
                             return
                         upstream.encoding = "utf-8"
                         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
@@ -420,20 +411,20 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                                 try: packet=json.loads(line[5:].strip())
                                 except Exception: continue
                                 if packet.get("type") == "error" or isinstance(packet.get("error"), dict):
-                                    yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=False)+"\n\n"
+                                    yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
                                     return
                                 delta=packet.get("delta",{}).get("text") or ""
                                 if delta:
                                     raw+=str(delta)
-                                    yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\n\n"
+                                    yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=True)+"\n\n"
                 answer = _parse_answer(raw)
-                yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=False)+"\n\n"
+                yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=True)+"\n\n"
             except requests.Timeout:
-                yield "event: error\ndata: "+json.dumps({"error":"Furnizorul AI a depășit limita de 120 de secunde."},ensure_ascii=False)+"\n\n"
+                yield "event: error\ndata: "+json.dumps({"error":"Furnizorul AI a depășit limita de 120 de secunde."},ensure_ascii=True)+"\n\n"
             except Exception as exc:
                 message=str(exc).replace(api_key,"[redacted]")[:600]
                 app.logger.warning("UMN AI streaming provider request failed (%s): %s",provider,message)
-                yield "event: error\ndata: "+json.dumps({"error":message},ensure_ascii=False)+"\n\n"
+                yield "event: error\ndata: "+json.dumps({"error":message},ensure_ascii=True)+"\n\n"
         return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
                         headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
 
