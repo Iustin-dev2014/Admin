@@ -200,7 +200,7 @@ jobs:
           PY
           )"
           sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
-          DO \\$do\\$
+          DO \$do\$
           BEGIN
             IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'umn_minecraft') THEN
               ALTER ROLE umn_minecraft WITH LOGIN PASSWORD '${MC_DB_PASSWORD}';
@@ -208,9 +208,9 @@ jobs:
               CREATE ROLE umn_minecraft LOGIN PASSWORD '${MC_DB_PASSWORD}';
             END IF;
           END
-          \\$do\\$;
+          \$do\$;
           SELECT 'CREATE DATABASE umn_minecraft OWNER umn_minecraft'
-            WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'umn_minecraft') \\gexec
+            WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'umn_minecraft') \gexec
           ALTER DATABASE umn_minecraft OWNER TO umn_minecraft;
           SQL
           MC_DATABASE_URL="postgresql://umn_minecraft:${MC_DB_PASSWORD}@127.0.0.1:5432/umn_minecraft"
