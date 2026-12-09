@@ -350,14 +350,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         "contents":[{"role":"model" if m["role"]=="assistant" else "user","parts":[{"text":m["content"]}]} for m in safe],
                         "generationConfig":{"temperature":0.3,"maxOutputTokens":1400,"responseMimeType":"application/json"}}
                     with requests.post(url, headers={"x-goog-api-key":api_key}, json=body,
-                                       timeout=(8,120), stream=True) as upstream:
+                                       timeout=(5,115), stream=True) as upstream:
                         if not upstream.ok:
                             try: data=upstream.json()
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             try: packet=json.loads(line[5:].strip())
@@ -385,7 +384,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             value=line[5:].strip()
                             if value=="[DONE]": break
@@ -410,7 +408,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
                         for line in upstream.iter_lines(decode_unicode=True):
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line: continue
                             if line.startswith("data:"):
