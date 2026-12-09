@@ -314,7 +314,7 @@ def ensure_database_password(database_password):
 
 
 
-def load_managed_root_ca():
+def _load_managed_root_ca_strict():
     if not ROOT_CA_CONFIG.is_file():
         return None
     record = json.loads(ROOT_CA_CONFIG.read_text(encoding="utf-8"))
@@ -366,6 +366,18 @@ def load_managed_root_ca():
         return private_key, certificate
     except Exception as exc:
         raise RuntimeError("Persistent UMN Root CA could not be verified and decrypted.") from exc
+
+
+def load_managed_root_ca():
+    try:
+        return _load_managed_root_ca_strict()
+    except Exception as exc:
+        # Keep Mail available if an older encrypted Root CA snapshot cannot be
+        # unwrapped after an Admin key rotation. In that case the dedicated
+        # UMN Mail CA is used and is downloadable from the Mail tab.
+        print("[UMN Mail] WARNING: managed Root CA could not be opened; using the dedicated Mail CA instead. Reason: "
+              + type(exc).__name__ + ": " + str(exc)[:300], flush=True)
+        return None
 
 
 def install_mail_fullchain():
