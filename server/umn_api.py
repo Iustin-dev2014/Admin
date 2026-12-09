@@ -10001,5 +10001,9 @@ def main():
     app.run(host=args.host, port=args.port, threaded=True)
 
 
+from umn_ai import register_ai_routes as _umn_register_ai_routes
+_umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE)
+
+
 if __name__ == "__main__":
     main()
