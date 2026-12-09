@@ -21,6 +21,8 @@ from flask import Response, jsonify, request, stream_with_context
 PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
 _RATE_LOCK = threading.RLock()
 _RATE_BUCKETS = {}
+_AI_CONTEXT_LOCK = threading.RLock()
+_AI_CONTEXT_CACHE = {}
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
 Folosește numai informațiile de context furnizate de aplicație și nu inventa stări.
@@ -307,11 +309,27 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
         context = payload.get("context", {})
         if not isinstance(context, dict): context = {}
+        chat_id = str(payload.get("chat_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        cache_key = instance_id + ":" + chat_id
+        with _AI_CONTEXT_LOCK:
+            cached = _AI_CONTEXT_CACHE.get(cache_key)
+            if context:
+                _AI_CONTEXT_CACHE[cache_key] = {"context": context, "updated": time.time()}
+                cached = _AI_CONTEXT_CACHE[cache_key]
+            elif cached and time.time() - cached.get("updated", 0) < 86400:
+                context = cached.get("context", {})
+            else:
+                context = {}
+            for key, value in list(_AI_CONTEXT_CACHE.items()):
+                if time.time() - value.get("updated", 0) > 86400: _AI_CONTEXT_CACHE.pop(key, None)
         mailbox = load_mailboxes().get("mailboxes", {}).get(owner_mailbox_context(instance_id, remote_ip), {})
         context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
-        safe.insert(0, {"role":"user","content":"Context sigur al instanței UMN: " + safe_context})
+        if safe_context != "{}":
+            safe.insert(0, {"role":"user","content":"Context sigur UMN (reutilizat pentru această conversație): " + safe_context})
         def events():
             raw = ""
             try:
