@@ -4962,6 +4962,46 @@ def deregister_instance():
     return jsonify({"ok": True, "deregistered": True, "instance_id": instance_id})
 
 
+@app.post("/api/v1/minecraft/state")
+def save_minecraft_server_state():
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    instance_id = str(payload.get("instance_id", ""))
+    snapshot = payload.get("snapshot")
+    if not INSTANCE_ID_RE.fullmatch(instance_id) or not isinstance(snapshot, dict):
+        return jsonify({"ok": False, "error": "invalid_minecraft_state_payload"}), 400
+    encoded = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(encoded) > 8 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "minecraft_state_snapshot_too_large"}), 413
+    with LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if not instance or instance.get("revoked") or instance.get("tailscale_ip") != remote_ip:
+            abort(403)
+        state_dir = ROOT / "database" / "minecraft-server-states"
+        state_dir.mkdir(parents=True, exist_ok=True)
+        record = {"schema_version": 1, "instance_id": instance_id, "received_at": utc_now(),
+                  "snapshot_sha256": hashlib.sha256(encoded).hexdigest(), "snapshot": snapshot}
+        state_path = state_dir / (instance_id + ".json")
+        atomic_json(state_path, record)
+        database_url = os.environ.get("UMN_MINECRAFT_DATABASE_URL", "").strip()
+        if database_url:
+            sql_payload = base64.b64encode(encoded).decode("ascii")
+            sql = ("CREATE TABLE IF NOT EXISTS minecraft_server_states (instance_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now(), snapshot_sha256 text NOT NULL, snapshot jsonb NOT NULL); "
+                   "INSERT INTO minecraft_server_states(instance_id,received_at,snapshot_sha256,snapshot) VALUES (:'id',now(),:'sha',convert_from(decode(:'payload','base64'),'UTF8')::jsonb) "
+                   "ON CONFLICT(instance_id) DO UPDATE SET received_at=EXCLUDED.received_at,snapshot_sha256=EXCLUDED.snapshot_sha256,snapshot=EXCLUDED.snapshot;")
+            result = subprocess.run(["psql", database_url, "-v", "ON_ERROR_STOP=1", "-v", "id=" + instance_id,
+                "-v", "sha=" + record["snapshot_sha256"], "-v", "payload=" + sql_payload, "-c", sql],
+                capture_output=True, text=True, timeout=30)
+            if result.returncode:
+                raise RuntimeError("PostgreSQL Minecraft state write failed: " + (result.stderr or result.stdout)[-1200:])
+        else:
+            app.logger.warning("UMN_MINECRAFT_DATABASE_URL is not configured; JSON snapshot was saved.")
+        persist_paths([state_path], "UMN: persist Minecraft server state " + instance_id)
+    return jsonify({"ok": True, "instance_id": instance_id, "snapshot_sha256": record["snapshot_sha256"],
+                    "received_at": record["received_at"], "postgresql": bool(database_url)})
+
+
 @app.get("/api/v1/instances")
 def list_instances():
     require_tag("tag:umn-admin")
