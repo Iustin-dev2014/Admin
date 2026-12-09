@@ -443,7 +443,9 @@ def create_private_certificate():
         MAIL_CA_CERT.unlink(missing_ok=True)
         MANAGED_CA_MARKER.unlink(missing_ok=True)
     if MAIL_CA_KEY.exists() != MAIL_CA_CERT.exists():
-        raise RuntimeError("UMN Mail CA key/certificate pair is incomplete.")
+        print("[UMN Mail] WARNING: incomplete legacy Mail CA pair found; regenerating the dedicated Mail CA.", flush=True)
+        MAIL_CA_KEY.unlink(missing_ok=True)
+        MAIL_CA_CERT.unlink(missing_ok=True)
     if not MAIL_CA_KEY.exists():
         run(["openssl", "req", "-x509", "-newkey", "rsa:4096", "-sha256",
              "-days", "3650", "-nodes", "-subj", "/CN=UMN Mail Private CA",
