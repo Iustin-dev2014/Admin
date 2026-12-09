@@ -34,8 +34,7 @@ Returnează exclusiv un obiect JSON: {"reply":"răspuns pentru utilizator",
 "args":{}}}. Acțiuni permise: server_start, server_stop, server_restart,
 server_install, backup_create, backup_restore, mod_install, account_user_create,
 player_action, file_save, send_email. Pentru server_install: minecraft, software și opțional
-loader, memory. Pentru backup_restore: name. Pentru mod_install: version_id și
-type (mods/plugins). Pentru account_user_create: username și role; parola este
+loader, memory. Pentru backup_restore: name. Pentru mod_install: query (numele modului/pluginului) și type (mods/plugins); poți folosi version_id numai dacă este deja cunoscut. Pentru account_user_create: username și role; parola este
 generată local de Hosting și nu trebuie cerută ori inclusă în prompt. Pentru
 player_action: name și action (kick, ban, pardon, op, deop, whitelist_add,
 whitelist_remove). Pentru file_save: path și content, numai pentru fișierele serverului. Pentru send_email:
@@ -142,7 +141,7 @@ def _parse_answer(raw):
             schemas = {
                 "server_install": {"minecraft","software","loader","memory"},
                 "backup_restore": {"name"},
-                "mod_install": {"version_id","type"},
+                "mod_install": {"version_id","query","type"},
                 "account_user_create": {"username","role"},
                 "player_action": {"name","action"},
                 "file_save": {"path","content"},
@@ -151,12 +150,12 @@ def _parse_answer(raw):
             clean = {k:str(v)[:400000 if k == "content" else 30000 if k == "body" else 1200 if k == "to" else 200 if k == "subject" else 160] for k,v in args.items() if k in schemas.get(name,set())}
             required = {
                 "server_install":("minecraft","software"), "backup_restore":("name",),
-                "mod_install":("version_id","type"), "account_user_create":("username","role"),
+                "mod_install":("type",), "account_user_create":("username","role"),
                 "player_action":("name","action"), "file_save":("path","content"), "send_email":("to","subject","body")
             }.get(name,())
             if any(not clean.get(k) for k in required):
                 action = None
-            elif name == "mod_install" and clean.get("type") not in {"mods","plugins"}:
+            elif name == "mod_install" and (clean.get("type") not in {"mods","plugins"} or not (clean.get("query") or clean.get("version_id"))):
                 action = None
             elif name == "account_user_create" and clean.get("role") not in {"Admin","Moderator"}:
                 action = None
