@@ -287,7 +287,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not instance_id_re.fullmatch(str(instance_id)):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
+        account_id = owner_mailbox_context(instance_id, remote_ip)
         provider, api_key = _provider_config()
         if not provider:
             return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin."), 503
@@ -324,7 +324,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 context = {}
             for key, value in list(_AI_CONTEXT_CACHE.items()):
                 if time.time() - value.get("updated", 0) > 86400: _AI_CONTEXT_CACHE.pop(key, None)
-        mailbox = load_mailboxes().get("mailboxes", {}).get(owner_mailbox_context(instance_id, remote_ip), {})
+        mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
         context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
@@ -337,7 +337,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
             except Exception:
                 pass
-        context_bundle = safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]
+        # Avoid injecting large README files on every turn: this adds thousands of
+        # input tokens and delays first-token latency. The live sanitized instance context
+        # plus the system prompt remain available to the assistant.
+        context_bundle = safe_context
         if context_bundle.strip():
             safe.insert(0, {"role":"user","content":"Context sigur UMN și documentație Admin: " + context_bundle})
         def events():
@@ -356,7 +359,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
-                        for line in upstream.iter_lines(decode_unicode=True):
+                        upstream.encoding = "utf-8"
+                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             try: packet=json.loads(line[5:].strip())
@@ -382,7 +386,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
-                        for line in upstream.iter_lines(decode_unicode=True):
+                        upstream.encoding = "utf-8"
+                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line or not line.startswith("data:"): continue
                             value=line[5:].strip()
@@ -407,7 +412,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
                             yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\n\n"
                             return
-                        for line in upstream.iter_lines(decode_unicode=True):
+                        upstream.encoding = "utf-8"
+                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
                             if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
                             if not line: continue
                             if line.startswith("data:"):
@@ -428,8 +434,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 message=str(exc).replace(api_key,"[redacted]")[:600]
                 app.logger.warning("UMN AI streaming provider request failed (%s): %s",provider,message)
                 yield "event: error\ndata: "+json.dumps({"error":message},ensure_ascii=False)+"\n\n"
-        return Response(stream_with_context(events()), mimetype="text/event-stream",
-                        headers={"Cache-Control":"no-cache","X-Accel-Buffering":"no","Connection":"keep-alive"})
+        return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
+                        headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
 
     @app.post("/api/v1/ai/chat/<instance_id>")
     def umn_ai_chat(instance_id):
