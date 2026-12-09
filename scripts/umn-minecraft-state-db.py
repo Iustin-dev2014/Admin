@@ -11,16 +11,24 @@ STATE_DIR = ROOT / "database" / "minecraft-server-states"
 DATABASE_URL = os.environ.get("UMN_MINECRAFT_DATABASE_URL", "").strip()
 
 def run_sql(instance_id, snapshot_sha256, snapshot):
-    payload = base64.b64encode(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
-    sql = (
-        "CREATE TABLE IF NOT EXISTS minecraft_server_states (instance_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now(), snapshot_sha256 text NOT NULL, snapshot jsonb NOT NULL); "
-        "INSERT INTO minecraft_server_states(instance_id,received_at,snapshot_sha256,snapshot) "
-        "VALUES (:'id',now(),:'sha',convert_from(decode(:'payload','base64'),'UTF8')::jsonb) "
-        "ON CONFLICT(instance_id) DO UPDATE SET received_at=EXCLUDED.received_at,snapshot_sha256=EXCLUDED.snapshot_sha256,snapshot=EXCLUDED.snapshot;"
+    import csv
+    import io
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\\n").writerow(
+        [instance_id, snapshot_sha256, json.dumps(snapshot, ensure_ascii=False)]
     )
-    result = subprocess.run(["psql", DATABASE_URL, "-v", "ON_ERROR_STOP=1",
-        "-v", "id=" + instance_id, "-v", "sha=" + snapshot_sha256,
-        "-v", "payload=" + payload, "-c", sql], capture_output=True, text=True, timeout=60)
+    sql_input = (
+        "CREATE TABLE IF NOT EXISTS minecraft_server_states (instance_id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now(), snapshot_sha256 text NOT NULL, snapshot jsonb NOT NULL);\\n"
+        "CREATE TEMP TABLE minecraft_server_states_incoming (instance_id text, snapshot_sha256 text, snapshot_text text);\\n"
+        "COPY minecraft_server_states_incoming FROM STDIN WITH (FORMAT csv);\\n"
+        + buffer.getvalue() + "\\\\\\\\.\\n"
+        + "INSERT INTO minecraft_server_states(instance_id,received_at,snapshot_sha256,snapshot) "
+        "SELECT instance_id,now(),snapshot_sha256,snapshot_text::jsonb FROM minecraft_server_states_incoming "
+        "ON CONFLICT(instance_id) DO UPDATE SET received_at=EXCLUDED.received_at,"
+        "snapshot_sha256=EXCLUDED.snapshot_sha256,snapshot=EXCLUDED.snapshot;\\n"
+    )
+    result = subprocess.run(["psql", DATABASE_URL, "-v", "ON_ERROR_STOP=1"],
+        input=sql_input, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise RuntimeError("PostgreSQL restore failed for " + instance_id + ": " + (result.stderr or result.stdout)[-1200:])
 
