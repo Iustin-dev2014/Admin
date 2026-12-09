@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install AI gateway test dependency
+        run: python -m pip install --disable-pip-version-check requests
       - name: Compile Admin API
         run: python -m py_compile server/umn_api.py server/umn_ai.py server/tests/test_website_feature_catalog.py server/tests/test_umn_ai.py
       - name: Test Website catalog, trial entitlements, Shop host routing, Finance key migration, and AI gateway
