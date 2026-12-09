@@ -228,8 +228,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         except requests.Timeout:
             return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 45 de secunde. Încearcă din nou."), 504
         except Exception as exc:
-            app.logger.warning("UMN AI provider request failed (%s): %s", provider, str(exc)[:600])
-            return jsonify(ok=False, error=str(exc)[:600]), 502
+            safe_error=str(exc).replace(api_key, "[redacted]")[:600]
+            app.logger.warning("UMN AI provider request failed (%s): %s", provider, safe_error)
+            return jsonify(ok=False, error=safe_error), 502
 
     @app.post("/api/v1/ai/mail/<instance_id>")
     def umn_ai_send_mail(instance_id):
