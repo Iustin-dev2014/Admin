@@ -10,3 +10,5 @@ Reload Admin with stable Finance encryption root, Shop/Checkout DNS ownership an
 
 Reload Admin API with the no-design api.umn.internal/processing/<token> page; preserve existing API routes and enforce a five-second interstitial before returning to checkout.
 Reload UMN Admin with stable Finance card-key fallback and registered-runner key authorization (2026-12-09).
+
+Reload UMN Auth with allowlisted Checkout callback origin for secure 2FA completion (2026-12-09).
