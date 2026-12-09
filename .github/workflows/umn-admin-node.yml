@@ -220,6 +220,11 @@ jobs:
           echo "UMN_MINECRAFT_DATABASE_URL=$MC_DATABASE_URL" >> runtime/umn-minecraft-postgres.env
           echo "PostgreSQL Minecraft state database and restricted role are ready."
 
+      - name: Restore Minecraft server snapshots into PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/umn-minecraft-state-db.py
       - name: Verify UMN Mail backup encryption and signature
         shell: bash
         env:
