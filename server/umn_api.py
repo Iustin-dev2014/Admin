@@ -9717,32 +9717,69 @@ def get_runner_finance_card_key(instance_id):
         if (not instance or instance.get("revoked") or instance.get("resetted")
                 or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
             abort(403)
-        if len(_dashboard_recovery_password) < 32:
-            return jsonify(ok=False, error="finance_key_protection_not_configured"), 503
         try:
             from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+            private_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+            private_key = private_key.replace("\\r\\n", "\\n").replace("\\n", "\\n")
+            if not private_key:
+                raise RuntimeError("The persistent Admin GitHub App key is unavailable.")
+            # This root is derived from the long-lived Admin App credential, not the
+            # ephemeral DASHBIRD recovery/session password. It remains stable across
+            # Admin workflow restarts and is never returned to the Hosting runner.
+            wrapping_key = hashlib.sha256(
+                b"UMN-FINANCE-CARD-KEY-WRAP-v2\\0" + private_key.encode("utf-8")
+            ).digest()
             data = load_finance_ledger()
             record = data.get("card_key_record")
-            wrapping_key = hashlib.sha256(
-                b"UMN-FINANCE-CARD-KEY-WRAP-v1" + _dashboard_recovery_password.encode()
-            ).digest()
             if not isinstance(record, dict):
                 key = secrets.token_bytes(32)
                 nonce = secrets.token_bytes(12)
-                ciphertext = AESGCM(wrapping_key).encrypt(nonce, key, b"UMN-FINANCE-CARD-KEY-v1")
-                data["card_key_record"] = {"version": 1, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()}
+                ciphertext = AESGCM(wrapping_key).encrypt(
+                    nonce, key, b"UMN-FINANCE-CARD-KEY-v1"
+                )
+                data["card_key_record"] = {
+                    "version": 2, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()
+                }
                 atomic_json(FINANCE_LEDGER_PATH, data)
-                persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: initialize encrypted card key")
-            else:
-                if record.get("version") != 1:
-                    raise RuntimeError("Unsupported finance card-key version.")
+                persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: initialize persistent encrypted card key v2")
+            elif record.get("version") == 2:
                 nonce = bytes.fromhex(record["nonce"])
                 ciphertext = bytes.fromhex(record["ciphertext"])
-                key = AESGCM(wrapping_key).decrypt(nonce, ciphertext, b"UMN-FINANCE-CARD-KEY-v1")
-            return jsonify(ok=True, key=key.hex(), version=1)
+                key = AESGCM(wrapping_key).decrypt(
+                    nonce, ciphertext, b"UMN-FINANCE-CARD-KEY-v1"
+                )
+            elif record.get("version") == 1:
+                # Backward compatibility: migrate a legacy key encrypted with the
+                # DASHBIRD recovery password, without changing the underlying card key.
+                legacy_password = str(_dashboard_recovery_password or "")
+                if len(legacy_password) < 32:
+                    raise RuntimeError("Legacy finance card key needs the configured recovery password for migration.")
+                legacy_wrapping_key = hashlib.sha256(
+                    b"UMN-FINANCE-CARD-KEY-WRAP-v1" + legacy_password.encode()
+                ).digest()
+                key = AESGCM(legacy_wrapping_key).decrypt(
+                    bytes.fromhex(record["nonce"]),
+                    bytes.fromhex(record["ciphertext"]),
+                    b"UMN-FINANCE-CARD-KEY-v1",
+                )
+                nonce = secrets.token_bytes(12)
+                ciphertext = AESGCM(wrapping_key).encrypt(
+                    nonce, key, b"UMN-FINANCE-CARD-KEY-v1"
+                )
+                data["card_key_record"] = {
+                    "version": 2, "nonce": nonce.hex(), "ciphertext": ciphertext.hex()
+                }
+                atomic_json(FINANCE_LEDGER_PATH, data)
+                persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: migrate persistent card key to stable Admin root")
+            else:
+                raise RuntimeError("Unsupported finance card-key version.")
+            if len(key) != 32:
+                raise RuntimeError("Stored finance card key has an invalid length.")
+            return jsonify(ok=True, key=key.hex(), version=2)
         except Exception:
             app.logger.exception("UMN Finance card-key retrieval failed.")
             return jsonify(ok=False, error="finance_card_key_unavailable"), 503
+
 
 
 def main():
