@@ -355,10 +355,48 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                                 if delta:
                                     raw += delta
                                     yield "event: delta\ndata: "+json.dumps({"text":delta},ensure_ascii=False)+"\n\n"
+                elif provider in {"ChatGPT", "Grok"}:
+                    base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
+                    model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
+                    body = {"model":model,"messages":[{"role":"system","content":_SYSTEM_PROMPT}]+safe,
+                            "max_completion_tokens":1400,"stream":True}
+                    with requests.post(base,headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json"},
+                                       json=body,timeout=(8,120),stream=True) as upstream:
+                        if not upstream.ok:
+                            try: data=upstream.json()
+                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
+                            yield "event: error\\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\\n\\n"
+                            return
+                        for line in upstream.iter_lines(decode_unicode=True):
+                            if not line or not line.startswith("data:"): continue
+                            value=line[5:].strip()
+                            if value=="[DONE]": break
+                            try: packet=json.loads(value)
+                            except Exception: continue
+                            delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
+                            if delta:
+                                raw+=str(delta)
+                                yield "event: delta\\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\\n\\n"
                 else:
-                    # Other configured providers retain compatibility; emit their completed text as one event.
-                    raw = _provider_text(provider, api_key, safe)
-                    yield "event: delta\ndata: "+json.dumps({"text":raw},ensure_ascii=False)+"\n\n"
+                    body={"model":"claude-haiku-5-5","max_tokens":1400,"system":_SYSTEM_PROMPT,
+                          "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
+                    with requests.post("https://api.anthropic.com/v1/messages",
+                        headers={"x-api-key":api_key,"anthropic-version":"2023-06-01","content-type":"application/json"},
+                        json=body,timeout=(8,120),stream=True) as upstream:
+                        if not upstream.ok:
+                            try: data=upstream.json()
+                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
+                            yield "event: error\\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=False)+"\\n\\n"
+                            return
+                        for line in upstream.iter_lines(decode_unicode=True):
+                            if not line: continue
+                            if line.startswith("data:"):
+                                try: packet=json.loads(line[5:].strip())
+                                except Exception: continue
+                                delta=packet.get("delta",{}).get("text") or ""
+                                if delta:
+                                    raw+=str(delta)
+                                    yield "event: delta\\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=False)+"\\n\\n"
                 answer = _parse_answer(raw)
                 yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=False)+"\n\n"
             except requests.Timeout:
@@ -421,7 +459,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             answer = _parse_answer(_provider_text(provider, api_key, safe))
             return jsonify(ok=True, provider=provider, **answer)
         except requests.Timeout:
-            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 45 de secunde. Încearcă din nou."), 504
+            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 120 de secunde. Încearcă din nou."), 504
         except Exception as exc:
             safe_error=str(exc).replace(api_key, "[redacted]")[:600]
             app.logger.warning("UMN AI provider request failed (%s): %s", provider, safe_error)
