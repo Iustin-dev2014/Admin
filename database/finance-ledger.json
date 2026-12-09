@@ -34,9 +34,9 @@
     }
   },
   "card_key_record": {
-    "ciphertext": "84e6e5501db996d828898b36dd9901cf39d0a7389060300d277cae1290d2e13c27cdb337523208f22e8d7d0df490ea65",
-    "nonce": "3305a039cdf8266877ff0b95",
-    "version": 2
+    "ciphertext": "69511c1ee23992e3b363ef213500ac749fda2981abc650a3ac371ff6384896dee32762f43765598afe96cad4ab77422b",
+    "nonce": "0767c24dc71797fe31a304e9",
+    "version": 3
   },
   "orders": {
     "UMN-ORDER-8761E44472A3E9533651": {
