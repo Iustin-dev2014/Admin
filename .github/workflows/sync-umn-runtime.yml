@@ -34,6 +34,7 @@ jobs:
             scripts/build-umn-update-package.py \
             scripts/umn-mail-backup.py \
             scripts/umn-mail-service.py \
+            scripts/umn-mail-backup.py \
             scripts/umn-self-healing.py \
             .github/scripts/umn-admin-bootstrap-hosting.py
           bash -n \
@@ -63,6 +64,7 @@ jobs:
             "scripts/build-umn-update-package.py"
             "scripts/umn-mail-backup.py"
             "scripts/umn-mail-service.py"
+            "scripts/umn-mail-backup.py"
             "scripts/umn-self-healing.py"
             "server/umn_api.py"
             "server/umn_ai.py"
