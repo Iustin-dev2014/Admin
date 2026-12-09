@@ -4,3 +4,5 @@ Includes optional provider validation, private AI gateway, owner-approved UMN Ma
 
 Redeploy after Python 3.12 runtime pin and current provider adapter models.
 Verified API models: GPT-6.2 Sol, Gemini 3.8 Flash, Claude Haiku 5.5, Grok 4.6.
+
+Restart after enabling unprivileged port 80 for the Admin browser gateway.
