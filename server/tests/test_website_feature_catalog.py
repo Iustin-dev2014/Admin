@@ -102,5 +102,15 @@ class WebsiteFeatureCatalogTests(unittest.TestCase):
         self.assertNotIn("load_website_licenses", discovery)
         self.assertIn("expected_names = sorted(set(expected_names))", issuer)
 
+    def test_umn_shop_host_is_pinned_to_canonical_hosting_repository(self):
+        function = next(node for node in ast.walk(self.tree)
+                        if isinstance(node, ast.FunctionDef) and node.name == "active_finance_host")
+        source = ast.unparse(function)
+        self.assertIn("iustin-dev2014/minecraft-hosting", source)
+        self.assertIn("repository", source)
+        self.assertIn("status", source)
+        self.assertIn("100.64.0.0/10", source)
+
+
 if __name__ == "__main__":
     unittest.main()
