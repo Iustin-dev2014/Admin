@@ -25,6 +25,13 @@
       "owner": "Iustin-dev2014",
       "updated_at": "2026-12-09T12:18:27+00:00"
     },
+    "umn-1473573546:UMN-CARD-4EF1E27A9E6975AA6B": {
+      "balance_minor": 0,
+      "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
+      "created_at": "2026-12-09T17:01:25+00:00",
+      "instance_id": "umn-1473573546",
+      "owner": "Iustin-dev2014"
+    },
     "umn-1473573546:UMN-CARD-6F20195210814DAB6A": {
       "balance_minor": 0,
       "card_id": "UMN-CARD-6F20195210814DAB6A",
