@@ -175,6 +175,28 @@
       "max_activations": 1,
       "recipient": "iustin@mail.umn.internal",
       "status": "active"
+    },
+    "eb6d976b9c524059f9bdb5529e11617ca88679e902208c34f28a2cac820e0ead": {
+      "account_id": "344413631",
+      "activations": [],
+      "created_at": 1796839105,
+      "expires_at": 1799431105,
+      "features": [
+        "visitor_start",
+        "visitor_stop",
+        "visitor_restart",
+        "custom_domain",
+        "headers",
+        "nonce_csp",
+        "embeds",
+        "password_pages"
+      ],
+      "instance_id": "umn-1473573546",
+      "kind": "custom",
+      "license_id": "Z65KAgJkynasP-6baIqTIGRt",
+      "max_activations": 1,
+      "recipient": "iustin@mail.umn.internal",
+      "status": "pending_delivery"
     }
   },
   "schema_version": 1
