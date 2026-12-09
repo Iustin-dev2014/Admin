@@ -1,0 +1,178 @@
+"""UMN Admin-side AI gateway.
+
+Provider credentials stay exclusively on the Admin node. Minecraft Hosting
+receives only short-lived, authenticated responses and never receives API keys.
+"""
+import json
+import os
+import re
+import threading
+import time
+from urllib.parse import quote
+
+import requests
+from flask import jsonify, request
+
+PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
+_RATE_LOCK = threading.RLock()
+_RATE_BUCKETS = {}
+_SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
+Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
+Folosește numai informațiile de context furnizate de aplicație și nu inventa stări.
+Nu cere, nu divulga și nu încerca să obții parole, chei API, tokenuri, cookie-uri,
+chei private, date de autentificare sau alte secrete. Nu expune informații ale altor
+utilizatori sau instanțe. Nu pretinde că ai executat ceva.
+Pentru orice modificare, propune o acțiune explicită și așteaptă aprobarea separată
+a utilizatorului în interfață. Nu include acțiuni ascunse în text.
+Returnează exclusiv un obiect JSON: {"reply":"răspuns pentru utilizator",
+"action":null} sau {"reply":"explicație","action":{"name":"server_start",
+"args":{}}}. Acțiunile permise sunt strict: server_start, server_stop,
+server_restart, server_install. Pentru server_install, args trebuie să conțină
+minecraft, software și opțional loader și memory. Nu propune alte nume de acțiuni.
+Dacă informația nu este disponibilă, spune clar ce lipsește.
+"""
+
+def _rate_limited(key):
+    now = time.time()
+    with _RATE_LOCK:
+        bucket = [stamp for stamp in _RATE_BUCKETS.get(key, []) if now - stamp < 60]
+        if len(bucket) >= 20:
+            _RATE_BUCKETS[key] = bucket
+            return True
+        bucket.append(now)
+        _RATE_BUCKETS[key] = bucket
+        return False
+
+def _provider_config():
+    provider = os.environ.get("UMN_AI_API_PROVIDER", "")
+    api_key = os.environ.get("UMN_AI_API_KEY", "")
+    enabled = os.environ.get("UMN_AI_ENABLED", "").lower() == "true"
+    if not enabled or provider not in PROVIDERS or not api_key:
+        return None, None
+    return provider, api_key
+
+def _provider_text(provider, api_key, messages):
+    conversation = [{"role": "system", "content": _SYSTEM_PROMPT}]
+    conversation.extend(messages)
+    timeout = (8, 45)
+    if provider in {"ChatGPT", "Grok"}:
+        base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
+        model = "gpt-4o-mini" if provider == "ChatGPT" else "grok-3-mini"
+        response = requests.post(base, headers={"Authorization": "Bearer " + api_key,
+            "Content-Type": "application/json"}, json={"model": model, "messages": conversation,
+            "temperature": 0.3, "max_tokens": 1400}, timeout=timeout)
+        data = response.json()
+        if not response.ok:
+            raise RuntimeError(_error_text(data, response.status_code))
+        return str(data["choices"][0]["message"]["content"])
+    if provider == "Claude":
+        response = requests.post("https://api.anthropic.com/v1/messages",
+            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
+                     "content-type": "application/json"},
+            json={"model": "claude-3-5-haiku-latest", "max_tokens": 1400,
+                  "system": _SYSTEM_PROMPT,
+                  "messages":[{"role": m["role"], "content": m["content"]} for m in messages]},
+            timeout=timeout)
+        data = response.json()
+        if not response.ok:
+            raise RuntimeError(_error_text(data, response.status_code))
+        return "".join(str(x.get("text", "")) for x in data.get("content", []) if x.get("type") == "text")
+    response = requests.post(
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        params={"key": api_key},
+        json={"systemInstruction":{"parts":[{"text":_SYSTEM_PROMPT}]},
+              "contents":[{"role":"model" if m["role"] == "assistant" else "user",
+                           "parts":[{"text":m["content"]}]} for m in messages],
+              "generationConfig":{"temperature":0.3,"maxOutputTokens":1400,
+                                  "responseMimeType":"application/json"}},
+        timeout=timeout)
+    data = response.json()
+    if not response.ok:
+        raise RuntimeError(_error_text(data, response.status_code))
+    return "".join(str(x.get("text", "")) for x in data["candidates"][0]["content"]["parts"])
+
+def _error_text(data, status):
+    error = data.get("error", {}) if isinstance(data, dict) else {}
+    message = str(error.get("message") or data.get("message") or ("HTTP " + str(status)))
+    key = os.environ.get("UMN_AI_API_KEY", "")
+    if key:
+        message = message.replace(key, "[redacted]")
+    return message[:600]
+
+def _parse_answer(raw):
+    value = str(raw or "").strip()
+    if value.startswith("```"):
+        value = re.sub(r"^\`\`\`(?:json)?\s*|\s*\`\`\`$", "", value, flags=re.I)
+    try:
+        data = json.loads(value)
+    except Exception:
+        match = re.search(r"\{.*\}", value, flags=re.S)
+        if not match:
+            return {"reply": value[:6000], "action": None}
+        try:
+            data = json.loads(match.group(0))
+        except Exception:
+            return {"reply": value[:6000], "action": None}
+    if not isinstance(data, dict):
+        return {"reply": "Nu am putut interpreta răspunsul AI.", "action": None}
+    reply = str(data.get("reply") or "")[:6000]
+    action = data.get("action")
+    if not isinstance(action, dict) or action.get("name") not in {
+        "server_start", "server_stop", "server_restart", "server_install"
+    }:
+        action = None
+    else:
+        args = action.get("args", {})
+        if not isinstance(args, dict):
+            action = None
+        elif action.get("name") == "server_install":
+            allowed = {"minecraft", "software", "loader", "memory"}
+            action = {"name":"server_install","args":{k:str(v)[:80] for k,v in args.items() if k in allowed}}
+            if not action["args"].get("minecraft") or not action["args"].get("software"):
+                action = None
+        else:
+            action = {"name": action["name"], "args": {}}
+    return {"reply": reply or "Am pregătit răspunsul.", "action": action}
+
+def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re):
+    @app.post("/api/v1/ai/chat/<instance_id>")
+    def umn_ai_chat(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        provider, api_key = _provider_config()
+        if not provider:
+            return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin. Configurează ambele secrete opționale UMN_AI_API_PROVIDER și UMN_AI_API_KEY."), 503
+        if _rate_limited(instance_id):
+            return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
+        payload = request.get_json(silent=True) or {}
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or len(messages) > 16:
+            return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
+        safe = []
+        total = 0
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid în conversație."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 8000:
+                return jsonify(ok=False, error="Mesajul trebuie să conțină între 1 și 8000 de caractere."), 400
+            total += len(content)
+            safe.append({"role":item["role"],"content":content})
+        if total > 24000:
+            return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
+        context = payload.get("context", {})
+        if not isinstance(context, dict):
+            context = {}
+        # The runner sends only sanitized, current-session information.
+        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
+        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context})
+        try:
+            answer = _parse_answer(_provider_text(provider, api_key, safe))
+            return jsonify(ok=True, provider=provider, **answer)
+        except requests.Timeout:
+            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 45 de secunde. Încearcă din nou."), 504
+        except Exception as exc:
+            app.logger.warning("UMN AI provider request failed (%s): %s", provider, str(exc)[:600])
+            return jsonify(ok=False, error=str(exc)[:600]), 502
