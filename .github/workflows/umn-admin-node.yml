@@ -217,7 +217,6 @@ jobs:
           echo "::add-mask::$MC_DB_PASSWORD"
           echo "::add-mask::$MC_DATABASE_URL"
           echo "UMN_MINECRAFT_DATABASE_URL=$MC_DATABASE_URL" >> "$GITHUB_ENV"
-          echo "UMN_MINECRAFT_DATABASE_URL=$MC_DATABASE_URL" >> runtime/umn-minecraft-postgres.env
           echo "PostgreSQL Minecraft state database and restricted role are ready."
 
       - name: Restore Minecraft server snapshots into PostgreSQL
