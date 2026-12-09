@@ -1,11 +1,19 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-09T18:40:01+00:00",
+  "received_at": "2026-12-09T18:41:06+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-09T18:40:01.344043+00:00",
-    "configuration_bytes": 11395,
+    "captured_at": "2026-12-09T18:41:06.218075+00:00",
+    "configuration_bytes": 12660,
     "configuration_files": [
+      {
+        "content": "\n#.\n#Modify Create's impact on your terrain\n[worldgen]\n\t#.\n\t#.\n\t#Prevents all worldgen added by Create from taking effect\n\tdisableWorldGen = false\n\n",
+        "path": "server-data/config/create-common.toml"
+      },
+      {
+        "content": "#Early window height\nearlyWindowHeight = 480\n#Enable forge global version checking\nversionCheck = true\n#Should we control the window. Disabling this disables new GL features and can be bad for mods that rely on them.\nearlyWindowControl = true\n#Early window framebuffer scale\nearlyWindowFBScale = 1\n#Early window provider\nearlyWindowProvider = \"fmlearlywindow\"\n#Early window width\nearlyWindowWidth = 854\n#Early window starts maximized\nearlyWindowMaximized = false\n#Default config path for servers\ndefaultConfigPath = \"defaultconfigs\"\n#Disables Optimized DFU client-side - already disabled on servers\ndisableOptimizedDFU = true\n#Skip specific GL versions, may help with buggy graphics card drivers\nearlyWindowSkipGLVersions = []\n#Whether to log a help message on first attempt, to aid troubleshooting. This setting should automatically disable itself after a successful launch\nearlyWindowLogHelpMessage = true\n#Max threads for early initialization parallelism,  -1 is based on processor count\nmaxThreads = -1\n#Squir?\nearlyWindowSquir = false\n#Whether to show CPU usage stats in early window\nearlyWindowShowCPU = false\n\n",
+        "path": "server-data/config/fml.toml"
+      },
       {
         "content": "eula=true\n",
         "path": "server-data/eula.txt"
@@ -36,6 +44,8 @@
       }
     ],
     "directories": [
+      "server-data/config",
+      "server-data/defaultconfigs",
       "server-data/libraries",
       "server-data/libraries/com",
       "server-data/libraries/com/electronwill",
@@ -263,6 +273,7 @@
       "server-data/libraries/trove",
       "server-data/libraries/trove/trove",
       "server-data/libraries/trove/trove/1.0.2",
+      "server-data/logs",
       "server-data/mods",
       "server-data/umn-bank",
       "server-data/umn-financial-network",
@@ -270,6 +281,18 @@
       "server-data/website-hosting"
     ],
     "files": [
+      {
+        "modified_at": "2026-12-09T18:41:05.131224+00:00",
+        "path": "server-data/config/create-common.toml",
+        "sha256": "6c0f6254798808bce8079a1cfafe4d6c082cead42c51d1e3121f3580f8a44eca",
+        "size": 148
+      },
+      {
+        "modified_at": "2026-12-09T18:40:53.913985+00:00",
+        "path": "server-data/config/fml.toml",
+        "sha256": "05f17e0700fdaf30b09f732d3a4e2bbe7011a319930b4ca86b4c630885cff7ab",
+        "size": 1117
+      },
       {
         "modified_at": "2026-12-09T17:48:45.883868+00:00",
         "path": "server-data/eula.txt",
@@ -913,6 +936,18 @@
         "size": 361155
       },
       {
+        "modified_at": "2026-12-09T18:41:05.677236+00:00",
+        "path": "server-data/logs/debug.log",
+        "sha256": "3a7688f5b9d37b48d133ab4a989a3718a02cc8dc23b932f008356804eef64930",
+        "size": 697194
+      },
+      {
+        "modified_at": "2026-12-09T18:41:05.677236+00:00",
+        "path": "server-data/logs/latest.log",
+        "sha256": "eb8454dc35b224ca345afa0d0f3d3392a7570aadc8cbf8a8bc4a69dc00550860",
+        "size": 4760
+      },
+      {
         "modified_at": "2026-12-09T17:48:46.539462+00:00",
         "path": "server-data/mods/create-1.20.1-6.0.8.jar",
         "sha256": "6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0",
@@ -1036,15 +1071,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "8e5e7f6aaf8ab6183f6bb39fabbda820d703850b",
+    "server_repository_commit": "2370e18e1d5e1faa5edc654c34f001cd4ae19e8a",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-09T18:40:00.049434+00:00",
+        "modified_at": "2026-12-09T18:41:06.166135+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "5f6eed04439d5f12f2c36a3160fc07fca90a6d24cab358407a6a0c9998409e32",
+        "sha256": "aa222727d592ae939f4ad81213cb72b6590169dc2a210b138ca2ef6d6e92309a",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1054,7 +1089,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-09T18:40:00.050285+00:00",
+        "modified_at": "2026-12-09T18:41:06.167625+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1069,5 +1104,5 @@
       "sha": "ce6758e2ff8c1c51a5c66146660ebe487436f640"
     }
   },
-  "snapshot_sha256": "68108a4f485e33d11776bca76f8801b849b0dcecfa2a1aa49aff785685355840"
+  "snapshot_sha256": "100910214c71413d218be0602e40709e10a03805f03a16e201e47d22449942cd"
 }
