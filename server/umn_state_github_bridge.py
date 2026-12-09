@@ -50,7 +50,7 @@ class GitHub:
     def headers(self, force=False):
         if force or not self.token or time.time() > self.expires - 300:
             now = int(time.time())
-            app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": self.app_id},
+            app_jwt = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": str(self.app_id)},
                                  self.key, algorithm="RS256")
             h = {"Accept": "application/vnd.github+json",
                  "Authorization": "Bearer " + app_jwt,
