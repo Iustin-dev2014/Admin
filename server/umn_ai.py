@@ -148,7 +148,7 @@ def _parse_answer(raw):
                 "file_save": {"path","content"},
                 "send_email": {"to","subject","body"},
             }
-            clean = {k:str(v)[:400000 if k == "content" else 160] for k,v in args.items() if k in schemas.get(name,set())}
+            clean = {k:str(v)[:400000 if k == "content" else 30000 if k == "body" else 1200 if k == "to" else 200 if k == "subject" else 160] for k,v in args.items() if k in schemas.get(name,set())}
             required = {
                 "server_install":("minecraft","software"), "backup_restore":("name",),
                 "mod_install":("version_id","type"), "account_user_create":("username","role"),
