@@ -1,0 +1,141 @@
+{
+  "instance_id": "umn-1473573546",
+  "received_at": "2026-12-09T14:18:35+00:00",
+  "schema_version": 1,
+  "snapshot": {
+    "captured_at": "2026-12-09T14:18:35.801974+00:00",
+    "configuration_bytes": 516,
+    "configuration_files": [
+      {
+        "content": "services:\n  umn-financial-network:\n    build: .\n    container_name: umn-financial-network\n    restart: unless-stopped\n    environment:\n      UMN_FINANCE_API_KEY: [REDACTED]}\n      UMN_FINANCE_HOST: 0.0.0.0\n      UMN_FINANCE_PORT: 8787\n      UMN_FINANCE_DB: /data/umn-finance.sqlite3\n    ports:\n      - \"127.0.0.1:8787:8787\"\n    volumes:\n      - umn-finance-data:/data\n    read_only: true\n    tmpfs:\n      - /tmp\n    security_opt:\n      - no-new-privileges:true\n    cap_drop:\n      - ALL\nvolumes:\n  umn-finance-data:\n",
+        "path": "server-data/umn-financial-network/compose.yml"
+      },
+      {
+        "content": "",
+        "path": "server-data/umn-financial-network/requirements.txt"
+      }
+    ],
+    "directories": [
+      "server-data/umn-bank",
+      "server-data/umn-financial-network",
+      "server-data/umn-financial-network/tests",
+      "server-data/website-hosting"
+    ],
+    "files": [
+      {
+        "modified_at": "2026-12-09T14:16:37.281228+00:00",
+        "path": "server-data/umn-bank/bank.sqlite3",
+        "sha256": "88ea2357227aec169cb4799f988d756408b15299f10d383fa7548efd3d6e52cf",
+        "size": 90112
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281228+00:00",
+        "path": "server-data/umn-financial-network/.env.example",
+        "sha256": "9b846f6884aa369629d502c6ea07e9af81f8bc727602d380bbd2fc0ad2128683",
+        "size": 134
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/.gitignore",
+        "sha256": "4bbd45c76f8794adf4410db4546b19e8b396256ad8387225bf7421848603ea49",
+        "size": 30
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/DEPLOYMENT.md",
+        "sha256": "aea9685971c9d58e45980c872d3c7f42389d2f523018b39827ca5e40d0426007",
+        "size": 1027
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/Dockerfile",
+        "sha256": "9149943009b6fdf5de581e09576ea09a9297ba0a600bd02bc526c5cd2bc03ddd",
+        "size": 499
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/README.md",
+        "sha256": "5371d11ce267a98aeefcdc692df2401541d4aa1cdcc27ae23d103031c1402428",
+        "size": 1543
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/app.py",
+        "sha256": "43350f1750b5e2558318e0aabb820c452c7f4df0f7facd6e973713def6b16d05",
+        "size": 16624
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/compose.yml",
+        "sha256": "b2d01a22d383da9ba836686cc777441ea91edf2f90dbe996ca2e26f98534029c",
+        "size": 571
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/dashboard.html",
+        "sha256": "5632409d728c3a4d4088fabf41eae185a5683cbe289bdb69b31d8320e1b34362",
+        "size": 11593
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/requirements.txt",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/umn-financial-network/tests/test_core.py",
+        "sha256": "d3106da263dca84dfe14dac7b22ea95870de29089d9116108e89ccd5541325d1",
+        "size": 1467
+      },
+      {
+        "modified_at": "2026-12-09T14:16:37.281481+00:00",
+        "path": "server-data/website-hosting/websites.sqlite3",
+        "sha256": "b961600de7f1e5d3f376ec320910bb9df6122ed725686338441b3065967307c5",
+        "size": 49152
+      }
+    ],
+    "instance_id": "umn-1473573546",
+    "schema_version": 1,
+    "scope": {
+      "backups": "Full file manifest with SHA-256; backup archives remain durably checkpointed in the Hosting repository.",
+      "server_data": "Full file manifest with SHA-256; file contents remain durably checkpointed in the Hosting repository."
+    },
+    "server": {},
+    "server_repository": "Iustin-dev2014/Minecraft-Hosting",
+    "server_repository_branch": "main",
+    "server_repository_commit": "ea5873bff3405e7cce59a38f77638a6bdac2cf5a",
+    "users": {
+      "owner": "Owner"
+    },
+    "verification": {
+      ".umn-policy.jwt": {
+        "modified_at": "2026-12-09T14:18:34.685694+00:00",
+        "path": "runtime/.umn-policy.jwt",
+        "sha256": "d8f01434af9b25ebb6caeb1b24fec94ca6235ff43acac31ab9184d362fe29a22",
+        "size": 981
+      },
+      "umn-owner-credential-version": {
+        "modified_at": "2026-12-09T14:17:35.679110+00:00",
+        "path": "runtime/umn-owner-credential-version",
+        "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865",
+        "size": 2
+      },
+      "umn-registration.json": {
+        "modified_at": "2026-12-09T14:18:34.686712+00:00",
+        "path": "runtime/umn-registration.json",
+        "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
+        "size": 354
+      }
+    },
+    "workflow": {
+      "ref": "refs/heads/main",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "run_attempt": "1",
+      "run_id": "48319531081",
+      "runner_os": "Linux",
+      "sha": "0dfcbffcbf0443ed3d48245b0e6f59ef141c012b"
+    }
+  },
+  "snapshot_sha256": "9400b92a44b6dd70013e91ab091feb0b60b4f9976c115a11ba5280ab18156eeb"
+}
