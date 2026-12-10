@@ -1018,16 +1018,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not selected:
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
-                if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
+            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Motorul local Ollama din Admin nu este activ."), 503
-            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
-                try:
-                    local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
-                    if not local_health.ok:
-                        return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
-                except requests.RequestException:
-
-                        return jsonify(ok=False, error="Motorul local Ollama din Admin nu răspunde."), 503
+            try:
+                local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
+                if not local_health.ok:
+                    return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
+            except requests.RequestException:
+                return jsonify(ok=False, error="Motorul local Ollama din Admin nu răspunde."), 503
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
