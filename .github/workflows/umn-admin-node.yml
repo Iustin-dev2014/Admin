@@ -343,7 +343,20 @@ jobs:
             echo "UMN_AI_ENABLED=true"
           } >> "$GITHUB_ENV"
           UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --install --benchmark || echo "::warning::One or more optional performance components could not be installed; Ollama remains the primary local runtime."
-          echo "[UMN AI] Ollama is ready; optimization capabilities are recorded in runtime/umn-ai-performance.json."
+          UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --prepare-request --model "$MODEL"
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path("runtime/umn-ai-performance.json").read_text(encoding="utf-8"))
+          optimization=report["per_request_optimization"]
+          required={"oneDNN","OpenBLAS","Intel oneAPI","OpenVINO","Apache TVM"}
+          missing=required-set(optimization["components"])
+          assert not missing, "Missing optimizer readiness checks: "+", ".join(sorted(missing))
+          print("[UMN AI] Post-install readiness: "+str(optimization["initialized_count"])+"/5 components initialized.")
+          for name, component in optimization["components"].items():
+              print("[UMN AI] "+name+": "+str(component.get("status","unknown")))
+          PY
+          echo "[UMN AI] Ollama and optimizer readiness report are ready for DASHBIRD Admin."
 
       - name: Save persistent Ollama binary and model cache immediately
         uses: actions/cache/save@v4
