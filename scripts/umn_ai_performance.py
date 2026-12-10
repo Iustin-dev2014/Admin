@@ -151,10 +151,23 @@ def prepare_request(model: str) -> None:
             components[name] = {"status": "not-installed", "detail": "Native library not detected on this runner."}
 
     oneapi_root = Path("/opt/intel/oneapi")
+    oneapi_loaded = []
+    oneapi_candidates = [ctypes.util.find_library("mkl_rt"), ctypes.util.find_library("iomp5")]
+    oneapi_candidates.extend(str(path) for path in (
+        oneapi_root / "mkl/latest/lib/intel64/libmkl_rt.so",
+        oneapi_root / "compiler/latest/lib/libiomp5.so",
+    ) if path.is_file())
+    for library in dict.fromkeys(x for x in oneapi_candidates if x):
+        try:
+            ctypes.CDLL(library)
+            oneapi_loaded.append(library)
+        except OSError:
+            continue
     components["Intel oneAPI"] = {
-        "status": "detected" if oneapi_root.exists() else "not-applicable",
+        "status": "initialized" if oneapi_loaded else ("detected" if oneapi_root.exists() else "not-installed"),
         "root": str(oneapi_root) if oneapi_root.exists() else None,
-        "detail": "Toolchain readiness checked; Ollama can use it only through a compatible linked backend."
+        "libraries_loaded": oneapi_loaded,
+        "detail": "MKL/OpenMP runtime libraries loaded when present; Ollama acceleration still requires a backend linked against them."
     }
 
     try:
@@ -162,7 +175,10 @@ def prepare_request(model: str) -> None:
             raise ImportError("OpenVINO Python runtime is not installed.")
         import openvino as ov
         core = ov.Core()
-        components["OpenVINO"] = {"status": "initialized", "devices": list(core.available_devices)}
+        devices = list(core.available_devices)
+        if "CPU" not in devices:
+            raise RuntimeError("OpenVINO CPU plugin is not available.")
+        components["OpenVINO"] = {"status": "initialized", "devices": devices, "cpu_ready": True}
     except Exception as exc:
         components["OpenVINO"] = {"status": "unavailable", "detail": type(exc).__name__ + ": " + str(exc)[:220]}
 
@@ -170,16 +186,22 @@ def prepare_request(model: str) -> None:
         if importlib.util.find_spec("tvm") is None:
             raise ImportError("Apache TVM runtime is not installed.")
         import tvm
+        llvm_enabled = bool(tvm.runtime.enabled("llvm"))
+        if not llvm_enabled:
+            raise RuntimeError("Apache TVM was installed without its LLVM CPU code-generation backend.")
         target = tvm.target.Target("llvm -mcpu=native")
-        components["Apache TVM"] = {"status": "initialized", "cpu_target": str(target)}
+        components["Apache TVM"] = {"status": "initialized", "cpu_target": str(target), "llvm_enabled": llvm_enabled}
     except Exception as exc:
         components["Apache TVM"] = {"status": "unavailable", "detail": type(exc).__name__ + ": " + str(exc)[:220]}
 
+    component_names = ("oneDNN", "OpenBLAS", "Intel oneAPI", "OpenVINO", "Apache TVM")
     state["per_request_optimization"] = {
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "model": model, "hardware": report, "components": components,
+        "component_count": len(component_names),
+        "initialized_count": sum(1 for name in component_names if components.get(name, {}).get("status") == "initialized"),
         "inference_runtime": "Ollama",
-        "policy": "All five components are checked on every local request. Libraries and runtimes are initialized when present; actual inference acceleration is enabled only by a compatible backend/model integration."
+        "policy": "All five optimization components are inspected on every local request. Native libraries and CPU runtimes are initialized when present. Ollama remains the inference engine; OpenVINO/TVM and oneAPI acceleration is reported as ready only when its compatible runtime/backend is actually available."
     }
     OUT.parent.mkdir(parents=True, exist_ok=True)
     temporary = OUT.with_suffix(".json.tmp")
