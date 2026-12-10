@@ -102,9 +102,12 @@ remain. Workers run one inference at a time with the configured `qwen3:4b` model
 are capped at 50% of runner CPU capacity. Admin Ollama is capped at 80% of
 Admin CPU capacity. The worker runs at low OS scheduling priority, and
 Minecraft remains the priority workload.
-They are an auxiliary pool for independent requests, not a way to split one
-model across temporary machines. When Hosting ends, its worker naturally
-disappears and Admin removes the stale heartbeat.
+For each local request, Admin and every currently healthy Hosting worker
+can receive the same prompt concurrently; the first complete stream wins and
+the other in-flight requests are cancelled. This uses the configured 80% Admin
+and 50% per-worker CPU budgets without pretending to shard a single model
+across separate machines. When Hosting ends, its worker naturally disappears
+and Admin removes the stale heartbeat.
 
 ## Security and operations
 
