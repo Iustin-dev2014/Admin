@@ -91,34 +91,39 @@ availability, backend requirements and Ollama benchmark data in
 `runtime/umn-ai-performance.json`. It does not switch inference to OpenVINO or
 TVM until a compatible model build has been verified.
 
-## Minecraft Hosting runner workers
+## Central-only local inference
 
-An active authenticated Hosting runner can expose a small Ollama worker only
-on its Tailscale IPv4 address. The runner firewall accepts port `11434` only
-from the Admin Tailscale IP. The worker sends a 25-second resource heartbeat;
-Admin accepts it only from an authenticated UMN Tailscale peer and expires it
-after 90 seconds. Capacity is advertised only when CPU and free RAM headroom
-remain. Workers run one inference at a time with the configured `qwen3:4b` model and
-are capped at 50% of runner CPU capacity. Admin Ollama is capped at 80% of
-Admin CPU capacity. The worker runs at low OS scheduling priority, and
-Minecraft remains the priority workload.
-For each local request, Admin and every currently healthy Hosting worker
-can receive the same prompt concurrently; the first backend to produce a token
-wins and its stream continues while the other in-flight requests are cancelled. This uses the configured 80% Admin
-and 50% per-worker CPU budgets without pretending to shard a single model
-across separate machines. When Hosting ends, its worker naturally disappears
-and Admin removes the stale heartbeat.
+Admin is the only machine that installs or runs Ollama and `qwen3:4b`. Its
+API listens only on `127.0.0.1:11434`, with a CPU quota of 80% of the Admin
+runner's available CPU capacity. The model cache is restored by the Admin
+workflow. Startup readiness is checked for up to three minutes; systemd
+stdout/stderr are persisted to `logs/ollama.log`, and failures include the
+service status and journal so a missing file log cannot hide the real error.
 
-## Security and operations
+Minecraft Hosting is an API client only. Its workflow does not install
+Ollama, download a model, expose port `11434`, or run an AI inference worker.
+It sends authenticated streaming requests to the Admin gateway over the
+private Tailscale network. The Admin gateway alone generates local answers.
+The legacy Hosting worker registration endpoint returns HTTP 410.
+
+## Distributed CPU capacity and security
+
+Hosting runner CPU is not currently pooled into one shared model. Running a
+separate Ollama instance on each runner would create competing answer
+generators, not distribute one inference, and is intentionally disabled.
+The `llama.cpp` RPC backend can offload inference to remote CPU devices, but
+its upstream documentation labels it proof-of-concept, fragile and insecure
+and explicitly warns against using it in sensitive environments. UMN does not
+enable that RPC backend on the private network. Therefore the only currently
+enforced inference budget is Admin's 80%; no 50% Hosting CPU contribution is
+claimed or advertised until a supported, authenticated and isolated
+distributed-inference implementation passes security and performance tests.
 
 External provider keys remain exclusively in Admin GitHub Actions secrets and
-the Admin process environment. Hosting receives only generated AI answers and
-its own worker heartbeat configuration; it never receives external provider
-keys. Model-generated operations remain subject to Hosting's independent role
-checks and explicit per-action Owner/role approval. Ollama is bound to loopback
-on Admin and to a private, firewall-restricted Tailscale address on Hosting.
-
-
+the Admin process environment. Hosting receives only generated AI answers;
+it never receives external provider keys or a local model endpoint. Model-
+generated operations remain subject to Hosting's independent role checks and
+explicit per-action Owner/role approval. Ollama is bound to loopback on Admin.
 ## Local/cloud selection and tokenized Admin gateway
 
 Minecraft Hosting Need Help exposes two explicit modes: local Ollama on DASHBIRD Admin, or one configured cloud provider slot. The UI lists all ten slots but exposes only configured provider names; API credentials never leave Admin. A local-mode selection requires the in-page UMN warning acknowledgement.
