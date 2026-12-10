@@ -135,7 +135,13 @@ def benchmark_ollama(report: dict, state: dict) -> None:
 def prepare_request(model: str) -> None:
     """Probe and initialize every available UMN optimization component per local inference request."""
     report = cpu_report()
-    state = {}
+    try:
+        previous = json.loads(OUT.read_text(encoding="utf-8"))
+        state = {key: value for key, value in previous.items()
+                 if key not in {"per_request_optimization", "hardware"}}
+    except (OSError, ValueError, TypeError):
+        state = {}
+    state["hardware"] = report
     inspect_components(state)
     components = {}
 
