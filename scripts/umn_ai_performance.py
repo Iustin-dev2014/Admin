@@ -117,7 +117,13 @@ def prepare_request(model: str) -> None:
         },
     }
     initialized = sum(1 for value in features.values() if value.get("status") in {"enabled", "linked", "ready"})
-    state = {
+    try:
+        state = json.loads(OUT.read_text(encoding="utf-8"))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError, TypeError):
+        state = {}
+    state.update({
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "primary_runtime": "llama.cpp",
         "runtime_policy": "Admin-only llama-server; CPU-only execution; no GPU offload and no remote RPC workers.",
@@ -133,7 +139,7 @@ def prepare_request(model: str) -> None:
             "remote_runner_cpu_percent": 0,
             "policy": "Each local request is served by the central Admin llama-server process, capped at 80% of Admin CPU capacity. Hosting runner CPU is not pooled; the upstream llama.cpp RPC backend is intentionally disabled because it is documented as fragile and insecure.",
         },
-    }
+    })
     OUT.parent.mkdir(parents=True, exist_ok=True)
     temporary = OUT.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
