@@ -236,7 +236,7 @@ jobs:
           fi
 
       - name: Restore persistent Ollama binary and model cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             .umn-ollama-cache
@@ -303,6 +303,14 @@ jobs:
           } >> "$GITHUB_ENV"
           UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --install --benchmark || echo "::warning::One or more optional performance components could not be installed; Ollama remains the primary local runtime."
           echo "[UMN AI] Ollama is ready; optimization capabilities are recorded in runtime/umn-ai-performance.json."
+
+      - name: Save persistent Ollama binary and model cache immediately
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .umn-ollama-cache
+            .umn-ai-models
+          key: umn-admin-ollama-${{ runner.os }}-qwen3-v2
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
