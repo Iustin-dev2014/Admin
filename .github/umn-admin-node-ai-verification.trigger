@@ -1,1 +1,1 @@
-UMN AI verification restart: unit tests, per-request optimizer checks, persistent Ollama runtime.
+Run full UMN AI quotas, provider failover, CPU optimizer and Admin runtime verification.
