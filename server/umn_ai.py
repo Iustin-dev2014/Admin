@@ -1006,8 +1006,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _ai_usage_save(store, "DASHBIRD Admin: AI usage limits changed")
         return jsonify(ok=True, limits=limits, usage=_ai_usage_summary(account_id))
 
-    @app.post("/api/ai/ollama/token")
-    def umn_ai_issue_ollama_token():
+    @app.post("/api/ai/llama/token")
+    @app.post("/api/ai/ollama/token")  # Backwards-compatible route for older Hosting releases.
+    def umn_ai_issue_llama_token():
         payload = request.get_json(silent=True) or {}
         instance_id = str(payload.get("instance_id") or "").strip()
         if not instance_id_re.fullmatch(instance_id):
