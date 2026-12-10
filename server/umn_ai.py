@@ -118,25 +118,17 @@ def _provider_slots():
 
 
 def _prepare_local_optimizers(model):
-    """Prepare optional optimizers at most once per model per 30 minutes, never per chat turn."""
-    key = str(model or "default")
-    now = time.monotonic()
-    cached = _AI_OPTIMIZER_CACHE.get(key)
-    if cached and now - cached[0] < 1800:
-        return bool(cached[1])
+    """Probe and initialize compatible optimizers for every local inference request."""
+    script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
+    if not script.is_file():
+        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
+        return False
+    # Serialize probes, but never reuse a stale result: every local request must
+    # refresh the five-component readiness report as explicitly requested.
     with _AI_OPTIMIZER_LOCK:
-        now = time.monotonic()
-        cached = _AI_OPTIMIZER_CACHE.get(key)
-        if cached and now - cached[0] < 1800:
-            return bool(cached[1])
-        script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
-        if not script.is_file():
-            _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
-            _AI_OPTIMIZER_CACHE[key] = (now, False)
-            return False
         try:
             result = subprocess.run(
-                [sys.executable, str(script), "--prepare-request", "--model", key],
+                [sys.executable, str(script), "--prepare-request", "--model", str(model or "default")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25, check=False)
             ok = result.returncode == 0
             if not ok:
@@ -144,7 +136,6 @@ def _prepare_local_optimizers(model):
         except (OSError, subprocess.TimeoutExpired) as exc:
             _LOGGER.warning("UMN optimizer preparation skipped: %s", type(exc).__name__)
             ok = False
-        _AI_OPTIMIZER_CACHE[key] = (time.monotonic(), ok)
         return ok
 
 
