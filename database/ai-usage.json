@@ -8,12 +8,12 @@
       },
       "periods": {
         "2026-12": {
-          "cpu_seconds": 0.05,
+          "cpu_seconds": 0.11,
           "daily": {
             "2026-12-10": {
-              "messages": 1,
-              "processing_seconds": 0.24,
-              "tokens": 3015
+              "messages": 2,
+              "processing_seconds": 0.45,
+              "tokens": 6030
             }
           },
           "events": [
@@ -33,16 +33,33 @@
               "reserved_tokens": 0,
               "runner": "Cloud provider",
               "status": "failed"
+            },
+            {
+              "at": "2026-12-10T20:29:40Z",
+              "cpu_seconds": 0.06,
+              "error": "llama.cpp (DASHBIRD Admin): request (3764 tokens) exceeds the available context size (3072 tokens), try increasing it",
+              "id": "70f8c716ac6a59b7b1ebad21",
+              "input_tokens": 3015,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.21,
+              "provider": "unavailable",
+              "provider_slot": 0,
+              "ram_peak_mb": 95.8,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Cloud provider",
+              "status": "failed"
             }
           ],
-          "input_tokens": 3015,
-          "messages": 1,
+          "input_tokens": 6030,
+          "messages": 2,
           "output_tokens": 0,
-          "processing_seconds": 0.24,
-          "ram_peak_mb": 93.2,
+          "processing_seconds": 0.45,
+          "ram_peak_mb": 95.8,
           "reserved_processing_seconds": 0.0,
           "reserved_tokens": 0,
-          "tokens": 3015
+          "tokens": 6030
         }
       }
     }
