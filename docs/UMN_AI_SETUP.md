@@ -142,7 +142,7 @@ The first exhausted quota blocks further AI generation for that account until
 the UTC monthly reset or an Admin changes the limit. The usage ledger is
 account-scoped, persisted in `database/ai-usage.json`, and includes message
 counts, estimated input/output tokens, processing time, gateway CPU time,
-daily totals and recent provider/request events. Token usage is explicitly an
+daily totals, gateway CPU seconds, gateway peak RSS, runner contribution and recent provider/request events. Token usage is explicitly an
 estimate based on UTF-8 input/output size, not a provider's billable tokenizer
 count.
 
