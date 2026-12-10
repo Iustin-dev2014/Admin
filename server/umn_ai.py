@@ -22,7 +22,7 @@ import unicodedata
 from urllib.parse import quote
 
 import requests
-from flask import Response, jsonify, request, stream_with_context
+from flask import Response, abort, jsonify, redirect, request, session, stream_with_context
 
 PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
 _RATE_LOCK = threading.RLock()
@@ -568,7 +568,7 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         account, period, usage = _ai_usage_account(store, account_id)
         limits = account["limits"]
         if int(usage["messages"]) + 1 > int(limits["messages"]):
-            return None, "Ai atins limita lunară de 200 de mesaje AI."
+            return None, "Ai atins limita lunară de mesaje AI."
         if int(usage["tokens"]) + input_tokens > int(limits["tokens"]):
             return None, "Ai atins limita lunară de tokenuri AI."
         remaining_seconds = float(limits["processing_seconds"]) - float(usage["processing_seconds"])
@@ -608,6 +608,7 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
     if not context:
         return
     output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
+    output_tokens = min(output_tokens, int(context.get("output_budget", output_tokens)))
     duration = max(0.0, time.monotonic() - context["started"])
     cpu_seconds = max(0.0, time.process_time() - context["cpu_started"])
     with _AI_USAGE_LOCK:
@@ -1142,7 +1143,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
     @app.post("/api/v1/ai/chat/<instance_id>")
     def umn_ai_chat(instance_id):
-        if not instance_id_re.fullmatch(str(instance_id)):
+        if not instance_id_re.fullmatch(instance_id):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
@@ -1150,19 +1151,20 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         access = _consume_ai_access_token(instance_id, payload)
         if not access:
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
-        mode = access["mode"]
-        provider_slot = access["provider_slot"]
-        providers = [x for x in _provider_configs() if x["slot"] == provider_slot] if mode == "cloud" else []
-        local_enabled = mode == "local" and os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        if not providers and not local_enabled and not _active_ai_workers():
-            return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
+        mode, provider_slot = access["mode"], access["provider_slot"]
+        configured = _provider_configs() if mode == "cloud" else []
+        preferred = next((item for item in configured if item["slot"] == provider_slot), None)
+        providers = ([preferred] + [item for item in configured if item["slot"] != provider_slot]) if preferred else []
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        workers = _active_ai_workers()
+        if not providers and not local_enabled and not workers:
+            return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
         messages = payload.get("messages")
         if not isinstance(messages, list) or not messages or len(messages) > 16:
             return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
-        safe = []
-        total = 0
+        safe, total = [], 0
         for item in messages:
             if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
                 return jsonify(ok=False, error="Mesaj invalid în conversație."), 400
@@ -1170,7 +1172,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not isinstance(content, str) or not content.strip() or len(content) > 8000:
                 return jsonify(ok=False, error="Mesajul trebuie să conțină între 1 și 8000 de caractere."), 400
             total += len(content)
-            safe.append({"role":item["role"],"content":content})
+            safe.append({"role": item["role"], "content": content})
         if total > 24000:
             return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
         context = payload.get("context", {})
@@ -1181,7 +1183,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
         }
-        # The runner sends only sanitized, current-session information.
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         admin_docs = []
         root = Path(__file__).resolve().parent.parent
@@ -1192,55 +1193,82 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
             except Exception:
                 pass
-        safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
+        if quota_error:
+            return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
+        deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
         failures = []
-        deadline = time.monotonic() + 600
+        local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+        _prepare_local_optimizers(local_model)
         for index, entry in enumerate(providers):
-            if time.monotonic() >= deadline - 8:
+            if time.monotonic() >= deadline - 2:
                 break
             try:
                 remaining = max(1.0, deadline - time.monotonic())
-                provider_deadline = min(deadline - 4, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 2))))
-                answer = _parse_answer("".join(_provider_stream(entry, safe, provider_deadline)))
-                return jsonify(ok=True, provider=entry["provider"], **answer)
+                provider_deadline = min(deadline - 1, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 1))))
+                raw = "".join(_provider_stream(entry, safe, provider_deadline))
+                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                if not allowed:
+                    error = "Ai atins limita lunară de tokenuri AI."
+                    _ai_usage_finish(usage_context, raw, entry["provider"], False, error)
+                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
+                answer = _apply_action_intent(_parse_answer(raw), safe)
+                _ai_usage_finish(usage_context, raw, entry["provider"], True)
+                return jsonify(ok=True, provider=entry["provider"], usage=_ai_usage_summary(account_id), **answer)
             except Exception as exc:
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
                 failures.append(entry["provider"] + ": " + message)
-        local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
-        if mode == "local":
-            _prepare_local_optimizers(local_model)
-        if local_enabled and time.monotonic() < deadline - 3:
+        if local_enabled and time.monotonic() < deadline - 1:
             try:
-                model = local_model
+                threads = max(1, min(4, int(round((os.cpu_count() or 2) * 0.8))))
                 response = requests.post("http://127.0.0.1:11434/api/chat",
-                    json={"model": model, "stream": False, "format": "json", "think": False, "keep_alive": "30m",
+                    json={"model": local_model, "stream": False, "format": "json", "think": False, "keep_alive": "30m",
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
-                          "options": {"temperature": 0.2, "num_ctx": 3072, "num_predict": 700, "num_thread": max(1, min(4, os.cpu_count() or 2))}},
-                    timeout=(5, 600))
+                          "options": {"temperature": 0.2, "num_ctx": 3072, "num_predict": 700, "num_thread": threads}},
+                    timeout=(5, max(30, min(600, deadline - time.monotonic()))))
                 data = response.json()
                 if not response.ok:
                     raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
-                answer = _apply_action_intent(_parse_answer(data.get("message", {}).get("content", "")), safe)
-                return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", **answer)
+                raw = str(data.get("message", {}).get("content", ""))
+                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                if not allowed:
+                    error = "Ai atins limita lunară de tokenuri AI."
+                    _ai_usage_finish(usage_context, raw, "Ollama (DASHBIRD Admin)", False, error)
+                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
+                answer = _apply_action_intent(_parse_answer(raw), safe)
+                _ai_usage_finish(usage_context, raw, "Ollama (DASHBIRD Admin)", True)
+                return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", usage=_ai_usage_summary(account_id), **answer)
             except Exception as exc:
                 failures.append("Ollama Admin: " + str(exc)[:400])
-        for worker in (_active_ai_workers() if mode == "local" else []):
+        for worker in workers:
+            if time.monotonic() >= deadline - 1:
+                break
             try:
+                worker_threads = max(1, min(4, int(worker.get("cpu_cores", 2)) // 2))
                 response = requests.post("http://" + worker["ip"] + ":11434/api/chat",
                     json={"model": worker["model"], "stream": False, "format": "json",
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
-                          "options": {"temperature": 0.2, "num_ctx": 2048, "num_predict": 1000, "num_thread": 1}},
-                    timeout=(4, max(5, min(45, deadline - time.monotonic()))))
+                          "options": {"temperature": 0.2, "num_ctx": 2048, "num_predict": 700, "num_thread": worker_threads}},
+                    timeout=(4, max(5, min(600, deadline - time.monotonic()))))
                 data = response.json()
                 if not response.ok:
                     raise RuntimeError(str(data.get("error") or "Ollama worker HTTP " + str(response.status_code)))
-                answer = _parse_answer(data.get("message", {}).get("content", ""))
-                return jsonify(ok=True, provider="Ollama (Hosting worker)", **answer)
+                raw = str(data.get("message", {}).get("content", ""))
+                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                if not allowed:
+                    error = "Ai atins limita lunară de tokenuri AI."
+                    _ai_usage_finish(usage_context, raw, "Ollama (Hosting worker)", False, error)
+                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
+                answer = _apply_action_intent(_parse_answer(raw), safe)
+                _ai_usage_finish(usage_context, raw, "Ollama (Hosting worker)", True)
+                return jsonify(ok=True, provider="Ollama (Hosting worker)", usage=_ai_usage_summary(account_id), **answer)
             except Exception as exc:
                 failures.append("Ollama Hosting worker: " + str(exc)[:300])
         detail = " | ".join(failures[-5:]) or "No AI backend is configured."
+        _ai_usage_finish(usage_context, "", "unavailable", False, detail)
         app.logger.warning("UMN AI synchronous request failed: %s", detail[:1200])
-        return jsonify(ok=False, error=detail[:1800]), 502
+        return jsonify(ok=False, error=detail[:1800], usage=_ai_usage_summary(account_id)), 502
 
     @app.post("/api/v1/ai/mail/<instance_id>")
     def umn_ai_send_mail(instance_id):
