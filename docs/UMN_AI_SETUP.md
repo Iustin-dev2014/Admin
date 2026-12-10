@@ -1,164 +1,125 @@
 # UMN AI provider configuration
 
-The optional AI integration is configured only on the Admin repository. The
-provider key is never copied to Minecraft Hosting and is never returned by the
-Admin API.
+The optional AI integration is configured only on the Admin repository. Provider
+keys remain exclusively in Admin GitHub Actions secrets and the Admin process.
 
-## Add the two repository secrets
+## Cloud provider secrets
 
-In GitHub, open **Iustin-dev2014/Admin → Settings → Secrets and variables →
-Actions → New repository secret** and create both:
+Create these repository secrets in **Iustin-dev2014/Admin → Settings → Secrets
+and variables → Actions**:
 
-- `UMN_AI_API_PROVIDER`: exactly one of `ChatGPT`, `Gemini`, `Claude`, or `Grok`.
-- `UMN_AI_API_KEY`: the API key created in that provider's developer console.
+- `UMN_AI_API_PROVIDER`: one of `ChatGPT`, `Gemini`, `Claude`, or `Grok`.
+- `UMN_AI_API_KEY`: the matching provider API key.
+- Optional `UMN_AI_PROVIDERS_JSON`: an ordered array of up to ten provider
+  entries for failover.
 
-These legacy values remain supported as a single-provider fallback. For multiple providers, configure the JSON secret below. The assistant uses external providers in order, then falls back to local Ollama on Admin.
+The gateway tries the selected provider first and can fall back to the central
+local model. In Local mode, cloud providers are never attempted. Keys are never
+sent to Minecraft Hosting.
 
-After adding or changing either secret, rerun **UMN Admin Node V-2.0** (or push
-the Admin deployment trigger) so the Admin process receives the new environment.
+## Central local inference: llama.cpp
 
-## Provider model defaults
+Admin is the only machine that installs or runs a local inference runtime.
+The primary local runtime is **llama.cpp / llama-server**, built from the
+official `ggml-org/llama.cpp` source repository.
 
-- ChatGPT: `gpt-6.2-sol`
-- Gemini: `gemini-3.8-flash`
-- Claude: `claude-haiku-5-5`
-- Grok: `grok-4.6`
+- Model: `Qwen3-4B-Q4_K_M.gguf` from `ggml-org/Qwen3-4B-GGUF`.
+- API alias: `qwen3:4b`.
+- Model file: `.umn-ai-models/Qwen3-4B-Q4_K_M.gguf`.
+- API: `http://127.0.0.1:11434`, loopback only.
+- Health: `GET /health`.
+- Chat: OpenAI-compatible `POST /v1/chat/completions`.
+- Streaming is enabled for user-facing chat.
+- The model is quantized to Q4_K_M (approximately 2.5 GB on disk).
+- The server is CPU-only: `--n-gpu-layers 0`; CUDA, Vulkan, SYCL and Metal
+  backends are disabled in the Admin build.
+- The server is configured for one active inference slot to avoid oversubscribing
+  the small Admin runner.
 
-## Security boundaries
+The model is downloaded into the Actions cache and reused across Admin sessions.
+The llama.cpp source is built on the active runner so `GGML_NATIVE=ON` can
+optimize for that runner's detected CPU instruction set. The build enables
+OpenMP and OpenBLAS. OpenBLAS can improve supported prompt/batch matrix
+operations; it does not automatically accelerate token-by-token generation.
+The build uses Release mode.
 
-- Secrets are read only by the Admin workflow and Admin API process.
-- Minecraft Hosting sends authenticated chat requests to the private Admin
-  Tailscale API. It never receives either provider secret.
-- The model receives sanitized technical documentation and the current
-  instance's non-secret context, not credentials, cookies, tokens, private keys,
-  or other users' private data.
-- Any mutating action is presented in the Hosting UI and requires an explicit
-  per-action **Allow** confirmation. Email sending is limited to the Owner's
-  active UMN Mailbox and the full recipients, subject, and body are shown before
-  confirmation.
+## CPU budget and tuning
 
+The llama-server systemd service is capped at **80% of the Admin runner's total
+logical CPU capacity**. For a runner with N logical CPUs, systemd receives
+`CPUQuota=N*80%`. The generation and batch thread counts are selected from the
+same 80% budget, capped at four threads. The service runs at a lower scheduling
+priority (`Nice=5`) so other Admin services retain responsiveness.
 
-## Multi-provider failover (up to 10 keys)
+The runtime enables:
+- CPU-native compilation based on detected CPU features.
+- OpenMP.
+- OpenBLAS where linked by the build.
+- CPU-only execution, with zero GPU layers.
+- A bounded context (3072 tokens), batch size (256), and micro-batch size (128).
+- One parallel model slot, Q8 KV cache, Jinja chat templates, and reasoning
+  disabled for the normal short-form Hosting assistant.
+- Loopback-only binding and health/API smoke tests.
 
-Create the optional repository secret `UMN_AI_PROVIDERS_JSON` in the same
-Admin Actions secrets page. Use a JSON array, ordered by preferred provider:
+oneDNN, OpenVINO, Apache TVM and Intel oneAPI are not blindly installed or
+reported as active accelerators. They are separate libraries/toolchains or
+alternative inference backends; installing them alongside llama.cpp does not
+make llama.cpp use them. The performance report distinguishes actual linked
+libraries and active runtime features from unavailable or inapplicable ones.
 
-```json
-[
-  {"provider": "Gemini", "api_key": "KEY_1"},
-  {"provider": "ChatGPT", "api_key": "KEY_2"},
-  {"provider": "Claude", "api_key": "KEY_3", "model": "claude-haiku-5-5"},
-  {"provider": "Grok", "api_key": "KEY_4"}
-]
-```
+## Hosting integration
 
-The list accepts at most ten entries. `provider` must be exactly `ChatGPT`,
-`Gemini`, `Claude`, or `Grok`; `api_key` is required; `model` is optional and
-otherwise uses the Admin's configured default. A legacy provider/key pair is
-also accepted as a final compatibility entry when fewer than ten JSON entries
-are present. Keep the whole JSON value in the GitHub secret; never commit keys
-to a repository file. The Admin gateway redacts keys from errors and tries the
-next provider only before sending the first streamed token, avoiding duplicate
-or partially repeated AI actions.
+Minecraft Hosting is an authenticated API client only. It does not install
+Ollama, llama.cpp, GGUF models, or any local AI worker. Hosting sends one-use,
+short-lived authenticated streaming requests to the Admin gateway over private
+Tailscale. The Admin gateway alone generates local answers. The existing
+`/api/ai/ollama/token` path remains as a backwards-compatible token route name;
+it now authorizes access to the central llama.cpp runtime.
 
-## Local Ollama fallback
-
-Admin installs Ollama in its active runner and pulls `qwen3:4b`. The API
-listens only on `127.0.0.1:11434`. In Cloud mode, all configured cloud slots
-are attempted in priority order and then the gateway can fall back to local
-Ollama. In Local mode, cloud providers are never attempted. GitHub-hosted
-runner storage is temporary, so the workflow restores Ollama and its model
-from the persistent Actions cache for each new Admin session.
-
-## UMN AI Performance Engine
-
-Admin installs or probes all five requested CPU optimization components:
-
-- **oneDNN** (`libdnnl-dev`): optimized neural-network primitives; only active
-  when an inference backend is linked against it.
-- **OpenBLAS** (`libopenblas-dev`): optimized BLAS/LAPACK routines; only active
-  in backends that link to OpenBLAS.
-- **Intel oneAPI Toolkit**: provisioned on detected Intel CPU runners when disk
-  headroom permits; its libraries and compiler are used only by compatible builds.
-- **OpenVINO GenAI**: an alternative CPU inference path. A model must first be
-  exported/converted to a compatible OpenVINO format.
-- **Apache TVM**: an alternative compilation path. It requires a supported
-  model export and compatible compiled backend.
-
-Ollama remains the primary runtime. Installing these packages does not
-magically accelerate a prebuilt Ollama model: the engine records hardware,
-availability, backend requirements and Ollama benchmark data in
-`runtime/umn-ai-performance.json`. It does not switch inference to OpenVINO or
-TVM until a compatible model build has been verified.
-
-## Central-only local inference
-
-Admin is the only machine that installs or runs Ollama and `qwen3:4b`. Its
-API listens only on `127.0.0.1:11434`, with a CPU quota of 80% of the Admin
-runner's available CPU capacity. The model cache is restored by the Admin
-workflow. Startup readiness is checked for up to three minutes; systemd
-stdout/stderr are persisted to `logs/ollama.log`, and failures include the
-service status and journal so a missing file log cannot hide the real error.
-
-Minecraft Hosting is an API client only. Its workflow does not install
-Ollama, download a model, expose port `11434`, or run an AI inference worker.
-It sends authenticated streaming requests to the Admin gateway over the
-private Tailscale network. The Admin gateway alone generates local answers.
-The legacy Hosting worker registration endpoint returns HTTP 410.
+The model receives sanitized technical documentation and the current
+instance's non-secret context, not credentials, cookies, tokens, private keys,
+or other users' private data. Mutating operations still require the explicit
+per-action confirmation displayed in Hosting. Role permissions remain enforced
+by the Hosting application.
 
 ## Distributed CPU capacity and security
 
-Hosting runner CPU is not currently pooled into one shared model. Running a
-separate Ollama instance on each runner would create competing answer
-generators, not distribute one inference, and is intentionally disabled.
-The `llama.cpp` RPC backend can offload inference to remote CPU devices, but
-its upstream documentation labels it proof-of-concept, fragile and insecure
-and explicitly warns against using it in sensitive environments. UMN does not
-enable that RPC backend on the private network. Therefore the only currently
-enforced inference budget is Admin's 80%; no 50% Hosting CPU contribution is
-claimed or advertised until a supported, authenticated and isolated
-distributed-inference implementation passes security and performance tests.
+Hosting runner CPU is **not pooled** into the Admin model. The llama.cpp RPC
+backend can expose remote CPU devices, but the upstream project explicitly
+describes it as proof-of-concept, fragile and insecure, and says never to run it
+in a sensitive environment. UMN contains private Admin, mail, account and
+infrastructure services, so this RPC service is intentionally not built,
+started, or exposed on Tailscale.
 
-External provider keys remain exclusively in Admin GitHub Actions secrets and
-the Admin process environment. Hosting receives only generated AI answers;
-it never receives external provider keys or a local model endpoint. Model-
-generated operations remain subject to Hosting's independent role checks and
-explicit per-action Owner/role approval. Ollama is bound to loopback on Admin.
-## Local/cloud selection and tokenized Admin gateway
+Consequently:
+- Admin local inference is capped at 80% of Admin CPU capacity.
+- Hosting runner contribution is 0%; Hosting remains an API client.
+- No separate per-runner models are installed.
+- No unprotected RPC ports are opened.
+- A future distributed-inference design must provide authenticated transport,
+  worker isolation, resource limits, authorization, health checks and security
+  testing before any runner is allowed to contribute compute.
 
-Minecraft Hosting Need Help exposes two explicit modes: local Ollama on DASHBIRD Admin, or one configured cloud provider slot. The UI lists all ten slots but exposes only configured provider names; API credentials never leave Admin. A local-mode selection requires the in-page UMN warning acknowledgement.
+## Monitoring and usage limits
 
-Hosting resolves `api.umn.internal` to the Admin Tailscale address and uses the private Admin API on port `8787`. Before each chat request it obtains a one-use, 180-second bearer token from `/api/ai/ollama/token`, bound to the instance, selected mode, and cloud slot. The token is consumed by the corresponding chat endpoint and cannot be replayed.
+The performance report is written to `runtime/umn-ai-performance.json`. It
+records CPU model/features, runtime version, CPU-only policy, OpenMP/OpenBLAS
+link status, llama-server health, benchmark results, and the 80% CPU budget.
+It does not claim that a library accelerates inference unless the active
+llama.cpp binary actually links to it.
 
-Ollama itself remains bound to `127.0.0.1:11434` on Admin. That loopback address is intentionally used only by the Admin process; Hosting never connects to Ollama directly. Model load/read timeouts allow up to three minutes, and the model is kept warm for 30 minutes.
-
-Before every local inference, the UMN AI Performance Engine checks and initializes the available oneDNN, OpenBLAS, Intel oneAPI, OpenVINO, and Apache TVM components. A component is used for inference acceleration only when the installed backend and model format are compatible; Intel-only or alternate-runtime components may be reported as not applicable rather than falsely claimed as active.
-
-
-## Monthly AI usage quotas and monitoring
-
-Each UMN account starts with three independent monthly free quotas:
-
+Monthly account quotas remain independent:
 - 200 AI messages.
-- 200,000 estimated tokens (input plus output).
+- 200,000 estimated input/output tokens.
 - 100 minutes of AI processing time.
 
-The first exhausted quota blocks further AI generation for that account until
-the UTC monthly reset or an Admin changes the limit. The usage ledger is
-account-scoped, persisted in `database/ai-usage.json`, and includes message
-counts, estimated input/output tokens, processing time, gateway CPU time,
-daily totals, gateway CPU seconds, gateway peak RSS, runner contribution and recent provider/request events. Token usage is explicitly an
-estimate based on UTF-8 input/output size, not a provider's billable tokenizer
-count.
+The UTC monthly reset, account usage ledger, audit trail and Admin quota
+controls remain unchanged.
 
-Need Help displays the account's monthly usage bars, remaining allowances,
-reset date and a link to request additional quota. DASHBIRD Admin exposes
-**AI Usage** in the navigation. The same page shows the latest five-component
-CPU optimizer readiness report. Master Admin can select a registered account,
-inspect its daily charts and request history, and change all three quotas.
-Changes are written immediately and audited.
+## Local/cloud selection
 
-Local inference checks the five optimization components on every local request.
-The per-request report distinguishes initialized runtimes from unavailable or
-not-applicable components; it never claims that an unlinked library is
-accelerating Ollama.
+Minecraft Hosting Need Help continues to expose two explicit modes: local
+llama.cpp on DASHBIRD Admin, or one configured cloud provider slot. The UI
+lists configured provider names only; API credentials never leave Admin. Local
+mode requires the in-page UMN warning acknowledgement. The legacy token route
+name is retained to avoid breaking older Hosting releases.

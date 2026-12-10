@@ -131,7 +131,7 @@ class UmnAiGatewayTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 410)
         self.assertFalse(response.get_json()["ok"])
-        self.assertIn("Admin Ollama", response.get_json()["error"])
+        self.assertIn("Admin llama.cpp", response.get_json()["error"])
 
     def test_local_token_endpoint_issues_short_lived_bearer_token(self):
         app = Flask(__name__)
