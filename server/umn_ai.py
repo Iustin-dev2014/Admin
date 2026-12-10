@@ -732,9 +732,9 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <section class="grid" id="metrics"></section>
 <section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
 <section class="panel"><h2>Administrare cote</h2><p class="muted">Valorile noi se aplică imediat contului selectat.</p>
-<div class="row"><label>Mesaje / lună<input id="limitMessages" type="number" min="1" max="1000000"></label>
-<label>Tokenuri / lună<input id="limitTokens" type="number" min="1" max="1000000000"></label>
-<label>Minute procesare / lună<input id="limitMinutes" type="number" min="1" max="525600"></label></div>
+<div class="row"><label>Mesaje / lună<input id="limitMessages" type="number" min="0" max="1000000"></label>
+<label>Tokenuri / lună<input id="limitTokens" type="number" min="0" max="1000000000"></label>
+<label>Minute procesare / lună<input id="limitMinutes" type="number" min="0" max="525600"></label></div>
 <button id="save">Salvează cotele imediat</button><div id="notice"></div></section>
 <section class="panel"><h2>Istoric detaliat</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Tokenuri intrare</th><th>Tokenuri ieșire</th><th>Procesare</th><th>CPU Python</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></section>
 <section class="panel"><h2>Istoric modificări cote</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Administrator</th><th>Anterior</th><th>Nou</th></tr></thead><tbody id="audit"></tbody></table></div></section>
@@ -936,8 +936,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             }
         except (TypeError, ValueError, OverflowError):
             return jsonify(ok=False, error="Valorile cotelor trebuie să fie numere valide."), 400
-        if not (1 <= limits["messages"] <= 1000000 and 1 <= limits["tokens"] <= 1000000000
-                and 1 <= limits["processing_seconds"] <= 31536000):
+        if not (0 <= limits["messages"] <= 1000000 and 0 <= limits["tokens"] <= 1000000000
+                and 0 <= limits["processing_seconds"] <= 31536000):
             return jsonify(ok=False, error="Cotele sunt în afara intervalelor permise."), 400
         with _AI_USAGE_LOCK:
             store = _ai_usage_load()
