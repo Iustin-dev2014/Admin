@@ -371,7 +371,7 @@ def _apply_action_intent(answer, messages):
     normalized = "".join(ch for ch in unicodedata.normalize("NFKD", last_user.lower())
                          if not unicodedata.combining(ch))
     # Do not turn questions about a failure or explicit negations into commands.
-    if re.search(r"\b(de ce|cum|de unde|nu vreau|nu-mi|nu mai|nu)\b.{0,35}\b(porneste|pornesti|opreste|opresti|repor|instaleaza|instalezi)\b", normalized):
+    if re.search(r"\b(de ce|cum|de unde|nu vreau|nu-mi|nu mai|nu)\b.{0,35}\b(porneste|pornesti|porni|opreste|opresti|repor|instaleaza|instalezi)\b", normalized):
         return answer
     patterns = (
         (r"\b(reporneste|re porneste|restart)\b.{0,45}\b(server|serverul)\b|\b(server|serverul)\b.{0,45}\b(reporneste|restart)\b",
