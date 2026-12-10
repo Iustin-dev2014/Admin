@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-10T23:28:19+00:00",
+  "received_at": "2026-12-10T23:29:24+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-10T23:28:19.167832+00:00",
+    "captured_at": "2026-12-10T23:29:24.089752+00:00",
     "configuration_bytes": 30746,
     "configuration_files": [
       {
@@ -1263,9 +1263,9 @@
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-10T23:28:18.191432+00:00",
+        "modified_at": "2026-12-10T23:29:23.266584+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "e2aecdebb197596d2fcb8da63dca2394e34681bb45d6b9d9fe75d874a5b295e8",
+        "sha256": "15ddb955d35cdb0aece080995ac6defea38ef83842b430002f5d06739edd1650",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1275,7 +1275,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-10T23:28:18.193325+00:00",
+        "modified_at": "2026-12-10T23:29:23.267448+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1290,5 +1290,5 @@
       "sha": "35f03210ef48c2aaeef5a19e917049f308a88e38"
     }
   },
-  "snapshot_sha256": "2b5d4d079dcead20ae7e656d87722e3489a94557ad48b0ef0b2594dda6a83c9f"
+  "snapshot_sha256": "419dad0a5b8c969759c0d2582ba25b3272f0bcdeeaea1a414e5239632e3d712e"
 }
