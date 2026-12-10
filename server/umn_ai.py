@@ -1339,52 +1339,23 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
                 failures.append(entry["provider"] + ": " + message)
         _prepare_local_optimizers(local_model)
-        if local_enabled and time.monotonic() < deadline - 1:
-            try:
-                threads = max(1, min(4, int(round((os.cpu_count() or 2) * 0.8))))
-                response = requests.post("http://127.0.0.1:11434/api/chat",
-                    json={"model": local_model, "stream": False, "format": "json", "think": False, "keep_alive": "30m",
-                          "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
-                          "options": {"temperature": 0.2, "num_ctx": 3072, "num_predict": 700, "num_thread": threads}},
-                    timeout=(5, max(30, min(600, deadline - time.monotonic()))))
-                data = response.json()
-                if not response.ok:
-                    raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
-                raw = str(data.get("message", {}).get("content", ""))
-                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+        local_raw = ""
+        local_provider = "unavailable"
+        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, workers):
+            if kind == "delta":
+                local_raw += str(value or "")
+                local_provider = node
+                allowed, _ = _ai_usage_output_allowed(usage_context, local_raw)
                 if not allowed:
                     error = "Ai atins limita lunară de tokenuri AI."
-                    _ai_usage_finish(usage_context, raw, "Ollama (DASHBIRD Admin)", False, error)
+                    _ai_usage_finish(usage_context, local_raw, local_provider, False, error)
                     return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
-                answer = _apply_action_intent(_parse_answer(raw), safe)
-                _ai_usage_finish(usage_context, raw, "Ollama (DASHBIRD Admin)", True)
-                return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", usage=_ai_usage_summary(account_id), **answer)
-            except Exception as exc:
-                failures.append("Ollama Admin: " + str(exc)[:400])
-        for worker in workers:
-            if time.monotonic() >= deadline - 1:
-                break
-            try:
-                worker_threads = max(1, min(4, int(worker.get("cpu_cores", 2)) // 2))
-                response = requests.post("http://" + worker["ip"] + ":11434/api/chat",
-                    json={"model": worker["model"], "stream": False, "format": "json",
-                          "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
-                          "options": {"temperature": 0.2, "num_ctx": 2048, "num_predict": 700, "num_thread": worker_threads}},
-                    timeout=(4, max(5, min(600, deadline - time.monotonic()))))
-                data = response.json()
-                if not response.ok:
-                    raise RuntimeError(str(data.get("error") or "Ollama worker HTTP " + str(response.status_code)))
-                raw = str(data.get("message", {}).get("content", ""))
-                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
-                if not allowed:
-                    error = "Ai atins limita lunară de tokenuri AI."
-                    _ai_usage_finish(usage_context, raw, "Ollama (Hosting worker)", False, error)
-                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
-                answer = _apply_action_intent(_parse_answer(raw), safe)
-                _ai_usage_finish(usage_context, raw, "Ollama (Hosting worker)", True)
-                return jsonify(ok=True, provider="Ollama (Hosting worker)", usage=_ai_usage_summary(account_id), **answer)
-            except Exception as exc:
-                failures.append("Ollama Hosting worker: " + str(exc)[:300])
+            elif kind == "error":
+                failures.append(str(node) + ": " + str(value)[:400])
+            elif kind == "done":
+                answer = _apply_action_intent(_parse_answer(local_raw), safe)
+                _ai_usage_finish(usage_context, local_raw, local_provider, True)
+                return jsonify(ok=True, provider=local_provider, usage=_ai_usage_summary(account_id), **answer)
         detail = " | ".join(failures[-5:]) or "No AI backend is configured."
         _ai_usage_finish(usage_context, "", "unavailable", False, detail)
         app.logger.warning("UMN AI synchronous request failed: %s", detail[:1200])
