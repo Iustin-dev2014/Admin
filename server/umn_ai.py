@@ -572,6 +572,8 @@ def _ai_usage_summary(account_id, selected_period=None):
             "reserved": {"tokens": int(usage.get("reserved_tokens", 0)), "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2)},
             "exhausted": exhausted, "reset_at": _ai_usage_reset_at(period),
             "daily": daily, "events": list(reversed(usage["events"][-100:])),
+            "audit": [dict(item) for item in reversed(store.get("audit", []))
+                      if item.get("account_id") == str(account_id)][:50],
         }
 
 
@@ -711,6 +713,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <label>Minute procesare / lună<input id="limitMinutes" type="number" min="1" max="525600"></label></div>
 <button id="save">Salvează cotele imediat</button><div id="notice"></div></section>
 <section class="panel"><h2>Istoric detaliat</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Tokenuri intrare</th><th>Tokenuri ieșire</th><th>Procesare</th><th>CPU Python</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></section>
+<section class="panel"><h2>Istoric modificări cote</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Administrator</th><th>Anterior</th><th>Nou</th></tr></thead><tbody id="audit"></tbody></table></div></section>
 </main><script>
 const csrf=__CSRF__,account=document.getElementById('account'),periodSelect=document.getElementById('period');let accounts=[];
 async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body?JSON.stringify({...body,csrf}):undefined,cache:'no-store'});const d=await r.json();if(!r.ok||d.ok===false)throw Error(d.error||'Cererea a eșuat');return d}
@@ -722,6 +725,7 @@ const m=document.getElementById('metrics');m.replaceChildren(metric('Mesaje',u.u
 document.getElementById('limitMessages').value=u.limits.messages;document.getElementById('limitTokens').value=u.limits.tokens;document.getElementById('limitMinutes').value=Math.round(u.limits.processing_seconds/60);
 const daily=document.getElementById('daily');daily.replaceChildren();const maxMessages=Math.max(1,...u.daily.map(x=>Number(x.messages||0))),maxTokens=Math.max(1,...u.daily.map(x=>Number(x.tokens||0))),maxSeconds=Math.max(1,...u.daily.map(x=>Number(x.processing_seconds||0)));for(const day of u.daily){const row=el('div','daily-row');row.append(el('strong','',day.date));const bars=el('div','daily-bars');for(const [label,value,max,unit] of [['Mesaje',Number(day.messages||0),maxMessages,''],['Tokenuri',Number(day.tokens||0),maxTokens,''],['Timp',Number(day.processing_seconds||0),maxSeconds,'s']]){const item=el('div','daily-item');item.append(el('span','muted',label));const track=el('div','mini-bar');const fill=el('i');fill.style.width=Math.min(100,value/max*100)+'%';track.append(fill);item.append(track);item.append(el('span','',fmt(value)+(unit||'')));bars.append(item)}row.append(bars);daily.append(row)}
 const body=document.getElementById('events');body.replaceChildren();for(const e of u.events){const tr=el('tr');for(const v of [e.at,e.mode,e.provider||'—',fmt(e.input_tokens),fmt(e.output_tokens),Number(e.processing_seconds||0).toFixed(1)+'s',Number(e.cpu_seconds||0).toFixed(1)+'s',e.status])tr.append(el('td','',v));body.append(tr)}
+const audit=document.getElementById('audit');audit.replaceChildren();for(const a of u.audit||[]){const tr=el('tr');for(const v of [a.at,a.actor,JSON.stringify(a.before||{}),JSON.stringify(a.after||{})])tr.append(el('td','',v));audit.append(tr)}
 }
 async function loadAccounts(){const d=await call('/dashboard/ai-usage/accounts');accounts=d.accounts||[];account.replaceChildren();for(const a of accounts){const label=(a.login||a.email||a.account_id)+' · '+a.account_id;account.add(new Option(label,a.account_id))}if(!accounts.length)document.getElementById('accountMeta').textContent='Nu există conturi UMN înregistrate.';else await loadUsage()}
 account.addEventListener('change',()=>{periodSelect.value='';loadUsage().catch(e=>document.getElementById('notice').textContent=e.message)});periodSelect.addEventListener('change',()=>loadUsage().catch(e=>document.getElementById('notice').textContent=e.message));
