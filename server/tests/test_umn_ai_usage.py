@@ -47,7 +47,7 @@ class AIUsageQuotaTests(unittest.TestCase):
             self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
             self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
 
-    def test_local_inference_uses_only_admin_ollama(self):
+    def test_local_inference_uses_only_admin_llama_cpp(self):
         calls = []
 
         def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
@@ -55,7 +55,7 @@ class AIUsageQuotaTests(unittest.TestCase):
             yield '{"reply":"ok"}'
 
         with patch.object(umn_ai.os, "cpu_count", return_value=4), \
-             patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
+             patch.object(umn_ai, "_stream_llama_cpp", side_effect=fake_stream):
             events = list(umn_ai._stream_local_pool(
                 [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True))
         self.assertEqual(len(calls), 1)
@@ -74,13 +74,13 @@ class AIUsageQuotaTests(unittest.TestCase):
             "account-1", [{"role": "user", "content": "Salut, pornește serverul"}], "local", 0)
         self.assertIsNone(error)
         umn_ai._ai_usage_finish(context, '{"reply":"Gata, am pregătit pornirea."}',
-                                "Ollama (DASHBIRD Admin)", True)
+                                "llama.cpp (DASHBIRD Admin)", True)
         summary = umn_ai._ai_usage_summary("account-1")
         self.assertEqual(summary["used"]["messages"], 1)
         self.assertGreater(summary["used"]["input_tokens"], 0)
         self.assertGreater(summary["used"]["output_tokens"], 0)
         self.assertEqual(summary["events"][0]["status"], "completed")
-        self.assertEqual(summary["events"][0]["provider"], "Ollama (DASHBIRD Admin)")
+        self.assertEqual(summary["events"][0]["provider"], "llama.cpp (DASHBIRD Admin)")
 
     def test_concurrent_requests_reserve_token_and_processing_budgets(self):
         first, error = umn_ai._ai_usage_begin("account-1", [{"content": "one"}], "local", 0)
