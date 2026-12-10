@@ -235,6 +235,17 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local Ollama can still be used."
           fi
 
+      - name: Restore persistent Ollama binary and model cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            /usr/local/bin/ollama
+            /usr/lib/ollama
+            .umn-ai-models
+          key: umn-admin-ollama-${{ runner.os }}-qwen3-v2
+          restore-keys: |
+            umn-admin-ollama-${{ runner.os }}-
+
       - name: Install UMN Ollama runtime and AI Performance Engine
         shell: bash
         run: |
@@ -251,6 +262,9 @@ jobs:
           pkill -x ollama >/dev/null 2>&1 || true
           export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
           mkdir -p "$OLLAMA_MODELS"
+          if [ -x /usr/local/bin/ollama ]; then
+            sudo chmod +x /usr/local/bin/ollama
+          fi
           nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m ollama serve > logs/ollama.log 2>&1 &
           echo $! > runtime/ollama.pid
           READY=0
@@ -265,8 +279,8 @@ jobs:
           fi
           CORES="$(nproc)"
           MEMORY_MB="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
-          MODEL="qwen3:1.7b"
-          if [ "$CORES" -ge 4 ] && [ "$MEMORY_MB" -ge 12000 ]; then MODEL="qwen3:4b"; fi
+          # Keep the default model responsive on 2–4 vCPU runners; allow an explicit override.
+          MODEL="${UMN_OLLAMA_MODEL:-qwen3:1.7b}"
           echo "[UMN AI] Pulling $MODEL for the Admin CPU fallback ($CORES CPU threads, $MEMORY_MB MB RAM)."
           if ! ollama pull "$MODEL"; then
             echo "::warning::Ollama model download failed; external providers remain available."
