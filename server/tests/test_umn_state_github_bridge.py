@@ -44,6 +44,17 @@ class AdminStateBridgeRetryTests(unittest.TestCase):
         self.assertEqual(result["sha"], "abc123")
         put.assert_not_called()
 
+    def test_response_read_retries_transient_github_contents_500(self):
+        client = bridge.GitHub(123456, object())
+        with patch.object(client, "headers", return_value={}), \
+             patch.object(bridge.requests, "get", side_effect=[
+                 self.Response(500), self.Response(200, {"sha": "response-sha"})
+             ]) as get, \
+             patch.object(bridge.time, "sleep"):
+            result = client.get(".umn-state-bridge/responses/test.json")
+        self.assertEqual(result["sha"], "response-sha")
+        self.assertEqual(get.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()
