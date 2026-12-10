@@ -452,7 +452,257 @@ def _parse_answer(raw):
                 action = {"name":name,"args":clean}
     return {"reply": reply or "Am pregătit răspunsul.", "action": action}
 
-def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None):
+
+_AI_USAGE_PATH = Path(__file__).resolve().parent.parent / "database" / "ai-usage.json"
+_AI_USAGE_LOCK = threading.RLock()
+_AI_USAGE_DEFAULT_LIMITS = {"messages": 200, "tokens": 200000, "processing_seconds": 6000}
+
+
+def _ai_usage_period(now=None):
+    value = time.gmtime(now if now is not None else time.time())
+    return time.strftime("%Y-%m", value)
+
+
+def _ai_usage_reset_at(period=None):
+    year, month = (period or _ai_usage_period()).split("-")
+    year, month = int(year), int(month)
+    if month == 12:
+        year, month = year + 1, 1
+    else:
+        month += 1
+    return time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(time.mktime((year, month, 1, 0, 0, 0, 0, 0, 0))))
+
+
+def _ai_usage_estimate_tokens(messages):
+    """Conservative, provider-neutral token estimate used for fair quota enforcement."""
+    total = 0
+    for item in messages if isinstance(messages, list) else []:
+        if isinstance(item, dict):
+            total += len(str(item.get("content") or "").encode("utf-8"))
+    return max(1, (total + 3) // 4)
+
+
+def _ai_usage_load():
+    try:
+        value = json.loads(_AI_USAGE_PATH.read_text(encoding="utf-8"))
+        if isinstance(value, dict) and isinstance(value.get("accounts"), dict):
+            value.setdefault("audit", [])
+            return value
+    except (OSError, ValueError, TypeError):
+        pass
+    return {"schema_version": 1, "accounts": {}, "audit": []}
+
+
+def _ai_usage_save(store, message="UMN AI usage update"):
+    if atomic_json:
+        atomic_json(_AI_USAGE_PATH, store)
+    else:
+        _AI_USAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        temporary = _AI_USAGE_PATH.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.replace(_AI_USAGE_PATH)
+    if persist_paths:
+        def persist():
+            try:
+                persist_paths([_AI_USAGE_PATH], message)
+            except Exception:
+                app.logger.exception("UMN AI usage persistence is delayed.")
+        threading.Thread(target=persist, daemon=True, name="umn-ai-usage-persist").start()
+
+
+def _ai_usage_account(store, account_id):
+    accounts = store.setdefault("accounts", {})
+    account = accounts.setdefault(str(account_id), {"limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}})
+    limits = account.setdefault("limits", {})
+    for key, value in _AI_USAGE_DEFAULT_LIMITS.items():
+        limits.setdefault(key, value)
+    account.setdefault("periods", {})
+    period = _ai_usage_period()
+    usage = account["periods"].setdefault(period, {
+        "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
+        "processing_seconds": 0.0, "cpu_seconds": 0.0, "daily": {}, "events": []
+    })
+    for key, value in (("messages", 0), ("input_tokens", 0), ("output_tokens", 0), ("tokens", 0),
+                       ("processing_seconds", 0.0), ("cpu_seconds", 0.0)):
+        usage.setdefault(key, value)
+    usage.setdefault("daily", {})
+    usage.setdefault("events", [])
+    return account, period, usage
+
+
+def _ai_usage_summary(account_id):
+    with _AI_USAGE_LOCK:
+        store = _ai_usage_load()
+        account, period, usage = _ai_usage_account(store, account_id)
+        limits = {key: max(0, int(account["limits"].get(key, default)))
+                  for key, default in _AI_USAGE_DEFAULT_LIMITS.items()}
+        used = {
+            "messages": int(usage.get("messages", 0)),
+            "input_tokens": int(usage.get("input_tokens", 0)),
+            "output_tokens": int(usage.get("output_tokens", 0)),
+            "tokens": int(usage.get("tokens", 0)),
+            "processing_seconds": round(float(usage.get("processing_seconds", 0)), 2),
+            "cpu_seconds": round(float(usage.get("cpu_seconds", 0)), 2),
+        }
+        remaining = {
+            "messages": max(0, limits["messages"] - used["messages"]),
+            "tokens": max(0, limits["tokens"] - used["tokens"]),
+            "processing_seconds": max(0, round(limits["processing_seconds"] - used["processing_seconds"], 2)),
+        }
+        exhausted = [key for key in ("messages", "tokens", "processing_seconds")
+                     if used[key] >= limits[key]]
+        daily = [{"date": key, **value} for key, value in sorted(usage["daily"].items())][-31:]
+        return {
+            "period": period, "limits": limits, "used": used, "remaining": remaining,
+            "exhausted": exhausted, "reset_at": _ai_usage_reset_at(period),
+            "daily": daily, "events": list(reversed(usage["events"][-100:])),
+        }
+
+
+def _ai_usage_begin(account_id, messages, mode, provider_slot):
+    input_tokens = _ai_usage_estimate_tokens(messages)
+    with _AI_USAGE_LOCK:
+        store = _ai_usage_load()
+        account, period, usage = _ai_usage_account(store, account_id)
+        limits = account["limits"]
+        if int(usage["messages"]) + 1 > int(limits["messages"]):
+            return None, "Ai atins limita lunară de 200 de mesaje AI."
+        if int(usage["tokens"]) + input_tokens > int(limits["tokens"]):
+            return None, "Ai atins limita lunară de tokenuri AI."
+        remaining_seconds = float(limits["processing_seconds"]) - float(usage["processing_seconds"])
+        if remaining_seconds <= 0:
+            return None, "Ai atins limita lunară de timp de procesare AI."
+        now = time.time()
+        event_id = secrets.token_hex(12)
+        usage["messages"] += 1
+        usage["input_tokens"] += input_tokens
+        usage["tokens"] += input_tokens
+        day = time.strftime("%Y-%m-%d", time.gmtime(now))
+        daily = usage["daily"].setdefault(day, {"messages": 0, "tokens": 0, "processing_seconds": 0.0})
+        daily["messages"] = int(daily.get("messages", 0)) + 1
+        daily["tokens"] = int(daily.get("tokens", 0)) + input_tokens
+        usage["events"].append({
+            "id": event_id, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+            "mode": str(mode), "provider_slot": int(provider_slot), "status": "running",
+            "input_tokens": input_tokens, "output_tokens": 0, "processing_seconds": 0.0,
+        })
+        usage["events"] = usage["events"][-200:]
+        _ai_usage_save(store, "UMN AI usage: request started")
+        context = {
+            "account_id": str(account_id), "period": period, "event_id": event_id,
+            "input_tokens": input_tokens, "output_budget": max(0, int(limits["tokens"]) - int(usage["tokens"])),
+            "started": time.monotonic(), "cpu_started": time.process_time(),
+            "remaining_seconds": remaining_seconds, "day": day, "mode": str(mode),
+        }
+        return context, None
+
+
+def _ai_usage_output_allowed(context, output_text):
+    output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
+    return output_tokens <= int(context.get("output_budget", 0)), output_tokens
+
+
+def _ai_usage_finish(context, output_text, provider, success, error=None):
+    if not context:
+        return
+    output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
+    duration = max(0.0, time.monotonic() - context["started"])
+    cpu_seconds = max(0.0, time.process_time() - context["cpu_started"])
+    with _AI_USAGE_LOCK:
+        store = _ai_usage_load()
+        account = store.setdefault("accounts", {}).setdefault(context["account_id"], {
+            "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}})
+        usage = account.setdefault("periods", {}).setdefault(context["period"], {
+            "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
+            "processing_seconds": 0.0, "cpu_seconds": 0.0, "daily": {}, "events": []})
+        usage["output_tokens"] = int(usage.get("output_tokens", 0)) + output_tokens
+        usage["tokens"] = int(usage.get("tokens", 0)) + output_tokens
+        usage["processing_seconds"] = round(float(usage.get("processing_seconds", 0)) + duration, 2)
+        usage["cpu_seconds"] = round(float(usage.get("cpu_seconds", 0)) + cpu_seconds, 2)
+        daily = usage.setdefault("daily", {}).setdefault(context["day"], {
+            "messages": 0, "tokens": 0, "processing_seconds": 0.0})
+        daily["tokens"] = int(daily.get("tokens", 0)) + output_tokens
+        daily["processing_seconds"] = round(float(daily.get("processing_seconds", 0)) + duration, 2)
+        for event in usage.setdefault("events", []):
+            if event.get("id") == context["event_id"]:
+                event.update({
+                    "status": "completed" if success else "failed",
+                    "provider": str(provider or "unavailable")[:80],
+                    "output_tokens": output_tokens,
+                    "processing_seconds": round(duration, 2),
+                    "cpu_seconds": round(cpu_seconds, 2),
+                    "error": str(error or "")[:240],
+                })
+                break
+        _ai_usage_save(store, "UMN AI usage: request completed")
+
+
+def _ai_usage_admin_accounts(load_registry, load_mailboxes):
+    registry = load_registry() if load_registry else {}
+    instances = registry.get("instances", {}) if isinstance(registry, dict) else {}
+    mailboxes = load_mailboxes().get("mailboxes", {}) if load_mailboxes else {}
+    found = {}
+    for instance_id, item in instances.items():
+        if not isinstance(item, dict):
+            continue
+        account_id = str(item.get("account_id") or "").strip()
+        if not account_id or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            continue
+        entry = found.setdefault(account_id, {"account_id": account_id, "login": "", "instances": []})
+        entry["login"] = str(item.get("account_login") or item.get("account") or entry["login"])[:100]
+        entry["instances"].append(str(instance_id))
+    for account_id, mailbox in mailboxes.items():
+        if account_id == "__admin_mailbox__" or not isinstance(mailbox, dict):
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", str(account_id)):
+            continue
+        entry = found.setdefault(str(account_id), {"account_id": str(account_id), "login": "", "instances": []})
+        entry["email"] = str(mailbox.get("selected_email") or mailbox.get("email") or "")[:160]
+    return sorted(found.values(), key=lambda item: (item.get("login") or item.get("email") or item["account_id"]).casefold())
+
+
+
+_AI_USAGE_ADMIN_PAGE = r'''<!doctype html>
+<html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DASHBIRD · AI Usage</title><style>
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#edf3ff;font:15px system-ui}.wrap{max-width:1180px;margin:26px auto;padding:18px}
+a{color:#61dfd2;text-decoration:none}.muted{color:#9aabc7}.panel{background:#17243a;border:1px solid #344968;border-radius:17px;padding:18px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.metric{background:#0d192d;border:1px solid #304663;border-radius:13px;padding:14px}.metric strong{display:block;font-size:26px;margin:7px 0}.bar{height:10px;background:#263a55;border-radius:20px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#35d5bd,#6c8cff);width:0}
+input,select{width:100%;padding:11px;margin:6px 0 12px;border:1px solid #405474;border-radius:10px;background:#0b1427;color:white}
+button{padding:11px 15px;border:0;border-radius:10px;background:#587dff;color:white;font-weight:800;cursor:pointer}.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}.entry{padding:10px 0;border-bottom:1px solid #344968;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #344968}th{color:#9aabc7}
+#notice{white-space:pre-wrap;color:#9ff0d0;min-height:22px}@media(max-width:600px){.wrap{padding:9px}table{font-size:11px}td,th{padding:6px}}
+</style></head><body><main class="wrap"><a href="/dashboard">← DASHBIRD</a><h1>📊 AI Usage</h1>
+<p class="muted">Consum lunar per cont UMN, cote independente și modificări aplicate imediat.</p>
+<section class="panel"><label>Cont înregistrat<select id="account"></select></label><div id="accountMeta" class="muted"></div></section>
+<section class="grid" id="metrics"></section>
+<section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
+<section class="panel"><h2>Administrare cote</h2><p class="muted">Valorile noi se aplică imediat contului selectat.</p>
+<div class="row"><label>Mesaje / lună<input id="limitMessages" type="number" min="1" max="1000000"></label>
+<label>Tokenuri / lună<input id="limitTokens" type="number" min="1" max="1000000000"></label>
+<label>Minute procesare / lună<input id="limitMinutes" type="number" min="1" max="525600"></label></div>
+<button id="save">Salvează cotele imediat</button><div id="notice"></div></section>
+<section class="panel"><h2>Istoric detaliat</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Tokenuri intrare</th><th>Tokenuri ieșire</th><th>Procesare</th><th>CPU Python</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main><script>
+const csrf=__CSRF__,account=document.getElementById('account');let accounts=[];
+async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body?JSON.stringify({...body,csrf}):undefined,cache:'no-store'});const d=await r.json();if(!r.ok||d.ok===false)throw Error(d.error||'Cererea a eșuat');return d}
+function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n}
+function metric(label,used,limit,unit){const card=el('div','metric');card.append(el('span','muted',label));card.append(el('strong','',String(used)+' / '+String(limit)));card.append(el('span','muted',unit));const bar=el('div','bar');const fill=el('i');fill.style.width=Math.min(100,limit?used/limit*100:0)+'%';bar.append(fill);card.append(bar);return card}
+function fmt(v){return new Intl.NumberFormat('ro-RO').format(v||0)}
+async function loadUsage(){const id=account.value;if(!id)return;const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id));const u=d.usage;document.getElementById('accountMeta').textContent='Cont: '+id+' · Perioadă: '+u.period+' · Resetare: '+new Date(u.reset_at).toLocaleString('ro-RO');
+const m=document.getElementById('metrics');m.replaceChildren(metric('Mesaje',u.used.messages,u.limits.messages,'mesaje'),metric('Tokenuri estimate',u.used.tokens,u.limits.tokens,'tokenuri'),metric('Procesare',Math.round(u.used.processing_seconds/60*10)/10,Math.round(u.limits.processing_seconds/60),'minute'),metric('CPU Python',u.used.cpu_seconds.toFixed(1),'-','secunde CPU în procesul gateway'));
+document.getElementById('limitMessages').value=u.limits.messages;document.getElementById('limitTokens').value=u.limits.tokens;document.getElementById('limitMinutes').value=Math.round(u.limits.processing_seconds/60);
+const daily=document.getElementById('daily');daily.replaceChildren();for(const day of u.daily){const line=el('div','entry');line.textContent=day.date+' · '+fmt(day.messages)+' mesaje · '+fmt(day.tokens)+' tokenuri · '+Number(day.processing_seconds||0).toFixed(1)+' sec';daily.append(line)}
+const body=document.getElementById('events');body.replaceChildren();for(const e of u.events){const tr=el('tr');for(const v of [e.at,e.mode,e.provider||'—',fmt(e.input_tokens),fmt(e.output_tokens),Number(e.processing_seconds||0).toFixed(1)+'s',Number(e.cpu_seconds||0).toFixed(1)+'s',e.status])tr.append(el('td','',v));body.append(tr)}
+}
+async function loadAccounts(){const d=await call('/dashboard/ai-usage/accounts');accounts=d.accounts||[];account.replaceChildren();for(const a of accounts){const label=(a.login||a.email||a.account_id)+' · '+a.account_id;account.add(new Option(label,a.account_id))}if(!accounts.length)document.getElementById('accountMeta').textContent='Nu există conturi UMN înregistrate.';else await loadUsage()}
+account.addEventListener('change',()=>loadUsage().catch(e=>document.getElementById('notice').textContent=e.message));
+document.getElementById('save').addEventListener('click',async()=>{try{const id=account.value;if(!id)throw Error('Selectează un cont.');const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id)+'/limits',{messages:Number(document.getElementById('limitMessages').value),tokens:Number(document.getElementById('limitTokens').value),processing_minutes:Number(document.getElementById('limitMinutes').value)});document.getElementById('notice').textContent='Cotele au fost actualizate imediat.';await loadUsage()}catch(e){document.getElementById('notice').textContent=e.message}});
+loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message);
+</script></body></html>'''
+
+
+def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None):
 
     # Chats are stored only on Admin and scoped to the authenticated instance + Owner.
     _chat_path = Path(__file__).resolve().parent.parent / "database" / "ai-chats.json"
@@ -573,6 +823,73 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 local_ready = False
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_model=os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"))
+
+
+    @app.get("/api/v1/ai/usage/<instance_id>")
+    def umn_ai_usage_for_owner(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        summary = _ai_usage_summary(account_id)
+        return jsonify(ok=True, usage=summary)
+
+    @app.get("/dashboard/ai-usage")
+    def dashboard_ai_usage_page():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            return redirect("/dashboard", code=303)
+        csrf = session.get("umn_dashboard_csrf", "")
+        return Response(_AI_USAGE_ADMIN_PAGE.replace("__CSRF__", json.dumps(csrf)),
+                        content_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/dashboard/ai-usage/accounts")
+    def dashboard_ai_usage_accounts():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        return jsonify(ok=True, accounts=_ai_usage_admin_accounts(load_registry, load_mailboxes))
+
+    @app.get("/dashboard/ai-usage/account/<account_id>")
+    def dashboard_ai_usage_account(account_id):
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        return jsonify(ok=True, usage=_ai_usage_summary(account_id))
+
+    @app.post("/dashboard/ai-usage/account/<account_id>/limits")
+    def dashboard_ai_usage_limits(account_id):
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok or not dashboard_csrf_ok(payload):
+            abort(403)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        try:
+            limits = {
+                "messages": int(payload.get("messages")),
+                "tokens": int(payload.get("tokens")),
+                "processing_seconds": int(float(payload.get("processing_minutes")) * 60),
+            }
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(ok=False, error="Valorile cotelor trebuie să fie numere valide."), 400
+        if not (1 <= limits["messages"] <= 1000000 and 1 <= limits["tokens"] <= 1000000000
+                and 1 <= limits["processing_seconds"] <= 31536000):
+            return jsonify(ok=False, error="Cotele sunt în afara intervalelor permise."), 400
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            account, period, usage = _ai_usage_account(store, account_id)
+            before = dict(account["limits"])
+            account["limits"] = limits
+            store.setdefault("audit", []).append({
+                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "actor": "DASHBIRD Master Admin", "account_id": account_id,
+                "before": before, "after": limits,
+            })
+            store["audit"] = store["audit"][-500:]
+            _ai_usage_save(store, "DASHBIRD Admin: AI usage limits changed")
+        return jsonify(ok=True, limits=limits, usage=_ai_usage_summary(account_id))
 
     @app.post("/api/ai/ollama/token")
     def umn_ai_issue_ollama_token():
