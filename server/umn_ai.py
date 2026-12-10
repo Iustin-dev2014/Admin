@@ -1010,6 +1010,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             abort(401)
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
             return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        if account_id not in {item["account_id"] for item in _ai_usage_admin_accounts(load_registry, load_mailboxes)}:
+            return jsonify(ok=False, error="Contul selectat nu este înregistrat în UMN."), 404
         selected_period = str(request.args.get("period") or "").strip() or None
         if selected_period and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", selected_period):
             return jsonify(ok=False, error="Perioada selectată este invalidă."), 400
@@ -1024,6 +1026,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             abort(403)
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
             return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        if account_id not in {item["account_id"] for item in _ai_usage_admin_accounts(load_registry, load_mailboxes)}:
+            return jsonify(ok=False, error="Contul selectat nu este înregistrat în UMN."), 404
         try:
             limits = {
                 "messages": int(payload.get("messages")),
