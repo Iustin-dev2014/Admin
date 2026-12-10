@@ -957,6 +957,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             cpu_percent = max(0.0, min(100.0, float(payload.get("cpu_percent", 100))))
             memory_available_mb = max(0, min(1048576, int(payload.get("memory_available_mb", 0))))
             cpu_cores = max(1, min(256, int(payload.get("cpu_cores", 1))))
+            ai_cpu_threads = max(1, min(128, int(payload.get("ai_cpu_threads", cpu_cores // 2 or 1))))
+            cpu_budget_percent = max(1, min(50, int(payload.get("cpu_budget_percent", 50))))
         except (TypeError, ValueError):
             return jsonify(ok=False, error="Invalid AI worker resource report."), 400
         record = {
@@ -964,9 +966,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             "ip": str(worker_ip),
             "model": str(payload.get("model") or "qwen3:1.7b")[:100],
             "cpu_cores": cpu_cores,
+            "ai_cpu_threads": min(ai_cpu_threads, max(1, cpu_cores // 2)),
+            "cpu_budget_percent": cpu_budget_percent,
+            "minecraft_priority": bool(payload.get("minecraft_priority", True)),
             "cpu_percent": cpu_percent,
             "memory_available_mb": memory_available_mb,
-            "capacity": bool(payload.get("capacity")) and cpu_percent < 90 and memory_available_mb >= 1800,
+            "capacity": bool(payload.get("capacity")) and cpu_percent < 82 and memory_available_mb >= 2800
+                        and cpu_budget_percent <= 50 and bool(payload.get("minecraft_priority", True)),
             "updated": time.time(),
         }
         with _AI_WORKER_LOCK:
