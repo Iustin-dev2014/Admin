@@ -311,7 +311,7 @@ jobs:
           path: |
             .umn-ollama-cache
             .umn-ai-models
-          key: umn-admin-ollama-${{ runner.os }}-qwen3-v2
+          key: umn-admin-ollama-${{ runner.os }}-qwen3-4b-v1
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
