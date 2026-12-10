@@ -1033,7 +1033,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
             try:
-                local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
+                local_health = requests.get("http://127.0.0.1:11434/health", timeout=(1, 2))
                 if not local_health.ok:
                     return jsonify(ok=False, error="API-ul llama.cpp de pe Admin nu este pregătit."), 503
             except requests.RequestException:
@@ -1164,7 +1164,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         failure_message = message
                         continue
 
-                local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+                local_model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
                 if allow_local_fallback:
                     _prepare_local_optimizers(local_model)
                 local_errors = []
@@ -1255,7 +1255,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
         deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
         failures = []
-        local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+        local_model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
         for index, entry in enumerate(providers):
             if time.monotonic() >= deadline - 2:
                 break
