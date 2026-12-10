@@ -63,11 +63,12 @@ or partially repeated AI actions.
 
 ## Local Ollama fallback
 
-Admin installs Ollama in its active runner and pulls `qwen3:4b` when the runner
-has at least four logical CPUs and 12 GB RAM, otherwise `qwen3:1.7b`. The API
-listens only on `127.0.0.1:11434`. After all configured external providers fail,
-the gateway uses this local model. GitHub-hosted runner storage is temporary:
-Ollama and its model are installed again for each new Admin workflow session.
+Admin installs Ollama in its active runner and pulls `qwen3:4b`. The API
+listens only on `127.0.0.1:11434`. In Cloud mode, all configured cloud slots
+are attempted in priority order and then the gateway can fall back to local
+Ollama. In Local mode, cloud providers are never attempted. GitHub-hosted
+runner storage is temporary, so the workflow restores Ollama and its model
+from the persistent Actions cache for each new Admin session.
 
 ## UMN AI Performance Engine
 
@@ -97,7 +98,10 @@ on its Tailscale IPv4 address. The runner firewall accepts port `11434` only
 from the Admin Tailscale IP. The worker sends a 25-second resource heartbeat;
 Admin accepts it only from an authenticated UMN Tailscale peer and expires it
 after 90 seconds. Capacity is advertised only when CPU and free RAM headroom
-remain. Workers run one inference at a time with a small `qwen3:1.7b` model.
+remain. Workers run one inference at a time with the configured `qwen3:4b` model and
+are capped at 50% of runner CPU capacity. Admin Ollama is capped at 80% of
+Admin CPU capacity. The worker runs at low OS scheduling priority, and
+Minecraft remains the priority workload.
 They are an auxiliary pool for independent requests, not a way to split one
 model across temporary machines. When Hosting ends, its worker naturally
 disappears and Admin removes the stale heartbeat.
@@ -121,3 +125,31 @@ Hosting resolves `api.umn.internal` to the Admin Tailscale address and uses the 
 Ollama itself remains bound to `127.0.0.1:11434` on Admin. That loopback address is intentionally used only by the Admin process; Hosting never connects to Ollama directly. Model load/read timeouts allow up to three minutes, and the model is kept warm for 30 minutes.
 
 Before every local inference, the UMN AI Performance Engine checks and initializes the available oneDNN, OpenBLAS, Intel oneAPI, OpenVINO, and Apache TVM components. A component is used for inference acceleration only when the installed backend and model format are compatible; Intel-only or alternate-runtime components may be reported as not applicable rather than falsely claimed as active.
+
+
+## Monthly AI usage quotas and monitoring
+
+Each UMN account starts with three independent monthly free quotas:
+
+- 200 AI messages.
+- 200,000 estimated tokens (input plus output).
+- 100 minutes of AI processing time.
+
+The first exhausted quota blocks further AI generation for that account until
+the UTC monthly reset or an Admin changes the limit. The usage ledger is
+account-scoped, persisted in `database/ai-usage.json`, and includes message
+counts, estimated input/output tokens, processing time, gateway CPU time,
+daily totals and recent provider/request events. Token usage is explicitly an
+estimate based on UTF-8 input/output size, not a provider's billable tokenizer
+count.
+
+Need Help displays the account's monthly usage bars, remaining allowances,
+reset date and a link to request additional quota. DASHBIRD Admin exposes
+**AI Usage** in the navigation. Master Admin can select a registered account,
+inspect its daily charts and request history, and change all three quotas.
+Changes are written immediately and audited.
+
+Local inference checks the five optimization components on every local request.
+The per-request report distinguishes initialized runtimes from unavailable or
+not-applicable components; it never claims that an unlinked library is
+accelerating Ollama.
