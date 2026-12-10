@@ -18,6 +18,7 @@ from pathlib import Path
 import re
 import threading
 import time
+import unicodedata
 from urllib.parse import quote
 
 import requests
@@ -36,26 +37,33 @@ _AI_OPTIMIZER_LOCK = threading.Lock()
 _AI_OPTIMIZER_CACHE = {}
 _LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
-Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
-Scrie diacriticele folosind Unicode UTF-8 corect; nu produce text mojibake precum „tÄƒu” sau „Èi”.
-Folosește numai informațiile de context furnizate de aplicație și nu inventa stări.
-Nu cere, nu divulga și nu încerca să obții parole, chei API, tokenuri, cookie-uri,
-chei private, date de autentificare sau alte secrete. Nu expune informații ale altor
-utilizatori sau instanțe. Nu pretinde că ai executat ceva.
-Pentru orice modificare, propune o acțiune explicită și așteaptă aprobarea separată
-a utilizatorului în interfață. Nu include acțiuni ascunse în text.
-Returnează exclusiv un obiect JSON: {"reply":"răspuns pentru utilizator",
-"action":null} sau {"reply":"explicație","action":{"name":"server_start",
-"args":{}}}. Acțiuni permise: server_start, server_stop, server_restart,
-server_install, backup_create, backup_restore, mod_install, account_user_create,
-player_action, file_save, send_email. Pentru server_install: minecraft, software și opțional
-loader, memory. Pentru backup_restore: name. Pentru mod_install: query (numele modului/pluginului) și type (mods/plugins); poți folosi version_id numai dacă este deja cunoscut. Pentru account_user_create: username și role; parola este
-generată local de Hosting și nu trebuie cerută ori inclusă în prompt. Pentru
-player_action: name și action (kick, ban, pardon, op, deop, whitelist_add,
-whitelist_remove). Pentru file_save: path și content, numai pentru fișierele serverului. Pentru send_email:
-to (1–10 adrese), subject și body. Expeditorul este întotdeauna căsuța UMN Mail
-activă a Owner-ului; nu inventa adrese și nu cere parola. Nu propune alte nume de acțiuni. Fiecare modificare cere aprobarea
-explicită a utilizatorului în interfață.
+Răspunde în limba utilizatorului. Pentru română, scrie natural, fluent și firesc, cu diacritice.
+Folosește propoziții scurte și clare. Nu folosi metafore, introduceri pompoase, traduceri literale sau formulări rigide.
+Începe direct cu răspunsul. Dacă utilizatorul cere doar un răspuns scurt, răspunde scurt.
+Folosește numai contextul tehnic primit; nu inventa starea serverului, compatibilitatea unui mod sau rezultatul unei operațiuni.
+Nu spune niciodată că ai pornit serverul, ai instalat un mod sau ai modificat ceva înainte ca operațiunea să fie aprobată și confirmată de aplicație.
+IMPORTANT PENTRU COMENZI: când utilizatorul cere clar o operațiune, creează obligatoriu acțiunea JSON corespunzătoare. Nu răspunde doar cu instrucțiuni și nu cere confirmare în text; interfața va afișa automat cardul real de confirmare.
+Exemple obligatorii:
+- „Pornește serverul” => {"reply":"Am pregătit pornirea serverului. Confirmă operațiunea mai jos.","action":{"name":"server_start","args":{}}}
+- „Oprește serverul” => {"reply":"Am pregătit oprirea serverului. Confirmă operațiunea mai jos.","action":{"name":"server_stop","args":{}}}
+- „Repornește serverul” => {"reply":"Am pregătit repornirea serverului. Confirmă operațiunea mai jos.","action":{"name":"server_restart","args":{}}}
+- „Instalează mod-ul JEI” => {"reply":"Am găsit cererea pentru JEI. Verific versiunea compatibilă; confirmă instalarea mai jos.","action":{"name":"mod_install","args":{"type":"mods","query":"JEI"}}}
+- „Instalează pluginul EssentialsX” => {"reply":"Am găsit cererea pentru EssentialsX. Verific versiunea compatibilă; confirmă instalarea mai jos.","action":{"name":"mod_install","args":{"type":"plugins","query":"EssentialsX"}}}
+Dacă numele modului/pluginului lipsește, întreabă utilizatorul ce nume dorește; nu inventa un nume.
+Returnează EXCLUSIV JSON valid, fără Markdown, fără blocuri de cod și fără text înainte/după JSON:
+{"reply":"răspuns pentru utilizator","action":null}
+sau
+{"reply":"explicație scurtă","action":{"name":"server_start","args":{}}}
+Acțiuni permise: server_start, server_stop, server_restart, server_install, backup_create, backup_restore, mod_install, account_user_create, player_action, file_save, send_email.
+Pentru server_install: minecraft, software și opțional loader, memory.
+Pentru backup_restore: name.
+Pentru mod_install: query (numele exact/căutabil al modului/pluginului) și type (mods sau plugins); folosește version_id numai dacă este deja cunoscut.
+Pentru account_user_create: username și role; parola este generată local de Hosting și nu trebuie cerută ori inclusă.
+Pentru player_action: name și action (kick, ban, pardon, op, deop, whitelist_add, whitelist_remove).
+Pentru file_save: path și content, numai pentru fișierele serverului.
+Pentru send_email: to (1–10 adrese), subject și body. Expeditorul este întotdeauna căsuța UMN Mail activă a Owner-ului; nu inventa adrese și nu cere parola.
+Nu propune alte nume de acțiuni. Fiecare modificare cere aprobarea explicită a utilizatorului în interfață.
+Nu cere parole, chei API, tokenuri, cookie-uri sau secrete și nu divulga datele altor utilizatori/instanțe.
 Dacă informația nu este disponibilă, spune clar ce lipsește.
 """
 
@@ -323,7 +331,7 @@ def _admin_cpu_pressure():
 def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
     # First-token model loading can legitimately take over 30 seconds on CPU-only runners.
     timeout = (5, max(30, min(600, deadline - time.monotonic())))
-    body = {"model": model, "stream": True, "format": "json", "keep_alive": "30m",
+    body = {"model": model, "stream": True, "format": "json", "think": False, "keep_alive": "30m",
             "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
             "options": {"temperature": 0.2, "num_ctx": 3072 if num_threads > 1 else 2048,
                         "num_predict": 700, "num_thread": max(1, min(4, int(num_threads)))}}
@@ -350,6 +358,44 @@ def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
             delta = packet.get("message", {}).get("content") or ""
             if delta:
                 yield str(delta)
+
+
+def _apply_action_intent(answer, messages):
+    """Recover clear, common Minecraft commands when a small model omits its JSON action."""
+    if not isinstance(answer, dict) or answer.get("action"):
+        return answer
+    last_user = next((str(item.get("content") or "") for item in reversed(messages)
+                      if isinstance(item, dict) and item.get("role") == "user"), "")
+    if not last_user:
+        return answer
+    normalized = "".join(ch for ch in unicodedata.normalize("NFKD", last_user.lower())
+                         if not unicodedata.combining(ch))
+    # Do not turn questions about a failure or explicit negations into commands.
+    if re.search(r"\b(de ce|cum|de unde|nu vreau|nu-mi|nu mai|nu)\b.{0,35}\b(porneste|pornesti|opreste|opresti|repor|instaleaza|instalezi)\b", normalized):
+        return answer
+    patterns = (
+        (r"\b(reporneste|re porneste|restart)\b.{0,45}\b(server|serverul)\b|\b(server|serverul)\b.{0,45}\b(reporneste|restart)\b",
+         "server_restart", "Am pregătit repornirea serverului. Confirmă operațiunea mai jos."),
+        (r"\b(porneste|pornesti|pornim|porni|start)\b.{0,45}\b(server|serverul)\b|\b(server|serverul)\b.{0,45}\b(porneste|pornesti|pornim|start)\b",
+         "server_start", "Am pregătit pornirea serverului. Confirmă operațiunea mai jos."),
+        (r"\b(opreste|opresti|oprim|stop)\b.{0,45}\b(server|serverul)\b|\b(server|serverul)\b.{0,45}\b(opreste|opresti|stop)\b",
+         "server_stop", "Am pregătit oprirea serverului. Confirmă operațiunea mai jos."),
+    )
+    for pattern, name, reply in patterns:
+        if re.search(pattern, normalized):
+            return {"reply": reply, "action": {"name": name, "args": {}}}
+    mod_match = re.search(
+        r"\b(instaleaza|instalezi|adauga|pune|baga|bagi|bage)\b.{0,55}\b(mod|plugin)(?:ul)?\b(?:\s+(?:numit|numita|:)?\s*([a-z0-9][a-z0-9 _.+-]{1,70}))?",
+        normalized)
+    if mod_match:
+        kind = "plugins" if mod_match.group(2).startswith("plugin") else "mods"
+        query = (mod_match.group(3) or "").strip(" .,!?:;")
+        query = re.split(r"\s+(?:pe server|pentru server|compatibil|te rog|multumesc)\b", query)[0].strip()
+        if not query:
+            return {"reply": "Ce mod sau plugin vrei să instalez? Spune-mi numele lui.", "action": None}
+        return {"reply": "Am pregătit căutarea pentru " + query + ". Verific versiunea compatibilă; confirmă instalarea mai jos.",
+                "action": {"name": "mod_install", "args": {"type": kind, "query": query[:120]}}}
+    return answer
 
 
 def _parse_answer(raw):
@@ -687,7 +733,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             token_started = True
                             raw += delta
                             yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _parse_answer(raw)
+                    answer = _apply_action_intent(_parse_answer(raw), safe)
                     yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
                     return
                 except Exception as exc:
@@ -711,7 +757,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             token_started = True
                             raw += delta
                             yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _parse_answer(raw)
+                    answer = _apply_action_intent(_parse_answer(raw), safe)
                     yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (DASHBIRD Admin)", **answer}, ensure_ascii=True) + "\n\n"
                     return
                 except Exception as exc:
@@ -724,12 +770,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 worker = workers.pop(0)
                 try:
                     for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
-                                                worker["model"], safe, deadline, num_threads=1):
+                                                worker["model"], safe, deadline, num_threads=max(1, min(3, int(worker.get("cpu_cores", 2)) - 1))):
                         if delta:
                             token_started = True
                             raw += delta
                             yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _parse_answer(raw)
+                    answer = _apply_action_intent(_parse_answer(raw), safe)
                     yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
                     return
                 except Exception as exc:
@@ -748,7 +794,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             token_started = True
                             raw += delta
                             yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _parse_answer(raw)
+                    answer = _apply_action_intent(_parse_answer(raw), safe)
                     yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
                     return
                 except Exception as exc:
@@ -835,14 +881,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             try:
                 model = local_model
                 response = requests.post("http://127.0.0.1:11434/api/chat",
-                    json={"model": model, "stream": False, "format": "json", "keep_alive": "30m",
+                    json={"model": model, "stream": False, "format": "json", "think": False, "keep_alive": "30m",
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
                           "options": {"temperature": 0.2, "num_ctx": 3072, "num_predict": 700, "num_thread": max(1, min(4, os.cpu_count() or 2))}},
                     timeout=(5, 600))
                 data = response.json()
                 if not response.ok:
                     raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
-                answer = _parse_answer(data.get("message", {}).get("content", ""))
+                answer = _apply_action_intent(_parse_answer(data.get("message", {}).get("content", "")), safe)
                 return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", **answer)
             except Exception as exc:
                 failures.append("Ollama Admin: " + str(exc)[:400])
