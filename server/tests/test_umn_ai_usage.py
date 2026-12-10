@@ -51,6 +51,22 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["events"][0]["status"], "completed")
         self.assertEqual(summary["events"][0]["provider"], "Ollama (DASHBIRD Admin)")
 
+    def test_concurrent_requests_reserve_token_and_processing_budgets(self):
+        first, error = umn_ai._ai_usage_begin("account-1", [{"content": "one"}], "local", 0)
+        self.assertIsNone(error)
+        second, error = umn_ai._ai_usage_begin("account-1", [{"content": "two"}], "local", 0)
+        self.assertIsNone(error)
+        summary = umn_ai._ai_usage_summary("account-1")
+        self.assertEqual(summary["reserved"]["tokens"], first["reserved_output_tokens"] + second["reserved_output_tokens"])
+        self.assertEqual(summary["reserved"]["processing_seconds"], 1200)
+        umn_ai._ai_usage_finish(first, "ok", "Ollama", True)
+        summary = umn_ai._ai_usage_summary("account-1")
+        self.assertEqual(summary["reserved"]["processing_seconds"], 600)
+        umn_ai._ai_usage_finish(second, "ok", "Ollama", True)
+        summary = umn_ai._ai_usage_summary("account-1")
+        self.assertEqual(summary["reserved"]["tokens"], 0)
+        self.assertEqual(summary["reserved"]["processing_seconds"], 0)
+
     def test_first_exhausted_quota_blocks_the_next_request(self):
         store = umn_ai._ai_usage_load()
         account, period, usage = umn_ai._ai_usage_account(store, "account-1")
