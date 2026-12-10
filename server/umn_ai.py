@@ -314,14 +314,8 @@ def _error_text(data, status, api_key=None):
 
 
 def _active_ai_workers():
-    now = time.time()
-    with _AI_WORKER_LOCK:
-        for key, worker in list(_AI_WORKERS.items()):
-            if now - float(worker.get("updated", 0)) > 90:
-                _AI_WORKERS.pop(key, None)
-        workers = [dict(x) for x in _AI_WORKERS.values()
-                   if x.get("capacity") is True and now - float(x.get("updated", 0)) <= 90]
-    return sorted(workers, key=lambda x: (float(x.get("cpu_percent", 100)), -int(x.get("memory_available_mb", 0))))
+    """Hosting runners never execute or serve local models; Admin is the sole local engine."""
+    return []
 
 
 def _admin_cpu_pressure():
@@ -1106,7 +1100,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         else:
             workers_available = bool(_active_ai_workers())
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true" and not workers_available:
-                return jsonify(ok=False, error="AI-ul local Ollama nu este activ pe Admin și nu există workeri Hosting disponibili."), 503
+                return jsonify(ok=False, error="Motorul local Ollama din Admin nu este activ."), 503
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
                 try:
                     local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
@@ -1114,7 +1108,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
                 except requests.RequestException:
                     if not workers_available:
-                        return jsonify(ok=False, error="Ollama de pe Admin nu răspunde și nu există workeri Hosting disponibili."), 503
+                        return jsonify(ok=False, error="Motorul local Ollama din Admin nu răspunde."), 503
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
@@ -1128,42 +1122,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
     @app.post("/api/v1/ai/worker/register/<instance_id>")
     def umn_ai_worker_register(instance_id):
-        if not instance_id_re.fullmatch(str(instance_id)):
-            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
-        remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
-        try:
-            worker_ip = ipaddress.ip_address(str(request.remote_addr or ""))
-            if worker_ip not in ipaddress.ip_network("100.64.0.0/10"):
-                return jsonify(ok=False, error="AI workers must register over the private Tailscale network."), 403
-        except ValueError:
-            return jsonify(ok=False, error="Invalid private AI worker address."), 403
-        payload = request.get_json(silent=True) or {}
-        try:
-            cpu_percent = max(0.0, min(100.0, float(payload.get("cpu_percent", 100))))
-            memory_available_mb = max(0, min(1048576, int(payload.get("memory_available_mb", 0))))
-            cpu_cores = max(1, min(256, int(payload.get("cpu_cores", 1))))
-            ai_cpu_threads = max(1, min(128, int(payload.get("ai_cpu_threads", cpu_cores // 2 or 1))))
-            cpu_budget_percent = max(1, min(50, int(payload.get("cpu_budget_percent", 50))))
-        except (TypeError, ValueError):
-            return jsonify(ok=False, error="Invalid AI worker resource report."), 400
-        record = {
-            "instance_id": instance_id,
-            "ip": str(worker_ip),
-            "model": str(payload.get("model") or "qwen3:1.7b")[:100],
-            "cpu_cores": cpu_cores,
-            "ai_cpu_threads": min(ai_cpu_threads, max(1, cpu_cores // 2)),
-            "cpu_budget_percent": cpu_budget_percent,
-            "minecraft_priority": bool(payload.get("minecraft_priority", True)),
-            "cpu_percent": cpu_percent,
-            "memory_available_mb": memory_available_mb,
-            "capacity": bool(payload.get("capacity")) and cpu_percent < 82 and memory_available_mb >= 2800
-                        and cpu_budget_percent <= 50 and bool(payload.get("minecraft_priority", True)),
-            "updated": time.time(),
-        }
-        with _AI_WORKER_LOCK:
-            _AI_WORKERS[instance_id] = record
-        return jsonify(ok=True, registered=True, capacity=record["capacity"], expires_in=90)
+        # Legacy endpoint intentionally retired: model inference is Admin-only.
+        return jsonify(ok=False, error="Hosting AI workers are disabled. Use the central Admin Ollama engine."), 410
 
     @app.post("/api/v1/ai/chat/stream/<instance_id>")
     def umn_ai_chat_stream(instance_id):
