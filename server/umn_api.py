@@ -6222,6 +6222,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
 <button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
 <button data-page="finance" onclick="window.location.href='/dashboard/finance'"><span class="ico">🏦</span><span class="navtxt">UMN Finance</span><span class="badge online">NEW</span></button>
+<button data-page="ai-usage" onclick="window.location.href='/dashboard/ai-usage'"><span class="ico">📊</span><span class="navtxt">AI Usage</span><span class="badge online">AI</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -10002,7 +10003,7 @@ def main():
 
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
-_umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths)
+_umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry)
 
 
 if __name__ == "__main__":
