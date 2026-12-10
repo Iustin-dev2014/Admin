@@ -62,7 +62,8 @@ class AIUsageQuotaTests(unittest.TestCase):
             {"ip": "100.64.0.12", "model": "qwen3:4b", "cpu_cores": 4,
              "ai_cpu_threads": 2, "instance_id": "umn-worker-2"},
         ]
-        with patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
+        with patch.object(umn_ai.os, "cpu_count", return_value=4), \
+             patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
             events = list(umn_ai._stream_local_pool(
                 [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True, workers))
         self.assertEqual(len(calls), 3)
