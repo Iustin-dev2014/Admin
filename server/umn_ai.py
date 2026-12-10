@@ -129,7 +129,7 @@ def _prepare_local_optimizers(model):
     """Probe and initialize compatible optimizers for every local inference request."""
     script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
     if not script.is_file():
-        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
+        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with llama.cpp defaults.")
         return False
     # Serialize probes, but never reuse a stale result: every local request must
     # refresh the five-component readiness report as explicitly requested.
@@ -318,17 +318,22 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_ollama(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
-    # First-token model loading can legitimately take over 30 seconds on CPU-only runners.
+def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
+    """Stream OpenAI-compatible chat completions from the loopback llama-server."""
     if cancel_event is not None and cancel_event.is_set():
         return
     timeout = (5, max(30, min(600, deadline - time.monotonic())))
-    body = {"model": model, "stream": True, "format": "json", "think": False, "keep_alive": "30m",
-            "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
-            "options": {"temperature": 0.2, "num_ctx": 3072 if num_threads > 1 else 2048,
-                        "num_predict": 700, "num_thread": max(1, min(4, int(num_threads)))}}
-    with requests.post(base_url.rstrip("/") + "/api/chat", json=body,
-                       headers={"Content-Type": "application/json"}, timeout=timeout, stream=True) as upstream:
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
+        "stream": True,
+        "temperature": 0.2,
+        "max_tokens": 700,
+        "response_format": {"type": "json_object"},
+    }
+    with requests.post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
+                       headers={"Content-Type": "application/json"},
+                       timeout=timeout, stream=True) as upstream:
         if response_holder is not None:
             response_holder["response"] = upstream
         if cancel_event is not None and cancel_event.is_set():
@@ -338,36 +343,43 @@ def _stream_ollama(base_url, model, messages, deadline, num_threads=2, cancel_ev
             try:
                 data = upstream.json()
             except Exception:
-                data = {"error": {"message": "Ollama HTTP " + str(upstream.status_code)}}
+                data = {"error": {"message": "llama-server HTTP " + str(upstream.status_code)}}
             raise RuntimeError(_error_text(data, upstream.status_code))
         upstream.encoding = "utf-8"
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            if cancel_event is not None and cancel_event.is_set():
+                upstream.close()
+                return
             if time.monotonic() > deadline:
-                raise requests.Timeout("Ollama exceeded the UMN AI request deadline.")
-            if not line:
+                raise requests.Timeout("llama.cpp exceeded the UMN AI request deadline.")
+            if not line or not line.startswith("data:"):
                 continue
+            value = line[5:].strip()
+            if value == "[DONE]":
+                break
             try:
-                packet = json.loads(line)
+                packet = json.loads(value)
             except Exception:
                 continue
-            if packet.get("error"):
-                raise RuntimeError(str(packet["error"])[:500])
-            delta = packet.get("message", {}).get("content") or ""
+            if isinstance(packet.get("error"), dict):
+                raise RuntimeError(_error_text(packet, 502))
+            choices = packet.get("choices") or []
+            delta = (choices[0].get("delta") or {}).get("content") if choices else ""
             if delta:
                 yield str(delta)
 
 
 def _stream_local_pool(messages, deadline, local_enabled):
-    """Stream local inference exclusively from the Ollama engine hosted on Admin."""
+    """Stream local inference exclusively from llama.cpp hosted on Admin."""
     if not local_enabled:
-        yield ("error", "DASHBIRD Admin", "Motorul local Ollama din Admin nu este activ.")
+        yield ("error", "DASHBIRD Admin", "Motorul local llama.cpp din Admin nu este activ.")
         return
-    name = "Ollama (DASHBIRD Admin)"
+    name = "llama.cpp (DASHBIRD Admin)"
     try:
         cores = os.cpu_count() or 2
         threads = max(1, min(4, int(round(cores * 0.8))))
-        model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
-        for delta in _stream_ollama("http://127.0.0.1:11434", model, messages, deadline, num_threads=threads):
+        model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
+        for delta in _stream_llama_cpp("http://127.0.0.1:11434", model, messages, deadline, num_threads=threads):
             yield ("delta", name, delta)
         yield ("done", name, None)
     except Exception as exc:
@@ -703,7 +715,7 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
                     "processing_seconds": round(duration, 2),
                     "cpu_seconds": round(cpu_seconds, 2),
                     "ram_peak_mb": ram_peak_mb,
-                    "runner": "Hosting worker" if "Hosting worker" in str(provider) else ("DASHBIRD Admin" if "Ollama" in str(provider) else "Cloud provider"),
+                    "runner": "Hosting worker" if "Hosting worker" in str(provider) else ("DASHBIRD Admin" if "llama.cpp" in str(provider) else "Cloud provider"),
                     "error": str(error or "")[:240],
                 })
                 break
@@ -899,11 +911,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         local_ready = False
         if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
             try:
-                local_ready = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2)).ok or local_ready
+                local_ready = requests.get("http://127.0.0.1:11434/health", timeout=(1, 2)).ok or local_ready
             except requests.RequestException:
                 pass
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
-                       local_model=os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"))
+                       local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"))
 
 
     @app.get("/api/v1/ai/usage/<instance_id>")
@@ -1019,13 +1031,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
-                return jsonify(ok=False, error="Motorul local Ollama din Admin nu este activ."), 503
+                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
             try:
                 local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
                 if not local_health.ok:
-                    return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
+                    return jsonify(ok=False, error="API-ul llama.cpp de pe Admin nu este pregătit."), 503
             except requests.RequestException:
-                return jsonify(ok=False, error="Motorul local Ollama din Admin nu răspunde."), 503
+                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu răspunde."), 503
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
@@ -1040,7 +1052,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
     @app.post("/api/v1/ai/worker/register/<instance_id>")
     def umn_ai_worker_register(instance_id):
         # Legacy endpoint intentionally retired: model inference is Admin-only.
-        return jsonify(ok=False, error="Hosting AI workers are disabled. Use the central Admin Ollama engine."), 410
+        return jsonify(ok=False, error="Hosting AI workers are disabled. Use the central Admin llama.cpp engine."), 410
 
     @app.post("/api/v1/ai/chat/stream/<instance_id>")
     def umn_ai_chat_stream(instance_id):
