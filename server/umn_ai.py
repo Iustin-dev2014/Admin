@@ -111,6 +111,17 @@ def _provider_configs():
     return sorted(entries, key=lambda x: x["slot"])[:10]
 
 
+def _ordered_provider_configs(mode, preferred_slot):
+    """Cloud mode tries the selected slot first, then every other configured slot."""
+    if str(mode) != "cloud":
+        return []
+    configured = _provider_configs()
+    preferred = next((item for item in configured if item["slot"] == int(preferred_slot)), None)
+    if not preferred:
+        return []
+    return [preferred] + [item for item in configured if item["slot"] != int(preferred_slot)]
+
+
 def _provider_slots():
     configured = {item["slot"]: item["provider"] for item in _provider_configs()}
     return [{"slot": slot, "configured": slot in configured,
@@ -1011,9 +1022,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode = access["mode"]
         provider_slot = access["provider_slot"]
-        configured = _provider_configs() if mode == "cloud" else []
-        preferred = next((item for item in configured if item["slot"] == provider_slot), None)
-        providers = ([preferred] + [item for item in configured if item["slot"] != provider_slot]) if preferred else []
+        providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
         workers = _active_ai_workers() if allow_local_fallback else []
@@ -1178,9 +1187,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not access:
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode, provider_slot = access["mode"], access["provider_slot"]
-        configured = _provider_configs() if mode == "cloud" else []
-        preferred = next((item for item in configured if item["slot"] == provider_slot), None)
-        providers = ([preferred] + [item for item in configured if item["slot"] != provider_slot]) if preferred else []
+        providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         workers = _active_ai_workers()
         if not providers and not local_enabled and not workers:
