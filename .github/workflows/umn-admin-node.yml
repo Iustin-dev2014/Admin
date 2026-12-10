@@ -241,7 +241,7 @@ jobs:
           path: |
             .umn-ollama-cache
             .umn-ai-models
-          key: umn-admin-ollama-${{ runner.os }}-qwen3-v2
+          key: umn-admin-ollama-${{ runner.os }}-qwen3-4b-v1
           restore-keys: |
             umn-admin-ollama-${{ runner.os }}-
 
@@ -290,8 +290,9 @@ jobs:
           CORES="$(nproc)"
           MEMORY_MB="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
           # Keep the default model responsive on 2–4 vCPU runners; allow an explicit override.
-          MODEL="${UMN_OLLAMA_MODEL:-qwen3:1.7b}"
+          MODEL="qwen3:4b"
           echo "[UMN AI] Pulling $MODEL for the Admin CPU fallback ($CORES CPU threads, $MEMORY_MB MB RAM)."
+          ollama rm qwen3:1.7b >/dev/null 2>&1 || true
           if ! ollama pull "$MODEL"; then
             echo "::warning::Ollama model download failed; external providers remain available."
             exit 0
