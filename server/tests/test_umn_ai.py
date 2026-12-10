@@ -114,8 +114,6 @@ class UmnAiGatewayTests(unittest.TestCase):
     def test_worker_registration_requires_private_tailscale_peer(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
-        with umn_ai._AI_WORKER_LOCK:
-            umn_ai._AI_WORKERS.clear()
         umn_ai.register_ai_routes(
             app,
             lambda tag: "100.64.0.10",
