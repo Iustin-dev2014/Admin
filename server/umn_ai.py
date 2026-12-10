@@ -918,7 +918,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             account["limits"] = limits
             store.setdefault("audit", []).append({
                 "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                "actor": "DASHBIRD Master Admin", "account_id": account_id,
+                "actor": str(session.get("username") or "DASHBIRD Master Admin")[:100], "account_id": account_id,
                 "before": before, "after": limits,
             })
             store["audit"] = store["audit"][-500:]
