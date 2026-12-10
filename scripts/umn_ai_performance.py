@@ -96,8 +96,8 @@ def prepare_request(model: str) -> None:
         },
         "Native CPU optimizations": {
             "status": "enabled" if binary else "pending",
-            "architecture": report["architecture"],
-            "cpu_flags": [x for x in report["cpu_flags"] if x in {"avx", "avx2", "avx512f", "fma", "f16c", "bmi2", "vnni", "neon", "asimd"}],
+            "architecture": report.get("architecture", "unknown"),
+            "cpu_flags": [x for x in report.get("cpu_flags", []) if x in {"avx", "avx2", "avx512f", "fma", "f16c", "bmi2", "vnni", "neon", "asimd"}],
             "detail": "Build uses GGML_NATIVE=ON for the Admin runner CPU feature set.",
         },
         "OpenMP": {
