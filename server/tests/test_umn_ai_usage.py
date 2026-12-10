@@ -2,6 +2,8 @@ import pathlib
 import re
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -33,6 +35,44 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["messages"], 200)
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 6000)
+
+    def test_cloud_failover_tries_selected_slot_then_all_other_configured_slots(self):
+        providers = [
+            {"slot": 1, "provider": "Gemini"},
+            {"slot": 3, "provider": "Claude"},
+            {"slot": 7, "provider": "ChatGPT"},
+        ]
+        with patch.object(umn_ai, "_provider_configs", return_value=providers):
+            ordered = umn_ai._ordered_provider_configs("cloud", 3)
+            self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
+            self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
+
+    def test_local_inference_races_admin_and_every_active_worker(self):
+        barrier = threading.Barrier(3)
+        calls = []
+
+        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
+            calls.append((url, num_threads))
+            barrier.wait(timeout=3)
+            yield '{"reply":"ok"}'
+
+        workers = [
+            {"ip": "100.64.0.11", "model": "qwen3:4b", "cpu_cores": 4,
+             "ai_cpu_threads": 2, "instance_id": "umn-worker-1"},
+            {"ip": "100.64.0.12", "model": "qwen3:4b", "cpu_cores": 4,
+             "ai_cpu_threads": 2, "instance_id": "umn-worker-2"},
+        ]
+        with patch.object(umn_ai.os, "cpu_count", return_value=4), \
+             patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True, workers))
+        self.assertEqual(len(calls), 3)
+        budgets = dict(calls)
+        self.assertEqual(budgets["http://127.0.0.1:11434"], 3)
+        self.assertEqual(budgets["http://100.64.0.11:11434"], 2)
+        self.assertEqual(budgets["http://100.64.0.12:11434"], 2)
+        self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
+        self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
     def test_monthly_period_and_reset_date_roll_over(self):
         self.assertEqual(umn_ai._ai_usage_period(1798761600), "2027-01")
@@ -119,9 +159,21 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(owner.get_json()["usage"]["limits"]["messages"], 200)
         accounts = client.get("/dashboard/ai-usage/accounts").get_json()["accounts"]
         self.assertEqual(accounts[0]["account_id"], "account-1")
+        store = umn_ai._ai_usage_load()
+        historical_account, historical_period, historical_usage = umn_ai._ai_usage_account(store, "account-1", "2026-11")
+        historical_usage["messages"] = 4
+        umn_ai._ai_usage_save(store)
+        history = client.get("/dashboard/ai-usage/account/account-1?period=2026-11").get_json()["usage"]
+        self.assertEqual(history["used"]["messages"], 4)
+        self.assertIn("2026-11", history["available_periods"])
         page = client.get("/dashboard/ai-usage")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"AI Usage", page.data)
+        self.assertIn(b'id="period"', page.data)
+        self.assertIn(b'id="optimizers"', page.data)
+        optimizer_status = client.get("/dashboard/ai-usage/optimizers")
+        self.assertEqual(optimizer_status.status_code, 200)
+        self.assertTrue(optimizer_status.get_json()["ok"])
         changed = client.post("/dashboard/ai-usage/account/account-1/limits", json={
             "messages": 450, "tokens": 350000, "processing_minutes": 150, "csrf": "test"
         })
