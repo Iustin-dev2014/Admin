@@ -295,12 +295,13 @@ jobs:
           export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
           mkdir -p "$OLLAMA_MODELS"
           if [ -x /usr/local/bin/ollama ]; then sudo chmod +x /usr/local/bin/ollama; fi
+          OLLAMA_BIN="$(command -v ollama)"
           CORES="$(nproc)"
           CPU_LIMIT="$((CORES * 80))"
           if sudo systemd-run --unit=umn-ollama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=5 \
             --setenv=OLLAMA_HOST=127.0.0.1:11434 --setenv="OLLAMA_MODELS=$OLLAMA_MODELS" \
             --setenv=OLLAMA_NUM_PARALLEL=1 --setenv=OLLAMA_MAX_LOADED_MODELS=1 \
-            --setenv=OLLAMA_KEEP_ALIVE=30m --setenv=OLLAMA_LOAD_TIMEOUT=10m /usr/local/bin/ollama serve; then
+            --setenv=OLLAMA_KEEP_ALIVE=30m --setenv=OLLAMA_LOAD_TIMEOUT=10m "$OLLAMA_BIN" serve; then
             OLLAMA_PID=""
             for attempt in $(seq 1 10); do
               OLLAMA_PID="$(sudo systemctl show -p MainPID --value umn-ollama.service 2>/dev/null || true)"
