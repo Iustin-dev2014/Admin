@@ -103,8 +103,8 @@ are capped at 50% of runner CPU capacity. Admin Ollama is capped at 80% of
 Admin CPU capacity. The worker runs at low OS scheduling priority, and
 Minecraft remains the priority workload.
 For each local request, Admin and every currently healthy Hosting worker
-can receive the same prompt concurrently; the first complete stream wins and
-the other in-flight requests are cancelled. This uses the configured 80% Admin
+can receive the same prompt concurrently; the first backend to produce a token
+wins and its stream continues while the other in-flight requests are cancelled. This uses the configured 80% Admin
 and 50% per-worker CPU budgets without pretending to shard a single model
 across separate machines. When Hosting ends, its worker naturally disappears
 and Admin removes the stale heartbeat.
