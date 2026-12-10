@@ -119,9 +119,17 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(owner.get_json()["usage"]["limits"]["messages"], 200)
         accounts = client.get("/dashboard/ai-usage/accounts").get_json()["accounts"]
         self.assertEqual(accounts[0]["account_id"], "account-1")
+        store = umn_ai._ai_usage_load()
+        historical_account, historical_period, historical_usage = umn_ai._ai_usage_account(store, "account-1", "2026-11")
+        historical_usage["messages"] = 4
+        umn_ai._ai_usage_save(store)
+        history = client.get("/dashboard/ai-usage/account/account-1?period=2026-11").get_json()["usage"]
+        self.assertEqual(history["used"]["messages"], 4)
+        self.assertIn("2026-11", history["available_periods"])
         page = client.get("/dashboard/ai-usage")
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"AI Usage", page.data)
+        self.assertIn(b'id="period"', page.data)
         changed = client.post("/dashboard/ai-usage/account/account-1/limits", json={
             "messages": 450, "tokens": 350000, "processing_minutes": 150, "csrf": "test"
         })
