@@ -4,6 +4,7 @@ Provider credentials stay exclusively on the Admin node. Minecraft Hosting
 receives only short-lived, authenticated responses and never receives API keys.
 """
 import json
+import queue
 import ipaddress
 import hashlib
 import logging
