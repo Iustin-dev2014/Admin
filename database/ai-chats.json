@@ -21,10 +21,18 @@
         {
           "content": "Am g\u0103sit cererea pentru SecurityCraft. Verific versiunea compatibil\u0103; confirm\u0103 instalarea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "Acum te rog s\u0103-l \u0219tergi!",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit \u0219tergerea modului SecurityCraft. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Porne\u0219te serverul!",
-      "updated_at": "2026-12-10T15:50:34Z"
+      "updated_at": "2026-12-10T15:53:52Z"
     }
   }
 }
