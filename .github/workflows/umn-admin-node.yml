@@ -55,6 +55,7 @@ jobs:
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
       UMN_AI_API_PROVIDER: ${{ secrets.UMN_AI_API_PROVIDER }}
       UMN_AI_API_KEY: ${{ secrets.UMN_AI_API_KEY }}
+      UMN_AI_PROVIDERS_JSON: ${{ secrets.UMN_AI_PROVIDERS_JSON }}
       UMN_AI_ENABLED: 'false'
       PYTHONUNBUFFERED: '1'
     steps:
@@ -194,7 +195,7 @@ jobs:
               detail=str(exc).replace(key, "[redacted]")[:250]
               print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
-          python -m py_compile server/umn_api.py server/umn_ai.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_api.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends dnsutils iptables libcap2-bin
           docker pull coredns/coredns:1.13.1
@@ -206,6 +207,78 @@ jobs:
           git fetch --no-tags origin main
           git checkout FETCH_HEAD -- database
           touch database/hosts.umn.internal
+
+      - name: Validate UMN multi-provider AI configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$UMN_AI_PROVIDERS_JSON" ]; then
+            echo "[UMN AI] No multi-provider JSON secret configured; legacy single-provider credentials remain supported."
+            exit 0
+          fi
+          if python - <<'PY'
+          import json, os
+          value = json.loads(os.environ["UMN_AI_PROVIDERS_JSON"])
+          if isinstance(value, dict):
+              value = value.get("providers")
+          allowed = {"ChatGPT", "Gemini", "Claude", "Grok"}
+          if not isinstance(value, list) or not 1 <= len(value) <= 10:
+              raise SystemExit("UMN_AI_PROVIDERS_JSON must contain 1 to 10 provider entries.")
+          for entry in value:
+              if not isinstance(entry, dict) or entry.get("provider") not in allowed or not str(entry.get("api_key") or entry.get("key") or "").strip():
+                  raise SystemExit("Every provider entry needs a supported provider and a non-empty api_key.")
+          print("[UMN AI] Multi-provider configuration is structurally valid (1–10 entries); credentials remain secret on Admin.")
+          PY
+          then
+            echo "UMN_AI_ENABLED=true" >> "$GITHUB_ENV"
+          else
+            echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local Ollama can still be used."
+          fi
+
+      - name: Install UMN Ollama runtime and AI Performance Engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs runtime
+          if ! command -v ollama >/dev/null 2>&1; then
+            curl -fsSL https://ollama.com/install.sh | sh || true
+          fi
+          if ! command -v ollama >/dev/null 2>&1; then
+            echo "::warning::Ollama installation failed; external providers remain available and local fallback is disabled."
+            exit 0
+          fi
+          sudo systemctl stop ollama >/dev/null 2>&1 || true
+          pkill -x ollama >/dev/null 2>&1 || true
+          export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
+          mkdir -p "$OLLAMA_MODELS"
+          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=10m ollama serve > logs/ollama.log 2>&1 &
+          echo $! > runtime/ollama.pid
+          READY=0
+          for attempt in $(seq 1 45); do
+            if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::warning::Ollama API did not become ready; external providers remain available."
+            tail -n 80 logs/ollama.log || true
+            exit 0
+          fi
+          CORES="$(nproc)"
+          MEMORY_MB="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
+          MODEL="qwen3:1.7b"
+          if [ "$CORES" -ge 4 ] && [ "$MEMORY_MB" -ge 12000 ]; then MODEL="qwen3:4b"; fi
+          echo "[UMN AI] Pulling $MODEL for the Admin CPU fallback ($CORES CPU threads, $MEMORY_MB MB RAM)."
+          if ! ollama pull "$MODEL"; then
+            echo "::warning::Ollama model download failed; external providers remain available."
+            exit 0
+          fi
+          {
+            echo "UMN_OLLAMA_MODEL=$MODEL"
+            echo "UMN_AI_LOCAL_ENABLED=true"
+            echo "UMN_AI_ENABLED=true"
+          } >> "$GITHUB_ENV"
+          UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --install --benchmark || echo "::warning::One or more optional performance components could not be installed; Ollama remains the primary local runtime."
+          echo "[UMN AI] Ollama is ready; optimization capabilities are recorded in runtime/umn-ai-performance.json."
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash

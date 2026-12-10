@@ -1,0 +1,112 @@
+# UMN AI provider configuration
+
+The optional AI integration is configured only on the Admin repository. The
+provider key is never copied to Minecraft Hosting and is never returned by the
+Admin API.
+
+## Add the two repository secrets
+
+In GitHub, open **Iustin-dev2014/Admin → Settings → Secrets and variables →
+Actions → New repository secret** and create both:
+
+- `UMN_AI_API_PROVIDER`: exactly one of `ChatGPT`, `Gemini`, `Claude`, or `Grok`.
+- `UMN_AI_API_KEY`: the API key created in that provider's developer console.
+
+These legacy values remain supported as a single-provider fallback. For multiple providers, configure the JSON secret below. The assistant uses external providers in order, then falls back to local Ollama on Admin.
+
+After adding or changing either secret, rerun **UMN Admin Node V-2.0** (or push
+the Admin deployment trigger) so the Admin process receives the new environment.
+
+## Provider model defaults
+
+- ChatGPT: `gpt-6.2-sol`
+- Gemini: `gemini-3.8-flash`
+- Claude: `claude-haiku-5-5`
+- Grok: `grok-4.6`
+
+## Security boundaries
+
+- Secrets are read only by the Admin workflow and Admin API process.
+- Minecraft Hosting sends authenticated chat requests to the private Admin
+  Tailscale API. It never receives either provider secret.
+- The model receives sanitized technical documentation and the current
+  instance's non-secret context, not credentials, cookies, tokens, private keys,
+  or other users' private data.
+- Any mutating action is presented in the Hosting UI and requires an explicit
+  per-action **Allow** confirmation. Email sending is limited to the Owner's
+  active UMN Mailbox and the full recipients, subject, and body are shown before
+  confirmation.
+
+
+## Multi-provider failover (up to 10 keys)
+
+Create the optional repository secret `UMN_AI_PROVIDERS_JSON` in the same
+Admin Actions secrets page. Use a JSON array, ordered by preferred provider:
+
+```json
+[
+  {"provider": "Gemini", "api_key": "KEY_1"},
+  {"provider": "ChatGPT", "api_key": "KEY_2"},
+  {"provider": "Claude", "api_key": "KEY_3", "model": "claude-haiku-5-5"},
+  {"provider": "Grok", "api_key": "KEY_4"}
+]
+```
+
+The list accepts at most ten entries. `provider` must be exactly `ChatGPT`,
+`Gemini`, `Claude`, or `Grok`; `api_key` is required; `model` is optional and
+otherwise uses the Admin's configured default. A legacy provider/key pair is
+also accepted as a final compatibility entry when fewer than ten JSON entries
+are present. Keep the whole JSON value in the GitHub secret; never commit keys
+to a repository file. The Admin gateway redacts keys from errors and tries the
+next provider only before sending the first streamed token, avoiding duplicate
+or partially repeated AI actions.
+
+## Local Ollama fallback
+
+Admin installs Ollama in its active runner and pulls `qwen3:4b` when the runner
+has at least four logical CPUs and 12 GB RAM, otherwise `qwen3:1.7b`. The API
+listens only on `127.0.0.1:11434`. After all configured external providers fail,
+the gateway uses this local model. GitHub-hosted runner storage is temporary:
+Ollama and its model are installed again for each new Admin workflow session.
+
+## UMN AI Performance Engine
+
+Admin installs or probes all five requested CPU optimization components:
+
+- **oneDNN** (`libdnnl-dev`): optimized neural-network primitives; only active
+  when an inference backend is linked against it.
+- **OpenBLAS** (`libopenblas-dev`): optimized BLAS/LAPACK routines; only active
+  in backends that link to OpenBLAS.
+- **Intel oneAPI Toolkit**: provisioned on detected Intel CPU runners when disk
+  headroom permits; its libraries and compiler are used only by compatible builds.
+- **OpenVINO GenAI**: an alternative CPU inference path. A model must first be
+  exported/converted to a compatible OpenVINO format.
+- **Apache TVM**: an alternative compilation path. It requires a supported
+  model export and compatible compiled backend.
+
+Ollama remains the primary runtime. Installing these packages does not
+magically accelerate a prebuilt Ollama model: the engine records hardware,
+availability, backend requirements and Ollama benchmark data in
+`runtime/umn-ai-performance.json`. It does not switch inference to OpenVINO or
+TVM until a compatible model build has been verified.
+
+## Minecraft Hosting runner workers
+
+An active authenticated Hosting runner can expose a small Ollama worker only
+on its Tailscale IPv4 address. The runner firewall accepts port `11434` only
+from the Admin Tailscale IP. The worker sends a 25-second resource heartbeat;
+Admin accepts it only from an authenticated UMN Tailscale peer and expires it
+after 90 seconds. Capacity is advertised only when CPU and free RAM headroom
+remain. Workers run one inference at a time with a small `qwen3:1.7b` model.
+They are an auxiliary pool for independent requests, not a way to split one
+model across temporary machines. When Hosting ends, its worker naturally
+disappears and Admin removes the stale heartbeat.
+
+## Security and operations
+
+External provider keys remain exclusively in Admin GitHub Actions secrets and
+the Admin process environment. Hosting receives only generated AI answers and
+its own worker heartbeat configuration; it never receives external provider
+keys. Model-generated operations remain subject to Hosting's independent role
+checks and explicit per-action Owner/role approval. Ollama is bound to loopback
+on Admin and to a private, firewall-restricted Tailscale address on Hosting.

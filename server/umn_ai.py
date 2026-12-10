@@ -4,8 +4,8 @@ Provider credentials stay exclusively on the Admin node. Minecraft Hosting
 receives only short-lived, authenticated responses and never receives API keys.
 """
 import json
+import ipaddress
 import os
-import re
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -23,6 +23,8 @@ _RATE_LOCK = threading.RLock()
 _RATE_BUCKETS = {}
 _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
+_AI_WORKER_LOCK = threading.RLock()
+_AI_WORKERS = {}
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
 Scrie diacriticele folosind Unicode UTF-8 corect; nu produce text mojibake precum „tÄƒu” sau „Èi”.
@@ -58,61 +60,221 @@ def _rate_limited(key):
         _RATE_BUCKETS[key] = bucket
         return False
 
+def _provider_configs():
+    """Return up to ten ordered provider credentials; secrets never leave Admin."""
+    raw = os.environ.get("UMN_AI_PROVIDERS_JSON", "").strip()
+    entries = []
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                parsed = parsed.get("providers", [])
+            if isinstance(parsed, list):
+                for item in parsed[:10]:
+                    if not isinstance(item, dict):
+                        continue
+                    provider = str(item.get("provider") or "").strip()
+                    api_key = str(item.get("api_key") or item.get("key") or "").strip()
+                    if provider not in PROVIDERS or not api_key:
+                        continue
+                    model = str(item.get("model") or "").strip()
+                    entries.append({"provider": provider, "api_key": api_key, "model": model})
+        except (TypeError, ValueError):
+            pass
+    legacy_provider = os.environ.get("UMN_AI_API_PROVIDER", "").strip()
+    legacy_key = os.environ.get("UMN_AI_API_KEY", "").strip()
+    if legacy_provider in PROVIDERS and legacy_key and len(entries) < 10:
+        if not any(x["provider"] == legacy_provider and x["api_key"] == legacy_key for x in entries):
+            entries.append({"provider": legacy_provider, "api_key": legacy_key, "model": ""})
+    return entries[:10]
+
+
 def _provider_config():
-    provider = os.environ.get("UMN_AI_API_PROVIDER", "")
-    api_key = os.environ.get("UMN_AI_API_KEY", "")
-    enabled = os.environ.get("UMN_AI_ENABLED", "").lower() == "true"
-    if not enabled or provider not in PROVIDERS or not api_key:
+    entries = _provider_configs()
+    if not entries or os.environ.get("UMN_AI_ENABLED", "").lower() != "true":
         return None, None
-    return provider, api_key
+    return entries[0]["provider"], entries[0]["api_key"]
 
-def _provider_text(provider, api_key, messages):
-    conversation = [{"role": "system", "content": _SYSTEM_PROMPT}]
-    conversation.extend(messages)
-    timeout = (5, 115)
+
+def _provider_model(entry):
+    provider = entry["provider"]
+    return str(entry.get("model") or {
+        "ChatGPT": "gpt-6.2-sol",
+        "Gemini": "gemini-3.8-flash",
+        "Claude": "claude-haiku-5-5",
+        "Grok": "grok-4.6",
+    }[provider])
+
+
+def _provider_stream(entry, messages, deadline):
+    """Yield text deltas from one external provider or raise before fallback."""
+    provider = entry["provider"]
+    api_key = entry["api_key"]
+    model = _provider_model(entry)
+    remaining = max(1.0, deadline - time.monotonic())
+    timeout = (4, max(5, min(24, remaining)))
+    if provider == "Gemini":
+        url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":streamGenerateContent?alt=sse"
+        body = {"systemInstruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
+                "contents": [{"role": "model" if m["role"] == "assistant" else "user",
+                              "parts": [{"text": m["content"]}]} for m in messages],
+                "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1400,
+                                     "responseMimeType": "application/json"}}
+        with requests.post(url, headers={"x-goog-api-key": api_key}, json=body,
+                           timeout=timeout, stream=True) as upstream:
+            if not upstream.ok:
+                try:
+                    data = upstream.json()
+                except Exception:
+                    data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
+                raise RuntimeError(_error_text(data, upstream.status_code, api_key))
+            upstream.encoding = "utf-8"
+            for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+                if time.monotonic() > deadline:
+                    raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
+                if not line or not line.startswith("data:"):
+                    continue
+                try:
+                    packet = json.loads(line[5:].strip())
+                except Exception:
+                    continue
+                if isinstance(packet.get("error"), dict):
+                    raise RuntimeError(_error_text(packet, 502, api_key))
+                parts = packet.get("candidates", [{}])[0].get("content", {}).get("parts", [])
+                for part in parts:
+                    delta = str(part.get("text") or "")
+                    if delta:
+                        yield delta
+        return
+
     if provider in {"ChatGPT", "Grok"}:
-        base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
-        model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
-        response = requests.post(base, headers={"Authorization": "Bearer " + api_key,
-            "Content-Type": "application/json"}, json={"model": model, "messages": conversation,
-            "max_completion_tokens": 1400}, timeout=timeout)
-        data = response.json()
-        if not response.ok:
-            raise RuntimeError(_error_text(data, response.status_code))
-        return str(data["choices"][0]["message"]["content"])
-    if provider == "Claude":
-        response = requests.post("https://api.anthropic.com/v1/messages",
-            headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
-                     "content-type": "application/json"},
-            json={"model": "claude-haiku-5-5", "max_tokens": 1400,
-                  "system": _SYSTEM_PROMPT,
-                  "messages":[{"role": m["role"], "content": m["content"]} for m in messages]},
-            timeout=timeout)
-        data = response.json()
-        if not response.ok:
-            raise RuntimeError(_error_text(data, response.status_code))
-        return "".join(str(x.get("text", "")) for x in data.get("content", []) if x.get("type") == "text")
-    response = requests.post(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-        headers={"x-goog-api-key": api_key},
-        json={"systemInstruction":{"parts":[{"text":_SYSTEM_PROMPT}]},
-              "contents":[{"role":"model" if m["role"] == "assistant" else "user",
-                           "parts":[{"text":m["content"]}]} for m in messages],
-              "generationConfig":{"temperature":0.3,"maxOutputTokens":1400,
-                                  "responseMimeType":"application/json"}},
-        timeout=timeout)
-    data = response.json()
-    if not response.ok:
-        raise RuntimeError(_error_text(data, response.status_code))
-    return "".join(str(x.get("text", "")) for x in data["candidates"][0]["content"]["parts"])
+        url = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
+        body = {"model": model, "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
+                "stream": True}
+        if provider == "ChatGPT":
+            body["max_completion_tokens"] = 1400
+        else:
+            body["max_tokens"] = 1400
+        with requests.post(url, headers={"Authorization": "Bearer " + api_key,
+                                         "Content-Type": "application/json"},
+                           json=body, timeout=timeout, stream=True) as upstream:
+            if not upstream.ok:
+                try:
+                    data = upstream.json()
+                except Exception:
+                    data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
+                raise RuntimeError(_error_text(data, upstream.status_code, api_key))
+            upstream.encoding = "utf-8"
+            for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+                if time.monotonic() > deadline:
+                    raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
+                if not line or not line.startswith("data:"):
+                    continue
+                value = line[5:].strip()
+                if value == "[DONE]":
+                    break
+                try:
+                    packet = json.loads(value)
+                except Exception:
+                    continue
+                if isinstance(packet.get("error"), dict):
+                    raise RuntimeError(_error_text(packet, 502, api_key))
+                delta = packet.get("choices", [{}])[0].get("delta", {}).get("content") or ""
+                if delta:
+                    yield str(delta)
+        return
 
-def _error_text(data, status):
+    body = {"model": model, "max_tokens": 1400, "system": _SYSTEM_PROMPT,
+            "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
+            "stream": True}
+    with requests.post("https://api.anthropic.com/v1/messages",
+                       headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
+                                "content-type": "application/json"},
+                       json=body, timeout=timeout, stream=True) as upstream:
+        if not upstream.ok:
+            try:
+                data = upstream.json()
+            except Exception:
+                data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
+            raise RuntimeError(_error_text(data, upstream.status_code, api_key))
+        upstream.encoding = "utf-8"
+        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            if time.monotonic() > deadline:
+                raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
+            if not line or not line.startswith("data:"):
+                continue
+            try:
+                packet = json.loads(line[5:].strip())
+            except Exception:
+                continue
+            if packet.get("type") == "error" or isinstance(packet.get("error"), dict):
+                raise RuntimeError(_error_text(packet, 502, api_key))
+            delta = packet.get("delta", {}).get("text") or ""
+            if delta:
+                yield str(delta)
+
+
+def _error_text(data, status, api_key=None):
     error = data.get("error", {}) if isinstance(data, dict) else {}
     message = str(error.get("message") or data.get("message") or ("HTTP " + str(status)))
-    key = os.environ.get("UMN_AI_API_KEY", "")
-    if key:
-        message = message.replace(key, "[redacted]")
+    secrets_to_redact = [str(api_key)] if api_key else []
+    secrets_to_redact.extend(x.get("api_key", "") for x in _provider_configs())
+    for secret in secrets_to_redact:
+        if secret:
+            message = message.replace(secret, "[redacted]")
     return message[:600]
+
+
+def _active_ai_workers():
+    now = time.time()
+    with _AI_WORKER_LOCK:
+        for key, worker in list(_AI_WORKERS.items()):
+            if now - float(worker.get("updated", 0)) > 90:
+                _AI_WORKERS.pop(key, None)
+        workers = [dict(x) for x in _AI_WORKERS.values()
+                   if x.get("capacity") is True and now - float(x.get("updated", 0)) <= 90]
+    return sorted(workers, key=lambda x: (float(x.get("cpu_percent", 100)), -int(x.get("memory_available_mb", 0))))
+
+
+def _admin_cpu_pressure():
+    try:
+        with open("/proc/loadavg", "r", encoding="ascii") as stream:
+            load = float(stream.read().split()[0])
+        return load / max(1, os.cpu_count() or 1) >= 0.80
+    except Exception:
+        return False
+
+
+def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
+    timeout = (3, max(5, min(30, deadline - time.monotonic())))
+    body = {"model": model, "stream": True, "format": "json",
+            "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
+            "options": {"temperature": 0.2, "num_ctx": 4096 if num_threads > 1 else 2048,
+                        "num_predict": 1400, "num_thread": max(1, min(2, int(num_threads)))}}
+    with requests.post(base_url.rstrip("/") + "/api/chat", json=body,
+                       headers={"Content-Type": "application/json"}, timeout=timeout, stream=True) as upstream:
+        if not upstream.ok:
+            try:
+                data = upstream.json()
+            except Exception:
+                data = {"error": {"message": "Ollama HTTP " + str(upstream.status_code)}}
+            raise RuntimeError(_error_text(data, upstream.status_code))
+        upstream.encoding = "utf-8"
+        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            if time.monotonic() > deadline:
+                raise requests.Timeout("Ollama exceeded the UMN AI request deadline.")
+            if not line:
+                continue
+            try:
+                packet = json.loads(line)
+            except Exception:
+                continue
+            if packet.get("error"):
+                raise RuntimeError(str(packet["error"])[:500])
+            delta = packet.get("message", {}).get("content") or ""
+            if delta:
+                yield str(delta)
+
 
 def _parse_answer(raw):
     value = str(raw or "").strip()
@@ -283,15 +445,49 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _chat_save(store, "UMN: delete AI conversation")
         return jsonify(ok=True, deleted=True)
 
+    @app.post("/api/v1/ai/worker/register/<instance_id>")
+    def umn_ai_worker_register(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        try:
+            worker_ip = ipaddress.ip_address(str(request.remote_addr or ""))
+            if worker_ip not in ipaddress.ip_network("100.64.0.0/10"):
+                return jsonify(ok=False, error="AI workers must register over the private Tailscale network."), 403
+        except ValueError:
+            return jsonify(ok=False, error="Invalid private AI worker address."), 403
+        payload = request.get_json(silent=True) or {}
+        try:
+            cpu_percent = max(0.0, min(100.0, float(payload.get("cpu_percent", 100))))
+            memory_available_mb = max(0, min(1048576, int(payload.get("memory_available_mb", 0))))
+            cpu_cores = max(1, min(256, int(payload.get("cpu_cores", 1))))
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="Invalid AI worker resource report."), 400
+        record = {
+            "instance_id": instance_id,
+            "ip": str(worker_ip),
+            "model": str(payload.get("model") or "qwen3:1.7b")[:100],
+            "cpu_cores": cpu_cores,
+            "cpu_percent": cpu_percent,
+            "memory_available_mb": memory_available_mb,
+            "capacity": bool(payload.get("capacity")) and cpu_percent < 90 and memory_available_mb >= 1800,
+            "updated": time.time(),
+        }
+        with _AI_WORKER_LOCK:
+            _AI_WORKERS[instance_id] = record
+        return jsonify(ok=True, registered=True, capacity=record["capacity"], expires_in=90)
+
     @app.post("/api/v1/ai/chat/stream/<instance_id>")
     def umn_ai_chat_stream(instance_id):
         if not instance_id_re.fullmatch(str(instance_id)):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
-        provider, api_key = _provider_config()
-        if not provider:
-            return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin."), 503
+        providers = _provider_configs() if os.environ.get("UMN_AI_ENABLED", "").lower() == "true" else []
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        if not providers and not local_enabled and not _active_ai_workers():
+            return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
         payload = request.get_json(silent=True) or {}
@@ -336,95 +532,91 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             safe.insert(0, {"role":"user","content":"Context tehnic sigur UMN: " + context_bundle})
         def events():
             raw = ""
+            token_started = False
             deadline = time.monotonic() + 120
-            try:
-                if provider == "Gemini":
-                    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse"
-                    body = {"systemInstruction":{"parts":[{"text":_SYSTEM_PROMPT}]},
-                        "contents":[{"role":"model" if m["role"]=="assistant" else "user","parts":[{"text":m["content"]}]} for m in safe],
-                        "generationConfig":{"temperature":0.3,"maxOutputTokens":1400,"responseMimeType":"application/json"}}
-                    with requests.post(url, headers={"x-goog-api-key":api_key}, json=body,
-                                       timeout=(5,115), stream=True) as upstream:
-                        if not upstream.ok:
-                            try: data=upstream.json()
-                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
-                            return
-                        upstream.encoding = "utf-8"
-                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
-                            if not line or not line.startswith("data:"): continue
-                            try: packet=json.loads(line[5:].strip())
-                            except Exception: continue
-                            if isinstance(packet.get("error"), dict):
-                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
-                                return
-                            parts=packet.get("candidates",[{}])[0].get("content",{}).get("parts",[])
-                            for part in parts:
-                                delta=str(part.get("text") or "")
-                                if delta:
-                                    raw += delta
-                                    yield "event: delta\ndata: "+json.dumps({"text":delta},ensure_ascii=True)+"\n\n"
-                elif provider in {"ChatGPT", "Grok"}:
-                    base = "https://api.openai.com/v1/chat/completions" if provider == "ChatGPT" else "https://api.x.ai/v1/chat/completions"
-                    model = "gpt-6.2-sol" if provider == "ChatGPT" else "grok-4.6"
-                    body = {"model":model,"messages":[{"role":"system","content":_SYSTEM_PROMPT}]+safe,
-                            "max_completion_tokens":1400,"stream":True}
-                    with requests.post(base,headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json"},
-                                       json=body,timeout=(5,115),stream=True) as upstream:
-                        if not upstream.ok:
-                            try: data=upstream.json()
-                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
-                            return
-                        upstream.encoding = "utf-8"
-                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
-                            if not line or not line.startswith("data:"): continue
-                            value=line[5:].strip()
-                            if value=="[DONE]": break
-                            try: packet=json.loads(value)
-                            except Exception: continue
-                            if isinstance(packet.get("error"), dict):
-                                yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
-                                return
-                            delta=packet.get("choices",[{}])[0].get("delta",{}).get("content") or ""
-                            if delta:
-                                raw+=str(delta)
-                                yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=True)+"\n\n"
-                else:
-                    body={"model":"claude-haiku-5-5","max_tokens":1400,"system":_SYSTEM_PROMPT,
-                          "messages":[{"role":m["role"],"content":m["content"]} for m in safe],"stream":True}
-                    with requests.post("https://api.anthropic.com/v1/messages",
-                        headers={"x-api-key":api_key,"anthropic-version":"2023-06-01","content-type":"application/json"},
-                        json=body,timeout=(5,115),stream=True) as upstream:
-                        if not upstream.ok:
-                            try: data=upstream.json()
-                            except Exception: data={"error":{"message":"HTTP "+str(upstream.status_code)}}
-                            yield "event: error\ndata: "+json.dumps({"error":_error_text(data,upstream.status_code)},ensure_ascii=True)+"\n\n"
-                            return
-                        upstream.encoding = "utf-8"
-                        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
-                            if time.monotonic() > deadline: raise requests.Timeout("UMN AI response exceeded 120 seconds")
-                            if not line: continue
-                            if line.startswith("data:"):
-                                try: packet=json.loads(line[5:].strip())
-                                except Exception: continue
-                                if packet.get("type") == "error" or isinstance(packet.get("error"), dict):
-                                    yield "event: error\ndata: "+json.dumps({"error":_error_text(packet,502)},ensure_ascii=True)+"\n\n"
-                                    return
-                                delta=packet.get("delta",{}).get("text") or ""
-                                if delta:
-                                    raw+=str(delta)
-                                    yield "event: delta\ndata: "+json.dumps({"text":str(delta)},ensure_ascii=True)+"\n\n"
-                answer = _parse_answer(raw)
-                yield "event: done\ndata: "+json.dumps({"ok":True,"provider":provider,**answer},ensure_ascii=True)+"\n\n"
-            except requests.Timeout:
-                yield "event: error\ndata: "+json.dumps({"error":"Furnizorul AI a depășit limita de 120 de secunde."},ensure_ascii=True)+"\n\n"
-            except Exception as exc:
-                message=str(exc).replace(api_key,"[redacted]")[:600]
-                app.logger.warning("UMN AI streaming provider request failed (%s): %s",provider,message)
-                yield "event: error\ndata: "+json.dumps({"error":message},ensure_ascii=True)+"\n\n"
+            failures = []
+            for index, entry in enumerate(providers):
+                if time.monotonic() >= deadline - 12:
+                    break
+                try:
+                    remaining = max(1.0, deadline - time.monotonic())
+                    per_provider_timeout = max(7.0, min(22.0, remaining / max(1, len(providers) - index + 2)))
+                    provider_deadline = min(deadline - 10, time.monotonic() + per_provider_timeout)
+                    for delta in _provider_stream(entry, safe, provider_deadline):
+                        if delta:
+                            token_started = True
+                            raw += delta
+                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
+                    answer = _parse_answer(raw)
+                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
+                    return
+                except Exception as exc:
+                    message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
+                    app.logger.warning("UMN AI provider failed before completion (%s): %s", entry["provider"], message)
+                    if token_started:
+                        yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                        return
+                    failures.append(entry["provider"] + ": " + message)
+
+            workers = _active_ai_workers()
+            if workers and _admin_cpu_pressure() and time.monotonic() < deadline - 8:
+                worker = workers.pop(0)
+                try:
+                    worker_messages = list(safe)
+                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
+                                                worker["model"], worker_messages, deadline, num_threads=1):
+                        if delta:
+                            token_started = True
+                            raw += delta
+                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
+                    answer = _parse_answer(raw)
+                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
+                    return
+                except Exception as exc:
+                    if token_started:
+                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+                        return
+                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
+
+            if local_enabled and time.monotonic() < deadline - 4:
+                try:
+                    model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+                    threads = max(1, min(2, (os.cpu_count() or 2) - 1))
+                    for delta in _stream_ollama("http://127.0.0.1:11434", model, safe, deadline, num_threads=threads):
+                        if delta:
+                            token_started = True
+                            raw += delta
+                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
+                    answer = _parse_answer(raw)
+                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (DASHBIRD Admin)", **answer}, ensure_ascii=True) + "\n\n"
+                    return
+                except Exception as exc:
+                    if token_started:
+                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+                        return
+                    failures.append("Ollama Admin: " + str(exc)[:300])
+
+            for worker in workers:
+                if time.monotonic() >= deadline - 2:
+                    break
+                try:
+                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
+                                                worker["model"], safe, deadline, num_threads=1):
+                        if delta:
+                            token_started = True
+                            raw += delta
+                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
+                    answer = _parse_answer(raw)
+                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
+                    return
+                except Exception as exc:
+                    if token_started:
+                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+                        return
+                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
+
+            summary = "Nu a fost disponibil niciun motor AI. " + " | ".join(failures[-5:])
+            yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
         return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
                         headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
 
@@ -434,9 +626,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
-        provider, api_key = _provider_config()
-        if not provider:
-            return jsonify(ok=False, error="Asistentul AI nu este configurat în DASHBIRD Admin. Configurează ambele secrete opționale UMN_AI_API_PROVIDER și UMN_AI_API_KEY."), 503
+        providers = _provider_configs() if os.environ.get("UMN_AI_ENABLED", "").lower() == "true" else []
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        if not providers and not local_enabled and not _active_ai_workers():
+            return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
         payload = request.get_json(silent=True) or {}
@@ -475,15 +668,51 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception:
                 pass
         safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
-        try:
-            answer = _parse_answer(_provider_text(provider, api_key, safe))
-            return jsonify(ok=True, provider=provider, **answer)
-        except requests.Timeout:
-            return jsonify(ok=False, error="Furnizorul AI nu a răspuns în 120 de secunde. Încearcă din nou."), 504
-        except Exception as exc:
-            safe_error=str(exc).replace(api_key, "[redacted]")[:600]
-            app.logger.warning("UMN AI provider request failed (%s): %s", provider, safe_error)
-            return jsonify(ok=False, error=safe_error), 502
+        failures = []
+        deadline = time.monotonic() + 120
+        for index, entry in enumerate(providers):
+            if time.monotonic() >= deadline - 8:
+                break
+            try:
+                remaining = max(1.0, deadline - time.monotonic())
+                provider_deadline = min(deadline - 4, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 2))))
+                answer = _parse_answer("".join(_provider_stream(entry, safe, provider_deadline)))
+                return jsonify(ok=True, provider=entry["provider"], **answer)
+            except Exception as exc:
+                message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
+                failures.append(entry["provider"] + ": " + message)
+        if local_enabled and time.monotonic() < deadline - 3:
+            try:
+                response = requests.post("http://127.0.0.1:11434/api/chat",
+                    json={"model": os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"),
+                          "stream": False, "format": "json",
+                          "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
+                          "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 1400}},
+                    timeout=(4, 115))
+                data = response.json()
+                if not response.ok:
+                    raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
+                answer = _parse_answer(data.get("message", {}).get("content", ""))
+                return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", **answer)
+            except Exception as exc:
+                failures.append("Ollama Admin: " + str(exc)[:400])
+        for worker in _active_ai_workers():
+            try:
+                response = requests.post("http://" + worker["ip"] + ":11434/api/chat",
+                    json={"model": worker["model"], "stream": False, "format": "json",
+                          "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
+                          "options": {"temperature": 0.2, "num_ctx": 2048, "num_predict": 1000, "num_thread": 1}},
+                    timeout=(4, max(5, min(45, deadline - time.monotonic()))))
+                data = response.json()
+                if not response.ok:
+                    raise RuntimeError(str(data.get("error") or "Ollama worker HTTP " + str(response.status_code)))
+                answer = _parse_answer(data.get("message", {}).get("content", ""))
+                return jsonify(ok=True, provider="Ollama (Hosting worker)", **answer)
+            except Exception as exc:
+                failures.append("Ollama Hosting worker: " + str(exc)[:300])
+        detail = " | ".join(failures[-5:]) or "No AI backend is configured."
+        app.logger.warning("UMN AI synchronous request failed: %s", detail[:1200])
+        return jsonify(ok=False, error=detail[:1800]), 502
 
     @app.post("/api/v1/ai/mail/<instance_id>")
     def umn_ai_send_mail(instance_id):
