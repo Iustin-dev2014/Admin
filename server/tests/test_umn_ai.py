@@ -148,7 +148,7 @@ class UmnAiGatewayTests(unittest.TestCase):
                     lambda ciphertext: "not-used",
                 )
                 response = app.test_client().post(
-                    "/api/ai/ollama/token",
+                    "/api/ai/llama/token",
                     json={"instance_id": "umn-123", "mode": "local", "provider_slot": 0},
                     environ_base={"REMOTE_ADDR": "100.64.0.11"},
                 )

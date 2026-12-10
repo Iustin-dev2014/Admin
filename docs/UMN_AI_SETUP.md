@@ -72,9 +72,9 @@ libraries and active runtime features from unavailable or inapplicable ones.
 Minecraft Hosting is an authenticated API client only. It does not install
 Ollama, llama.cpp, GGUF models, or any local AI worker. Hosting sends one-use,
 short-lived authenticated streaming requests to the Admin gateway over private
-Tailscale. The Admin gateway alone generates local answers. The existing
-`/api/ai/ollama/token` path remains as a backwards-compatible token route name;
-it now authorizes access to the central llama.cpp runtime.
+Tailscale. The Admin gateway alone generates local answers. Hosting now uses `/api/ai/llama/token`. The legacy
+`/api/ai/ollama/token` route remains temporarily available as a backwards-
+compatible alias for older Hosting releases.
 
 The model receives sanitized technical documentation and the current
 instance's non-secret context, not credentials, cookies, tokens, private keys,
