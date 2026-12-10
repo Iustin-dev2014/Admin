@@ -137,7 +137,7 @@ jobs:
           from pathlib import Path
           report=json.loads(Path('runtime/umn-ai-performance.json').read_text(encoding='utf-8'))
           components=report['per_request_optimization']['components']
-          required={'oneDNN','OpenBLAS','Intel oneAPI','OpenVINO','Apache TVM'}
+          required={'CPU-only execution','Native CPU optimizations','OpenMP','OpenBLAS','llama-server'}
           missing=required-set(components)
           assert not missing, 'Missing optimizer checks: '+', '.join(sorted(missing))
           print('[UMN AI] All five CPU optimization components were checked.')
@@ -250,156 +250,164 @@ jobs:
           then
             echo "UMN_AI_ENABLED=true" >> "$GITHUB_ENV"
           else
-            echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local Ollama can still be used."
+            echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
-      - name: Restore persistent Ollama binary and model cache
+      - name: Restore persistent llama.cpp Qwen3 model cache
         uses: actions/cache/restore@v4
         with:
-          path: |
-            .umn-ollama-cache
-            .umn-ai-models
-          key: umn-admin-ollama-${{ runner.os }}-qwen3-4b-v1
+          path: .umn-ai-models
+          key: umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-v1
           restore-keys: |
-            umn-admin-ollama-${{ runner.os }}-
+            umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install UMN Ollama runtime and AI Performance Engine
+      - name: Build and start central llama.cpp CPU runtime
+        id: llama-runtime
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p logs runtime .umn-ollama-cache/bin .umn-ollama-cache/lib
-          # Restore the cached executable and shared runtime before installing Ollama.
-          if [ -x .umn-ollama-cache/bin/ollama ] && [ -d .umn-ollama-cache/lib/ollama ]; then
-            sudo install -m 0755 .umn-ollama-cache/bin/ollama /usr/local/bin/ollama
-            sudo mkdir -p /usr/local/lib/ollama
-            sudo cp -a .umn-ollama-cache/lib/ollama/. /usr/local/lib/ollama/
-            echo "[UMN AI] Restored Ollama executable and runtime libraries from Actions cache."
-          fi
-          if ! command -v ollama >/dev/null 2>&1; then
-            curl -fsSL https://ollama.com/install.sh | sh || true
-          fi
-          if ! command -v ollama >/dev/null 2>&1; then
-            echo "::warning::Ollama installation failed; external providers remain available and local fallback is disabled."
+          mkdir -p logs runtime .umn-ai-models
+          echo "[UMN AI] Removing the legacy Ollama runtime and service."
+          sudo systemctl stop umn-ollama.service ollama.service >/dev/null 2>&1 || true
+          sudo systemctl disable umn-ollama.service ollama.service >/dev/null 2>&1 || true
+          pkill -x ollama >/dev/null 2>&1 || true
+          sudo rm -f /etc/systemd/system/umn-ollama.service /etc/systemd/system/ollama.service
+          sudo rm -f /usr/local/bin/ollama /usr/bin/ollama
+          sudo rm -rf /usr/local/lib/ollama
+          sudo systemctl daemon-reload
+          rm -rf .umn-ollama-cache
+
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
+          if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
+            echo "::warning::Could not fetch llama.cpp source; local AI remains disabled while Admin services continue."
             exit 0
           fi
-          # Store the executable and the actual /usr/local/lib runtime for the next run.
-          install -m 0755 "$(command -v ollama)" .umn-ollama-cache/bin/ollama
-          if [ -d /usr/local/lib/ollama ]; then
-            mkdir -p .umn-ollama-cache/lib/ollama
-            cp -a /usr/local/lib/ollama/. .umn-ollama-cache/lib/ollama/
+
+          BUILD_JOBS="$(nproc)"
+          [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
+          cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=ON \
+            -DGGML_OPENMP=ON \
+            -DGGML_BLAS=ON \
+            -DGGML_BLAS_VENDOR=OpenBLAS \
+            -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_METAL=OFF \
+            -DLLAMA_BUILD_SERVER=ON
+          if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
+            echo "::warning::llama.cpp CPU build failed; local AI remains disabled while Admin services continue."
+            exit 0
           fi
-          sudo apt-get install -y --no-install-recommends cpulimit
-          sudo systemctl stop ollama >/dev/null 2>&1 || true
-          sudo systemctl stop umn-ollama.service >/dev/null 2>&1 || true
-          pkill -x ollama >/dev/null 2>&1 || true
-          export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
-          mkdir -p "$OLLAMA_MODELS"
-          if [ -x /usr/local/bin/ollama ]; then sudo chmod +x /usr/local/bin/ollama; fi
-          OLLAMA_BIN="$(command -v ollama)"
+          sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
+          /usr/local/bin/llama-server --version | tee logs/llama-cpp-version.log
+
+          MODEL_FILE="$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
+          if [ ! -s "$MODEL_FILE" ]; then
+            echo "[UMN AI] Downloading official ggml-org Qwen3-4B Q4_K_M GGUF (approximately 2.5 GB)."
+            if ! curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true" \
+              -o "$MODEL_FILE"; then
+              echo "::warning::Qwen3 GGUF download failed; local AI remains disabled while Admin services continue."
+              exit 0
+            fi
+          fi
+          test -s "$MODEL_FILE"
+
           CORES="$(nproc)"
+          THREADS="$(( (CORES * 80 + 50) / 100 ))"
+          [ "$THREADS" -ge 1 ] || THREADS=1
+          [ "$THREADS" -le 4 ] || THREADS=4
           CPU_LIMIT="$((CORES * 80))"
-          if sudo systemd-run --unit=umn-ollama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=5 \
-            --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/ollama.log" \
-            --property="StandardError=append:$GITHUB_WORKSPACE/logs/ollama.log" \
-            --setenv=OLLAMA_HOST=127.0.0.1:11434 --setenv="OLLAMA_MODELS=$OLLAMA_MODELS" \
-            --setenv=OLLAMA_NUM_PARALLEL=1 --setenv=OLLAMA_MAX_LOADED_MODELS=1 \
-            --setenv=OLLAMA_KEEP_ALIVE=30m --setenv=OLLAMA_LOAD_TIMEOUT=10m "$OLLAMA_BIN" serve; then
-            OLLAMA_PID=""
-            for attempt in $(seq 1 10); do
-              OLLAMA_PID="$(sudo systemctl show -p MainPID --value umn-ollama.service 2>/dev/null || true)"
-              [ -n "$OLLAMA_PID" ] && [ "$OLLAMA_PID" != "0" ] && break
-              sleep 1
-            done
-            echo "$OLLAMA_PID" > runtime/ollama.pid
-            echo "[UMN AI] Ollama runs in a CPUQuota=$CPU_LIMIT% cgroup (80% of Admin capacity)."
-          else
-            echo "::warning::systemd CPUQuota unavailable; applying cpulimit fallback."
-            nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m nice -n 5 ollama serve > logs/ollama.log 2>&1 &
-            OLLAMA_PID="$!"
-            echo "$OLLAMA_PID" > runtime/ollama.pid
-            cpulimit --limit="$CPU_LIMIT" --pid="$OLLAMA_PID" --background
+          echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); llama.cpp threads=$THREADS."
+          sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
+          if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=5 \
+            --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
+            --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
+            --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
+            /usr/local/bin/llama-server \
+              --model "$MODEL_FILE" --alias qwen3:4b \
+              --host 127.0.0.1 --port 11434 \
+              --ctx-size 3072 --threads "$THREADS" --threads-batch "$THREADS" \
+              --batch-size 256 --ubatch-size 128 --parallel 1 \
+              --n-gpu-layers 0 --jinja --reasoning off \
+              --cache-type-k q8_0 --cache-type-v q8_0 --metrics; then
+            echo "::warning::Could not start llama-server; local AI remains disabled while Admin services continue."
+            exit 0
           fi
+
           READY=0
-          for attempt in $(seq 1 90); do
-            if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
-            if ! sudo systemctl is-active --quiet umn-ollama.service; then
-              echo "[UMN AI] Ollama systemd unit exited before its API became ready (attempt $attempt)."
+          for attempt in $(seq 1 180); do
+            if curl -fsS http://127.0.0.1:11434/health >/dev/null 2>&1; then READY=1; break; fi
+            if ! sudo systemctl is-active --quiet umn-llama.service; then
+              echo "[UMN AI] llama-server systemd unit exited before becoming ready."
               break
             fi
             sleep 2
           done
           if [ "$READY" -ne 1 ]; then
-            echo "::error::Ollama API did not become ready on 127.0.0.1:11434; local mode remains disabled."
-            echo "[UMN AI] Ollama unit state:"
-            sudo systemctl status umn-ollama.service --no-pager -l || true
-            echo "[UMN AI] Ollama journal:"
-            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
-            echo "[UMN AI] Ollama file log:"
-            if [ -f logs/ollama.log ]; then tail -n 120 logs/ollama.log; else echo "No file log; see systemd journal above."; fi
+            echo "::error::llama.cpp did not become ready on loopback port 11434."
+            sudo systemctl status umn-llama.service --no-pager -l || true
+            sudo journalctl -u umn-llama.service -n 160 --no-pager || true
+            if [ -f logs/llama-cpp.log ]; then tail -n 160 logs/llama-cpp.log; fi
+            sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
             exit 0
           fi
-          CORES="$(nproc)"
-          MEMORY_MB="$(awk '/MemTotal:/ {print int($2/1024)}' /proc/meminfo)"
-          # Keep the default model responsive on 2–4 vCPU runners; allow an explicit override.
-          MODEL="qwen3:4b"
-          echo "[UMN AI] Pulling $MODEL for the Admin CPU fallback ($CORES CPU threads, $MEMORY_MB MB RAM)."
-          ollama rm qwen3:1.7b >/dev/null 2>&1 || true
-          if ! ollama pull "$MODEL"; then
-            echo "::warning::Ollama model download failed; external providers remain available."
-            exit 0
-          fi
+
           {
-            echo "UMN_OLLAMA_MODEL=$MODEL"
+            echo "UMN_LLAMA_MODEL=qwen3:4b"
             echo "UMN_AI_LOCAL_ENABLED=true"
             echo "UMN_AI_ENABLED=true"
           } >> "$GITHUB_ENV"
-          UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --install --benchmark || echo "::warning::One or more optional performance components could not be installed; Ollama remains the primary local runtime."
-          UMN_OLLAMA_MODEL="$MODEL" python scripts/umn_ai_performance.py --prepare-request --model "$MODEL"
+          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --benchmark
+          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
           python - <<'PY'
           import json
           from pathlib import Path
           report=json.loads(Path("runtime/umn-ai-performance.json").read_text(encoding="utf-8"))
           optimization=report["per_request_optimization"]
-          required={"oneDNN","OpenBLAS","Intel oneAPI","OpenVINO","Apache TVM"}
+          required={"CPU-only execution","Native CPU optimizations","OpenMP","OpenBLAS","llama-server"}
           missing=required-set(optimization["components"])
-          assert not missing, "Missing optimizer readiness checks: "+", ".join(sorted(missing))
-          print("[UMN AI] Post-install readiness: "+str(optimization["initialized_count"])+"/5 components initialized.")
+          assert not missing, "Missing CPU runtime checks: "+", ".join(sorted(missing))
+          assert optimization["components"]["CPU-only execution"]["gpu_layers"] == 0
+          print("[UMN AI] llama.cpp CPU runtime verified; optimizer checks: "+str(optimization["initialized_count"])+"/5.")
           for name, component in optimization["components"].items():
               print("[UMN AI] "+name+": "+str(component.get("status","unknown")))
           PY
-          echo "[UMN AI] Ollama and optimizer readiness report are ready for DASHBIRD Admin."
+          echo "[UMN AI] Central llama.cpp CPU runtime is ready on Admin."
 
-      - name: Verify central Admin Ollama endpoint and Qwen3 model
+      - name: Verify central Admin llama.cpp endpoint and Qwen3 model
+        if: always()
         continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
           if [ "${UMN_AI_LOCAL_ENABLED:-}" != "true" ]; then
-            echo "::error::Admin Ollama was not marked ready by the installation step; local AI remains unavailable."
-            sudo systemctl status umn-ollama.service --no-pager -l || true
-            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
+            echo "::warning::Admin llama.cpp is not marked ready; cloud providers remain available."
+            sudo systemctl status umn-llama.service --no-pager -l || true
+            sudo journalctl -u umn-llama.service -n 100 --no-pager || true
             exit 1
           fi
-          READY=0
-          for attempt in $(seq 1 10); do
-            if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
-            sleep 2
-          done
-          if [ "$READY" -ne 1 ]; then
-            echo "::error::Admin Ollama readiness probe failed after model installation."
-            sudo systemctl status umn-ollama.service --no-pager -l || true
-            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
-            exit 1
-          fi
-          ollama show "${UMN_OLLAMA_MODEL:-qwen3:4b}" >/dev/null
-          echo "[UMN AI] Verified: Admin loopback Ollama API and ${UMN_OLLAMA_MODEL:-qwen3:4b} model are ready."
-      - name: Save persistent Ollama binary and model cache immediately
+          curl --fail --silent --show-error http://127.0.0.1:11434/health
+          curl --fail --silent --show-error http://127.0.0.1:11434/v1/models
+          python - <<'PY'
+          import requests
+          response=requests.post("http://127.0.0.1:11434/v1/chat/completions",json={
+              "model":"qwen3:4b",
+              "messages":[{"role":"user","content":'Return only JSON: {"ready":true}'}],
+              "temperature":0,"max_tokens":24,"response_format":{"type":"json_object"}
+          },timeout=(5,180))
+          response.raise_for_status()
+          result=response.json()
+          assert result.get("choices"), "llama.cpp returned no completion choices"
+          print("[UMN AI] Verified CPU-only Qwen3 response through OpenAI-compatible API.")
+          PY
+
+      - name: Save persistent llama.cpp Qwen3 model cache
+        if: always()
         uses: actions/cache/save@v4
         with:
-          path: |
-            .umn-ollama-cache
-            .umn-ai-models
-          key: umn-admin-ollama-${{ runner.os }}-qwen3-4b-v1
+          path: .umn-ai-models
+          key: umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-v1
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -1116,9 +1124,9 @@ jobs:
         timeout-minutes: 2
         shell: bash
         run: |
-          sudo systemctl stop umn-ollama.service >/dev/null 2>&1 || true
-          if [ -f runtime/ollama.pid ]; then
-            kill "$(cat runtime/ollama.pid)" 2>/dev/null || true
+          sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
+          if [ -f runtime/llama.pid ]; then
+            kill "$(cat runtime/llama.pid)" 2>/dev/null || true
           fi
           if [ -f runtime/umn-state-github-bridge.pid ]; then
             kill "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null || true
