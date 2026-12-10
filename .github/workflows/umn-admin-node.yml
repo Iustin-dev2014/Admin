@@ -299,6 +299,8 @@ jobs:
           CORES="$(nproc)"
           CPU_LIMIT="$((CORES * 80))"
           if sudo systemd-run --unit=umn-ollama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=5 \
+            --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/ollama.log" \
+            --property="StandardError=append:$GITHUB_WORKSPACE/logs/ollama.log" \
             --setenv=OLLAMA_HOST=127.0.0.1:11434 --setenv="OLLAMA_MODELS=$OLLAMA_MODELS" \
             --setenv=OLLAMA_NUM_PARALLEL=1 --setenv=OLLAMA_MAX_LOADED_MODELS=1 \
             --setenv=OLLAMA_KEEP_ALIVE=30m --setenv=OLLAMA_LOAD_TIMEOUT=10m "$OLLAMA_BIN" serve; then
@@ -318,13 +320,22 @@ jobs:
             cpulimit --limit="$CPU_LIMIT" --pid="$OLLAMA_PID" --background
           fi
           READY=0
-          for attempt in $(seq 1 45); do
+          for attempt in $(seq 1 90); do
             if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
+            if ! sudo systemctl is-active --quiet umn-ollama.service; then
+              echo "[UMN AI] Ollama systemd unit exited before its API became ready (attempt $attempt)."
+              break
+            fi
             sleep 2
           done
           if [ "$READY" -ne 1 ]; then
-            echo "::warning::Ollama API did not become ready; external providers remain available."
-            tail -n 80 logs/ollama.log || true
+            echo "::error::Ollama API did not become ready on 127.0.0.1:11434; local mode remains disabled."
+            echo "[UMN AI] Ollama unit state:"
+            sudo systemctl status umn-ollama.service --no-pager -l || true
+            echo "[UMN AI] Ollama journal:"
+            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
+            echo "[UMN AI] Ollama file log:"
+            if [ -f logs/ollama.log ]; then tail -n 120 logs/ollama.log; else echo "No file log; see systemd journal above."; fi
             exit 0
           fi
           CORES="$(nproc)"
