@@ -362,6 +362,84 @@ def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
                 yield str(delta)
 
 
+def _stream_local_pool(messages, deadline, local_enabled, workers):
+    """Race Admin and every healthy Hosting worker; stream the first local result."""
+    backends = []
+    if local_enabled:
+        cores = os.cpu_count() or 2
+        backends.append({
+            "name": "Ollama (DASHBIRD Admin)", "url": "http://127.0.0.1:11434",
+            "model": os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"),
+            "threads": max(1, min(4, int(round(cores * 0.8)))),
+        })
+    for worker in workers:
+        backends.append({
+            "name": "Ollama (Hosting worker " + str(worker.get("instance_id", "")) + ")",
+            "url": "http://" + str(worker["ip"]) + ":11434",
+            "model": worker["model"],
+            "threads": max(1, min(4, int(worker.get("ai_cpu_threads", int(worker.get("cpu_cores", 2)) // 2 or 1)))),
+        })
+    if not backends:
+        yield ("error", "local", "Nu există niciun motor local disponibil.")
+        return
+
+    events = queue.Queue()
+    stop_events = {item["name"]: threading.Event() for item in backends}
+    pending = {item["name"] for item in backends}
+
+    def run_backend(item):
+        name = item["name"]
+        try:
+            stream = _stream_ollama(item["url"], item["model"], messages, deadline, num_threads=item["threads"])
+            for delta in stream:
+                if stop_events[name].is_set():
+                    break
+                events.put(("delta", name, delta))
+            events.put(("done", name, None))
+        except Exception as exc:
+            events.put(("error", name, str(exc)[:500]))
+        finally:
+            stop_events[name].set()
+
+    threads = []
+    for item in backends:
+        thread = threading.Thread(target=run_backend, args=(item,), daemon=True,
+                                  name="umn-ai-" + re.sub(r"[^a-z0-9]+", "-", item["name"].lower())[:40])
+        thread.start()
+        threads.append(thread)
+
+    winner = None
+    try:
+        while pending:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                yield ("error", winner or "local", "Ollama a depășit limita de procesare rămasă.")
+                return
+            try:
+                kind, name, payload = events.get(timeout=min(1.0, remaining))
+            except queue.Empty:
+                continue
+            if name not in pending:
+                continue
+            if winner is None:
+                if kind == "error":
+                    pending.discard(name)
+                    yield (kind, name, payload)
+                    continue
+                winner = name
+                for other, stop in stop_events.items():
+                    if other != winner:
+                        stop.set()
+            if name != winner:
+                continue
+            yield (kind, name, payload)
+            if kind in {"done", "error"}:
+                return
+    finally:
+        for stop in stop_events.values():
+            stop.set()
+
+
 def _apply_action_intent(answer, messages):
     """Recover clear, common Minecraft commands when a small model omits its JSON action."""
     if not isinstance(answer, dict) or answer.get("action"):
