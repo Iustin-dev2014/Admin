@@ -1,1 +1,1 @@
-Run full UMN AI quotas, provider failover, CPU optimizer and Admin runtime verification.
+Final run: verify per-account AI quotas, concurrent reservations, all five CPU optimizers, provider failover and Admin runtime.
