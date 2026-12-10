@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-10T15:52:04+00:00",
+  "received_at": "2026-12-10T15:53:10+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-10T15:52:04.766297+00:00",
+    "captured_at": "2026-12-10T15:53:10.199512+00:00",
     "configuration_bytes": 30746,
     "configuration_files": [
       {
@@ -996,6 +996,12 @@
         "size": 52729
       },
       {
+        "modified_at": "2026-12-10T15:53:07.880726+00:00",
+        "path": "server-data/mods/[1.20.1] SecurityCraft v1.10.2.1.jar",
+        "sha256": "f7c637b291cccd2c4a4f94048a6d08a48065c0618fec03043d6f9e15af27948a",
+        "size": 4995865
+      },
+      {
         "modified_at": "2026-12-10T15:31:56.245584+00:00",
         "path": "server-data/mods/create-1.20.1-6.0.8.jar",
         "sha256": "6fbb910c367dbce8e4fc7e5bf64b6edd4de980906ed00af8e47e4af843c0d9b0",
@@ -1251,15 +1257,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "2ffb72b8c7d417af849ace34eb8ab599f749ef7b",
+    "server_repository_commit": "3b9c1431fe2bd179b963081775feb31217310bd4",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-10T15:52:03.536943+00:00",
+        "modified_at": "2026-12-10T15:53:09.813797+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "2407827121c654ee920b4d7174ba68f82af10d9d70788ff26a647902737dd756",
+        "sha256": "51030045e5360df781deec93d5e51f4d458f4b85b5db2b74fb18884bf9322994",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1269,7 +1275,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-10T15:52:03.538120+00:00",
+        "modified_at": "2026-12-10T15:53:09.814703+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1284,5 +1290,5 @@
       "sha": "08ea032d302f96e1f0ab455f59a589ab61194ba5"
     }
   },
-  "snapshot_sha256": "5c11a28e655c2f00bbcd688702ea5d8eac92856eec1d70991b31d217c2fdd68b"
+  "snapshot_sha256": "89bec7033408b87a4ec74ebadfd57abfbd9505014b6ab40d725ec7d4b3864edb"
 }
