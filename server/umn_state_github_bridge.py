@@ -73,34 +73,67 @@ class GitHub:
                 "X-GitHub-Api-Version": "2022-11-28"}
 
     def get(self, path):
-        r = requests.get(f"https://api.github.com/repos/{REPO}/contents/{path}",
-                         headers=self.headers(), params={"ref": BRANCH}, timeout=30)
-        if r.status_code == 404:
-            return None
-        if r.status_code != 200:
-            raise RuntimeError(f"GitHub read failed for {path} (HTTP {r.status_code}).")
-        return r.json()
+        url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+        retryable = {408, 429, 500, 502, 503, 504}
+        last_error = "unknown GitHub Contents API error"
+        for attempt in range(1, 7):
+            try:
+                r = requests.get(url, headers=self.headers(), params={"ref": BRANCH}, timeout=30)
+                if r.status_code == 404:
+                    return None
+                if r.status_code == 200:
+                    return r.json()
+                if r.status_code not in retryable:
+                    raise RuntimeError(f"GitHub read failed for {path} (HTTP {r.status_code}).")
+                last_error = f"HTTP {r.status_code}"
+            except requests.RequestException as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            if attempt < 6:
+                time.sleep(min(2 ** (attempt - 1), 20))
+        raise RuntimeError(f"GitHub read failed for {path} after six retries: {last_error}.")
 
     def put(self, path, raw, message):
         if len(raw) > MAX_FILE:
             raise RuntimeError(f"Bridge file exceeds safe GitHub Contents API limit ({len(raw)} bytes).")
         url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+        retryable = {408, 409, 422, 429, 500, 502, 503, 504}
+        last_error = "unknown GitHub Contents API error"
         for attempt in range(1, 7):
-            current = requests.get(url, headers=self.headers(), params={"ref": BRANCH}, timeout=20)
-            sha = current.json().get("sha", "") if current.status_code == 200 else ""
-            if current.status_code not in (200, 404):
-                raise RuntimeError(f"GitHub could not inspect {path} (HTTP {current.status_code}).")
-            body = {"message": message, "content": base64.b64encode(raw).decode(),
-                    "branch": BRANCH}
-            if sha:
-                body["sha"] = sha
-            saved = requests.put(url, headers=self.headers(), json=body, timeout=30)
-            if saved.status_code in (200, 201):
-                return saved.json()
-            if saved.status_code not in (409, 422):
-                raise RuntimeError(f"GitHub write failed for {path} (HTTP {saved.status_code}).")
-            time.sleep(attempt)
-        raise RuntimeError(f"GitHub write conflict did not settle for {path}.")
+            try:
+                current = requests.get(url, headers=self.headers(), params={"ref": BRANCH}, timeout=25)
+                if current.status_code == 200:
+                    current_data = current.json()
+                    try:
+                        existing = base64.b64decode(current_data.get("content", ""), validate=False)
+                    except Exception:
+                        existing = b""
+                    if existing == raw:
+                        log(f"GitHub Contents already contains {path}; treating previous write as successful.")
+                        return current_data
+                    sha = current_data.get("sha", "")
+                elif current.status_code == 404:
+                    sha = ""
+                elif current.status_code in retryable:
+                    last_error = f"lookup HTTP {current.status_code}"
+                    if attempt < 6:
+                        time.sleep(min(2 ** (attempt - 1), 20))
+                    continue
+                else:
+                    raise RuntimeError(f"GitHub could not inspect {path} (HTTP {current.status_code}).")
+                body = {"message": message, "content": base64.b64encode(raw).decode(), "branch": BRANCH}
+                if sha:
+                    body["sha"] = sha
+                saved = requests.put(url, headers=self.headers(), json=body, timeout=30)
+                if saved.status_code in (200, 201):
+                    return saved.json()
+                if saved.status_code not in retryable:
+                    raise RuntimeError(f"GitHub write failed for {path} (HTTP {saved.status_code}).")
+                last_error = f"write HTTP {saved.status_code}"
+            except requests.RequestException as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            if attempt < 6:
+                time.sleep(min(2 ** (attempt - 1), 20))
+        raise RuntimeError(f"GitHub write failed for {path} after six retries: {last_error}.")
 
     def delete(self, path, sha, message):
         current_sha = sha
