@@ -110,3 +110,14 @@ its own worker heartbeat configuration; it never receives external provider
 keys. Model-generated operations remain subject to Hosting's independent role
 checks and explicit per-action Owner/role approval. Ollama is bound to loopback
 on Admin and to a private, firewall-restricted Tailscale address on Hosting.
+
+
+## Local/cloud selection and tokenized Admin gateway
+
+Minecraft Hosting Need Help exposes two explicit modes: local Ollama on DASHBIRD Admin, or one configured cloud provider slot. The UI lists all ten slots but exposes only configured provider names; API credentials never leave Admin. A local-mode selection requires the in-page UMN warning acknowledgement.
+
+Hosting resolves `api.umn.internal` to the Admin Tailscale address and uses the private Admin API on port `8787`. Before each chat request it obtains a one-use, 180-second bearer token from `/api/ai/ollama/token`, bound to the instance, selected mode, and cloud slot. The token is consumed by the corresponding chat endpoint and cannot be replayed.
+
+Ollama itself remains bound to `127.0.0.1:11434` on Admin. That loopback address is intentionally used only by the Admin process; Hosting never connects to Ollama directly. Model load/read timeouts allow up to three minutes, and the model is kept warm for 30 minutes.
+
+Before every local inference, the UMN AI Performance Engine checks and initializes the available oneDNN, OpenBLAS, Intel oneAPI, OpenVINO, and Apache TVM components. A component is used for inference acceleration only when the installed backend and model format are compatible; Intel-only or alternate-runtime components may be reported as not applicable rather than falsely claimed as active.

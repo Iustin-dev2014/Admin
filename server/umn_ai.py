@@ -5,7 +5,12 @@ receives only short-lived, authenticated responses and never receives API keys.
 """
 import json
 import ipaddress
+import hashlib
+import logging
 import os
+import secrets
+import subprocess
+import sys
 import smtplib
 import ssl
 from email.message import EmailMessage
@@ -25,6 +30,9 @@ _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
 _AI_WORKER_LOCK = threading.RLock()
 _AI_WORKERS = {}
+_AI_ACCESS_LOCK = threading.RLock()
+_AI_ACCESS_TOKENS = {}
+_LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
 Scrie diacriticele folosind Unicode UTF-8 corect; nu produce text mojibake precum „tÄƒu” sau „Èi”.
@@ -61,16 +69,17 @@ def _rate_limited(key):
         return False
 
 def _provider_configs():
-    """Return up to ten ordered provider credentials; secrets never leave Admin."""
+    """Return configured slots in their original 1..10 positions; secrets stay on Admin."""
     raw = os.environ.get("UMN_AI_PROVIDERS_JSON", "").strip()
     entries = []
+    occupied = set()
     if raw:
         try:
             parsed = json.loads(raw)
             if isinstance(parsed, dict):
                 parsed = parsed.get("providers", [])
             if isinstance(parsed, list):
-                for item in parsed[:10]:
+                for slot, item in enumerate(parsed[:10], 1):
                     if not isinstance(item, dict):
                         continue
                     provider = str(item.get("provider") or "").strip()
@@ -78,15 +87,67 @@ def _provider_configs():
                     if provider not in PROVIDERS or not api_key:
                         continue
                     model = str(item.get("model") or "").strip()
-                    entries.append({"provider": provider, "api_key": api_key, "model": model})
+                    entries.append({"slot": slot, "provider": provider, "api_key": api_key, "model": model})
+                    occupied.add(slot)
         except (TypeError, ValueError):
             pass
     legacy_provider = os.environ.get("UMN_AI_API_PROVIDER", "").strip()
     legacy_key = os.environ.get("UMN_AI_API_KEY", "").strip()
-    if legacy_provider in PROVIDERS and legacy_key and len(entries) < 10:
-        if not any(x["provider"] == legacy_provider and x["api_key"] == legacy_key for x in entries):
-            entries.append({"provider": legacy_provider, "api_key": legacy_key, "model": ""})
-    return entries[:10]
+    if legacy_provider in PROVIDERS and legacy_key and not any(
+            x["provider"] == legacy_provider and x["api_key"] == legacy_key for x in entries):
+        free_slot = next((slot for slot in range(1, 11) if slot not in occupied), None)
+        if free_slot is not None:
+            entries.append({"slot": free_slot, "provider": legacy_provider, "api_key": legacy_key, "model": ""})
+    return sorted(entries, key=lambda x: x["slot"])[:10]
+
+
+def _provider_slots():
+    configured = {item["slot"]: item["provider"] for item in _provider_configs()}
+    return [{"slot": slot, "configured": slot in configured,
+             "provider": configured.get(slot)} for slot in range(1, 11)]
+
+
+def _prepare_local_optimizers(model):
+    """Run the five-component UMN optimization readiness pass before every local request."""
+    script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
+    if not script.is_file():
+        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
+        return False
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script), "--prepare-request", "--model", str(model)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _LOGGER.warning("UMN optimizer preparation skipped: %s", type(exc).__name__)
+        return False
+    if result.returncode != 0:
+        _LOGGER.warning("UMN optimizer preparation reported a non-fatal error: %s", (result.stdout or "")[-500:])
+        return False
+    return True
+
+
+def _consume_ai_access_token(instance_id, payload):
+    authorization = str(request.headers.get("Authorization", ""))
+    token = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with _AI_ACCESS_LOCK:
+        record = _AI_ACCESS_TOKENS.pop(digest, None)
+        now = time.time()
+        for key, value in list(_AI_ACCESS_TOKENS.items()):
+            if now > float(value.get("expires", 0)):
+                _AI_ACCESS_TOKENS.pop(key, None)
+    if not isinstance(record, dict) or now > float(record.get("expires", 0)):
+        return None
+    try:
+        slot = int(payload.get("provider_slot") or 0)
+    except (TypeError, ValueError):
+        return None
+    mode = str(payload.get("mode") or "")
+    if record.get("instance_id") != instance_id or record.get("mode") != mode or record.get("provider_slot") != slot:
+        return None
+    return record
 
 
 def _provider_config():
@@ -246,11 +307,12 @@ def _admin_cpu_pressure():
 
 
 def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
-    timeout = (3, max(5, min(30, deadline - time.monotonic())))
-    body = {"model": model, "stream": True, "format": "json",
+    # First-token model loading can legitimately take over 30 seconds on CPU-only runners.
+    timeout = (5, max(15, min(180, deadline - time.monotonic())))
+    body = {"model": model, "stream": True, "format": "json", "keep_alive": "30m",
             "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
             "options": {"temperature": 0.2, "num_ctx": 4096 if num_threads > 1 else 2048,
-                        "num_predict": 1400, "num_thread": max(1, min(2, int(num_threads)))}}
+                        "num_predict": 1400, "num_thread": max(1, min(4, int(num_threads)))}}
     with requests.post(base_url.rstrip("/") + "/api/chat", json=body,
                        headers={"Content-Type": "application/json"}, timeout=timeout, stream=True) as upstream:
         if not upstream.ok:
@@ -445,6 +507,65 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _chat_save(store, "UMN: delete AI conversation")
         return jsonify(ok=True, deleted=True)
 
+    @app.get("/api/ai/providers")
+    def umn_ai_provider_slots():
+        instance_id = str(request.args.get("instance_id") or "").strip()
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        local_ready = False
+        if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
+            try:
+                local_ready = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2)).ok
+            except requests.RequestException:
+                local_ready = False
+        return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
+                       local_model=os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"))
+
+    @app.post("/api/ai/ollama/token")
+    def umn_ai_issue_ollama_token():
+        payload = request.get_json(silent=True) or {}
+        instance_id = str(payload.get("instance_id") or "").strip()
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        if _rate_limited("token:" + instance_id):
+            return jsonify(ok=False, error="Prea multe cereri de autorizare AI. Încearcă din nou peste un minut."), 429
+        mode = str(payload.get("mode") or "")
+        try:
+            provider_slot = int(payload.get("provider_slot") or 0)
+        except (TypeError, ValueError):
+            provider_slot = 0
+        if mode not in {"local", "cloud"} or not 0 <= provider_slot <= 10:
+            return jsonify(ok=False, error="AI mode or provider slot is invalid."), 400
+        if mode == "cloud":
+            if os.environ.get("UMN_AI_ENABLED", "").lower() != "true":
+                return jsonify(ok=False, error="Furnizorii cloud sunt dezactivați în Admin."), 503
+            selected = next((x for x in _provider_configs() if x["slot"] == provider_slot), None)
+            if not selected:
+                return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
+        else:
+            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
+                return jsonify(ok=False, error="AI-ul local Ollama nu este activ pe Admin."), 503
+            try:
+                local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
+                if not local_health.ok:
+                    return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
+            except requests.RequestException:
+                return jsonify(ok=False, error="Ollama este configurat, dar API-ul local de pe Admin nu răspunde încă."), 503
+        token = secrets.token_urlsafe(36)
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        expires = time.time() + 180
+        with _AI_ACCESS_LOCK:
+            _AI_ACCESS_TOKENS[digest] = {
+                "instance_id": instance_id, "mode": mode, "provider_slot": provider_slot,
+                "expires": expires,
+            }
+        return jsonify(ok=True, token=token, token_type="Bearer", expires_in=180,
+                       mode=mode, provider_slot=provider_slot)
+
     @app.post("/api/v1/ai/worker/register/<instance_id>")
     def umn_ai_worker_register(instance_id):
         if not instance_id_re.fullmatch(str(instance_id)):
@@ -484,13 +605,18 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
-        providers = _provider_configs() if os.environ.get("UMN_AI_ENABLED", "").lower() == "true" else []
-        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        payload = request.get_json(silent=True) or {}
+        access = _consume_ai_access_token(instance_id, payload)
+        if not access:
+            return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
+        mode = access["mode"]
+        provider_slot = access["provider_slot"]
+        providers = [x for x in _provider_configs() if x["slot"] == provider_slot] if mode == "cloud" else []
+        local_enabled = mode == "local" and os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         if not providers and not local_enabled and not _active_ai_workers():
             return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
-        payload = request.get_json(silent=True) or {}
         messages = payload.get("messages")
         if not isinstance(messages, list) or not messages or len(messages) > 16:
             return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
@@ -533,7 +659,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         def events():
             raw = ""
             token_started = False
-            deadline = time.monotonic() + 120
+            deadline = time.monotonic() + 180
             failures = []
             for index, entry in enumerate(providers):
                 if time.monotonic() >= deadline - 12:
@@ -558,30 +684,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         return
                     failures.append(entry["provider"] + ": " + message)
 
-            workers = _active_ai_workers()
-            if workers and _admin_cpu_pressure() and time.monotonic() < deadline - 8:
-                worker = workers.pop(0)
-                try:
-                    worker_messages = list(safe)
-                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
-                                                worker["model"], worker_messages, deadline, num_threads=1):
-                        if delta:
-                            token_started = True
-                            raw += delta
-                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _parse_answer(raw)
-                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
-                    return
-                except Exception as exc:
-                    if token_started:
-                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
-                        return
-                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
-
+            workers = _active_ai_workers() if mode == "local" else []
+            local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+            if mode == "local":
+                _prepare_local_optimizers(local_model)
             if local_enabled and time.monotonic() < deadline - 4:
                 try:
-                    model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
-                    threads = max(1, min(2, (os.cpu_count() or 2) - 1))
+                    model = local_model
+                    threads = max(1, min(4, (os.cpu_count() or 2) - 1))
                     for delta in _stream_ollama("http://127.0.0.1:11434", model, safe, deadline, num_threads=threads):
                         if delta:
                             token_started = True
@@ -595,6 +705,24 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
                         return
                     failures.append("Ollama Admin: " + str(exc)[:300])
+
+            if workers and time.monotonic() < deadline - 8:
+                worker = workers.pop(0)
+                try:
+                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
+                                                worker["model"], safe, deadline, num_threads=1):
+                        if delta:
+                            token_started = True
+                            raw += delta
+                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
+                    answer = _parse_answer(raw)
+                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
+                    return
+                except Exception as exc:
+                    if token_started:
+                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+                        return
+                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
 
             for worker in workers:
                 if time.monotonic() >= deadline - 2:
@@ -626,13 +754,18 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
-        providers = _provider_configs() if os.environ.get("UMN_AI_ENABLED", "").lower() == "true" else []
-        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        payload = request.get_json(silent=True) or {}
+        access = _consume_ai_access_token(instance_id, payload)
+        if not access:
+            return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
+        mode = access["mode"]
+        provider_slot = access["provider_slot"]
+        providers = [x for x in _provider_configs() if x["slot"] == provider_slot] if mode == "cloud" else []
+        local_enabled = mode == "local" and os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         if not providers and not local_enabled and not _active_ai_workers():
             return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
-        payload = request.get_json(silent=True) or {}
         messages = payload.get("messages")
         if not isinstance(messages, list) or not messages or len(messages) > 16:
             return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
@@ -669,7 +802,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 pass
         safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
         failures = []
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 180
         for index, entry in enumerate(providers):
             if time.monotonic() >= deadline - 8:
                 break
@@ -681,14 +814,17 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception as exc:
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
                 failures.append(entry["provider"] + ": " + message)
+        local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+        if mode == "local":
+            _prepare_local_optimizers(local_model)
         if local_enabled and time.monotonic() < deadline - 3:
             try:
+                model = local_model
                 response = requests.post("http://127.0.0.1:11434/api/chat",
-                    json={"model": os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"),
-                          "stream": False, "format": "json",
+                    json={"model": model, "stream": False, "format": "json", "keep_alive": "30m",
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
                           "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 1400}},
-                    timeout=(4, 115))
+                    timeout=(5, 180))
                 data = response.json()
                 if not response.ok:
                     raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
@@ -696,7 +832,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 return jsonify(ok=True, provider="Ollama (DASHBIRD Admin)", **answer)
             except Exception as exc:
                 failures.append("Ollama Admin: " + str(exc)[:400])
-        for worker in _active_ai_workers():
+        for worker in (_active_ai_workers() if mode == "local" else []):
             try:
                 response = requests.post("http://" + worker["ip"] + ":11434/api/chat",
                     json={"model": worker["model"], "stream": False, "format": "json",
