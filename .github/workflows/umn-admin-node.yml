@@ -250,12 +250,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p logs runtime .umn-ollama-cache/bin .umn-ollama-cache/lib
-          # Restore the cached executable/runtime before deciding whether installation is needed.
+          # Restore the cached executable and shared runtime before installing Ollama.
           if [ -x .umn-ollama-cache/bin/ollama ] && [ -d .umn-ollama-cache/lib/ollama ]; then
             sudo install -m 0755 .umn-ollama-cache/bin/ollama /usr/local/bin/ollama
-            sudo mkdir -p /usr/lib/ollama
-            sudo cp -a .umn-ollama-cache/lib/ollama/. /usr/lib/ollama/
-            echo "[UMN AI] Restored the Ollama binary and runtime libraries from Actions cache."
+            sudo mkdir -p /usr/local/lib/ollama
+            sudo cp -a .umn-ollama-cache/lib/ollama/. /usr/local/lib/ollama/
+            echo "[UMN AI] Restored Ollama executable and runtime libraries from Actions cache."
           fi
           if ! command -v ollama >/dev/null 2>&1; then
             curl -fsSL https://ollama.com/install.sh | sh || true
@@ -264,11 +264,11 @@ jobs:
             echo "::warning::Ollama installation failed; external providers remain available and local fallback is disabled."
             exit 0
           fi
-          # Save the installed executable/runtime into the runner cache for later workflow runs.
+          # Store the executable and the actual /usr/local/lib runtime for the next run.
           install -m 0755 "$(command -v ollama)" .umn-ollama-cache/bin/ollama
-          if [ -d /usr/lib/ollama ]; then
+          if [ -d /usr/local/lib/ollama ]; then
             mkdir -p .umn-ollama-cache/lib/ollama
-            cp -a /usr/lib/ollama/. .umn-ollama-cache/lib/ollama/
+            cp -a /usr/local/lib/ollama/. .umn-ollama-cache/lib/ollama/
           fi
           sudo systemctl stop ollama >/dev/null 2>&1 || true
           pkill -x ollama >/dev/null 2>&1 || true
