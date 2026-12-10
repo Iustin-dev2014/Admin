@@ -247,11 +247,17 @@ def process_request(api, gh, private, item):
         else:
             result = client.put(endpoint, json=payload,
                                 headers={"Authorization": "Bearer " + oidc})
-        try:
-            response_payload = result.get_json(force=True)
-        except Exception:
-            response_payload = {"ok": False, "error": "invalid_admin_response"}
         response_status = result.status_code
+        response_payload = result.get_json(silent=True)
+        if not isinstance(response_payload, dict):
+            # Preserve a bounded, non-secret HTTP error detail instead of
+            # collapsing Flask's 403/503 HTML response into invalid_admin_response.
+            detail = result.get_data(as_text=True)[:500]
+            response_payload = {
+                "ok": False,
+                "error": "admin_http_error",
+                "detail": detail or "Admin returned a non-JSON response.",
+            }
     response_raw = encrypt_response(key, request_id, instance_id,
                                     action, response_status, response_payload,
                                     None if response_mode == "symmetric-v2" else response_public_key)
@@ -263,7 +269,11 @@ def process_request(api, gh, private, item):
         return
     gh.put(response_path, response_raw, f"UMN: encrypted state bridge response {request_id}")
     gh.delete(path, envelope_file["sha"], f"UMN: consume encrypted state bridge request {request_id}")
-    log(f"Processed {action} request for {instance_id}; Admin returned HTTP {response_status}.")
+    if response_status in (200, 404):
+        log(f"Processed {action} request for {instance_id}; Admin returned HTTP {response_status}.")
+    else:
+        detail = str(response_payload.get("detail", response_payload.get("error", "")))[:240]
+        log(f"Admin rejected {action} request for {instance_id}; HTTP {response_status}: {detail}")
 
 
 def publish_discovery(gh, private):
