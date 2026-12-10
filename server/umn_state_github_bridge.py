@@ -137,22 +137,36 @@ class GitHub:
 
     def delete(self, path, sha, message):
         current_sha = sha
+        url = f"https://api.github.com/repos/{REPO}/contents/{path}"
+        last_error = "unknown GitHub Contents API error"
         for attempt in range(1, 7):
-            r = requests.delete(f"https://api.github.com/repos/{REPO}/contents/{path}",
-                                headers=self.headers(), json={"message": message, "sha": current_sha,
-                                                             "branch": BRANCH}, timeout=20)
-            if r.status_code in (200, 404):
-                return
-            if r.status_code not in (409, 422):
-                raise RuntimeError(f"GitHub delete failed for {path} (HTTP {r.status_code}).")
-            latest = self.get(path)
-            if not latest:
-                return
-            current_sha = latest.get("sha", "")
-            if not current_sha:
-                raise RuntimeError(f"GitHub did not return a refreshed SHA while deleting {path}.")
-            time.sleep(attempt)
-        raise RuntimeError(f"GitHub delete conflict did not settle for {path}.")
+            try:
+                r = requests.delete(url, headers=self.headers(),
+                                    json={"message": message, "sha": current_sha, "branch": BRANCH},
+                                    timeout=25)
+                if r.status_code in (200, 404):
+                    return
+                if r.status_code in (409, 422):
+                    latest = self.get(path)
+                    if not latest:
+                        return
+                    current_sha = latest.get("sha", "")
+                    if not current_sha:
+                        raise RuntimeError(f"GitHub did not return a refreshed SHA while deleting {path}.")
+                    last_error = f"conflict HTTP {r.status_code}"
+                elif r.status_code in {408, 429, 500, 502, 503, 504}:
+                    latest = self.get(path)
+                    if not latest:
+                        return
+                    current_sha = latest.get("sha", current_sha)
+                    last_error = f"HTTP {r.status_code}"
+                else:
+                    raise RuntimeError(f"GitHub delete failed for {path} (HTTP {r.status_code}).")
+            except requests.RequestException as exc:
+                last_error = f"{type(exc).__name__}: {str(exc)[:240]}"
+            if attempt < 6:
+                time.sleep(min(2 ** (attempt - 1), 20))
+        raise RuntimeError(f"GitHub delete failed for {path} after six retries: {last_error}.")
 
 
 def encrypt_response(response_key, request_id, instance_id, action, status, payload,
