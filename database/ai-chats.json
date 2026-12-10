@@ -37,10 +37,18 @@
         {
           "content": "Am preg\u0103tit consultarea listei de moduri. Confirm\u0103 opera\u021biunea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "Poit opri serverul acum?",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit oprirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Porne\u0219te serverul!",
-      "updated_at": "2026-12-10T15:54:19Z"
+      "updated_at": "2026-12-10T16:21:03Z"
     }
   }
 }
