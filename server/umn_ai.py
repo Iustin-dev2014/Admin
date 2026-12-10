@@ -1229,7 +1229,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     candidate = raw + str(delta)
                     allowed, _ = _ai_usage_output_allowed(usage_context, candidate)
                     if not allowed:
-                        raise RuntimeError("Ai atins limita lunară de 200.000 de tokenuri AI. Cere o cotă suplimentară sau așteaptă resetarea.")
+                        raise RuntimeError("Ai atins limita lunară de tokenuri AI. Cere o cotă suplimentară sau așteaptă resetarea.")
                     raw = candidate
                     token_started = True
                     used_provider = provider_name
