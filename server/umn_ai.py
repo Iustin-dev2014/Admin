@@ -837,6 +837,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <section class="panel"><div class="row"><label>Cont înregistrat<select id="account"></select></label><label>Perioadă de consum<select id="period"></select></label></div><div id="accountMeta" class="muted"></div></section>
 <section class="grid" id="metrics"></section>
 <section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
+<section class="panel"><h2>CPU optimizer readiness · 5 componente</h2><p class="muted" id="optimizerMeta">Se verifică starea componentelor…</p><div id="optimizers" class="grid"></div></section>
 <section class="panel"><h2>Administrare cote</h2><p class="muted">Valorile noi se aplică imediat contului selectat.</p>
 <div class="row"><label>Mesaje / lună<input id="limitMessages" type="number" min="0" max="1000000"></label>
 <label>Tokenuri / lună<input id="limitTokens" type="number" min="0" max="1000000000"></label>
@@ -857,7 +858,8 @@ const daily=document.getElementById('daily');daily.replaceChildren();const maxMe
 const body=document.getElementById('events');body.replaceChildren();for(const e of u.events){const tr=el('tr');for(const v of [e.at,e.mode,e.provider||'—',fmt(e.input_tokens),fmt(e.output_tokens),Number(e.processing_seconds||0).toFixed(1)+'s',e.runner||'DASHBIRD Admin',Number(e.cpu_seconds||0).toFixed(1)+'s',Number(e.ram_peak_mb||0).toFixed(1)+' MB',e.status])tr.append(el('td','',v));body.append(tr)}
 const audit=document.getElementById('audit');audit.replaceChildren();for(const a of u.audit||[]){const tr=el('tr');for(const v of [a.at,a.actor,JSON.stringify(a.before||{}),JSON.stringify(a.after||{})])tr.append(el('td','',v));audit.append(tr)}
 }
-async function loadAccounts(){const d=await call('/dashboard/ai-usage/accounts');accounts=d.accounts||[];account.replaceChildren();for(const a of accounts){const label=(a.login||a.email||a.account_id)+' · '+a.account_id;account.add(new Option(label,a.account_id))}if(!accounts.length)document.getElementById('accountMeta').textContent='Nu există conturi UMN înregistrate.';else await loadUsage()}
+async function loadOptimizers(){const host=document.getElementById('optimizers');try{const d=await call('/dashboard/ai-usage/optimizers');host.replaceChildren();if(!d.available){document.getElementById('optimizerMeta').textContent='Raportul apare după prima cerere locală AI.';return}document.getElementById('optimizerMeta').textContent='Model: '+(d.model||'—')+' · Verificat: '+(d.checked_at||'—')+' · Inițializate: '+d.initialized_count+'/'+d.component_count;for(const [name,item] of Object.entries(d.components||{})){const card=el('div','metric');card.append(el('strong','',name));card.append(el('span','muted',item.status||'unknown'));card.append(el('span','muted',JSON.stringify(item.devices||item.libraries_loaded||item.cpu_target||item.detail||'')));host.append(card)}}catch(e){document.getElementById('optimizerMeta').textContent='Starea optimizatoarelor nu este disponibilă: '+e.message}}
+async function loadAccounts(){const d=await call('/dashboard/ai-usage/accounts');accounts=d.accounts||[];account.replaceChildren();for(const a of accounts){const label=(a.login||a.email||a.account_id)+' · '+a.account_id;account.add(new Option(label,a.account_id))}if(!accounts.length)document.getElementById('accountMeta').textContent='Nu există conturi UMN înregistrate.';else await loadUsage();await loadOptimizers()}
 account.addEventListener('change',()=>{periodSelect.value='';loadUsage().catch(e=>document.getElementById('notice').textContent=e.message)});periodSelect.addEventListener('change',()=>loadUsage().catch(e=>document.getElementById('notice').textContent=e.message));
 document.getElementById('save').addEventListener('click',async()=>{try{const id=account.value;if(!id)throw Error('Selectează un cont.');const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id)+'/limits',{messages:Number(document.getElementById('limitMessages').value),tokens:Number(document.getElementById('limitTokens').value),processing_minutes:Number(document.getElementById('limitMinutes').value)});document.getElementById('notice').textContent='Cotele au fost actualizate imediat.';await loadUsage()}catch(e){document.getElementById('notice').textContent=e.message}});
 loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message);
@@ -1007,6 +1009,21 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         return Response(_AI_USAGE_ADMIN_PAGE.replace("__CSRF__", json.dumps(csrf)),
                         content_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "no-store"})
+
+    @app.get("/dashboard/ai-usage/optimizers")
+    def dashboard_ai_usage_optimizers():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        report_path = Path(__file__).resolve().parent.parent / "runtime" / "umn-ai-performance.json"
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            optimization = report.get("per_request_optimization", {})
+            return jsonify(ok=True, available=True, checked_at=optimization.get("checked_at"),
+                           model=optimization.get("model"), components=optimization.get("components", {}),
+                           initialized_count=optimization.get("initialized_count", 0),
+                           component_count=optimization.get("component_count", 5))
+        except (OSError, ValueError, TypeError):
+            return jsonify(ok=True, available=False, components={})
 
     @app.get("/dashboard/ai-usage/accounts")
     def dashboard_ai_usage_accounts():
