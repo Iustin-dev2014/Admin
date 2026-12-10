@@ -14,6 +14,7 @@ on:
       - "scripts/umn-mail-backup.py"
       - "server/tests/test_umn_ai.py"
       - "server/tests/test_umn_ai_usage.py"
+      - "server/tests/test_umn_state_github_bridge.py"
       - "scripts/umn_ai_performance.py"
       - "server/tests/test_website_feature_catalog.py"
       - ".github/workflows/website-hosting-admin-ci.yml"
