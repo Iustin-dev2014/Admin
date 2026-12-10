@@ -30,7 +30,7 @@ class UmnAiGatewayTests(unittest.TestCase):
             [{"role": "user", "content": "Te rog pornește serverul"}],
         )
         self.assertEqual(result["action"], {"name": "server_start", "args": {}})
-        self.assertIn("confirmarea", result["reply"].lower())
+        self.assertIn("confirmă", result["reply"].lower())
 
     def test_recovers_mod_install_command_and_keeps_project_query(self):
         result = umn_ai._apply_action_intent(
