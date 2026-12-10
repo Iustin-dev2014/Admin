@@ -66,7 +66,10 @@ class AIUsageQuotaTests(unittest.TestCase):
             events = list(umn_ai._stream_local_pool(
                 [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True, workers))
         self.assertEqual(len(calls), 3)
-        self.assertEqual({threads for _, threads in calls}, {2})
+        budgets = dict(calls)
+        self.assertEqual(budgets["http://127.0.0.1:11434"], 3)
+        self.assertEqual(budgets["http://100.64.0.11:11434"], 2)
+        self.assertEqual(budgets["http://100.64.0.12:11434"], 2)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
