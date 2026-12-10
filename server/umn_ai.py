@@ -454,6 +454,8 @@ def _parse_answer(raw):
 
 
 _AI_USAGE_PATH = Path(__file__).resolve().parent.parent / "database" / "ai-usage.json"
+_AI_USAGE_ATOMIC_JSON = None
+_AI_USAGE_PERSIST_PATHS = None
 _AI_USAGE_LOCK = threading.RLock()
 _AI_USAGE_DEFAULT_LIMITS = {"messages": 200, "tokens": 200000, "processing_seconds": 6000}
 
@@ -494,17 +496,17 @@ def _ai_usage_load():
 
 
 def _ai_usage_save(store, message="UMN AI usage update"):
-    if atomic_json:
-        atomic_json(_AI_USAGE_PATH, store)
+    if _AI_USAGE_ATOMIC_JSON:
+        _AI_USAGE_ATOMIC_JSON(_AI_USAGE_PATH, store)
     else:
         _AI_USAGE_PATH.parent.mkdir(parents=True, exist_ok=True)
         temporary = _AI_USAGE_PATH.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(_AI_USAGE_PATH)
-    if persist_paths:
+    if _AI_USAGE_PERSIST_PATHS:
         def persist():
             try:
-                persist_paths([_AI_USAGE_PATH], message)
+                _AI_USAGE_PERSIST_PATHS([_AI_USAGE_PATH], message)
             except Exception:
                 app.logger.exception("UMN AI usage persistence is delayed.")
         threading.Thread(target=persist, daemon=True, name="umn-ai-usage-persist").start()
@@ -703,6 +705,9 @@ loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message)
 
 
 def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None):
+    global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS
+    _AI_USAGE_ATOMIC_JSON = atomic_json
+    _AI_USAGE_PERSIST_PATHS = persist_paths
 
     # Chats are stored only on Admin and scoped to the authenticated instance + Owner.
     _chat_path = Path(__file__).resolve().parent.parent / "database" / "ai-chats.json"
