@@ -45,10 +45,18 @@
         {
           "content": "Am preg\u0103tit oprirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "Hai sa vorbim! Ce mai faci?",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit oprirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Porne\u0219te serverul!",
-      "updated_at": "2026-12-10T16:21:03Z"
+      "updated_at": "2026-12-10T16:22:07Z"
     }
   }
 }
