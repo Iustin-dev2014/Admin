@@ -523,6 +523,28 @@ def _ai_usage_save(store, message="UMN AI usage update"):
         threading.Thread(target=persist, daemon=True, name="umn-ai-usage-persist").start()
 
 
+def _ai_usage_recover_stale(usage):
+    """Release quota reservations left behind by a crashed or restarted gateway."""
+    changed = False
+    now = time.time()
+    for event in usage.get("events", []):
+        if event.get("status") != "running":
+            continue
+        try:
+            started = time.mktime(time.strptime(str(event.get("at") or ""), "%Y-%m-%dT%H:%M:%SZ"))
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if now - started <= 900:
+            continue
+        usage["reserved_tokens"] = max(0, int(usage.get("reserved_tokens", 0)) - int(event.get("reserved_tokens", 0)))
+        usage["reserved_processing_seconds"] = max(
+            0.0, float(usage.get("reserved_processing_seconds", 0)) - float(event.get("reserved_processing_seconds", 0)))
+        event.update({"status": "interrupted", "reserved_tokens": 0, "reserved_processing_seconds": 0,
+                      "error": "Gateway restarted before the request completed."})
+        changed = True
+    return changed
+
+
 def _ai_usage_account(store, account_id, selected_period=None):
     accounts = store.setdefault("accounts", {})
     account = accounts.setdefault(str(account_id), {"limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}})
@@ -540,6 +562,8 @@ def _ai_usage_account(store, account_id, selected_period=None):
         usage.setdefault(key, value)
     usage.setdefault("daily", {})
     usage.setdefault("events", [])
+    if _ai_usage_recover_stale(usage):
+        _ai_usage_save(store, "UMN AI usage: recover interrupted request reservations")
     return account, period, usage
 
 
