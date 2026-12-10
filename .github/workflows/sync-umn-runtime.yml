@@ -31,6 +31,7 @@ jobs:
             scripts/umn_ai_performance.py \
             server/tests/test_umn_ai.py \
             server/tests/test_umn_state_github_bridge.py \
+            server/tests/test_umn_ai_performance.py \
             server/umn_mc_gateway.py \
             server/umn_state_github_bridge.py \
             server/umn_v2_updates.py \
@@ -78,6 +79,7 @@ jobs:
             "server/tests/test_umn_ai.py"
             "server/tests/test_umn_ai_usage.py"
             "server/tests/test_umn_state_github_bridge.py"
+            "server/tests/test_umn_ai_performance.py"
             ".github/workflows/website-hosting-admin-ci.yml"
             "server/umn_mc_gateway.py"
             "server/umn_state_github_bridge.py"
