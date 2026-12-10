@@ -1222,7 +1222,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
         failures = []
         local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
-        _prepare_local_optimizers(local_model)
         for index, entry in enumerate(providers):
             if time.monotonic() >= deadline - 2:
                 break
@@ -1241,6 +1240,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception as exc:
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
                 failures.append(entry["provider"] + ": " + message)
+        _prepare_local_optimizers(local_model)
         if local_enabled and time.monotonic() < deadline - 1:
             try:
                 threads = max(1, min(4, int(round((os.cpu_count() or 2) * 0.8))))
