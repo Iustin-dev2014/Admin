@@ -2,6 +2,8 @@ import pathlib
 import re
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -44,6 +46,29 @@ class AIUsageQuotaTests(unittest.TestCase):
             ordered = umn_ai._ordered_provider_configs("cloud", 3)
             self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
             self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
+
+    def test_local_inference_races_admin_and_every_active_worker(self):
+        barrier = threading.Barrier(3)
+        calls = []
+
+        def fake_stream(url, model, messages, deadline, num_threads=2):
+            calls.append((url, num_threads))
+            barrier.wait(timeout=3)
+            yield '{"reply":"ok"}'
+
+        workers = [
+            {"ip": "100.64.0.11", "model": "qwen3:4b", "cpu_cores": 4,
+             "ai_cpu_threads": 2, "instance_id": "umn-worker-1"},
+            {"ip": "100.64.0.12", "model": "qwen3:4b", "cpu_cores": 4,
+             "ai_cpu_threads": 2, "instance_id": "umn-worker-2"},
+        ]
+        with patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True, workers))
+        self.assertEqual(len(calls), 3)
+        self.assertEqual({threads for _, threads in calls}, {2})
+        self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
+        self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
     def test_monthly_period_and_reset_date_roll_over(self):
         self.assertEqual(umn_ai._ai_usage_period(1798761600), "2027-01")
