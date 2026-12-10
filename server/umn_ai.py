@@ -30,8 +30,6 @@ _RATE_LOCK = threading.RLock()
 _RATE_BUCKETS = {}
 _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
-_AI_WORKER_LOCK = threading.RLock()
-_AI_WORKERS = {}
 _AI_ACCESS_LOCK = threading.RLock()
 _AI_ACCESS_TOKENS = {}
 _AI_OPTIMIZER_LOCK = threading.Lock()
@@ -311,11 +309,6 @@ def _error_text(data, status, api_key=None):
         if secret:
             message = message.replace(secret, "[redacted]")
     return message[:600]
-
-
-def _active_ai_workers():
-    """Hosting runners never execute or serve local models; Admin is the sole local engine."""
-    return []
 
 
 def _admin_cpu_pressure():
@@ -1068,7 +1061,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
-        if not providers and not (local_enabled and allow_local_fallback) and not workers:
+        if not providers and not (local_enabled and allow_local_fallback):
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
@@ -1212,7 +1205,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         mode, provider_slot = access["mode"], access["provider_slot"]
         providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        if not providers and not local_enabled and not workers:
+        if not providers and not local_enabled:
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
@@ -1276,7 +1269,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         _prepare_local_optimizers(local_model)
         local_raw = ""
         local_provider = "unavailable"
-        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, workers):
+        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
             if kind == "delta":
                 local_raw += str(value or "")
                 local_provider = node
