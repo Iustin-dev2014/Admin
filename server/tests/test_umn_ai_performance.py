@@ -12,29 +12,31 @@ SPEC.loader.exec_module(MODULE)
 
 
 class AIPerformanceReportTests(unittest.TestCase):
-    def test_request_readiness_refresh_preserves_install_and_benchmark_report(self):
+    def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "performance.json"
             output.write_text(json.dumps({
                 "generated_at": "2026-12-10T18:00:00Z",
-                "openblas_package": {"status": "installed"},
-                "ollama_benchmark": {"status": "passed", "tokens_per_second": 8.5},
+                "primary_runtime": "llama.cpp",
+                "benchmark": {"status": "passed", "elapsed_seconds": 4.2},
             }), encoding="utf-8")
-
-            def fake_inspect(state):
-                state["onednn"] = {"status": "not detected", "library": None}
-                state["openblas"] = {"status": "not detected", "library": None}
-
+            fake_response = type("Response", (), {"ok": True, "text": '{"status":"ok"}'})()
             with patch.object(MODULE, "OUT", output), \
-                 patch.object(MODULE, "cpu_report", return_value={"logical_cpus": 4}), \
-                 patch.object(MODULE, "inspect_components", side_effect=fake_inspect):
+                 patch.object(MODULE, "BASE_URL", "http://127.0.0.1:11434"), \
+                 patch.object(MODULE, "cpu_report", return_value={"logical_cpus": 4, "cpu_flags": []}), \
+                 patch.object(MODULE, "_binary_info", return_value=("/usr/local/bin/llama-server", "llama.cpp test build")), \
+                 patch.object(MODULE, "_linked_libraries", return_value="libopenblas.so libgomp.so"), \
+                 patch.object(MODULE.requests, "get", return_value=fake_response):
                 MODULE.prepare_request("qwen3:4b")
-
             report = json.loads(output.read_text(encoding="utf-8"))
-            self.assertEqual(report["openblas_package"]["status"], "installed")
-            self.assertEqual(report["ollama_benchmark"]["tokens_per_second"], 8.5)
+            self.assertEqual(report["benchmark"]["elapsed_seconds"], 4.2)
+            self.assertEqual(report["primary_runtime"], "llama.cpp")
+            self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)
+            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 0)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
-                             {"oneDNN", "OpenBLAS", "Intel oneAPI", "OpenVINO", "Apache TVM"})
+                             {"CPU-only execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
+            self.assertEqual(report["per_request_optimization"]["components"]["llama-server"]["status"], "ready")
+            self.assertEqual(report["per_request_optimization"]["components"]["OpenBLAS"]["status"], "linked")
 
 
 if __name__ == "__main__":
