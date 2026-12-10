@@ -789,7 +789,7 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
                     "processing_seconds": round(duration, 2),
                     "cpu_seconds": round(cpu_seconds, 2),
                     "ram_peak_mb": ram_peak_mb,
-                    "runner": "Hosting worker" if "Hosting worker" in str(provider) else "DASHBIRD Admin",
+                    "runner": "Hosting worker" if "Hosting worker" in str(provider) else ("DASHBIRD Admin" if "Ollama" in str(provider) else "Cloud provider"),
                     "error": str(error or "")[:240],
                 })
                 break
