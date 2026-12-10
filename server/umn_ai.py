@@ -512,14 +512,14 @@ def _ai_usage_save(store, message="UMN AI usage update"):
         threading.Thread(target=persist, daemon=True, name="umn-ai-usage-persist").start()
 
 
-def _ai_usage_account(store, account_id):
+def _ai_usage_account(store, account_id, selected_period=None):
     accounts = store.setdefault("accounts", {})
     account = accounts.setdefault(str(account_id), {"limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}})
     limits = account.setdefault("limits", {})
     for key, value in _AI_USAGE_DEFAULT_LIMITS.items():
         limits.setdefault(key, value)
     account.setdefault("periods", {})
-    period = _ai_usage_period()
+    period = selected_period or _ai_usage_period()
     usage = account["periods"].setdefault(period, {
         "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
         "processing_seconds": 0.0, "cpu_seconds": 0.0, "daily": {}, "events": []
@@ -532,10 +532,10 @@ def _ai_usage_account(store, account_id):
     return account, period, usage
 
 
-def _ai_usage_summary(account_id):
+def _ai_usage_summary(account_id, selected_period=None):
     with _AI_USAGE_LOCK:
         store = _ai_usage_load()
-        account, period, usage = _ai_usage_account(store, account_id)
+        account, period, usage = _ai_usage_account(store, account_id, selected_period)
         limits = {key: max(0, int(account["limits"].get(key, default)))
                   for key, default in _AI_USAGE_DEFAULT_LIMITS.items()}
         used = {
@@ -556,7 +556,8 @@ def _ai_usage_summary(account_id):
                      if used[key] >= limits[key]]
         daily = [{"date": key, **value} for key, value in sorted(usage["daily"].items())][-31:]
         return {
-            "period": period, "limits": limits, "used": used, "remaining": remaining,
+            "period": period, "available_periods": sorted(set(account.get("periods", {}).keys()) | {_ai_usage_period()}, reverse=True),
+            "limits": limits, "used": used, "remaining": remaining,
             "reserved": {"tokens": int(usage.get("reserved_tokens", 0)), "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2)},
             "exhausted": exhausted, "reset_at": _ai_usage_reset_at(period),
             "daily": daily, "events": list(reversed(usage["events"][-100:])),
@@ -690,7 +691,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 #notice{white-space:pre-wrap;color:#9ff0d0;min-height:22px}@media(max-width:600px){.wrap{padding:9px}table{font-size:11px}td,th{padding:6px}}
 </style></head><body><main class="wrap"><a href="/dashboard">← DASHBIRD</a><h1>📊 AI Usage</h1>
 <p class="muted">Consum lunar per cont UMN, cote independente și modificări aplicate imediat.</p>
-<section class="panel"><label>Cont înregistrat<select id="account"></select></label><div id="accountMeta" class="muted"></div></section>
+<section class="panel"><div class="row"><label>Cont înregistrat<select id="account"></select></label><label>Perioadă de consum<select id="period"></select></label></div><div id="accountMeta" class="muted"></div></section>
 <section class="grid" id="metrics"></section>
 <section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
 <section class="panel"><h2>Administrare cote</h2><p class="muted">Valorile noi se aplică imediat contului selectat.</p>
@@ -700,19 +701,19 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;p
 <button id="save">Salvează cotele imediat</button><div id="notice"></div></section>
 <section class="panel"><h2>Istoric detaliat</h2><div style="overflow:auto"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Tokenuri intrare</th><th>Tokenuri ieșire</th><th>Procesare</th><th>CPU Python</th><th>Status</th></tr></thead><tbody id="events"></tbody></table></div></section>
 </main><script>
-const csrf=__CSRF__,account=document.getElementById('account');let accounts=[];
+const csrf=__CSRF__,account=document.getElementById('account'),periodSelect=document.getElementById('period');let accounts=[];
 async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:body?JSON.stringify({...body,csrf}):undefined,cache:'no-store'});const d=await r.json();if(!r.ok||d.ok===false)throw Error(d.error||'Cererea a eșuat');return d}
 function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n}
 function metric(label,used,limit,unit){const card=el('div','metric');card.append(el('span','muted',label));card.append(el('strong','',String(used)+' / '+String(limit)));card.append(el('span','muted',unit));const bar=el('div','bar');const fill=el('i');fill.style.width=Math.min(100,limit?used/limit*100:0)+'%';bar.append(fill);card.append(bar);return card}
 function fmt(v){return new Intl.NumberFormat('ro-RO').format(v||0)}
-async function loadUsage(){const id=account.value;if(!id)return;const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id));const u=d.usage;document.getElementById('accountMeta').textContent='Cont: '+id+' · Perioadă: '+u.period+' · Resetare: '+new Date(u.reset_at).toLocaleString('ro-RO');
+async function loadUsage(){const id=account.value;if(!id)return;const selected=periodSelect.value;const query=selected?'?period='+encodeURIComponent(selected):'';const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id)+query);const u=d.usage;const periods=u.available_periods||[u.period];const wanted=selected||u.period;periodSelect.replaceChildren();for(const p of periods)periodSelect.add(new Option(p,p));periodSelect.value=periods.includes(wanted)?wanted:u.period;document.getElementById('accountMeta').textContent='Cont: '+id+' · Perioadă: '+u.period+' · Resetare: '+new Date(u.reset_at).toLocaleString('ro-RO');
 const m=document.getElementById('metrics');m.replaceChildren(metric('Mesaje',u.used.messages,u.limits.messages,'mesaje'),metric('Tokenuri estimate',u.used.tokens,u.limits.tokens,'tokenuri'),metric('Procesare',Math.round(u.used.processing_seconds/60*10)/10,Math.round(u.limits.processing_seconds/60),'minute'),metric('CPU Python',u.used.cpu_seconds.toFixed(1),'-','secunde CPU în procesul gateway'));
 document.getElementById('limitMessages').value=u.limits.messages;document.getElementById('limitTokens').value=u.limits.tokens;document.getElementById('limitMinutes').value=Math.round(u.limits.processing_seconds/60);
 const daily=document.getElementById('daily');daily.replaceChildren();const maxMessages=Math.max(1,...u.daily.map(x=>Number(x.messages||0))),maxTokens=Math.max(1,...u.daily.map(x=>Number(x.tokens||0))),maxSeconds=Math.max(1,...u.daily.map(x=>Number(x.processing_seconds||0)));for(const day of u.daily){const row=el('div','daily-row');row.append(el('strong','',day.date));const bars=el('div','daily-bars');for(const [label,value,max,unit] of [['Mesaje',Number(day.messages||0),maxMessages,''],['Tokenuri',Number(day.tokens||0),maxTokens,''],['Timp',Number(day.processing_seconds||0),maxSeconds,'s']]){const item=el('div','daily-item');item.append(el('span','muted',label));const track=el('div','mini-bar');const fill=el('i');fill.style.width=Math.min(100,value/max*100)+'%';track.append(fill);item.append(track);item.append(el('span','',fmt(value)+(unit||'')));bars.append(item)}row.append(bars);daily.append(row)}
 const body=document.getElementById('events');body.replaceChildren();for(const e of u.events){const tr=el('tr');for(const v of [e.at,e.mode,e.provider||'—',fmt(e.input_tokens),fmt(e.output_tokens),Number(e.processing_seconds||0).toFixed(1)+'s',Number(e.cpu_seconds||0).toFixed(1)+'s',e.status])tr.append(el('td','',v));body.append(tr)}
 }
 async function loadAccounts(){const d=await call('/dashboard/ai-usage/accounts');accounts=d.accounts||[];account.replaceChildren();for(const a of accounts){const label=(a.login||a.email||a.account_id)+' · '+a.account_id;account.add(new Option(label,a.account_id))}if(!accounts.length)document.getElementById('accountMeta').textContent='Nu există conturi UMN înregistrate.';else await loadUsage()}
-account.addEventListener('change',()=>loadUsage().catch(e=>document.getElementById('notice').textContent=e.message));
+account.addEventListener('change',()=>{periodSelect.value='';loadUsage().catch(e=>document.getElementById('notice').textContent=e.message)});periodSelect.addEventListener('change',()=>loadUsage().catch(e=>document.getElementById('notice').textContent=e.message));
 document.getElementById('save').addEventListener('click',async()=>{try{const id=account.value;if(!id)throw Error('Selectează un cont.');const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id)+'/limits',{messages:Number(document.getElementById('limitMessages').value),tokens:Number(document.getElementById('limitTokens').value),processing_minutes:Number(document.getElementById('limitMinutes').value)});document.getElementById('notice').textContent='Cotele au fost actualizate imediat.';await loadUsage()}catch(e){document.getElementById('notice').textContent=e.message}});
 loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message);
 </script></body></html>'''
@@ -874,7 +875,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             abort(401)
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
             return jsonify(ok=False, error="Identificator de cont invalid."), 400
-        return jsonify(ok=True, usage=_ai_usage_summary(account_id))
+        selected_period = str(request.args.get("period") or "").strip() or None
+        if selected_period and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", selected_period):
+            return jsonify(ok=False, error="Perioada selectată este invalidă."), 400
+        return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected_period))
 
     @app.post("/dashboard/ai-usage/account/<account_id>/limits")
     def dashboard_ai_usage_limits(account_id):
