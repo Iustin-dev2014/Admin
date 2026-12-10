@@ -75,6 +75,8 @@ jobs:
             "server/umn_api.py"
             "server/umn_ai.py"
             "server/tests/test_umn_ai.py"
+            "server/tests/test_umn_ai_usage.py"
+            ".github/workflows/website-hosting-admin-ci.yml"
             "server/umn_mc_gateway.py"
             "server/umn_state_github_bridge.py"
             "server/umn_v2_updates.py"
