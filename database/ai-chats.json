@@ -61,10 +61,18 @@
         {
           "content": "Am preg\u0103tit oprirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "Instaleaz\u0103 modul immersive vehicles",
+          "role": "user"
+        },
+        {
+          "content": "Am g\u0103sit cererea pentru Immersive Vehicles. Verific versiunea compatibil\u0103; confirm\u0103 instalarea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Porne\u0219te serverul!",
-      "updated_at": "2026-12-10T16:22:30Z"
+      "updated_at": "2026-12-10T16:23:03Z"
     }
   }
 }
