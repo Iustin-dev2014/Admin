@@ -51,7 +51,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         barrier = threading.Barrier(3)
         calls = []
 
-        def fake_stream(url, model, messages, deadline, num_threads=2):
+        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
             calls.append((url, num_threads))
             barrier.wait(timeout=3)
             yield '{"reply":"ok"}'
