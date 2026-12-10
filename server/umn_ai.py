@@ -366,92 +366,21 @@ def _stream_ollama(base_url, model, messages, deadline, num_threads=2, cancel_ev
                 yield str(delta)
 
 
-def _stream_local_pool(messages, deadline, local_enabled, workers):
-    """Race Admin and every healthy Hosting worker; stream the first local result."""
-    backends = []
-    if local_enabled:
-        cores = os.cpu_count() or 2
-        backends.append({
-            "name": "Ollama (DASHBIRD Admin)", "url": "http://127.0.0.1:11434",
-            "model": os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"),
-            "threads": max(1, min(4, int(round(cores * 0.8)))),
-        })
-    for worker in workers:
-        backends.append({
-            "name": "Ollama (Hosting worker " + str(worker.get("instance_id", "")) + ")",
-            "url": "http://" + str(worker["ip"]) + ":11434",
-            "model": worker["model"],
-            "threads": max(1, min(4, int(worker.get("ai_cpu_threads", int(worker.get("cpu_cores", 2)) // 2 or 1)))),
-        })
-    if not backends:
-        yield ("error", "local", "Nu există niciun motor local disponibil.")
+def _stream_local_pool(messages, deadline, local_enabled):
+    """Stream local inference exclusively from the Ollama engine hosted on Admin."""
+    if not local_enabled:
+        yield ("error", "DASHBIRD Admin", "Motorul local Ollama din Admin nu este activ.")
         return
-
-    events = queue.Queue()
-    stop_events = {item["name"]: threading.Event() for item in backends}
-    response_holders = {item["name"]: {} for item in backends}
-    pending = {item["name"] for item in backends}
-
-    def run_backend(item):
-        name = item["name"]
-        try:
-            stream = _stream_ollama(item["url"], item["model"], messages, deadline,
-                                    num_threads=item["threads"], cancel_event=stop_events[name],
-                                    response_holder=response_holders[name])
-            for delta in stream:
-                if stop_events[name].is_set():
-                    break
-                events.put(("delta", name, delta))
-            events.put(("done", name, None))
-        except Exception as exc:
-            events.put(("error", name, str(exc)[:500]))
-        finally:
-            stop_events[name].set()
-
-    threads = []
-    for item in backends:
-        thread = threading.Thread(target=run_backend, args=(item,), daemon=True,
-                                  name="umn-ai-" + re.sub(r"[^a-z0-9]+", "-", item["name"].lower())[:40])
-        thread.start()
-        threads.append(thread)
-
-    winner = None
+    name = "Ollama (DASHBIRD Admin)"
     try:
-        while pending:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                yield ("error", winner or "local", "Ollama a depășit limita de procesare rămasă.")
-                return
-            try:
-                kind, name, payload = events.get(timeout=min(1.0, remaining))
-            except queue.Empty:
-                continue
-            if name not in pending:
-                continue
-            if winner is None:
-                if kind == "error":
-                    pending.discard(name)
-                    yield (kind, name, payload)
-                    continue
-                winner = name
-                for other, stop in stop_events.items():
-                    if other != winner:
-                        stop.set()
-                        response = response_holders[other].get("response")
-                        if response is not None:
-                            response.close()
-            if name != winner:
-                continue
-            yield (kind, name, payload)
-            if kind in {"done", "error"}:
-                return
-    finally:
-        for name, stop in stop_events.items():
-            stop.set()
-            response = response_holders[name].get("response")
-            if response is not None:
-                response.close()
-
+        cores = os.cpu_count() or 2
+        threads = max(1, min(4, int(round(cores * 0.8))))
+        model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+        for delta in _stream_ollama("http://127.0.0.1:11434", model, messages, deadline, num_threads=threads):
+            yield ("delta", name, delta)
+        yield ("done", name, None)
+    except Exception as exc:
+        yield ("error", name, str(exc)[:500])
 
 def _apply_action_intent(answer, messages):
     """Recover clear, common Minecraft commands when a small model omits its JSON action."""
@@ -976,7 +905,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         owner_mailbox_context(instance_id, remote_ip)
-        local_ready = bool(_active_ai_workers())
+        local_ready = False
         if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
             try:
                 local_ready = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2)).ok or local_ready
@@ -1098,16 +1027,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not selected:
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
-            workers_available = bool(_active_ai_workers())
-            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true" and not workers_available:
+                if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Motorul local Ollama din Admin nu este activ."), 503
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
                 try:
                     local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
-                    if not local_health.ok and not workers_available:
+                    if not local_health.ok:
                         return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
                 except requests.RequestException:
-                    if not workers_available:
+
                         return jsonify(ok=False, error="Motorul local Ollama din Admin nu răspunde."), 503
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
@@ -1140,7 +1068,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
-        workers = _active_ai_workers() if allow_local_fallback else []
         if not providers and not (local_enabled and allow_local_fallback) and not workers:
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
@@ -1241,7 +1168,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     _prepare_local_optimizers(local_model)
                 local_errors = []
                 try:
-                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, workers):
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
                         if kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
@@ -1263,7 +1190,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if local_errors:
                     failure_message = " | ".join(local_errors[-5:])
 
-                summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a workerelor.")
+                summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a motorului local din Admin.")
                 yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
             finally:
                 _ai_usage_finish(usage_context, raw, used_provider, success, failure_message)
@@ -1285,7 +1212,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         mode, provider_slot = access["mode"], access["provider_slot"]
         providers = _ordered_provider_configs(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        workers = _active_ai_workers()
         if not providers and not local_enabled and not workers:
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
