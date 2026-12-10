@@ -148,7 +148,8 @@ count.
 
 Need Help displays the account's monthly usage bars, remaining allowances,
 reset date and a link to request additional quota. DASHBIRD Admin exposes
-**AI Usage** in the navigation. Master Admin can select a registered account,
+**AI Usage** in the navigation. The same page shows the latest five-component
+CPU optimizer readiness report. Master Admin can select a registered account,
 inspect its daily charts and request history, and change all three quotas.
 Changes are written immediately and audited.
 
