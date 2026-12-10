@@ -130,7 +130,18 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile server/umn_ai.py scripts/umn_ai_performance.py
-          python -m unittest discover -s server/tests -p 'test_umn_ai.py' -v
+          python -m unittest discover -s server/tests -p 'test_*.py' -v
+          python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report=json.loads(Path('runtime/umn-ai-performance.json').read_text(encoding='utf-8'))
+          components=report['per_request_optimization']['components']
+          required={'oneDNN','OpenBLAS','Intel oneAPI','OpenVINO','Apache TVM'}
+          missing=required-set(components)
+          assert not missing, 'Missing optimizer checks: '+', '.join(sorted(missing))
+          print('[UMN AI] All five CPU optimization components were checked.')
+          PY
 
 
       - name: Validate optional UMN AI provider credentials
@@ -277,13 +288,19 @@ jobs:
             mkdir -p .umn-ollama-cache/lib/ollama
             cp -a /usr/local/lib/ollama/. .umn-ollama-cache/lib/ollama/
           fi
+          sudo apt-get install -y --no-install-recommends cpulimit
           sudo systemctl stop ollama >/dev/null 2>&1 || true
           pkill -x ollama >/dev/null 2>&1 || true
           export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
           mkdir -p "$OLLAMA_MODELS"
           if [ -x /usr/local/bin/ollama ]; then sudo chmod +x /usr/local/bin/ollama; fi
-          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m ollama serve > logs/ollama.log 2>&1 &
-          echo $! > runtime/ollama.pid
+          CORES="$(nproc)"
+          CPU_LIMIT="$((CORES * 80))"
+          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m nice -n 5 ollama serve > logs/ollama.log 2>&1 &
+          OLLAMA_PID="$!"
+          echo "$OLLAMA_PID" > runtime/ollama.pid
+          cpulimit --limit="$CPU_LIMIT" --pid="$OLLAMA_PID" --background
+          echo "[UMN AI] Ollama CPU budget: CPU_LIMIT% of one core (CORES cores total = 80% of Admin capacity)."
           READY=0
           for attempt in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
