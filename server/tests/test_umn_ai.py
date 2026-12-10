@@ -2,7 +2,10 @@ import importlib.util
 import pathlib
 import sys
 import re
+import os
+import json
 import unittest
+from unittest.mock import patch
 from flask import Flask
 
 SERVER = pathlib.Path(__file__).resolve().parents[1]
@@ -53,6 +56,53 @@ class UmnAiGatewayTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 409)
         self.assertIn("Activează mai întâi", response.get_json()["error"])
+
+    def test_multi_provider_configuration_is_limited_to_ten_entries(self):
+        providers = [{"provider": "Gemini", "api_key": "test-key-" + str(i)} for i in range(12)]
+        with patch.dict(os.environ, {
+            "UMN_AI_PROVIDERS_JSON": json.dumps(providers),
+            "UMN_AI_API_PROVIDER": "",
+            "UMN_AI_API_KEY": "",
+        }, clear=False):
+            entries = umn_ai._provider_configs()
+        self.assertEqual(len(entries), 10)
+        self.assertEqual(entries[0]["provider"], "Gemini")
+
+    def test_provider_errors_redact_every_configured_key(self):
+        secret = "secret-umn-key"
+        with patch.dict(os.environ, {
+            "UMN_AI_PROVIDERS_JSON": json.dumps([{"provider": "Gemini", "api_key": secret}]),
+            "UMN_AI_API_PROVIDER": "",
+            "UMN_AI_API_KEY": "",
+        }, clear=False):
+            message = umn_ai._error_text({"error": {"message": "invalid " + secret}}, 401)
+        self.assertNotIn(secret, message)
+        self.assertIn("[redacted]", message)
+
+    def test_worker_registration_requires_private_tailscale_peer(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        with umn_ai._AI_WORKER_LOCK:
+            umn_ai._AI_WORKERS.clear()
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        client = app.test_client()
+        response = client.post(
+            "/api/v1/ai/worker/register/umn-123",
+            json={"model": "qwen3:1.7b", "cpu_cores": 2, "cpu_percent": 20,
+                  "memory_available_mb": 8192, "capacity": True},
+            environ_base={"REMOTE_ADDR": "100.64.0.11"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["registered"])
+        with umn_ai._AI_WORKER_LOCK:
+            self.assertEqual(umn_ai._AI_WORKERS["umn-123"]["ip"], "100.64.0.11")
 
     def test_rejects_unsupported_user_role(self):
         result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"account_user_create","args":{"username":"helper","role":"Owner"}}}')

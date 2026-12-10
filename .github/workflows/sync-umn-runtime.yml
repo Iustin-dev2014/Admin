@@ -28,6 +28,8 @@ jobs:
           python3 -m py_compile \
             server/umn_api.py \
             server/umn_ai.py \
+            scripts/umn_ai_performance.py \
+            server/tests/test_umn_ai.py \
             server/umn_mc_gateway.py \
             server/umn_state_github_bridge.py \
             server/umn_v2_updates.py \
@@ -44,7 +46,8 @@ jobs:
           ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file); puts "[UMN] YAML syntax valid: #{file}" }' \
             .github/workflows/umn-admin-node.yml \
             .github/workflows/umn-admin-cancel-run.yml \
-            .github/workflows/sync-umn-runtime.yml
+            .github/workflows/sync-umn-runtime.yml \
+            .github/workflows/umn-ai-ci.yml
           git diff --check
 
       - name: Mirror approved runtime files to umn-runtime
@@ -60,14 +63,18 @@ jobs:
             ".github/umn-admin-node-v2.trigger"
             ".github/workflows/umn-admin-cancel-run.yml"
             ".github/workflows/umn-admin-node.yml"
+            ".github/workflows/umn-ai-ci.yml"
             "coredns/Corefile"
+            "docs/UMN_AI_SETUP.md"
             "scripts/build-umn-update-package.py"
             "scripts/umn-mail-backup.py"
             "scripts/umn-mail-service.py"
+            "scripts/umn_ai_performance.py"
             "scripts/umn-mail-backup.py"
             "scripts/umn-self-healing.py"
             "server/umn_api.py"
             "server/umn_ai.py"
+            "server/tests/test_umn_ai.py"
             "server/umn_mc_gateway.py"
             "server/umn_state_github_bridge.py"
             "server/umn_v2_updates.py"
