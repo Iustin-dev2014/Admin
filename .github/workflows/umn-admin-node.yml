@@ -239,8 +239,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            /usr/local/bin/ollama
-            /usr/lib/ollama
+            .umn-ollama-cache
             .umn-ai-models
           key: umn-admin-ollama-${{ runner.os }}-qwen3-v2
           restore-keys: |
@@ -258,13 +257,24 @@ jobs:
             echo "::warning::Ollama installation failed; external providers remain available and local fallback is disabled."
             exit 0
           fi
+          # Save the installed executable/runtime into the runner cache for later workflow runs.
+          install -m 0755 "$(command -v ollama)" .umn-ollama-cache/bin/ollama
+          if [ -d /usr/lib/ollama ]; then
+            mkdir -p .umn-ollama-cache/lib/ollama
+            cp -a /usr/lib/ollama/. .umn-ollama-cache/lib/ollama/
+          fi
           sudo systemctl stop ollama >/dev/null 2>&1 || true
           pkill -x ollama >/dev/null 2>&1 || true
           export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
-          mkdir -p "$OLLAMA_MODELS"
-          if [ -x /usr/local/bin/ollama ]; then
-            sudo chmod +x /usr/local/bin/ollama
+          mkdir -p "$OLLAMA_MODELS" .umn-ollama-cache/bin .umn-ollama-cache/lib
+          # Reuse the cached Ollama executable and runtime libraries before installing.
+          if [ -x .umn-ollama-cache/bin/ollama ] && [ -d .umn-ollama-cache/lib/ollama ]; then
+            sudo install -m 0755 .umn-ollama-cache/bin/ollama /usr/local/bin/ollama
+            sudo mkdir -p /usr/lib/ollama
+            sudo cp -a .umn-ollama-cache/lib/ollama/. /usr/lib/ollama/
+            echo "[UMN AI] Restored the Ollama binary and runtime libraries from Actions cache."
           fi
+          if [ -x /usr/local/bin/ollama ]; then sudo chmod +x /usr/local/bin/ollama; fi
           nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m ollama serve > logs/ollama.log 2>&1 &
           echo $! > runtime/ollama.pid
           READY=0
