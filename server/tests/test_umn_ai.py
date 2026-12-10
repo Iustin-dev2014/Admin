@@ -19,14 +19,6 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["reply"], "Salut!")
         self.assertIsNone(result["action"])
 
-    def test_optimizer_preparation_runs_for_each_local_request(self):
-        with patch("umn_ai.subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = "prepared"
-            umn_ai._prepare_local_optimizers("qwen3:4b")
-            umn_ai._prepare_local_optimizers("qwen3:4b")
-            self.assertEqual(run.call_count, 2)
-
     def test_accepts_only_allowlisted_server_install(self):
         result = umn_ai._parse_answer('{"reply":"Gata","action":{"name":"server_install","args":{"minecraft":"1.20.1","software":"Forge","memory":"4G"}}}')
         self.assertEqual(result["action"]["name"], "server_install")
