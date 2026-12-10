@@ -253,12 +253,15 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
-      - name: Restore persistent llama.cpp Qwen3 model cache
+      - name: Restore persistent llama.cpp source, build and Qwen3 model from Admin repository cache
         uses: actions/cache/restore@v4
         with:
-          path: .umn-ai-models
-          key: umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-v1
+          path: |
+            .umn-ai-models
+            .umn-llama.cpp
+          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
           restore-keys: |
+            umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Build and start central llama.cpp CPU runtime
@@ -279,24 +282,32 @@ jobs:
 
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
-          if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
-            echo "::warning::Could not fetch llama.cpp source; local AI remains disabled while Admin services continue."
-            exit 0
-          fi
-
-          BUILD_JOBS="$(nproc)"
-          [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
-          cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DGGML_NATIVE=ON \
-            -DGGML_OPENMP=ON \
-            -DGGML_BLAS=ON \
-            -DGGML_BLAS_VENDOR=OpenBLAS \
-            -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_METAL=OFF \
-            -DLLAMA_BUILD_SERVER=ON
-          if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
-            echo "::warning::llama.cpp CPU build failed; local AI remains disabled while Admin services continue."
-            exit 0
+          if [ ! -x .umn-llama.cpp/build/bin/llama-server ]; then
+            if [ ! -d .umn-llama.cpp/.git ]; then
+              rm -rf .umn-llama.cpp
+              if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
+                echo "::warning::Could not fetch llama.cpp source; local AI remains disabled while Admin services continue."
+                exit 0
+              fi
+            else
+              echo "[UMN AI] Reusing cached llama.cpp source tree; compiling missing CPU binary."
+            fi
+            BUILD_JOBS="$(nproc)"
+            [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
+            cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DGGML_NATIVE=ON \
+              -DGGML_OPENMP=ON \
+              -DGGML_BLAS=ON \
+              -DGGML_BLAS_VENDOR=OpenBLAS \
+              -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_METAL=OFF \
+              -DLLAMA_BUILD_SERVER=ON
+            if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
+              echo "::warning::llama.cpp CPU build failed; local AI remains disabled while Admin services continue."
+              exit 0
+            fi
+          else
+            echo "[UMN AI] Reusing cached llama.cpp CPU build from the Admin repository cache; compilation skipped."
           fi
           sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
           /usr/local/bin/llama-server --version | tee logs/llama-cpp-version.log
@@ -402,12 +413,14 @@ jobs:
           print("[UMN AI] Verified CPU-only Qwen3 response through OpenAI-compatible API.")
           PY
 
-      - name: Save persistent llama.cpp Qwen3 model cache
+      - name: Save persistent llama.cpp source, compiled CPU runtime and Qwen3 model in Admin repository cache
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: .umn-ai-models
-          key: umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-v1
+          path: |
+            .umn-ai-models
+            .umn-llama.cpp
+          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
