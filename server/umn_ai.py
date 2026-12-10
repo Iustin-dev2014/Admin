@@ -974,7 +974,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
     @app.post("/api/v1/ai/chat/stream/<instance_id>")
     def umn_ai_chat_stream(instance_id):
-        if not instance_id_re.fullmatch(str(instance_id)):
+        if not instance_id_re.fullmatch(instance_id):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
@@ -984,10 +984,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode = access["mode"]
         provider_slot = access["provider_slot"]
-        providers = [x for x in _provider_configs() if x["slot"] == provider_slot] if mode == "cloud" else []
-        local_enabled = mode == "local" and os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        if not providers and not local_enabled and not _active_ai_workers():
-            return jsonify(ok=False, error="Asistentul AI nu are niciun furnizor activ în DASHBIRD Admin."), 503
+        configured = _provider_configs() if mode == "cloud" else []
+        preferred = next((item for item in configured if item["slot"] == provider_slot), None)
+        providers = ([preferred] + [item for item in configured if item["slot"] != provider_slot]) if preferred else []
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        allow_local_fallback = mode in {"local", "cloud"}
+        workers = _active_ai_workers() if allow_local_fallback else []
+        if not providers and not (local_enabled and allow_local_fallback) and not workers:
+            return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
         messages = payload.get("messages")
@@ -1000,11 +1004,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             content = item.get("content")
             if not isinstance(content, str) or not content.strip() or len(content) > 8000:
                 return jsonify(ok=False, error="Mesaj invalid."), 400
-            total += len(content); safe.append({"role": item["role"], "content": content})
+            total += len(content)
+            safe.append({"role": item["role"], "content": content})
         if total > 24000:
             return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
         context = payload.get("context", {})
-        if not isinstance(context, dict): context = {}
+        if not isinstance(context, dict):
+            context = {}
         chat_id = str(payload.get("chat_id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
             return jsonify(ok=False, error="ID conversație invalid."), 400
@@ -1019,107 +1025,120 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             else:
                 context = {}
             for key, value in list(_AI_CONTEXT_CACHE.items()):
-                if time.time() - value.get("updated", 0) > 86400: _AI_CONTEXT_CACHE.pop(key, None)
+                if time.time() - value.get("updated", 0) > 86400:
+                    _AI_CONTEXT_CACHE.pop(key, None)
         mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
-        context["owner_mailbox"] = {"active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
-            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None}
+        context["owner_mailbox"] = {
+            "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
+            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
+        }
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
-        # Keep the prompt lean: live sanitized instance context and the system prompt
-        # provide the needed context without re-reading/injecting bulky README files.
-        context_bundle = safe_context
-        if context_bundle.strip():
-            safe.insert(0, {"role":"user","content":"Context tehnic sigur UMN: " + context_bundle})
+        if safe_context.strip():
+            safe.insert(0, {"role": "user", "content": "Context tehnic sigur UMN: " + safe_context})
+
+        usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
+        if quota_error:
+            return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
+
         def events():
             raw = ""
             token_started = False
-            deadline = time.monotonic() + 600
-            failures = []
-            for index, entry in enumerate(providers):
-                if time.monotonic() >= deadline - 12:
-                    break
-                try:
-                    remaining = max(1.0, deadline - time.monotonic())
-                    per_provider_timeout = max(7.0, min(22.0, remaining / max(1, len(providers) - index + 2)))
-                    provider_deadline = min(deadline - 10, time.monotonic() + per_provider_timeout)
-                    for delta in _provider_stream(entry, safe, provider_deadline):
-                        if delta:
-                            token_started = True
-                            raw += delta
-                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _apply_action_intent(_parse_answer(raw), safe)
-                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
-                    return
-                except Exception as exc:
-                    message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
-                    app.logger.warning("UMN AI provider failed before completion (%s): %s", entry["provider"], message)
-                    if token_started:
-                        yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
-                        return
-                    failures.append(entry["provider"] + ": " + message)
+            used_provider = "unavailable"
+            success = False
+            failure_message = ""
+            deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
 
-            workers = _active_ai_workers() if mode == "local" else []
-            local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
-            if mode == "local":
-                _prepare_local_optimizers(local_model)
-            if local_enabled and time.monotonic() < deadline - 4:
-                try:
-                    model = local_model
-                    threads = max(1, min(4, (os.cpu_count() or 2) - 1))
-                    for delta in _stream_ollama("http://127.0.0.1:11434", model, safe, deadline, num_threads=threads):
-                        if delta:
-                            token_started = True
-                            raw += delta
-                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _apply_action_intent(_parse_answer(raw), safe)
-                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (DASHBIRD Admin)", **answer}, ensure_ascii=True) + "\n\n"
-                    return
-                except Exception as exc:
-                    if token_started:
-                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
-                        return
-                    failures.append("Ollama Admin: " + str(exc)[:300])
+            def stream_source(source, provider_name):
+                nonlocal raw, token_started, used_provider
+                for delta in source:
+                    if not delta:
+                        continue
+                    candidate = raw + str(delta)
+                    allowed, _ = _ai_usage_output_allowed(usage_context, candidate)
+                    if not allowed:
+                        raise RuntimeError("Ai atins limita lunară de 200.000 de tokenuri AI. Cere o cotă suplimentară sau așteaptă resetarea.")
+                    raw = candidate
+                    token_started = True
+                    used_provider = provider_name
+                    yield "event: delta\ndata: " + json.dumps({"text": str(delta)}, ensure_ascii=True) + "\n\n"
 
-            if workers and time.monotonic() < deadline - 8:
-                worker = workers.pop(0)
-                try:
-                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
-                                                worker["model"], safe, deadline, num_threads=max(1, min(3, int(worker.get("cpu_cores", 2)) - 1))):
-                        if delta:
-                            token_started = True
-                            raw += delta
-                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _apply_action_intent(_parse_answer(raw), safe)
-                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
-                    return
-                except Exception as exc:
-                    if token_started:
-                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+            try:
+                for index, entry in enumerate(providers):
+                    if time.monotonic() >= deadline - 2:
+                        break
+                    try:
+                        remaining = max(1.0, deadline - time.monotonic())
+                        provider_deadline = min(deadline - 1, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 1))))
+                        for event in stream_source(_provider_stream(entry, safe, provider_deadline), entry["provider"]):
+                            yield event
+                        answer = _apply_action_intent(_parse_answer(raw), safe)
+                        success = True
+                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
                         return
-                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
+                    except Exception as exc:
+                        message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
+                        app.logger.warning("UMN AI provider failed (%s): %s", entry["provider"], message)
+                        if token_started:
+                            failure_message = message
+                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                            return
+                        failure_message = message
+                        continue
 
-            for worker in workers:
-                if time.monotonic() >= deadline - 2:
-                    break
-                try:
-                    for delta in _stream_ollama("http://" + worker["ip"] + ":11434",
-                                                worker["model"], safe, deadline, num_threads=1):
-                        if delta:
-                            token_started = True
-                            raw += delta
-                            yield "event: delta\ndata: " + json.dumps({"text": delta}, ensure_ascii=True) + "\n\n"
-                    answer = _apply_action_intent(_parse_answer(raw), safe)
-                    yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (Hosting worker)", **answer}, ensure_ascii=True) + "\n\n"
-                    return
-                except Exception as exc:
-                    if token_started:
-                        yield "event: error\ndata: " + json.dumps({"error": str(exc)[:500]}, ensure_ascii=True) + "\n\n"
+                local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
+                if allow_local_fallback:
+                    _prepare_local_optimizers(local_model)
+                if local_enabled and allow_local_fallback and time.monotonic() < deadline - 1:
+                    try:
+                        threads = max(1, min(4, int(round((os.cpu_count() or 2) * 0.8))))
+                        for event in stream_source(
+                            _stream_ollama("http://127.0.0.1:11434", local_model, safe, deadline, num_threads=threads),
+                            "Ollama (DASHBIRD Admin)"
+                        ):
+                            yield event
+                        answer = _apply_action_intent(_parse_answer(raw), safe)
+                        success = True
+                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (DASHBIRD Admin)", **answer}, ensure_ascii=True) + "\n\n"
                         return
-                    failures.append("Ollama Hosting worker: " + str(exc)[:300])
+                    except Exception as exc:
+                        message = str(exc)[:500]
+                        if token_started:
+                            failure_message = message
+                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                            return
+                        failure_message = message
 
-            summary = "Nu a fost disponibil niciun motor AI. " + " | ".join(failures[-5:])
-            yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
+                for worker in workers:
+                    if time.monotonic() >= deadline - 1:
+                        break
+                    try:
+                        worker_threads = max(1, min(4, int(worker.get("cpu_cores", 2)) // 2))
+                        for event in stream_source(
+                            _stream_ollama("http://" + worker["ip"] + ":11434", worker["model"],
+                                           safe, deadline, num_threads=worker_threads),
+                            "Ollama (Hosting worker " + str(worker.get("instance_id", "")) + ")"
+                        ):
+                            yield event
+                        answer = _apply_action_intent(_parse_answer(raw), safe)
+                        success = True
+                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": used_provider, **answer}, ensure_ascii=True) + "\n\n"
+                        return
+                    except Exception as exc:
+                        message = str(exc)[:500]
+                        if token_started:
+                            failure_message = message
+                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                            return
+                        failure_message = message
+
+                summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a workerelor.")
+                yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
+            finally:
+                _ai_usage_finish(usage_context, raw, used_provider, success, failure_message)
+
         return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
-                        headers={"Cache-Control":"no-cache, no-transform","X-Accel-Buffering":"no","Connection":"keep-alive"})
+                        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+                                 "Connection": "keep-alive"})
 
     @app.post("/api/v1/ai/chat/<instance_id>")
     def umn_ai_chat(instance_id):
