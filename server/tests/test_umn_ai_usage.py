@@ -47,30 +47,21 @@ class AIUsageQuotaTests(unittest.TestCase):
             self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
             self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
 
-    def test_local_inference_races_admin_and_every_active_worker(self):
-        barrier = threading.Barrier(3)
+    def test_local_inference_uses_only_admin_ollama(self):
         calls = []
 
         def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
-            calls.append((url, num_threads))
-            barrier.wait(timeout=3)
+            calls.append((url, model, num_threads))
             yield '{"reply":"ok"}'
 
-        workers = [
-            {"ip": "100.64.0.11", "model": "qwen3:4b", "cpu_cores": 4,
-             "ai_cpu_threads": 2, "instance_id": "umn-worker-1"},
-            {"ip": "100.64.0.12", "model": "qwen3:4b", "cpu_cores": 4,
-             "ai_cpu_threads": 2, "instance_id": "umn-worker-2"},
-        ]
         with patch.object(umn_ai.os, "cpu_count", return_value=4), \
              patch.object(umn_ai, "_stream_ollama", side_effect=fake_stream):
             events = list(umn_ai._stream_local_pool(
-                [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True, workers))
-        self.assertEqual(len(calls), 3)
-        budgets = dict(calls)
-        self.assertEqual(budgets["http://127.0.0.1:11434"], 3)
-        self.assertEqual(budgets["http://100.64.0.11:11434"], 2)
-        self.assertEqual(budgets["http://100.64.0.12:11434"], 2)
+                [{"role": "user", "content": "Salut"}], time.monotonic() + 10, True))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], "http://127.0.0.1:11434")
+        self.assertEqual(calls[0][1], "qwen3:4b")
+        self.assertEqual(calls[0][2], 3)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
