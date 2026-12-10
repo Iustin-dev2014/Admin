@@ -284,6 +284,8 @@ def _provider_stream(entry, messages, deadline):
             raise RuntimeError(_error_text(data, upstream.status_code, api_key))
         upstream.encoding = "utf-8"
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            if cancel_event is not None and cancel_event.is_set():
+                return
             if time.monotonic() > deadline:
                 raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
             if not line or not line.startswith("data:"):
@@ -330,8 +332,10 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
+def _stream_ollama(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
     # First-token model loading can legitimately take over 30 seconds on CPU-only runners.
+    if cancel_event is not None and cancel_event.is_set():
+        return
     timeout = (5, max(30, min(600, deadline - time.monotonic())))
     body = {"model": model, "stream": True, "format": "json", "think": False, "keep_alive": "30m",
             "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
@@ -339,6 +343,11 @@ def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
                         "num_predict": 700, "num_thread": max(1, min(4, int(num_threads)))}}
     with requests.post(base_url.rstrip("/") + "/api/chat", json=body,
                        headers={"Content-Type": "application/json"}, timeout=timeout, stream=True) as upstream:
+        if response_holder is not None:
+            response_holder["response"] = upstream
+        if cancel_event is not None and cancel_event.is_set():
+            upstream.close()
+            return
         if not upstream.ok:
             try:
                 data = upstream.json()
@@ -385,12 +394,15 @@ def _stream_local_pool(messages, deadline, local_enabled, workers):
 
     events = queue.Queue()
     stop_events = {item["name"]: threading.Event() for item in backends}
+    response_holders = {item["name"]: {} for item in backends}
     pending = {item["name"] for item in backends}
 
     def run_backend(item):
         name = item["name"]
         try:
-            stream = _stream_ollama(item["url"], item["model"], messages, deadline, num_threads=item["threads"])
+            stream = _stream_ollama(item["url"], item["model"], messages, deadline,
+                                    num_threads=item["threads"], cancel_event=stop_events[name],
+                                    response_holder=response_holders[name])
             for delta in stream:
                 if stop_events[name].is_set():
                     break
@@ -430,14 +442,20 @@ def _stream_local_pool(messages, deadline, local_enabled, workers):
                 for other, stop in stop_events.items():
                     if other != winner:
                         stop.set()
+                        response = response_holders[other].get("response")
+                        if response is not None:
+                            response.close()
             if name != winner:
                 continue
             yield (kind, name, payload)
             if kind in {"done", "error"}:
                 return
     finally:
-        for stop in stop_events.values():
+        for name, stop in stop_events.items():
             stop.set()
+            response = response_holders[name].get("response")
+            if response is not None:
+                response.close()
 
 
 def _apply_action_intent(answer, messages):
