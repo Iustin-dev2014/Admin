@@ -24,6 +24,30 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["action"]["name"], "server_install")
         self.assertEqual(result["action"]["args"]["software"], "Forge")
 
+    def test_recovers_clear_server_start_command_when_model_omits_action(self):
+        result = umn_ai._apply_action_intent(
+            {"reply": "Sigur, serverul va porni.", "action": None},
+            [{"role": "user", "content": "Te rog pornește serverul"}],
+        )
+        self.assertEqual(result["action"], {"name": "server_start", "args": {}})
+        self.assertIn("confirmarea", result["reply"].lower())
+
+    def test_recovers_mod_install_command_and_keeps_project_query(self):
+        result = umn_ai._apply_action_intent(
+            {"reply": "Sigur, îl instalez.", "action": None},
+            [{"role": "user", "content": "Baga-mi vreun mod JEI pe server"}],
+        )
+        self.assertEqual(result["action"]["name"], "mod_install")
+        self.assertEqual(result["action"]["args"], {"type": "mods", "query": "jei"})
+
+    def test_does_not_turn_questions_or_negations_into_server_commands(self):
+        for phrase in ("De ce nu pornește serverul?", "Nu porni serverul"):
+            result = umn_ai._apply_action_intent(
+                {"reply": "Îți explic.", "action": None},
+                [{"role": "user", "content": phrase}],
+            )
+            self.assertIsNone(result["action"])
+
     def test_rejects_unknown_action(self):
         result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"run_shell","args":{"command":"rm -rf /"}}}')
         self.assertIsNone(result["action"])
@@ -95,7 +119,7 @@ class UmnAiGatewayTests(unittest.TestCase):
         client = app.test_client()
         response = client.post(
             "/api/v1/ai/worker/register/umn-123",
-            json={"model": "qwen3:1.7b", "cpu_cores": 2, "cpu_percent": 20,
+            json={"model": "qwen3:4b", "cpu_cores": 2, "cpu_percent": 20,
                   "memory_available_mb": 8192, "capacity": True},
             environ_base={"REMOTE_ADDR": "100.64.0.11"},
         )
