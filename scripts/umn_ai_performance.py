@@ -8,6 +8,7 @@ alternative backends and require a compatible exported/compiled model.
 from __future__ import annotations
 
 import argparse
+import ctypes
 import ctypes.util
 import importlib.util
 import json
@@ -131,11 +132,72 @@ def benchmark_ollama(report: dict, state: dict) -> None:
                                      "detail": type(exc).__name__ + ": " + str(exc)[:500]}
 
 
+def prepare_request(model: str) -> None:
+    """Probe and initialize every available UMN optimization component per local inference request."""
+    report = cpu_report()
+    state = {}
+    inspect_components(state)
+    components = {}
+
+    for name, library_key in (("oneDNN", "onednn"), ("OpenBLAS", "openblas")):
+        library = state.get(library_key, {}).get("library")
+        if library:
+            try:
+                ctypes.CDLL(library)
+                components[name] = {"status": "initialized", "library": library}
+            except OSError as exc:
+                components[name] = {"status": "unavailable", "detail": str(exc)[:240]}
+        else:
+            components[name] = {"status": "not-installed", "detail": "Native library not detected on this runner."}
+
+    oneapi_root = Path("/opt/intel/oneapi")
+    components["Intel oneAPI"] = {
+        "status": "detected" if oneapi_root.exists() else "not-applicable",
+        "root": str(oneapi_root) if oneapi_root.exists() else None,
+        "detail": "Toolchain readiness checked; Ollama can use it only through a compatible linked backend."
+    }
+
+    try:
+        if importlib.util.find_spec("openvino") is None:
+            raise ImportError("OpenVINO Python runtime is not installed.")
+        import openvino as ov
+        core = ov.Core()
+        components["OpenVINO"] = {"status": "initialized", "devices": list(core.available_devices)}
+    except Exception as exc:
+        components["OpenVINO"] = {"status": "unavailable", "detail": type(exc).__name__ + ": " + str(exc)[:220]}
+
+    try:
+        if importlib.util.find_spec("tvm") is None:
+            raise ImportError("Apache TVM runtime is not installed.")
+        import tvm
+        target = tvm.target.Target("llvm -mcpu=native")
+        components["Apache TVM"] = {"status": "initialized", "cpu_target": str(target)}
+    except Exception as exc:
+        components["Apache TVM"] = {"status": "unavailable", "detail": type(exc).__name__ + ": " + str(exc)[:220]}
+
+    state["per_request_optimization"] = {
+        "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "model": model, "hardware": report, "components": components,
+        "inference_runtime": "Ollama",
+        "policy": "All five components are checked on every local request. Libraries and runtimes are initialized when present; actual inference acceleration is enabled only by a compatible backend/model integration."
+    }
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    temporary = OUT.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(OUT)
+    print("[UMN AI Performance] Per-request optimizer preparation completed for " + model)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", action="store_true")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--prepare-request", action="store_true")
+    parser.add_argument("--model", default=os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"))
     args = parser.parse_args()
+    if args.prepare_request:
+        prepare_request(args.model)
+        return 0
     report = cpu_report()
     state = {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
              "hardware": report, "primary_runtime": "Ollama",

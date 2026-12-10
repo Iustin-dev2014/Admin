@@ -251,7 +251,7 @@ jobs:
           pkill -x ollama >/dev/null 2>&1 || true
           export OLLAMA_MODELS="$GITHUB_WORKSPACE/.umn-ai-models"
           mkdir -p "$OLLAMA_MODELS"
-          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=10m ollama serve > logs/ollama.log 2>&1 &
+          nohup env OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MODELS="$OLLAMA_MODELS" OLLAMA_NUM_PARALLEL=1 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_KEEP_ALIVE=30m OLLAMA_LOAD_TIMEOUT=10m ollama serve > logs/ollama.log 2>&1 &
           echo $! > runtime/ollama.pid
           READY=0
           for attempt in $(seq 1 45); do

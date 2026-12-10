@@ -104,6 +104,95 @@ class UmnAiGatewayTests(unittest.TestCase):
         with umn_ai._AI_WORKER_LOCK:
             self.assertEqual(umn_ai._AI_WORKERS["umn-123"]["ip"], "100.64.0.11")
 
+    def test_local_token_endpoint_issues_short_lived_bearer_token(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "true"}, clear=False):
+            with patch("umn_ai.requests.get") as health:
+                health.return_value.ok = True
+                umn_ai.register_ai_routes(
+                    app,
+                    lambda tag: "100.64.0.10",
+                    lambda instance_id, remote_ip: "owner-account",
+                    re.compile(r"[A-Za-z0-9_-]{3,64}"),
+                    lambda: {"mailboxes": {}},
+                    lambda ciphertext: "not-used",
+                )
+                response = app.test_client().post(
+                    "/api/ai/ollama/token",
+                    json={"instance_id": "umn-123", "mode": "local", "provider_slot": 0},
+                    environ_base={"REMOTE_ADDR": "100.64.0.11"},
+                )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data["token"])
+        self.assertEqual(data["mode"], "local")
+        self.assertEqual(data["expires_in"], 180)
+
+    def test_provider_slots_preserve_unconfigured_positions(self):
+        providers = [{"provider": "", "api_key": ""}, {"provider": "Gemini", "api_key": "key-two"}]
+        with patch.dict(os.environ, {
+            "UMN_AI_PROVIDERS_JSON": json.dumps(providers),
+            "UMN_AI_API_PROVIDER": "",
+            "UMN_AI_API_KEY": "",
+        }, clear=False):
+            slots = umn_ai._provider_slots()
+        self.assertEqual(len(slots), 10)
+        self.assertFalse(slots[0]["configured"])
+        self.assertTrue(slots[1]["configured"])
+        self.assertEqual(slots[1]["provider"], "Gemini")
+
+    def test_gateway_access_token_is_single_use_and_mode_bound(self):
+        from flask import request
+        token = "test-one-time-token"
+        digest = umn_ai.hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with umn_ai._AI_ACCESS_LOCK:
+            umn_ai._AI_ACCESS_TOKENS[digest] = {
+                "instance_id": "umn-123", "mode": "local", "provider_slot": 0,
+                "expires": umn_ai.time.time() + 60,
+            }
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        with app.test_request_context(
+            "/api/v1/ai/chat/stream/umn-123",
+            headers={"Authorization": "Bearer " + token},
+            json={"mode": "local", "provider_slot": 0},
+        ):
+            self.assertIsNotNone(umn_ai._consume_ai_access_token("umn-123", request.get_json()))
+        with app.test_request_context(
+            "/api/v1/ai/chat/stream/umn-123",
+            headers={"Authorization": "Bearer " + token},
+            json={"mode": "local", "provider_slot": 0},
+        ):
+            self.assertIsNone(umn_ai._consume_ai_access_token("umn-123", request.get_json()))
+
+    def test_provider_metadata_exposes_ten_slots_without_secrets(self):
+        providers = [{"provider": "Claude", "api_key": "must-not-leak"}]
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        with patch.dict(os.environ, {
+            "UMN_AI_PROVIDERS_JSON": json.dumps(providers),
+            "UMN_AI_API_PROVIDER": "",
+            "UMN_AI_API_KEY": "",
+        }, clear=False):
+            umn_ai.register_ai_routes(
+                app,
+                lambda tag: "100.64.0.10",
+                lambda instance_id, remote_ip: "owner-account",
+                re.compile(r"[A-Za-z0-9_-]{3,64}"),
+                lambda: {"mailboxes": {}},
+                lambda ciphertext: "not-used",
+            )
+            response = app.test_client().get(
+                "/api/ai/providers?instance_id=umn-123",
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertEqual(len(data["providers"]), 10)
+        self.assertEqual(data["providers"][0]["provider"], "Claude")
+        self.assertNotIn("api_key", str(data))
+
     def test_rejects_unsupported_user_role(self):
         result = umn_ai._parse_answer('{"reply":"Nu","action":{"name":"account_user_create","args":{"username":"helper","role":"Owner"}}}')
         self.assertIsNone(result["action"])
