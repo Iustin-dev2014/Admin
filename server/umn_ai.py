@@ -822,12 +822,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
         owner_mailbox_context(instance_id, remote_ip)
-        local_ready = False
+        local_ready = bool(_active_ai_workers())
         if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
             try:
-                local_ready = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2)).ok
+                local_ready = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2)).ok or local_ready
             except requests.RequestException:
-                local_ready = False
+                pass
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_model=os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b"))
 
@@ -922,14 +922,17 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not selected:
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
-            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
-                return jsonify(ok=False, error="AI-ul local Ollama nu este activ pe Admin."), 503
-            try:
-                local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
-                if not local_health.ok:
-                    return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
-            except requests.RequestException:
-                return jsonify(ok=False, error="Ollama este configurat, dar API-ul local de pe Admin nu răspunde încă."), 503
+            workers_available = bool(_active_ai_workers())
+            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true" and not workers_available:
+                return jsonify(ok=False, error="AI-ul local Ollama nu este activ pe Admin și nu există workeri Hosting disponibili."), 503
+            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
+                try:
+                    local_health = requests.get("http://127.0.0.1:11434/api/version", timeout=(1, 2))
+                    if not local_health.ok and not workers_available:
+                        return jsonify(ok=False, error="API-ul Ollama de pe Admin nu este pregătit."), 503
+                except requests.RequestException:
+                    if not workers_available:
+                        return jsonify(ok=False, error="Ollama de pe Admin nu răspunde și nu există workeri Hosting disponibili."), 503
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
@@ -1120,7 +1123,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     if time.monotonic() >= deadline - 1:
                         break
                     try:
-                        worker_threads = max(1, min(4, int(worker.get("cpu_cores", 2)) // 2))
+                        worker_threads = max(1, min(4, int(worker.get("ai_cpu_threads", int(worker.get("cpu_cores", 2)) // 2 or 1))))
                         for event in stream_source(
                             _stream_ollama("http://" + worker["ip"] + ":11434", worker["model"],
                                            safe, deadline, num_threads=worker_threads),
