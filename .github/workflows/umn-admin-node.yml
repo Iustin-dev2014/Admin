@@ -369,6 +369,30 @@ jobs:
           PY
           echo "[UMN AI] Ollama and optimizer readiness report are ready for DASHBIRD Admin."
 
+      - name: Verify central Admin Ollama endpoint and Qwen3 model
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${UMN_AI_LOCAL_ENABLED:-}" != "true" ]; then
+            echo "::error::Admin Ollama was not marked ready by the installation step; local AI remains unavailable."
+            sudo systemctl status umn-ollama.service --no-pager -l || true
+            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
+            exit 1
+          fi
+          READY=0
+          for attempt in $(seq 1 10); do
+            if curl -fsS http://127.0.0.1:11434/api/version >/dev/null 2>&1; then READY=1; break; fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Admin Ollama readiness probe failed after model installation."
+            sudo systemctl status umn-ollama.service --no-pager -l || true
+            sudo journalctl -u umn-ollama.service -n 120 --no-pager || true
+            exit 1
+          fi
+          ollama show "${UMN_OLLAMA_MODEL:-qwen3:4b}" >/dev/null
+          echo "[UMN AI] Verified: Admin loopback Ollama API and ${UMN_OLLAMA_MODEL:-qwen3:4b} model are ready."
       - name: Save persistent Ollama binary and model cache immediately
         uses: actions/cache/save@v4
         with:
