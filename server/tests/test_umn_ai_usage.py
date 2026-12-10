@@ -166,6 +166,10 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"AI Usage", page.data)
         self.assertIn(b'id="period"', page.data)
+        self.assertIn(b'id="optimizers"', page.data)
+        optimizer_status = client.get("/dashboard/ai-usage/optimizers")
+        self.assertEqual(optimizer_status.status_code, 200)
+        self.assertTrue(optimizer_status.get_json()["ok"])
         changed = client.post("/dashboard/ai-usage/account/account-1/limits", json={
             "messages": 450, "tokens": 350000, "processing_minutes": 150, "csrf": "test"
         })
