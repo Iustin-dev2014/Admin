@@ -131,10 +131,9 @@ class UmnAiGatewayTests(unittest.TestCase):
                   "memory_available_mb": 8192, "capacity": True},
             environ_base={"REMOTE_ADDR": "100.64.0.11"},
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.get_json()["registered"])
-        with umn_ai._AI_WORKER_LOCK:
-            self.assertEqual(umn_ai._AI_WORKERS["umn-123"]["ip"], "100.64.0.11")
+        self.assertEqual(response.status_code, 410)
+        self.assertFalse(response.get_json()["ok"])
+        self.assertIn("Admin Ollama", response.get_json()["error"])
 
     def test_local_token_endpoint_issues_short_lived_bearer_token(self):
         app = Flask(__name__)
