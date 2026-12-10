@@ -125,6 +125,13 @@ jobs:
 
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0
 
+      - name: Run UMN AI gateway unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile server/umn_ai.py scripts/umn_ai_performance.py
+          python -m unittest discover -s server/tests -p 'test_umn_ai.py' -v
+
 
       - name: Validate optional UMN AI provider credentials
         if: ${{ env.UMN_AI_API_PROVIDER != '' && env.UMN_AI_API_KEY != '' }}
