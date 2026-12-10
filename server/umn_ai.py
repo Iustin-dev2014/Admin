@@ -32,8 +32,6 @@ _AI_WORKER_LOCK = threading.RLock()
 _AI_WORKERS = {}
 _AI_ACCESS_LOCK = threading.RLock()
 _AI_ACCESS_TOKENS = {}
-_AI_OPTIMIZER_LOCK = threading.Lock()
-_AI_OPTIMIZER_CACHE = {}
 _LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului, cu un ton cald, optimist, clar și prietenos.
@@ -110,34 +108,22 @@ def _provider_slots():
 
 
 def _prepare_local_optimizers(model):
-    """Prepare optional optimizers at most once per model per 30 minutes, never per chat turn."""
-    key = str(model or "default")
-    now = time.monotonic()
-    cached = _AI_OPTIMIZER_CACHE.get(key)
-    if cached and now - cached[0] < 1800:
-        return bool(cached[1])
-    with _AI_OPTIMIZER_LOCK:
-        now = time.monotonic()
-        cached = _AI_OPTIMIZER_CACHE.get(key)
-        if cached and now - cached[0] < 1800:
-            return bool(cached[1])
-        script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
-        if not script.is_file():
-            _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
-            _AI_OPTIMIZER_CACHE[key] = (now, False)
-            return False
-        try:
-            result = subprocess.run(
-                [sys.executable, str(script), "--prepare-request", "--model", key],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25, check=False)
-            ok = result.returncode == 0
-            if not ok:
-                _LOGGER.warning("UMN optimizer preparation reported a non-fatal error: %s", (result.stdout or "")[-500:])
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            _LOGGER.warning("UMN optimizer preparation skipped: %s", type(exc).__name__)
-            ok = False
-        _AI_OPTIMIZER_CACHE[key] = (time.monotonic(), ok)
-        return ok
+    """Run the five-component UMN optimization readiness pass before every local request."""
+    script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
+    if not script.is_file():
+        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with Ollama defaults.")
+        return False
+    try:
+        result = subprocess.run(
+            [sys.executable, str(script), "--prepare-request", "--model", str(model)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _LOGGER.warning("UMN optimizer preparation skipped: %s", type(exc).__name__)
+        return False
+    if result.returncode != 0:
+        _LOGGER.warning("UMN optimizer preparation reported a non-fatal error: %s", (result.stdout or "")[-500:])
+        return False
+    return True
 
 
 def _consume_ai_access_token(instance_id, payload):
@@ -322,11 +308,11 @@ def _admin_cpu_pressure():
 
 def _stream_ollama(base_url, model, messages, deadline, num_threads=2):
     # First-token model loading can legitimately take over 30 seconds on CPU-only runners.
-    timeout = (5, max(30, min(600, deadline - time.monotonic())))
+    timeout = (5, max(15, min(180, deadline - time.monotonic())))
     body = {"model": model, "stream": True, "format": "json", "keep_alive": "30m",
             "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
-            "options": {"temperature": 0.2, "num_ctx": 3072 if num_threads > 1 else 2048,
-                        "num_predict": 700, "num_thread": max(1, min(4, int(num_threads)))}}
+            "options": {"temperature": 0.2, "num_ctx": 4096 if num_threads > 1 else 2048,
+                        "num_predict": 1400, "num_thread": max(1, min(4, int(num_threads)))}}
     with requests.post(base_url.rstrip("/") + "/api/chat", json=body,
                        headers={"Content-Type": "application/json"}, timeout=timeout, stream=True) as upstream:
         if not upstream.ok:
@@ -673,7 +659,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         def events():
             raw = ""
             token_started = False
-            deadline = time.monotonic() + 600
+            deadline = time.monotonic() + 180
             failures = []
             for index, entry in enumerate(providers):
                 if time.monotonic() >= deadline - 12:
@@ -816,7 +802,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 pass
         safe.insert(0, {"role":"user","content":"Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
         failures = []
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + 180
         for index, entry in enumerate(providers):
             if time.monotonic() >= deadline - 8:
                 break
@@ -837,8 +823,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 response = requests.post("http://127.0.0.1:11434/api/chat",
                     json={"model": model, "stream": False, "format": "json", "keep_alive": "30m",
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + safe,
-                          "options": {"temperature": 0.2, "num_ctx": 3072, "num_predict": 700, "num_thread": max(1, min(4, os.cpu_count() or 2))}},
-                    timeout=(5, 600))
+                          "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 1400}},
+                    timeout=(5, 180))
                 data = response.json()
                 if not response.ok:
                     raise RuntimeError(str(data.get("error") or "Ollama HTTP " + str(response.status_code)))
