@@ -1067,6 +1067,10 @@ jobs:
         timeout-minutes: 2
         shell: bash
         run: |
+          sudo systemctl stop umn-ollama.service >/dev/null 2>&1 || true
+          if [ -f runtime/ollama.pid ]; then
+            kill "$(cat runtime/ollama.pid)" 2>/dev/null || true
+          fi
           if [ -f runtime/umn-state-github-bridge.pid ]; then
             kill "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null || true
           fi
