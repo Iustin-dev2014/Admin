@@ -1230,48 +1230,29 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 local_model = os.environ.get("UMN_OLLAMA_MODEL", "qwen3:4b")
                 if allow_local_fallback:
                     _prepare_local_optimizers(local_model)
-                if local_enabled and allow_local_fallback and time.monotonic() < deadline - 1:
-                    try:
-                        threads = max(1, min(4, int(round((os.cpu_count() or 2) * 0.8))))
-                        for event in stream_source(
-                            _stream_ollama("http://127.0.0.1:11434", local_model, safe, deadline, num_threads=threads),
-                            "Ollama (DASHBIRD Admin)"
-                        ):
-                            yield event
-                        answer = _apply_action_intent(_parse_answer(raw), safe)
-                        success = True
-                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "Ollama (DASHBIRD Admin)", **answer}, ensure_ascii=True) + "\n\n"
-                        return
-                    except Exception as exc:
-                        message = str(exc)[:500]
-                        if token_started:
-                            failure_message = message
-                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                local_errors = []
+                try:
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, workers):
+                        if kind == "delta":
+                            for event in stream_source([value], node):
+                                yield event
+                        elif kind == "error":
+                            local_errors.append(str(node) + ": " + str(value))
+                            failure_message = " | ".join(local_errors[-5:])
+                            if token_started:
+                                yield "event: error\ndata: " + json.dumps({"error": str(value)[:500]}, ensure_ascii=True) + "\n\n"
+                                return
+                        elif kind == "done":
+                            answer = _apply_action_intent(_parse_answer(raw), safe)
+                            success = True
+                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, **answer}, ensure_ascii=True) + "\n\n"
                             return
-                        failure_message = message
-
-                for worker in workers:
-                    if time.monotonic() >= deadline - 1:
-                        break
-                    try:
-                        worker_threads = max(1, min(4, int(worker.get("ai_cpu_threads", int(worker.get("cpu_cores", 2)) // 2 or 1))))
-                        for event in stream_source(
-                            _stream_ollama("http://" + worker["ip"] + ":11434", worker["model"],
-                                           safe, deadline, num_threads=worker_threads),
-                            "Ollama (Hosting worker " + str(worker.get("instance_id", "")) + ")"
-                        ):
-                            yield event
-                        answer = _apply_action_intent(_parse_answer(raw), safe)
-                        success = True
-                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": used_provider, **answer}, ensure_ascii=True) + "\n\n"
-                        return
-                    except Exception as exc:
-                        message = str(exc)[:500]
-                        if token_started:
-                            failure_message = message
-                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
-                            return
-                        failure_message = message
+                except Exception as exc:
+                    failure_message = str(exc)[:500]
+                    yield "event: error\ndata: " + json.dumps({"error": failure_message}, ensure_ascii=True) + "\n\n"
+                    return
+                if local_errors:
+                    failure_message = " | ".join(local_errors[-5:])
 
                 summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a workerelor.")
                 yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
