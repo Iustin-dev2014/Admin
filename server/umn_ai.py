@@ -525,7 +525,7 @@ def _ai_usage_account(store, account_id):
         "processing_seconds": 0.0, "cpu_seconds": 0.0, "daily": {}, "events": []
     })
     for key, value in (("messages", 0), ("input_tokens", 0), ("output_tokens", 0), ("tokens", 0),
-                       ("processing_seconds", 0.0), ("cpu_seconds", 0.0)):
+                       ("processing_seconds", 0.0), ("cpu_seconds", 0.0), ("reserved_tokens", 0), ("reserved_processing_seconds", 0.0)):
         usage.setdefault(key, value)
     usage.setdefault("daily", {})
     usage.setdefault("events", [])
@@ -549,13 +549,15 @@ def _ai_usage_summary(account_id):
         remaining = {
             "messages": max(0, limits["messages"] - used["messages"]),
             "tokens": max(0, limits["tokens"] - used["tokens"]),
-            "processing_seconds": max(0, round(limits["processing_seconds"] - used["processing_seconds"], 2)),
+            "processing_seconds": max(0, round(limits["processing_seconds"] - used["processing_seconds"] - float(usage.get("reserved_processing_seconds", 0)), 2)),
         }
+        remaining["tokens"] = max(0, limits["tokens"] - used["tokens"] - int(usage.get("reserved_tokens", 0)))
         exhausted = [key for key in ("messages", "tokens", "processing_seconds")
                      if used[key] >= limits[key]]
         daily = [{"date": key, **value} for key, value in sorted(usage["daily"].items())][-31:]
         return {
             "period": period, "limits": limits, "used": used, "remaining": remaining,
+            "reserved": {"tokens": int(usage.get("reserved_tokens", 0)), "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2)},
             "exhausted": exhausted, "reset_at": _ai_usage_reset_at(period),
             "daily": daily, "events": list(reversed(usage["events"][-100:])),
         }
@@ -569,16 +571,21 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         limits = account["limits"]
         if int(usage["messages"]) + 1 > int(limits["messages"]):
             return None, "Ai atins limita lunară de mesaje AI."
-        if int(usage["tokens"]) + input_tokens > int(limits["tokens"]):
+        token_available = int(limits["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
+        if token_available < 1:
             return None, "Ai atins limita lunară de tokenuri AI."
-        remaining_seconds = float(limits["processing_seconds"]) - float(usage["processing_seconds"])
+        remaining_seconds = float(limits["processing_seconds"]) - float(usage["processing_seconds"]) - float(usage.get("reserved_processing_seconds", 0))
         if remaining_seconds <= 0:
             return None, "Ai atins limita lunară de timp de procesare AI."
+        reserved_output_tokens = min(1400, token_available)
+        reserved_processing_seconds = min(600.0, remaining_seconds)
         now = time.time()
         event_id = secrets.token_hex(12)
         usage["messages"] += 1
         usage["input_tokens"] += input_tokens
         usage["tokens"] += input_tokens
+        usage["reserved_tokens"] = int(usage.get("reserved_tokens", 0)) + reserved_output_tokens
+        usage["reserved_processing_seconds"] = float(usage.get("reserved_processing_seconds", 0)) + reserved_processing_seconds
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         daily = usage["daily"].setdefault(day, {"messages": 0, "tokens": 0, "processing_seconds": 0.0})
         daily["messages"] = int(daily.get("messages", 0)) + 1
@@ -587,14 +594,16 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
             "id": event_id, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
             "mode": str(mode), "provider_slot": int(provider_slot), "status": "running",
             "input_tokens": input_tokens, "output_tokens": 0, "processing_seconds": 0.0,
+            "reserved_tokens": reserved_output_tokens, "reserved_processing_seconds": reserved_processing_seconds,
         })
         usage["events"] = usage["events"][-200:]
         _ai_usage_save(store, "UMN AI usage: request started")
         context = {
             "account_id": str(account_id), "period": period, "event_id": event_id,
-            "input_tokens": input_tokens, "output_budget": max(0, int(limits["tokens"]) - int(usage["tokens"])),
+            "input_tokens": input_tokens, "output_budget": reserved_output_tokens, "reserved_output_tokens": reserved_output_tokens,
+            "reserved_processing_seconds": reserved_processing_seconds,
             "started": time.monotonic(), "cpu_started": time.process_time(),
-            "remaining_seconds": remaining_seconds, "day": day, "mode": str(mode),
+            "remaining_seconds": reserved_processing_seconds, "day": day, "mode": str(mode),
         }
         return context, None
 
@@ -618,6 +627,8 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
         usage = account.setdefault("periods", {}).setdefault(context["period"], {
             "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
             "processing_seconds": 0.0, "cpu_seconds": 0.0, "daily": {}, "events": []})
+        usage["reserved_tokens"] = max(0, int(usage.get("reserved_tokens", 0)) - int(context.get("reserved_output_tokens", 0)))
+        usage["reserved_processing_seconds"] = max(0.0, float(usage.get("reserved_processing_seconds", 0)) - float(context.get("reserved_processing_seconds", 0)))
         usage["output_tokens"] = int(usage.get("output_tokens", 0)) + output_tokens
         usage["tokens"] = int(usage.get("tokens", 0)) + output_tokens
         usage["processing_seconds"] = round(float(usage.get("processing_seconds", 0)) + duration, 2)
@@ -632,6 +643,7 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
                     "status": "completed" if success else "failed",
                     "provider": str(provider or "unavailable")[:80],
                     "output_tokens": output_tokens,
+                    "reserved_tokens": 0, "reserved_processing_seconds": 0,
                     "processing_seconds": round(duration, 2),
                     "cpu_seconds": round(cpu_seconds, 2),
                     "error": str(error or "")[:240],
