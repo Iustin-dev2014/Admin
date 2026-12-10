@@ -34,6 +34,17 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 6000)
 
+    def test_cloud_failover_tries_selected_slot_then_all_other_configured_slots(self):
+        providers = [
+            {"slot": 1, "provider": "Gemini"},
+            {"slot": 3, "provider": "Claude"},
+            {"slot": 7, "provider": "ChatGPT"},
+        ]
+        with patch.object(umn_ai, "_provider_configs", return_value=providers):
+            ordered = umn_ai._ordered_provider_configs("cloud", 3)
+            self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
+            self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
+
     def test_monthly_period_and_reset_date_roll_over(self):
         self.assertEqual(umn_ai._ai_usage_period(1798761600), "2027-01")
         self.assertEqual(umn_ai._ai_usage_reset_at("2026-12"), "2027-01-01T00:00:00Z")
