@@ -1,0 +1,118 @@
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+
+SERVER = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+import umn_ai
+
+
+class AIUsageQuotaTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path_patch = patch.object(umn_ai, "_AI_USAGE_PATH", pathlib.Path(self.temp.name) / "ai-usage.json")
+        self.path_patch.start()
+        self.atomic_patch = patch.object(umn_ai, "_AI_USAGE_ATOMIC_JSON", None)
+        self.atomic_patch.start()
+        self.persist_patch = patch.object(umn_ai, "_AI_USAGE_PERSIST_PATHS", None)
+        self.persist_patch.start()
+
+    def tearDown(self):
+        self.persist_patch.stop()
+        self.atomic_patch.stop()
+        self.path_patch.stop()
+        self.temp.cleanup()
+
+    def test_free_monthly_defaults_are_exact(self):
+        summary = umn_ai._ai_usage_summary("account-1")
+        self.assertEqual(summary["limits"]["messages"], 200)
+        self.assertEqual(summary["limits"]["tokens"], 200000)
+        self.assertEqual(summary["limits"]["processing_seconds"], 6000)
+
+    def test_monthly_period_and_reset_date_roll_over(self):
+        self.assertEqual(umn_ai._ai_usage_period(1798761600), "2027-01")
+        self.assertEqual(umn_ai._ai_usage_reset_at("2026-12"), "2027-01-01T00:00:00Z")
+
+    def test_successful_request_is_recorded_with_tokens_and_processing_time(self):
+        context, error = umn_ai._ai_usage_begin(
+            "account-1", [{"role": "user", "content": "Salut, pornește serverul"}], "local", 0)
+        self.assertIsNone(error)
+        umn_ai._ai_usage_finish(context, '{"reply":"Gata, am pregătit pornirea."}',
+                                "Ollama (DASHBIRD Admin)", True)
+        summary = umn_ai._ai_usage_summary("account-1")
+        self.assertEqual(summary["used"]["messages"], 1)
+        self.assertGreater(summary["used"]["input_tokens"], 0)
+        self.assertGreater(summary["used"]["output_tokens"], 0)
+        self.assertEqual(summary["events"][0]["status"], "completed")
+        self.assertEqual(summary["events"][0]["provider"], "Ollama (DASHBIRD Admin)")
+
+    def test_first_exhausted_quota_blocks_the_next_request(self):
+        store = umn_ai._ai_usage_load()
+        account, period, usage = umn_ai._ai_usage_account(store, "account-1")
+        account["limits"]["messages"] = 1
+        umn_ai._ai_usage_save(store)
+        context, error = umn_ai._ai_usage_begin("account-1", [{"content": "hello"}], "local", 0)
+        self.assertIsNone(error)
+        umn_ai._ai_usage_finish(context, "hello", "Ollama", True)
+        blocked, error = umn_ai._ai_usage_begin("account-1", [{"content": "again"}], "local", 0)
+        self.assertIsNone(blocked)
+        self.assertIn("mesaje", error)
+
+    def test_token_quota_is_independent_from_message_quota(self):
+        store = umn_ai._ai_usage_load()
+        account, period, usage = umn_ai._ai_usage_account(store, "account-1")
+        account["limits"]["tokens"] = 1
+        umn_ai._ai_usage_save(store)
+        context, error = umn_ai._ai_usage_begin("account-1", [{"content": "this is too long"}], "local", 0)
+        self.assertIsNone(context)
+        self.assertIn("tokenuri", error)
+
+    def test_processing_time_quota_blocks_when_exhausted(self):
+        store = umn_ai._ai_usage_load()
+        account, period, usage = umn_ai._ai_usage_account(store, "account-1")
+        account["limits"]["processing_seconds"] = 0
+        umn_ai._ai_usage_save(store)
+        context, error = umn_ai._ai_usage_begin("account-1", [{"content": "hello"}], "local", 0)
+        self.assertIsNone(context)
+        self.assertIn("procesare", error)
+
+    def test_owner_usage_and_admin_limit_routes_are_connected(self):
+        app = Flask(__name__)
+        app.secret_key = "test-ai-usage"
+        umn_ai.register_ai_routes(
+            app,
+            require_tag=lambda tag: "100.64.0.2",
+            owner_mailbox_context=lambda instance, ip: "account-1",
+            instance_id_re=re.compile(r"umn-[A-Za-z0-9-]{1,100}"),
+            load_mailboxes=lambda: {"mailboxes": {"account-1": {"email": "owner@mail.umn.internal"}}},
+            decrypt_mail_password=lambda value: value,
+            dashboard_authenticated=lambda: True,
+            dashboard_csrf_ok=lambda payload=None: True,
+            load_registry=lambda: {"instances": {
+                "umn-test-1": {"account_id": "account-1", "account_login": "owner"}
+            }},
+        )
+        client = app.test_client()
+        owner = client.get("/api/v1/ai/usage/umn-test-1")
+        self.assertEqual(owner.status_code, 200)
+        self.assertEqual(owner.get_json()["usage"]["limits"]["messages"], 200)
+        accounts = client.get("/dashboard/ai-usage/accounts").get_json()["accounts"]
+        self.assertEqual(accounts[0]["account_id"], "account-1")
+        page = client.get("/dashboard/ai-usage")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"AI Usage", page.data)
+        changed = client.post("/dashboard/ai-usage/account/account-1/limits", json={
+            "messages": 450, "tokens": 350000, "processing_minutes": 150, "csrf": "test"
+        })
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.get_json()["limits"]["messages"], 450)
+        self.assertEqual(umn_ai._ai_usage_summary("account-1")["limits"]["processing_seconds"], 9000)
+
+
+if __name__ == "__main__":
+    unittest.main()
