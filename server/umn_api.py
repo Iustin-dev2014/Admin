@@ -9050,7 +9050,7 @@ def ensure_admin_tls_certificate():
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "UMN"),
         x509.NameAttribute(NameOID.COMMON_NAME, "admin.umn.internal"),
     ])
-    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "umn.internal"]
+    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "umn.internal"]
     leaf = (
         x509.CertificateBuilder()
         .subject_name(subject)
