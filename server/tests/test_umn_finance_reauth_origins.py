@@ -85,5 +85,12 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         self.assertIn("owner_2fa_parent_origin_allowed(parent_origin)", SOURCE)
 
 
+    def test_finance_password_challenge_uses_canonical_auth_login_route(self):
+        self.assertIn('/account/password/login/{token}', SOURCE)
+        self.assertIn('@app.get("/account/password/login/<token>")', SOURCE)
+        self.assertIn('@app.get("/account/finance/password/<token>")', SOURCE)
+
+
+
 if __name__ == "__main__":
     unittest.main()
