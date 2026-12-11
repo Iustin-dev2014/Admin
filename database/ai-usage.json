@@ -1761,6 +1761,24 @@
       "receipt_delivered_at": null,
       "status": "PENDING"
     },
+    "UMN-AICREDIT-D471283FD8A08BB872E1": {
+      "account_id": "344413631",
+      "charge_currency": "RON",
+      "charge_minor": 500,
+      "checkout_token_hash": "785d8a1159a1ded4341dc2b21993b35cdbac8b906cdbb4ceff6da8c35a936d47",
+      "created_at": 1797014535,
+      "credits_minor": 100,
+      "currency": "USD",
+      "expires": 1797015435,
+      "handoff_consumed": false,
+      "instance_id": "umn-1473573546",
+      "internal_usd_to_ron": 5,
+      "invoice": "UMN-AIINV-851AFBDEFA5BFA4892",
+      "order_id": "UMN-AICREDIT-D471283FD8A08BB872E1",
+      "owner_login": "Iustin-dev2014",
+      "receipt_delivered_at": null,
+      "status": "PENDING"
+    },
     "UMN-AICREDIT-FB5069DCA5532BE1FBEF": {
       "account_id": "344413631",
       "charge_currency": "RON",
