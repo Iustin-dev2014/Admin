@@ -2909,11 +2909,14 @@ def create_owner_2fa_challenge(instance_id, action):
         payload = request.get_json(silent=True) or {}
         username = str(payload.get("username") or "").strip()
         parent_origin = str(payload.get("parent_origin") or "").rstrip("/")
-        allowed_origins = {"https://checkout.api.umn.internal", "https://shop.umn.internal"}
+        allowed_parent_origin = bool(re.fullmatch(
+            r"https://(?:checkout[.]api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?",
+            parent_origin,
+        ))
         authorized_owner = str(instance.get("account_login") or "").strip()
         if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
                 or not authorized_owner or not hmac.compare_digest(username, authorized_owner)
-                or parent_origin not in allowed_origins):
+                or not allowed_parent_origin):
             return jsonify(ok=False, error="invalid_finance_password_challenge"), 403
         if account.get("enabled") is True:
             return jsonify(ok=False, error="owner_2fa_is_enabled"), 409
