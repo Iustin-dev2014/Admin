@@ -66,7 +66,7 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
 
     def test_owner_2fa_login_page_posts_to_the_challenge_opener_origin(self):
         self.assertIn("window.opener.postMessage(message,parentOrigin)", SOURCE)
-        self.assertIn('owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge["origin"])', SOURCE)
+        self.assertIn('owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge.get("parent_origin") or challenge["origin"])', SOURCE)
 
     def test_password_page_uses_same_strict_origin_policy(self):
         self.assertIn("if not owner_2fa_parent_origin_allowed(parent_origin):", SOURCE)
