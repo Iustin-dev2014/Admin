@@ -166,6 +166,68 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertIsNone(context)
         self.assertIn("procesare", error)
 
+    def test_ai_billing_handoff_checkout_and_purchase_are_idempotent(self):
+        app = Flask(__name__)
+        app.secret_key = "test-ai-billing"
+        ledger = {"transactions": []}
+        emails = []
+        umn_ai.register_ai_routes(
+            app,
+            require_tag=lambda tag: "100.64.0.2",
+            owner_mailbox_context=lambda instance, ip: "account-1",
+            instance_id_re=re.compile(r"umn-[A-Za-z0-9-]{1,100}"),
+            load_mailboxes=lambda: {"mailboxes": {"account-1": {"email": "owner@mail.umn.internal"}}},
+            decrypt_mail_password=lambda value: value,
+            load_registry=lambda: {"instances": {
+                "umn-test-1": {"account_id": "account-1", "account_login": "owner"}
+            }},
+            load_finance_ledger=lambda: ledger,
+            send_finance_email=lambda *args: emails.append(args),
+        )
+        client = app.test_client()
+        issued = client.post("/api/v1/ai/billing/handoff/umn-test-1")
+        self.assertEqual(issued.status_code, 200)
+        page_url = issued.get_json()["url"]
+        token = page_url.split("handoff=", 1)[1]
+        page = client.get("/account/ai/billing-and-usage/token?handoff=" + token)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Billing", page.data)
+        with client.session_transaction() as state:
+            csrf = state["umn_ai_billing_csrf"]
+        usage = client.get("/api/v1/ai/billing/usage")
+        self.assertEqual(usage.status_code, 200)
+        self.assertEqual(usage.get_json()["usage"]["credits"]["free_monthly_minor"], 200)
+        checkout = client.post("/api/v1/ai/billing/checkout", json={"credits_minor": 100},
+                               headers={"X-UMN-AI-CSRF": csrf})
+        self.assertEqual(checkout.status_code, 201)
+        data = checkout.get_json()
+        checkout_token = data["checkout_url"].rsplit("/", 1)[1]
+        handoff = client.get("/api/v1/finance/umn-test-1/ai-credits/handoff/" + checkout_token)
+        self.assertEqual(handoff.status_code, 200)
+        self.assertEqual(handoff.get_json()["owner"], "owner")
+        order = handoff.get_json()["order"]
+        card_id = "UMN-CARD-" + "A" * 18
+        debit_reference = "UMN-AI-CREDITS-" + order["order_id"]
+        ledger["transactions"].append({
+            "reference": debit_reference, "owner": "owner", "kind": "CARD_SHOP_PAYMENT",
+            "instance_id": "umn-test-1", "card_id": card_id, "amount_minor": -500,
+        })
+        payload = {
+            "owner": "owner", "order_id": order["order_id"], "invoice": order["invoice"],
+            "credits_minor": 100, "charge_minor": 500, "debit_reference": debit_reference,
+            "card_id": card_id,
+            "billing_address": {"name": "Owner", "street": "Test 1", "city": "Piatra Neamt",
+                                "region": "Neamt", "postal_code": "610000", "country": "Romania"},
+        }
+        purchase = client.post("/api/v1/finance/umn-test-1/ai-credits/purchase", json=payload)
+        self.assertEqual(purchase.status_code, 200)
+        self.assertEqual(purchase.get_json()["purchased_balance_minor"], 100)
+        replay = client.post("/api/v1/finance/umn-test-1/ai-credits/purchase", json=payload)
+        self.assertEqual(replay.status_code, 200)
+        self.assertTrue(replay.get_json()["replayed"])
+        self.assertEqual(umn_ai._ai_usage_summary("account-1")["credits"]["purchased_balance_minor"], 100)
+        self.assertEqual(len(emails), 1)
+
     def test_owner_usage_and_admin_limit_routes_are_connected(self):
         app = Flask(__name__)
         app.secret_key = "test-ai-usage"
