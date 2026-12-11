@@ -5,6 +5,8 @@ receives only short-lived, authenticated responses and never receives API keys.
 """
 import json
 import hashlib
+import hmac
+import html
 import logging
 import os
 import secrets
@@ -1118,6 +1120,309 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             store["audit"] = store["audit"][-500:]
             _ai_usage_save(store, "DASHBIRD Admin: AI usage limits changed")
         return jsonify(ok=True, limits=limits, usage=_ai_usage_summary(account_id))
+
+    def _ai_billing_session():
+        account_id = str(session.get("umn_ai_billing_account_id") or "")
+        instance_id = str(session.get("umn_ai_billing_instance_id") or "")
+        expires = int(session.get("umn_ai_billing_expires") or 0)
+        if not account_id or not instance_id_re.fullmatch(instance_id) or expires < int(time.time()):
+            return None
+        return account_id, instance_id
+
+    def _ai_billing_page_response():
+        if not _ai_billing_session():
+            return redirect("/account/login", code=303)
+        try:
+            page = Path(__file__).resolve().with_name("ai_billing.html").read_text(encoding="utf-8")
+        except OSError:
+            return Response("UMN AI Billing page is not installed.", status=503, mimetype="text/plain")
+        csrf = str(session.get("umn_ai_billing_csrf") or "")
+        page = page.replace("__CSRF__", csrf)
+        return Response(page, content_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                                 "Referrer-Policy": "strict-origin-when-cross-origin"})
+
+    @app.get("/account/ai/billing.js")
+    def umn_ai_billing_javascript():
+        try:
+            source = Path(__file__).resolve().with_name("ai_billing.js").read_text(encoding="utf-8")
+        except OSError:
+            return Response("UMN AI Billing script is not installed.", status=503, mimetype="text/plain")
+        return Response(source, content_type="application/javascript; charset=utf-8",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    @app.post("/api/v1/ai/billing/handoff/<instance_id>")
+    def umn_ai_billing_issue_page_handoff(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        registry = load_registry() if load_registry else {}
+        instance = (registry.get("instances", {}) or {}).get(instance_id, {}) if isinstance(registry, dict) else {}
+        owner_login = str(instance.get("account_login") or instance.get("account") or "").strip()
+        if not owner_login:
+            return jsonify(ok=False, error="Owner account is not registered for this instance."), 403
+        token = secrets.token_urlsafe(36)
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with _AI_BILLING_PAGE_HANDOFF_LOCK:
+            now = int(time.time())
+            for key, value in list(_AI_BILLING_PAGE_HANDOFFS.items()):
+                if int(value.get("expires", 0)) < now:
+                    _AI_BILLING_PAGE_HANDOFFS.pop(key, None)
+            _AI_BILLING_PAGE_HANDOFFS[digest] = {
+                "account_id": str(account_id), "instance_id": instance_id,
+                "owner_login": owner_login, "expires": now + 180,
+            }
+        return jsonify(ok=True, url="https://api.umn.internal/account/ai/billing-and-usage/token?handoff=" + quote(token, safe=""))
+
+    @app.get("/account/ai/billing-and-usage/token")
+    def umn_ai_billing_page_token():
+        token = str(request.args.get("handoff") or "")
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest() if token else ""
+        with _AI_BILLING_PAGE_HANDOFF_LOCK:
+            handoff = _AI_BILLING_PAGE_HANDOFFS.pop(digest, None)
+        if not handoff or int(handoff.get("expires", 0)) < int(time.time()):
+            return Response("Link UMN expirat sau deja utilizat. Redeschide Billing and Usage din asistentul AI.",
+                            status=403, mimetype="text/plain; charset=utf-8")
+        session["umn_ai_billing_account_id"] = handoff["account_id"]
+        session["umn_ai_billing_instance_id"] = handoff["instance_id"]
+        session["umn_ai_billing_owner"] = handoff["owner_login"]
+        session["umn_ai_billing_expires"] = int(time.time()) + 3600
+        session["umn_ai_billing_csrf"] = secrets.token_urlsafe(32)
+        session.permanent = True
+        return _ai_billing_page_response()
+
+    @app.get("/account/ai/billing-and-usage")
+    def umn_ai_billing_page():
+        return _ai_billing_page_response()
+
+    @app.get("/api/v1/ai/billing/usage")
+    def umn_ai_billing_usage():
+        identity = _ai_billing_session()
+        if not identity:
+            return jsonify(ok=False, error="Sesiunea Billing UMN a expirat. Redeschide pagina din asistentul AI."), 401
+        account_id, instance_id = identity
+        selected = str(request.args.get("period") or "").strip() or None
+        if selected and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", selected):
+            return jsonify(ok=False, error="Perioada selectată este invalidă."), 400
+        return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected))
+
+    @app.post("/api/v1/ai/billing/checkout")
+    def umn_ai_billing_create_checkout():
+        identity = _ai_billing_session()
+        if not identity:
+            return jsonify(ok=False, error="Sesiunea Billing UMN a expirat."), 401
+        if not secrets.compare_digest(str(request.headers.get("X-UMN-AI-CSRF") or ""),
+                                      str(session.get("umn_ai_billing_csrf") or "")):
+            return jsonify(ok=False, error="CSRF validation failed."), 403
+        account_id, instance_id = identity
+        payload = request.get_json(silent=True) or {}
+        try:
+            credits_minor = int(payload.get("credits_minor"))
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(ok=False, error="Valoarea creditelor este invalidă."), 400
+        if credits_minor not in {100, 200, 500, 1000, 2000}:
+            return jsonify(ok=False, error="Alege una dintre valorile de credit disponibile."), 400
+        owner_login = str(session.get("umn_ai_billing_owner") or "")
+        order_id = "UMN-AICREDIT-" + secrets.token_hex(10).upper()
+        invoice = "UMN-AIINV-" + secrets.token_hex(9).upper()
+        token = secrets.token_urlsafe(36)
+        now = int(time.time())
+        order = {
+            "order_id": order_id, "invoice": invoice, "account_id": account_id,
+            "instance_id": instance_id, "owner_login": owner_login,
+            "credits_minor": credits_minor, "charge_minor": credits_minor * 5,
+            "currency": "USD", "charge_currency": "RON", "internal_usd_to_ron": 5,
+            "status": "PENDING", "created_at": now, "expires": now + 900,
+            "checkout_token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
+            "handoff_consumed": False, "receipt_delivered_at": None,
+        }
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            store.setdefault("credit_orders", {})[order_id] = order
+            _ai_usage_save(store, "UMN AI Billing: create credit purchase order " + order_id)
+        return jsonify(ok=True, order_id=order_id, invoice=invoice,
+                       checkout_url="https://shop.umn.internal/ai-credits/open/" + quote(token, safe=""),
+                       credits_minor=credits_minor, charge_minor=credits_minor * 5,
+                       currency="USD", charge_currency="RON", expires=now + 900), 201
+
+    def _ai_find_credit_order(store, token, instance_id, account_id):
+        digest = hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+        for order in store.setdefault("credit_orders", {}).values():
+            if (hmac.compare_digest(str(order.get("checkout_token_hash") or ""), digest)
+                    and order.get("instance_id") == instance_id
+                    and order.get("account_id") == str(account_id)):
+                return order
+        return None
+
+    @app.get("/api/v1/finance/<instance_id>/ai-credits/handoff/<token>")
+    def umn_ai_credit_consume_handoff(instance_id, token):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            order = _ai_find_credit_order(store, token, instance_id, account_id)
+            if (not order or order.get("status") != "PENDING" or int(order.get("expires", 0)) < int(time.time())
+                    or order.get("handoff_consumed")):
+                return jsonify(ok=False, error="AI credit checkout handoff is invalid, expired or already used."), 404
+            order["handoff_consumed"] = True
+            _ai_usage_save(store, "UMN AI Billing: consume checkout handoff " + order["order_id"])
+            result = {key: order.get(key) for key in ("order_id", "invoice", "owner_login", "credits_minor",
+                      "charge_minor", "currency", "charge_currency", "expires")}
+        return jsonify(ok=True, owner=result["owner_login"], order=result)
+
+    @app.get("/api/v1/finance/<instance_id>/ai-credits/order/<token>")
+    def umn_ai_credit_get_order(instance_id, token):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            order = _ai_find_credit_order(store, token, instance_id, account_id)
+            requested_owner = str(request.args.get("owner") or "")
+            if not order or order.get("status") != "PENDING" or int(order.get("expires", 0)) < int(time.time()):
+                return jsonify(ok=False, error="AI credit order is missing, expired or already completed."), 404
+            if requested_owner and not hmac.compare_digest(requested_owner, str(order.get("owner_login") or "")):
+                return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
+            result = {key: order.get(key) for key in ("order_id", "invoice", "owner_login", "credits_minor",
+                      "charge_minor", "currency", "charge_currency", "expires")}
+        return jsonify(ok=True, order=result)
+
+    @app.post("/api/v1/finance/<instance_id>/ai-credits/purchase")
+    def umn_ai_credit_purchase(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        payload = request.get_json(silent=True) or {}
+        order_id = str(payload.get("order_id") or "")
+        debit_reference = str(payload.get("debit_reference") or "")
+        card_id = str(payload.get("card_id") or "")
+        try:
+            credits_minor = int(payload.get("credits_minor"))
+            charge_minor = int(payload.get("charge_minor"))
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(ok=False, error="Invalid AI credit purchase amount."), 400
+        if not re.fullmatch(r"UMN-AICREDIT-[A-F0-9]{20}", order_id):
+            return jsonify(ok=False, error="Invalid AI credit order identity."), 400
+        if debit_reference != "UMN-AI-CREDITS-" + order_id or not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id):
+            return jsonify(ok=False, error="Invalid AI credit debit reference or card identity."), 400
+        if credits_minor not in {100, 200, 500, 1000, 2000} or charge_minor != credits_minor * 5:
+            return jsonify(ok=False, error="AI credit price does not match the fixed UMN conversion."), 400
+        billing = payload.get("billing_address") if isinstance(payload.get("billing_address"), dict) else {}
+        billing = {key: str(billing.get(key) or "").strip()[:160] for key in
+                   ("name", "street", "city", "region", "postal_code", "country")}
+        if any(not billing[key] for key in billing):
+            return jsonify(ok=False, error="Billing address is incomplete."), 400
+        if not callable(load_finance_ledger):
+            return jsonify(ok=False, error="UMN Finance ledger verification is unavailable."), 503
+        ledger = load_finance_ledger()
+        debit = next((item for item in reversed(ledger.get("transactions", []))
+                      if item.get("reference") == debit_reference), None)
+        if (not isinstance(debit, dict) or debit.get("kind") != "CARD_SHOP_PAYMENT"
+                or debit.get("owner") != str(payload.get("owner") or "")
+                or debit.get("instance_id") != instance_id or debit.get("card_id") != card_id
+                or int(debit.get("amount_minor", 0)) != -charge_minor):
+            return jsonify(ok=False, error="Verified UMN card debit was not found for this AI credit order."), 409
+        email_payload = None
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            order = store.setdefault("credit_orders", {}).get(order_id)
+            if not isinstance(order, dict) or order.get("instance_id") != instance_id or order.get("account_id") != str(account_id):
+                return jsonify(ok=False, error="AI credit order does not belong to this UMN account."), 404
+            if not hmac.compare_digest(str(order.get("owner_login") or ""), str(payload.get("owner") or "")):
+                return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
+            if order.get("status") == "PAID":
+                result_balance = int(store.setdefault("accounts", {}).setdefault(str(account_id), {}).get("paid_credits_minor", 0))
+                return jsonify(ok=True, status="PAID", replayed=True, order_id=order_id,
+                               invoice=order.get("invoice"), credits_minor=credits_minor,
+                               purchased_balance_minor=result_balance)
+            if (order.get("status") != "PENDING" or int(order.get("credits_minor", 0)) != credits_minor
+                    or int(order.get("charge_minor", 0)) != charge_minor
+                    or str(order.get("invoice") or "") != str(payload.get("invoice") or "")):
+                return jsonify(ok=False, error="AI credit order details do not match the verified checkout."), 409
+            account = store.setdefault("accounts", {}).setdefault(str(account_id), {
+                "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}, "paid_credits_minor": 0})
+            account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0))) + credits_minor
+            order.update({"status": "PAID", "paid_at": int(time.time()), "debit_reference": debit_reference,
+                          "card_id": card_id, "billing_address": billing})
+            store.setdefault("credit_ledger", []).append({
+                "order_id": order_id, "invoice": order["invoice"], "account_id": str(account_id),
+                "credits_minor": credits_minor, "charge_minor": charge_minor,
+                "created_at": int(time.time()), "kind": "AI_CREDIT_PURCHASE",
+            })
+            store["credit_ledger"] = store["credit_ledger"][-2000:]
+            _ai_usage_save(store, "UMN AI Billing: credit verified purchase " + order_id)
+            result_balance = int(account["paid_credits_minor"])
+            email_payload = dict(order)
+        email_pending = False
+        if email_payload and not email_payload.get("receipt_delivered_at"):
+            mailbox = (load_mailboxes() or {}).get("mailboxes", {}).get(str(account_id), {}) if load_mailboxes else {}
+            recipient = str(mailbox.get("selected_email") or mailbox.get("email") or mailbox.get("address") or "").strip()
+            if recipient and callable(send_finance_email):
+                amount_usd = credits_minor / 100
+                amount_ron = charge_minor / 100
+                plain = (f"Achiziția UMN AI Credits a fost confirmată.\nComandă: {order_id}\nFactură: {email_payload['invoice']}\n"
+                         f"Credite adăugate: USD {amount_usd:.2f}\nDebitat: {amount_ron:.2f} RON\n"
+                         f"Sold credite cumpărate: USD {result_balance/100:.2f}\n")
+                address_text = html.escape(", ".join(billing[key] for key in ("name", "street", "city", "region", "postal_code", "country")))
+                html_body = ("<h1>UMN AI Credits · Confirmare</h1><p>Plata virtuală UMN a fost confirmată.</p>"
+                             f"<p>Comandă: {order_id}<br>Factură: {email_payload['invoice']}<br>"
+                             f"Credite: USD {amount_usd:.2f}<br>Debitat: {amount_ron:.2f} RON</p>"
+                             f"<p>Adresă de facturare: {address_text}</p>")
+                try:
+                    send_finance_email(recipient, "UMN AI Credits — confirmare " + order_id,
+                                       plain, html_body, "ai-credit-receipt")
+                    with _AI_USAGE_LOCK:
+                        store = _ai_usage_load()
+                        saved = store.setdefault("credit_orders", {}).get(order_id, {})
+                        saved["receipt_delivered_at"] = int(time.time())
+                        _ai_usage_save(store, "UMN AI Billing: receipt delivered " + order_id)
+                except Exception:
+                    _LOGGER.exception("UMN AI credit receipt delivery is pending for %s", order_id)
+                    email_pending = True
+            else:
+                email_pending = True
+        return jsonify(ok=True, status="PAID", order_id=order_id, invoice=payload.get("invoice"),
+                       credits_minor=credits_minor, purchased_balance_minor=result_balance,
+                       email_pending=email_pending)
+
+    @app.post("/api/v1/finance/<instance_id>/ai-credits/declined")
+    def umn_ai_credit_declined(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        payload = request.get_json(silent=True) or {}
+        order_id = str(payload.get("order_id") or "")
+        reason = str(payload.get("reason") or "Plata nu a fost acceptată.")[:300]
+        if not re.fullmatch(r"UMN-AICREDIT-[A-F0-9]{20}", order_id):
+            return jsonify(ok=False, error="Invalid AI credit order identity."), 400
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            order = store.setdefault("credit_orders", {}).get(order_id)
+            if not isinstance(order, dict) or order.get("instance_id") != instance_id or order.get("account_id") != str(account_id):
+                return jsonify(ok=False, error="AI credit order not found."), 404
+            if order.get("status") == "PAID":
+                return jsonify(ok=False, error="A paid order cannot be marked declined."), 409
+            order.update({"status": "DECLINED", "declined_at": int(time.time()), "decline_reason": reason})
+            _ai_usage_save(store, "UMN AI Billing: declined order " + order_id)
+        mailbox = (load_mailboxes() or {}).get("mailboxes", {}).get(str(account_id), {}) if load_mailboxes else {}
+        recipient = str(mailbox.get("selected_email") or mailbox.get("email") or mailbox.get("address") or "").strip()
+        email_pending = False
+        if recipient and callable(send_finance_email):
+            plain = f"Plata pentru UMN AI Credits nu a fost finalizată.\nComandă: {order_id}\nMotiv: {reason}\n"
+            html_body = "<h1>UMN AI Credits · Plată nefinalizată</h1><p>Comandă: " + html.escape(order_id) + "</p><p>Motiv: " + html.escape(reason) + "</p>"
+            try:
+                send_finance_email(recipient, "UMN AI Credits — plată nefinalizată " + order_id,
+                                   plain, html_body, "ai-credit-payment-declined")
+            except Exception:
+                _LOGGER.exception("UMN AI credit decline email failed for %s", order_id)
+                email_pending = True
+        return jsonify(ok=True, status="DECLINED", email_pending=email_pending)
 
     @app.post("/api/ai/llama/token")
     @app.post("/api/ai/ollama/token")  # Backwards-compatible route for older Hosting releases.
