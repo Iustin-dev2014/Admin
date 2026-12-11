@@ -10003,7 +10003,7 @@ def main():
 
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
-_umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry)
+_umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
 
 
 if __name__ == "__main__":
