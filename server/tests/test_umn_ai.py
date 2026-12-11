@@ -86,6 +86,14 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("Activează mai întâi", response.get_json()["error"])
 
+    def test_local_mode_never_tries_cloud_provider_before_llama_cpp(self):
+        configured = [{"slot": 1, "provider": "Cloud Provider"}]
+        with patch("umn_ai._ordered_provider_configs", return_value=configured) as ordered:
+            self.assertEqual(umn_ai._providers_for_mode("local", 0), [])
+            ordered.assert_not_called()
+            self.assertEqual(umn_ai._providers_for_mode("cloud", 1), configured)
+            ordered.assert_called_once_with("cloud", 1)
+
     def test_multi_provider_configuration_is_limited_to_ten_entries(self):
         providers = [{"provider": "Gemini", "api_key": "test-key-" + str(i)} for i in range(12)]
         with patch.dict(os.environ, {
