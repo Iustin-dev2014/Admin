@@ -151,7 +151,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_ai.py server/umn_api.py scripts/umn_ai_performance.py
+          python -m py_compile server/umn_ai.py server/umn_api.py server/umn_financial.py scripts/umn_ai_performance.py
           node --check server/ai_billing.js
           python -m unittest discover -s server/tests -p 'test_*.py' -v
           python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
