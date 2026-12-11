@@ -276,8 +276,9 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
+          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v3
           restore-keys: |
+            umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
 
@@ -355,47 +356,108 @@ jobs:
           fi
           test -s "$MODEL_FILE"
 
+          # Pinned Qwen3-0.6B draft model for speculative decoding. This is a separate,
+          # compatible Qwen3 tokenizer and is loaded only if its checksum is valid.
+          DRAFT_MODEL_FILE="$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
+          if [ ! -s "$DRAFT_MODEL_FILE" ]; then
+            echo "[UMN AI] Downloading the pinned 484 MB Qwen3-0.6B speculative draft model."
+            if curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/lmstudio-community/Qwen3-0.6B-GGUF/resolve/3334d82/Qwen3-0.6B-Q4_K_M.gguf" \
+              -o "$DRAFT_MODEL_FILE"; then
+              echo "cd47557a67d8e8f2891d98b5e1dbf298854659fdf4f1bdb30e92b71aa61b548  $DRAFT_MODEL_FILE" | sha256sum -c -
+            else
+              echo "::warning::Draft model download failed; using the stable single-model CPU path."
+              rm -f "$DRAFT_MODEL_FILE"
+            fi
+          fi
+
+          echo "[UMN AI CPU] Architecture: $(uname -m)"
+          lscpu | grep -E '^(Vendor ID|Model name|CPU family|Model|Stepping|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket):' || true
+          echo "[UMN AI CPU] Instruction flags: $(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo | cut -c1-700)"
+          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
+
           CORES="$(nproc)"
           THREADS="$(( (CORES * 80 + 50) / 100 ))"
           [ "$THREADS" -ge 1 ] || THREADS=1
           [ "$THREADS" -le 4 ] || THREADS=4
+          BATCH_THREADS="$THREADS"
+          if [ "$BATCH_THREADS" -lt "$CORES" ]; then BATCH_THREADS=$((BATCH_THREADS + 1)); fi
+          [ "$BATCH_THREADS" -le 4 ] || BATCH_THREADS=4
           CPU_LIMIT="$((CORES * 80))"
-          echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); llama.cpp threads=$THREADS."
+          echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); generation threads=$THREADS, prompt/batch threads=$BATCH_THREADS."
           echo "[UMN AI] llama.cpp context window: 8192 tokens; Q8 KV cache retained to limit memory use."
-          sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-          if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
-            --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
-            --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
-            --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
-            /usr/local/bin/llama-server \
-              --model "$MODEL_FILE" --alias qwen3:4b \
-              --host 127.0.0.1 --port 11434 \
-              --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \
-              --batch-size 2048 --ubatch-size 512 --parallel 1 --cache-prompt --cache-reuse 256 \
-              --sse-ping-interval 5 --perf \
-              --n-gpu-layers 0 --jinja --reasoning off \
-              --cache-type-k q8_0 --cache-type-v q8_0 --metrics; then
-            echo "::warning::Could not start llama-server; local AI remains disabled while Admin services continue."
-            exit 0
+          BASE_LLAMA_ARGS=(
+            --model "$MODEL_FILE" --alias qwen3:4b
+            --host 127.0.0.1 --port 11434
+            --ctx-size 8192 --threads "$THREADS" --threads-batch "$BATCH_THREADS"
+            --batch-size 2048 --ubatch-size 1024 --parallel 1 --cache-prompt --cache-reuse 256
+            --sse-ping-interval 2 --perf
+            --n-gpu-layers 0 --jinja --reasoning off
+            --cache-type-k q8_0 --cache-type-v q8_0 --metrics
+          )
+          LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
+          FLASH_ARGS=()
+          if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then
+            FLASH_ARGS=(--flash-attn on)
+          fi
+          SPEC_ARGS=()
+          if [ -s "$DRAFT_MODEL_FILE" ] && grep -q -- '--spec-draft-model' <<< "$LLAMA_HELP" && grep -q -- '--spec-type' <<< "$LLAMA_HELP"; then
+            SPEC_ARGS=(--spec-type draft-simple --spec-draft-model "$DRAFT_MODEL_FILE"
+              --spec-draft-n-max 4 --spec-draft-threads 1 --spec-draft-threads-batch 1)
           fi
 
-          READY=0
-          for attempt in $(seq 1 180); do
-            if curl -fsS http://127.0.0.1:11434/health >/dev/null 2>&1; then READY=1; break; fi
-            if ! sudo systemctl is-active --quiet umn-llama.service; then
-              echo "[UMN AI] llama-server systemd unit exited before becoming ready."
-              break
-            fi
-            sleep 2
-          done
-          if [ "$READY" -ne 1 ]; then
-            echo "::error::llama.cpp did not become ready on loopback port 11434."
-            sudo systemctl status umn-llama.service --no-pager -l || true
-            sudo journalctl -u umn-llama.service -n 160 --no-pager || true
-            if [ -f logs/llama-cpp.log ]; then tail -n 160 logs/llama-cpp.log; fi
+          start_llama_runtime() {
+            local ready=0
             sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-            exit 0
+            if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
+              --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
+              --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
+              --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
+              /usr/local/bin/llama-server "${BASE_LLAMA_ARGS[@]}" "$@"; then
+              return 1
+            fi
+            for attempt in $(seq 1 90); do
+              if curl -fsS http://127.0.0.1:11434/health >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              if ! sudo systemctl is-active --quiet umn-llama.service; then
+                break
+              fi
+              sleep 2
+            done
+            if [ "$ready" -eq 1 ]; then return 0; fi
+            sudo systemctl status umn-llama.service --no-pager -l || true
+            if [ -f logs/llama-cpp.log ]; then tail -n 100 logs/llama-cpp.log; fi
+            sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
+            return 1
+          }
+
+          if [ "${#SPEC_ARGS[@]}" -gt 0 ]; then
+            echo "[UMN AI] Trying CPU speculative decoding: Qwen3-4B target + Qwen3-0.6B draft, 4 draft tokens."
+            if start_llama_runtime "${FLASH_ARGS[@]}" "${SPEC_ARGS[@]}"; then
+              echo "[UMN AI] Speculative decoding enabled; target and draft remain CPU-only."
+            else
+              echo "::warning::Speculative runtime did not pass readiness; falling back to single-model CPU inference."
+              if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
+                echo "::warning::Flash-Attention runtime failed; retrying the stable CPU configuration."
+                if ! start_llama_runtime; then
+                  echo "::error::llama.cpp could not start in either optimized or fallback mode."
+                  exit 0
+                fi
+              fi
+            fi
+          else
+            echo "[UMN AI] Draft model or speculative flags unavailable; starting CPU runtime with supported Flash Attention settings."
+            if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
+              echo "::warning::Optimized CPU startup failed; retrying stable CPU configuration."
+              if ! start_llama_runtime; then
+                echo "::error::llama.cpp could not start in optimized or fallback mode."
+                exit 0
+              fi
+            fi
           fi
+          READY=1
 
           {
             echo "UMN_LLAMA_MODEL=qwen3:4b"
