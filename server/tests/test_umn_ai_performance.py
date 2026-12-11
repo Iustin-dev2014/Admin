@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI_SOURCE = (ROOT / "server" / "umn_ai.py").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
 SPEC = importlib.util.spec_from_file_location("umn_ai_performance_test", ROOT / "scripts" / "umn_ai_performance.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
@@ -19,6 +20,12 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("1600 if item[\"role\"] == \"user\" else 450", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)
+
+    def test_admin_restart_cancels_the_previous_long_lived_run(self):
+        self.assertIn("cancel_previous:", WORKFLOW)
+        self.assertIn("needs: cancel_previous", WORKFLOW)
+        self.assertIn("actions/runs/${run_id}/cancel", WORKFLOW)
+        self.assertIn("format('umn-admin-node-{0}', github.run_id)", WORKFLOW)
 
     def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
