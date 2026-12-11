@@ -1486,7 +1486,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode = access["mode"]
         provider_slot = access["provider_slot"]
-        providers = _ordered_provider_configs(mode, provider_slot)
+        providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
         if not providers and not (local_enabled and allow_local_fallback):
@@ -1634,7 +1634,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not access:
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode, provider_slot = access["mode"], access["provider_slot"]
-        providers = _ordered_provider_configs(mode, provider_slot)
+        providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         if not providers and not local_enabled:
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
