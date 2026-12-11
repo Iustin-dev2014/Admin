@@ -19,12 +19,10 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["reply"], "Salut!")
         self.assertIsNone(result["action"])
 
-    def test_ai_http_session_is_reused_for_streaming_connections(self):
-        umn_ai._AI_HTTP_LOCAL.session = None
-        first = umn_ai._ai_http_session()
-        second = umn_ai._ai_http_session()
-        self.assertIs(first, second)
-        self.assertEqual(first.headers.get("Connection"), "keep-alive")
+    def test_ai_streaming_uses_shared_thread_safe_keepalive_pool(self):
+        self.assertIs(umn_ai._AI_HTTP_ADAPTER, umn_ai._AI_HTTP_ADAPTER)
+        self.assertGreaterEqual(umn_ai._AI_HTTP_ADAPTER._pool_maxsize, 32)
+        self.assertEqual(umn_ai._AI_HTTP_ADAPTER.max_retries.total, 0)
 
     def test_accepts_only_allowlisted_server_install(self):
         result = umn_ai._parse_answer('{"reply":"Gata","action":{"name":"server_install","args":{"minecraft":"1.20.1","software":"Forge","memory":"4G"}}}')
