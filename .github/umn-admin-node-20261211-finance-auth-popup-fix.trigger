@@ -4,3 +4,4 @@ Restart Admin to deploy authoritative registered Owner identity for AI credit pa
 Regenerate Admin TLS leaf with shop.umn.internal and checkout.api.umn.internal SANs 2026-12-11T19:02:00Z
 
 TLS SAN variable scope fix 2026-12-11T19:17:28.642Z
+Refresh signed verified Owner session for Shop licenses and AI credits checkout 2026-12-11T19:33:00Z
