@@ -2929,8 +2929,14 @@ def create_owner_2fa_challenge(instance_id, action):
         parent_origin = str(payload.get("parent_origin") or "").rstrip("/")
         allowed_parent_origin = owner_2fa_parent_origin_allowed(parent_origin)
         authorized_owner = str(instance.get("account_login") or "").strip()
+        # GitHub account names are case-insensitive. Hosting may preserve the
+        # dashboard's display casing while the Admin registration stores the
+        # canonical repository-owner casing; compare normalized identities but
+        # retain the exact session username in the one-time challenge.
+        username_identity = username.casefold()
+        authorized_identity = authorized_owner.casefold()
         if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
-                or not authorized_owner or not hmac.compare_digest(username, authorized_owner)
+                or not authorized_owner or not hmac.compare_digest(username_identity, authorized_identity)
                 or not allowed_parent_origin):
             return jsonify(ok=False, error="invalid_finance_password_challenge"), 403
         if account.get("enabled") is True:
