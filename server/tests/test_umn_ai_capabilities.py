@@ -6,6 +6,7 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MANIFEST_PATH = ROOT / "database" / "ai-capabilities.json"
 API_SOURCE = (ROOT / "server" / "umn_api.py").read_text(encoding="utf-8")
+AI_SOURCE = (ROOT / "server" / "umn_ai.py").read_text(encoding="utf-8")
 
 
 class UMNAICapabilityRegistryTests(unittest.TestCase):
@@ -34,6 +35,14 @@ class UMNAICapabilityRegistryTests(unittest.TestCase):
             self.assertIn(item.get("method"), {"POST", "PUT", "DELETE"}, item["name"])
             self.assertTrue(str(item.get("path", "")).startswith("/api/"), item["name"])
             self.assertTrue(item.get("roles"), item["name"])
+
+    def test_server_command_is_registry_backed_and_owner_admin_only(self):
+        item = next(x for x in self.manifest["write_actions"] if x["name"] == "server_command")
+        self.assertEqual(item["method"], "POST")
+        self.assertEqual(item["path"], "/api/command")
+        self.assertEqual(item["roles"], ["Owner", "Admin"])
+        self.assertIs(item["confirmation"], True)
+        self.assertIn("server_command", AI_SOURCE)
 
     def test_mailbox_delete_requires_the_exact_owner_address(self):
         item = next(x for x in self.manifest["write_actions"] if x["name"] == "mailbox_delete")
