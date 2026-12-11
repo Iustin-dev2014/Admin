@@ -1,1 +1,1 @@
-Restart UMN Admin after final one-time Auth challenge hardening.
+Restart UMN Admin for Dashboard Auth-origin support.
