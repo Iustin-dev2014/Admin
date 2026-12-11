@@ -594,10 +594,35 @@ def _ai_usage_recover_stale(usage):
         usage["reserved_tokens"] = max(0, int(usage.get("reserved_tokens", 0)) - int(event.get("reserved_tokens", 0)))
         usage["reserved_processing_seconds"] = max(
             0.0, float(usage.get("reserved_processing_seconds", 0)) - float(event.get("reserved_processing_seconds", 0)))
-        event.update({"status": "interrupted", "reserved_tokens": 0, "reserved_processing_seconds": 0,
+        usage["reserved_credits_minor"] = max(0, int(usage.get("reserved_credits_minor", 0)) - int(event.get("reserved_credits_minor", 0)))
+        event.update({"status": "interrupted", "reserved_tokens": 0, "reserved_processing_seconds": 0, "reserved_credits_minor": 0,
                       "error": "Gateway restarted before the request completed."})
         changed = True
     return changed
+
+
+_AI_CREDIT_UNITS = {"tokens": 100000, "messages": 100, "processing_seconds": 6000}
+
+
+def _ai_credit_bundle_minor(values):
+    return min((max(0, int(values.get(key, 0))) * 100) // units
+               for key, units in _AI_CREDIT_UNITS.items())
+
+
+def _ai_credit_cost_minor(messages, tokens, processing_seconds, free_limits):
+    overages = {
+        "messages": max(0, int(messages) - int(free_limits.get("messages", 0))),
+        "tokens": max(0, int(tokens) - int(free_limits.get("tokens", 0))),
+        "processing_seconds": max(0, int(round(processing_seconds)) - int(free_limits.get("processing_seconds", 0))),
+    }
+    return max((overages[key] * 100 + units - 1) // units
+               for key, units in _AI_CREDIT_UNITS.items())
+
+
+def _ai_effective_limits(free_limits, paid_credits_minor):
+    paid = max(0, int(paid_credits_minor))
+    return {key: max(0, int(free_limits.get(key, 0))) + (paid * units // 100)
+            for key, units in _AI_CREDIT_UNITS.items()}
 
 
 def _ai_usage_account(store, account_id, selected_period=None):
@@ -607,13 +632,14 @@ def _ai_usage_account(store, account_id, selected_period=None):
     for key, value in _AI_USAGE_DEFAULT_LIMITS.items():
         limits.setdefault(key, value)
     account.setdefault("periods", {})
+    account.setdefault("paid_credits_minor", 0)
     period = selected_period or _ai_usage_period()
     usage = account["periods"].setdefault(period, {
         "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
         "processing_seconds": 0.0, "cpu_seconds": 0.0, "ram_peak_mb": 0.0, "daily": {}, "events": []
     })
     for key, value in (("messages", 0), ("input_tokens", 0), ("output_tokens", 0), ("tokens", 0),
-                       ("processing_seconds", 0.0), ("cpu_seconds", 0.0), ("ram_peak_mb", 0.0), ("reserved_tokens", 0), ("reserved_processing_seconds", 0.0)):
+                       ("processing_seconds", 0.0), ("cpu_seconds", 0.0), ("ram_peak_mb", 0.0), ("reserved_tokens", 0), ("reserved_processing_seconds", 0.0), ("reserved_credits_minor", 0), ("paid_credit_spent_minor", 0)):
         usage.setdefault(key, value)
     usage.setdefault("daily", {})
     usage.setdefault("events", [])
