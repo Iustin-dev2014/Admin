@@ -29,6 +29,20 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-11T11:30:20Z"
+    },
+    "da4bd27bc4b74fdab6dca40eb762be1c": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci cu serverul?",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-11T15:39:30Z"
     }
   }
 }
