@@ -36,6 +36,18 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 12000)
 
+    def test_unavailable_local_engine_is_not_mislabeled_as_cloud(self):
+        context, error = umn_ai._ai_usage_begin(
+            "account-1", [{"role": "user", "content": "Salut"}], "local", 0)
+        self.assertIsNone(error)
+        diagnostics = {"upstream_connect_seconds": 0.02, "first_token_seconds": 12.5}
+        umn_ai._ai_usage_finish(context, "", "unavailable", False,
+                                "llama.cpp exceeded the UMN AI request deadline.", diagnostics)
+        event = umn_ai._ai_usage_summary("account-1")["events"][0]
+        self.assertEqual(event["runner"], "Unavailable")
+        self.assertEqual(event["inference_timings"]["first_token_seconds"], 12.5)
+        self.assertEqual(event["inference_timings"]["upstream_connect_seconds"], 0.02)
+
     def test_cloud_failover_tries_selected_slot_then_all_other_configured_slots(self):
         providers = [
             {"slot": 1, "provider": "Gemini"},
