@@ -905,6 +905,618 @@ loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message)
 </script></body></html>'''
 
 
+_AI_BILLING_PAGE = r'''<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN AI · Billing and Usage</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08111f;color:#edf4ff;font:15px system-ui}.wrap{max-width:1180px;margin:24px auto;padding:16px}
+a{color:#70d9d0;text-decoration:none}.muted{color:#9aabc7}.panel{background:#121f32;border:1px solid #2c4260;border-radius:17px;padding:18px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.metric{background:#0b1728;border:1px solid #2d4565;border-radius:13px;padding:14px}.metric strong{display:block;font-size:25px;margin:8px 0}.bar{height:9px;background:#263a55;border-radius:20px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,#35d5bd,#6c8cff);width:0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}button,select{font:inherit;border-radius:10px;padding:12px;border:1px solid #3c5678}button{background:#3979ed;color:white;border:0;font-weight:800;cursor:pointer}button:disabled{opacity:.55;cursor:wait}select{background:#0b1728;color:white;width:100%}
+table{width:100%;border-collapse:collapse;font-size:12px;min-width:900px}td,th{text-align:left;padding:9px;border-bottom:1px solid #2b405e;vertical-align:top}th{color:#a6bad6;position:sticky;top:0;background:#121f32}.scroll{overflow:auto;max-height:520px}
+#notice{white-space:pre-wrap;min-height:24px;color:#a6f2d5}.daily{display:grid;grid-template-columns:100px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid #263b58}.dailybars{display:grid;gap:5px}.dailyline{display:grid;grid-template-columns:82px 1fr 85px;gap:8px;align-items:center;font-size:12px}.mini{height:7px;background:#263a55;border-radius:10px;overflow:hidden}.mini i{display:block;height:100%;background:#48c9bd}
+@media(max-width:600px){.wrap{padding:8px}.panel{padding:12px}.daily{grid-template-columns:1fr;gap:4px}.dailyline{grid-template-columns:65px 1fr 65px}}
+</style></head><body><main class="wrap"><a href="https://mail.umn.internal">← UMN</a><h1>⚡ AI Billing and Usage</h1>
+<p class="muted">Consum detaliat, cote lunare, credite gratuite și credite cumpărate. Creditele sunt unități virtuale interne UMN, nu bani sau instrumente financiare reale.</p>
+<section class="grid" id="creditCards">
+<div class="metric"><span class="muted">Credite gratuite luna aceasta</span><strong id="freeCredits">—</strong><span class="muted" id="freeReset">Se încarcă…</span></div>
+<div class="metric"><span class="muted">Credite cumpărate rămase</span><strong id="paidCredits">—</strong><span class="muted">Sold persistent, reportat între luni</span></div>
+<div class="metric"><span class="muted">Credite totale disponibile</span><strong id="totalCredits">—</strong><span class="muted">Gratuit + cumpărat</span></div>
+<div class="metric"><span class="muted">Credite consumate din cumpărături</span><strong id="spentCredits">—</strong><span class="muted">În perioada selectată</span></div>
+</section>
+<section class="panel"><h2>📊 Usage · detalii avansate</h2><div class="row"><label class="muted">Perioadă<select id="period"></select></label><div class="muted" id="periodMeta">Se încarcă…</div></div><div class="grid" id="metrics"></div></section>
+<section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
+<section class="panel"><h2>💳 Billing · cumpără credite AI</h2><p class="muted">1 USD de credit = 100.000 tokenuri, 100 mesaje și 100 minute de procesare. Cotele gratuite sunt calculate automat din limitele lunare configurate de Admin. Creditele cumpărate se reportează între luni.</p>
+<p class="muted">Conversie internă pentru simularea UMN Banking: 1 USD credit = 5,00 RON debitați din cardul virtual UMN.</p>
+<div class="row"><label>Valoare credite<select id="creditAmount"><option value="100">$1.00 · 100.000 tokenuri · 100 mesaje · 100 min</option><option value="200">$2.00 · 200.000 tokenuri · 200 mesaje · 200 min</option><option value="500">$5.00 · 500.000 tokenuri · 500 mesaje · 500 min</option><option value="1000">$10.00 · 1.000.000 tokenuri · 1.000 mesaje · 1.000 min</option><option value="2000">$20.00 · 2.000.000 tokenuri · 2.000 mesaje · 2.000 min</option></select></label><div class="metric"><span class="muted">Total debitat din cardul UMN</span><strong id="ronPreview">5,00 RON</strong><span class="muted">Include conversia internă fixă UMN</span></div></div>
+<button id="buy">Buy more credits →</button><div id="notice"></div></section>
+<section class="panel"><h2>Istoric complet al solicitărilor AI</h2><div class="scroll"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Input</th><th>Output</th><th>Timp total</th><th>Primul token</th><th>Prompt tok/s</th><th>Generare tok/s</th><th>Conexiune</th><th>Runner</th><th>Status / eroare</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main><script>
+const period=document.getElementById('period'),notice=document.getElementById('notice');let latestUsage=null;
+const money=v=>'app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None, load_finance_ledger=None, send_finance_email=None):
+    global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS
+    _AI_USAGE_ATOMIC_JSON = atomic_json
+    _AI_USAGE_PERSIST_PATHS = persist_paths
+
+    # Chats are stored only on Admin and scoped to the authenticated instance + Owner.
+    _chat_path = Path(__file__).resolve().parent.parent / "database" / "ai-chats.json"
+    _chat_lock = threading.RLock()
+
+    def _chat_store():
+        try:
+            value = json.loads(_chat_path.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
+        except (FileNotFoundError, ValueError, OSError):
+            return {}
+
+    def _chat_save(store, message):
+        if atomic_json:
+            atomic_json(_chat_path, store)
+        else:
+            _chat_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = _chat_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(store, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(_chat_path)
+        # Queue persistence outside the request; never block token delivery on Git/Vault.
+        if persist_paths:
+            def _persist():
+                try:
+                    persist_paths([_chat_path], message)
+                except Exception:
+                    app.logger.exception("UMN AI chat persistence is delayed.")
+            threading.Thread(target=_persist, daemon=True, name="umn-ai-chat-persist").start()
+
+    def _chat_owner(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return None, (jsonify(ok=False, error="Invalid UMN instance identity."), 400)
+        remote_ip = require_tag("tag:umn-instance")
+        return owner_mailbox_context(instance_id, remote_ip), None
+
+    @app.get("/api/v1/ai/chats/<instance_id>")
+    def umn_ai_chats_list(instance_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        with _chat_lock:
+            records = _chat_store().get(instance_id + ":" + str(account_id), {})
+        items = [{"id": k, "title": str(v.get("title") or "Conversație nouă")[:100],
+                  "updated_at": v.get("updated_at"), "message_count": len(v.get("messages", []))}
+                 for k, v in records.items() if isinstance(v, dict)]
+        items.sort(key=lambda x: str(x.get("updated_at") or ""), reverse=True)
+        return jsonify(ok=True, chats=items[:100])
+
+    @app.get("/api/v1/ai/chats/<instance_id>/<chat_id>")
+    def umn_ai_chat_get(instance_id, chat_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        with _chat_lock:
+            record = _chat_store().get(instance_id + ":" + str(account_id), {}).get(chat_id)
+        if not isinstance(record, dict):
+            return jsonify(ok=False, error="Conversația nu există."), 404
+        return jsonify(ok=True, chat=record)
+
+    @app.post("/api/v1/ai/chats/<instance_id>")
+    def umn_ai_chat_save(instance_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        payload = request.get_json(silent=True) or {}
+        chat_id = str(payload.get("id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or len(messages) > 200:
+            return jsonify(ok=False, error="Istoric invalid."), 400
+        clean = []
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or len(content) > 8000:
+                return jsonify(ok=False, error="Mesaj prea lung."), 400
+            clean.append({"role": item["role"], "content": content})
+        title = str(payload.get("title") or "Conversație nouă")[:100]
+        key = instance_id + ":" + str(account_id)
+        with _chat_lock:
+            store = _chat_store()
+            records = store.setdefault(key, {})
+            records[chat_id] = {"title": title, "messages": clean, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+            # Bound storage per Owner.
+            if len(records) > 100:
+                oldest = sorted(records, key=lambda k: str(records[k].get("updated_at") or ""))[:-100]
+                for old in oldest: records.pop(old, None)
+            _chat_save(store, "UMN: save AI conversation")
+        return jsonify(ok=True, saved=True)
+
+    @app.delete("/api/v1/ai/chats/<instance_id>/<chat_id>")
+    def umn_ai_chat_delete(instance_id, chat_id):
+        account_id, error = _chat_owner(instance_id)
+        if error: return error
+        key = instance_id + ":" + str(account_id)
+        with _chat_lock:
+            store = _chat_store()
+            records = store.get(key, {})
+            if chat_id not in records:
+                return jsonify(ok=False, error="Conversația nu există."), 404
+            records.pop(chat_id, None)
+            _chat_save(store, "UMN: delete AI conversation")
+        return jsonify(ok=True, deleted=True)
+
+    @app.get("/api/ai/providers")
+    def umn_ai_provider_slots():
+        instance_id = str(request.args.get("instance_id") or "").strip()
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        local_ready = False
+        if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
+            try:
+                local_ready = requests.get("http://127.0.0.1:11434/health", timeout=(1, 2)).ok or local_ready
+            except requests.RequestException:
+                pass
+        return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
+                       local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"))
+
+
+    @app.get("/api/v1/ai/usage/<instance_id>")
+    def umn_ai_usage_for_owner(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        summary = _ai_usage_summary(account_id)
+        return jsonify(ok=True, usage=summary)
+
+    @app.get("/dashboard/ai-usage")
+    def dashboard_ai_usage_page():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            return redirect("/dashboard", code=303)
+        csrf = session.get("umn_dashboard_csrf", "")
+        return Response(_AI_USAGE_ADMIN_PAGE.replace("__CSRF__", json.dumps(csrf)),
+                        content_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-store"})
+
+    @app.get("/dashboard/ai-usage/optimizers")
+    def dashboard_ai_usage_optimizers():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        report_path = Path(__file__).resolve().parent.parent / "runtime" / "umn-ai-performance.json"
+        try:
+            report = json.loads(report_path.read_text(encoding="utf-8"))
+            optimization = report.get("per_request_optimization", {})
+            return jsonify(ok=True, available=True, checked_at=optimization.get("checked_at"),
+                           model=optimization.get("model"), components=optimization.get("components", {}),
+                           initialized_count=optimization.get("initialized_count", 0),
+                           component_count=optimization.get("component_count", 5))
+        except (OSError, ValueError, TypeError):
+            return jsonify(ok=True, available=False, components={})
+
+    @app.get("/dashboard/ai-usage/accounts")
+    def dashboard_ai_usage_accounts():
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        return jsonify(ok=True, accounts=_ai_usage_admin_accounts(load_registry, load_mailboxes))
+
+    @app.get("/dashboard/ai-usage/account/<account_id>")
+    def dashboard_ai_usage_account(account_id):
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        if account_id not in {item["account_id"] for item in _ai_usage_admin_accounts(load_registry, load_mailboxes)}:
+            return jsonify(ok=False, error="Contul selectat nu este înregistrat în UMN."), 404
+        selected_period = str(request.args.get("period") or "").strip() or None
+        if selected_period and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", selected_period):
+            return jsonify(ok=False, error="Perioada selectată este invalidă."), 400
+        return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected_period))
+
+    @app.post("/dashboard/ai-usage/account/<account_id>/limits")
+    def dashboard_ai_usage_limits(account_id):
+        if not dashboard_authenticated or not dashboard_authenticated():
+            abort(401)
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok or not dashboard_csrf_ok(payload):
+            abort(403)
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", account_id):
+            return jsonify(ok=False, error="Identificator de cont invalid."), 400
+        if account_id not in {item["account_id"] for item in _ai_usage_admin_accounts(load_registry, load_mailboxes)}:
+            return jsonify(ok=False, error="Contul selectat nu este înregistrat în UMN."), 404
+        try:
+            limits = {
+                "messages": int(payload.get("messages")),
+                "tokens": int(payload.get("tokens")),
+                "processing_seconds": int(float(payload.get("processing_minutes")) * 60),
+            }
+        except (TypeError, ValueError, OverflowError):
+            return jsonify(ok=False, error="Valorile cotelor trebuie să fie numere valide."), 400
+        if not (0 <= limits["messages"] <= 1000000 and 0 <= limits["tokens"] <= 1000000000
+                and 0 <= limits["processing_seconds"] <= 31536000):
+            return jsonify(ok=False, error="Cotele sunt în afara intervalelor permise."), 400
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            account, period, usage = _ai_usage_account(store, account_id)
+            before = dict(account["limits"])
+            account["limits"] = limits
+            store.setdefault("audit", []).append({
+                "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "actor": str(session.get("username") or "DASHBIRD Master Admin")[:100], "account_id": account_id,
+                "before": before, "after": limits,
+            })
+            store["audit"] = store["audit"][-500:]
+            _ai_usage_save(store, "DASHBIRD Admin: AI usage limits changed")
+        return jsonify(ok=True, limits=limits, usage=_ai_usage_summary(account_id))
+
+    @app.post("/api/ai/llama/token")
+    @app.post("/api/ai/ollama/token")  # Backwards-compatible route for older Hosting releases.
+    def umn_ai_issue_llama_token():
+        payload = request.get_json(silent=True) or {}
+        instance_id = str(payload.get("instance_id") or "").strip()
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        if _rate_limited("token:" + instance_id):
+            return jsonify(ok=False, error="Prea multe cereri de autorizare AI. Încearcă din nou peste un minut."), 429
+        mode = str(payload.get("mode") or "")
+        try:
+            provider_slot = int(payload.get("provider_slot") or 0)
+        except (TypeError, ValueError):
+            provider_slot = 0
+        if mode not in {"local", "cloud"} or not 0 <= provider_slot <= 10:
+            return jsonify(ok=False, error="AI mode or provider slot is invalid."), 400
+        if mode == "cloud":
+            if os.environ.get("UMN_AI_ENABLED", "").lower() != "true":
+                return jsonify(ok=False, error="Furnizorii cloud sunt dezactivați în Admin."), 503
+            selected = next((x for x in _provider_configs() if x["slot"] == provider_slot), None)
+            if not selected:
+                return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
+        else:
+            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
+                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
+            # Skip a separate health round-trip on every message. The stream request
+            # itself reports a connection failure immediately if llama-server is down.
+        token = secrets.token_urlsafe(36)
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        expires = time.time() + 180
+        with _AI_ACCESS_LOCK:
+            _AI_ACCESS_TOKENS[digest] = {
+                "instance_id": instance_id, "mode": mode, "provider_slot": provider_slot,
+                "expires": expires,
+            }
+        return jsonify(ok=True, token=token, token_type="Bearer", expires_in=180,
+                       mode=mode, provider_slot=provider_slot)
+
+    @app.post("/api/v1/ai/worker/register/<instance_id>")
+    def umn_ai_worker_register(instance_id):
+        # Legacy endpoint intentionally retired: model inference is Admin-only.
+        return jsonify(ok=False, error="Hosting AI workers are disabled. Use the central Admin llama.cpp engine."), 410
+
+    @app.post("/api/v1/ai/chat/stream/<instance_id>")
+    def umn_ai_chat_stream(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        payload = request.get_json(silent=True) or {}
+        access = _consume_ai_access_token(instance_id, payload)
+        if not access:
+            return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
+        mode = access["mode"]
+        provider_slot = access["provider_slot"]
+        providers = _ordered_provider_configs(mode, provider_slot)
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        allow_local_fallback = mode in {"local", "cloud"}
+        if not providers and not (local_enabled and allow_local_fallback):
+            return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
+        if _rate_limited(instance_id):
+            return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or len(messages) > 16:
+            return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
+        safe, total = [], 0
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 8000:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            total += len(content)
+            safe.append({"role": item["role"], "content": content})
+        if total > 24000:
+            return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
+        context = payload.get("context", {})
+        if not isinstance(context, dict):
+            context = {}
+        chat_id = str(payload.get("chat_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
+            return jsonify(ok=False, error="ID conversație invalid."), 400
+        cache_key = instance_id + ":" + chat_id
+        with _AI_CONTEXT_LOCK:
+            cached = _AI_CONTEXT_CACHE.get(cache_key)
+            if context:
+                _AI_CONTEXT_CACHE[cache_key] = {"context": context, "updated": time.time()}
+                cached = _AI_CONTEXT_CACHE[cache_key]
+            elif cached and time.time() - cached.get("updated", 0) < 86400:
+                context = cached.get("context", {})
+            else:
+                context = {}
+            for key, value in list(_AI_CONTEXT_CACHE.items()):
+                if time.time() - value.get("updated", 0) > 86400:
+                    _AI_CONTEXT_CACHE.pop(key, None)
+        mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
+        context["owner_mailbox"] = {
+            "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
+            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
+        }
+        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
+        if safe_context.strip():
+            safe.insert(0, {"role": "user", "content": "Context tehnic sigur UMN: " + safe_context})
+
+        usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
+        if quota_error:
+            return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
+
+        def events():
+            raw = ""
+            token_started = False
+            used_provider = "unavailable"
+            success = False
+            failure_message = ""
+            diagnostics = {"request_mode": mode, "provider_slot": provider_slot}
+            deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
+
+            def stream_source(source, provider_name):
+                nonlocal raw, token_started, used_provider
+                for delta in source:
+                    if not delta:
+                        continue
+                    candidate = raw + str(delta)
+                    allowed, _ = _ai_usage_output_allowed(usage_context, candidate)
+                    if not allowed:
+                        raise RuntimeError("Ai atins limita lunară de tokenuri AI. Cere o cotă suplimentară sau așteaptă resetarea.")
+                    raw = candidate
+                    token_started = True
+                    used_provider = provider_name
+                    yield "event: delta\ndata: " + json.dumps({"text": str(delta)}, ensure_ascii=True) + "\n\n"
+
+            try:
+                for index, entry in enumerate(providers):
+                    if time.monotonic() >= deadline - 2:
+                        break
+                    try:
+                        remaining = max(1.0, deadline - time.monotonic())
+                        provider_deadline = min(deadline - 1, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 1))))
+                        for event in stream_source(_provider_stream(entry, safe, provider_deadline), entry["provider"]):
+                            yield event
+                        answer = _apply_action_intent(_parse_answer(raw), safe)
+                        success = True
+                        yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
+                        return
+                    except Exception as exc:
+                        message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
+                        app.logger.warning("UMN AI provider failed (%s): %s", entry["provider"], message)
+                        if token_started:
+                            failure_message = message
+                            yield "event: error\ndata: " + json.dumps({"error": message}, ensure_ascii=True) + "\n\n"
+                            return
+                        failure_message = message
+                        continue
+
+                # Runtime readiness and CPU-library checks are performed at Admin startup,
+                # never synchronously in the user's message path.
+                local_errors = []
+                try:
+                    yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics):
+                        if kind == "progress":
+                            yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
+                        elif kind == "delta":
+                            for event in stream_source([value], node):
+                                yield event
+                        elif kind == "error":
+                            local_errors.append(str(node) + ": " + str(value))
+                            failure_message = " | ".join(local_errors[-5:])
+                            if token_started:
+                                yield "event: error\ndata: " + json.dumps({"error": str(value)[:500]}, ensure_ascii=True) + "\n\n"
+                                return
+                        elif kind == "done":
+                            answer = _apply_action_intent(_parse_answer(raw), safe)
+                            success = True
+                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, "diagnostics": diagnostics, **answer}, ensure_ascii=True) + "\n\n"
+                            return
+                except Exception as exc:
+                    failure_message = str(exc)[:500]
+                    yield "event: error\ndata: " + json.dumps({"error": failure_message}, ensure_ascii=True) + "\n\n"
+                    return
+                if local_errors:
+                    failure_message = " | ".join(local_errors[-5:])
+
+                summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a motorului local din Admin.")
+                yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
+            finally:
+                _ai_usage_finish(usage_context, raw, used_provider, success, failure_message, diagnostics)
+
+        return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
+                        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
+                                 "Connection": "keep-alive"})
+
+    @app.post("/api/v1/ai/chat/<instance_id>")
+    def umn_ai_chat(instance_id):
+        if not instance_id_re.fullmatch(instance_id):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        payload = request.get_json(silent=True) or {}
+        access = _consume_ai_access_token(instance_id, payload)
+        if not access:
+            return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
+        mode, provider_slot = access["mode"], access["provider_slot"]
+        providers = _ordered_provider_configs(mode, provider_slot)
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        if not providers and not local_enabled:
+            return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
+        if _rate_limited(instance_id):
+            return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages or len(messages) > 16:
+            return jsonify(ok=False, error="Conversația este invalidă sau prea lungă."), 400
+        safe, total = [], 0
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid în conversație."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 8000:
+                return jsonify(ok=False, error="Mesajul trebuie să conțină între 1 și 8000 de caractere."), 400
+            total += len(content)
+            safe.append({"role": item["role"], "content": content})
+        if total > 24000:
+            return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
+        context = payload.get("context", {})
+        if not isinstance(context, dict):
+            context = {}
+        mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
+        context["owner_mailbox"] = {
+            "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
+            "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
+        }
+        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
+        admin_docs = []
+        root = Path(__file__).resolve().parent.parent
+        for doc in (root / "README.md", root / "docs" / "README.md"):
+            try:
+                lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
+                lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
+                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
+            except Exception:
+                pass
+        safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
+        if quota_error:
+            return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
+        deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
+        failures = []
+        for index, entry in enumerate(providers):
+            if time.monotonic() >= deadline - 2:
+                break
+            try:
+                remaining = max(1.0, deadline - time.monotonic())
+                provider_deadline = min(deadline - 1, time.monotonic() + max(7.0, min(22.0, remaining / max(1, len(providers) - index + 1))))
+                raw = "".join(_provider_stream(entry, safe, provider_deadline))
+                allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                if not allowed:
+                    error = "Ai atins limita lunară de tokenuri AI."
+                    _ai_usage_finish(usage_context, raw, entry["provider"], False, error)
+                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
+                answer = _apply_action_intent(_parse_answer(raw), safe)
+                _ai_usage_finish(usage_context, raw, entry["provider"], True)
+                return jsonify(ok=True, provider=entry["provider"], usage=_ai_usage_summary(account_id), **answer)
+            except Exception as exc:
+                message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
+                failures.append(entry["provider"] + ": " + message)
+        local_raw = ""
+        local_provider = "unavailable"
+        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
+            if kind == "delta":
+                local_raw += str(value or "")
+                local_provider = node
+                allowed, _ = _ai_usage_output_allowed(usage_context, local_raw)
+                if not allowed:
+                    error = "Ai atins limita lunară de tokenuri AI."
+                    _ai_usage_finish(usage_context, local_raw, local_provider, False, error)
+                    return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
+            elif kind == "error":
+                failures.append(str(node) + ": " + str(value)[:400])
+            elif kind == "done":
+                answer = _apply_action_intent(_parse_answer(local_raw), safe)
+                _ai_usage_finish(usage_context, local_raw, local_provider, True)
+                return jsonify(ok=True, provider=local_provider, usage=_ai_usage_summary(account_id), **answer)
+        detail = " | ".join(failures[-5:]) or "No AI backend is configured."
+        _ai_usage_finish(usage_context, "", "unavailable", False, detail)
+        app.logger.warning("UMN AI synchronous request failed: %s", detail[:1200])
+        return jsonify(ok=False, error=detail[:1800], usage=_ai_usage_summary(account_id)), 502
+
+    @app.post("/api/v1/ai/mail/<instance_id>")
+    def umn_ai_send_mail(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False,error="Invalid UMN instance identity."),400
+        remote_ip=require_tag("tag:umn-instance")
+        account_id=owner_mailbox_context(instance_id,remote_ip)
+        payload=request.get_json(silent=True) or {}
+        subject=str(payload.get("subject") or "").strip()
+        body=str(payload.get("body") or "")
+        raw_to=payload.get("to")
+        if not isinstance(raw_to,(str,list)):
+            return jsonify(ok=False,error="Destinatar invalid."),400
+        recipients=[x.strip() for x in (raw_to if isinstance(raw_to,list) else re.split(r"[,;]",raw_to)) if str(x).strip()]
+        if not recipients or len(recipients)>10:
+            return jsonify(ok=False,error="Adaugă între 1 și 10 destinatari."),400
+        if any(not re.fullmatch(r"[A-Za-z0-9.!#$%&'*+/=?^_{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?",x) for x in recipients):
+            return jsonify(ok=False,error="Unul dintre destinatari nu are o adresă de e-mail validă."),400
+        if not subject or len(subject)>200 or "\r" in subject or "\n" in subject:
+            return jsonify(ok=False,error="Subiectul trebuie să aibă 1–200 de caractere și să nu conțină linii noi."),400
+        if not body.strip() or len(body)>30000:
+            return jsonify(ok=False,error="Mesajul trebuie să conțină între 1 și 30000 de caractere."),400
+        mailboxes=load_mailboxes().get("mailboxes",{})
+        entry=mailboxes.get(account_id)
+        if not isinstance(entry,dict) or entry.get("status")!="active":
+            return jsonify(ok=False,error="Activează mai întâi căsuța UMN Mail a contului Owner."),409
+        try:
+            password=decrypt_mail_password(str(entry.get("password_ciphertext","")))
+            login_address=str(entry.get("email") or "").strip().lower()
+            sender=str(entry.get("selected_email") or login_address).strip().lower()
+            if not password or not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal",login_address):
+                raise RuntimeError("Credențialele căsuței UMN Mail nu sunt valide.")
+            if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?@mail\.umn\.internal",sender):
+                sender=login_address
+            message=EmailMessage()
+            message["Subject"]=subject
+            message["From"]=sender
+            message["To"]=", ".join(recipients)
+            message["Reply-To"]=sender
+            message["X-UMN-Instance"]=instance_id
+            message.set_content(body)
+            with smtplib.SMTP_SSL("127.0.0.1",465,context=ssl._create_unverified_context(),timeout=25) as smtp:
+                smtp.ehlo()
+                smtp.login(login_address,password)
+                refused=smtp.sendmail(sender,recipients,message.as_bytes())
+                if refused:
+                    raise RuntimeError("Stalwart a refuzat destinatarii: "+", ".join(sorted(refused.keys())))
+            return jsonify(ok=True,sent=True,from_address=sender,recipients=recipients,
+                           message="Mesajul a fost acceptat de serverul UMN Mail pentru livrare.")
+        except Exception as exc:
+            app.logger.warning("UMN owner mail submission failed for instance %s: %s",instance_id,str(exc)[:400])
+            return jsonify(ok=False,error=str(exc)[:500]),502
++(Math.max(0,Number(v||0))/100).toFixed(2);
+const fmt=v=>new Intl.NumberFormat('ro-RO').format(Number(v||0));
+async function call(url,body){const r=await fetch(url,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-UMN-AI-CSRF':window.UMN_AI_CSRF||''},body:body?JSON.stringify(body):undefined,cache:'no-store'});const d=await r.json();if(!r.ok||d.ok===false)throw Error(d.error||'Solicitarea a eșuat.');return d}
+function metric(label,used,limit,unit){const card=document.createElement('div');card.className='metric';const name=document.createElement('span');name.className='muted';name.textContent=label;const value=document.createElement('strong');value.textContent=fmt(used)+' / '+fmt(limit);const small=document.createElement('span');small.className='muted';small.textContent=unit;card.append(name,value,small);const bar=document.createElement('div');bar.className='bar';const fill=document.createElement('i');fill.style.width=(limit>0?Math.min(100,Number(used||0)/limit*100):0)+'%';bar.append(fill);card.append(bar);return card}
+function cell(row,value){const td=document.createElement('td');td.textContent=String(value??'—');row.append(td)}
+function render(u){
+ latestUsage=u;const credits=u.credits||{},used=u.used||{},limits=u.limits||{};
+ document.getElementById('freeCredits').textContent=money(credits.free_monthly_minor);
+ document.getElementById('freeReset').textContent='Disponibil acum: '+money(credits.free_remaining_minor)+' · reset '+new Date(u.reset_at).toLocaleString('ro-RO');
+ document.getElementById('paidCredits').textContent=money(credits.purchased_balance_minor);
+ document.getElementById('totalCredits').textContent=money(credits.total_remaining_minor);
+ document.getElementById('spentCredits').textContent=money(credits.paid_spent_this_month_minor);
+ document.getElementById('periodMeta').textContent='Perioadă '+u.period+' · resetare '+new Date(u.reset_at).toLocaleString('ro-RO');
+ const m=document.getElementById('metrics');m.replaceChildren(
+ metric('Mesaje',used.messages,limits.messages,'mesaje · gratuit '+fmt((u.free_limits||{}).messages||0)),
+ metric('Tokenuri totale',used.tokens,limits.tokens,'input '+fmt(used.input_tokens)+' · output '+fmt(used.output_tokens)),
+ metric('Procesare',Math.round(used.processing_seconds/60*10)/10,Math.round(limits.processing_seconds/60),'minute'),
+ metric('CPU gateway',used.cpu_seconds,null,'secunde CPU Python · nu include llama-server'),
+ metric('RAM gateway peak',used.ram_peak_mb,null,'MB RSS maxim proces Admin'));
+ const d=document.getElementById('daily');d.replaceChildren();const max={messages:1,tokens:1,processing_seconds:1};for(const x of u.daily||[])for(const k of Object.keys(max))max[k]=Math.max(max[k],Number(x[k]||0));
+ for(const day of u.daily||[]){const row=document.createElement('div');row.className='daily';const date=document.createElement('strong');date.textContent=day.date;row.append(date);const bars=document.createElement('div');bars.className='dailybars';for(const [key,label] of [['messages','Mesaje'],['tokens','Tokenuri'],['processing_seconds','Procesare']]){const line=document.createElement('div');line.className='dailyline';const name=document.createElement('span');name.textContent=label;const track=document.createElement('div');track.className='mini';const fill=document.createElement('i');fill.style.width=Math.min(100,Number(day[key]||0)/max[key]*100)+'%';track.append(fill);const amount=document.createElement('span');amount.textContent=fmt(day[key]);line.append(name,track,amount);bars.append(line)}row.append(bars);d.append(row)}
+ const body=document.getElementById('events');body.replaceChildren();for(const e of u.events||[]){const tr=document.createElement('tr'),t=e.inference_timings||{},lt=t.llama_timings||{};cell(tr,e.at);cell(tr,e.mode);cell(tr,e.provider);cell(tr,fmt(e.input_tokens));cell(tr,fmt(e.output_tokens));cell(tr,Number(e.processing_seconds||0).toFixed(2)+'s');cell(tr,t.first_token_seconds===undefined?'—':Number(t.first_token_seconds).toFixed(2)+'s');cell(tr,lt.prompt_per_second===undefined?'—':Number(lt.prompt_per_second).toFixed(1));cell(tr,lt.predicted_per_second===undefined?'—':Number(lt.predicted_per_second).toFixed(1));cell(tr,t.upstream_connect_seconds===undefined?'—':Number(t.upstream_connect_seconds).toFixed(3)+'s');cell(tr,e.runner);cell(tr,(e.status||'')+(e.error?' · '+e.error:''));body.append(tr)}
+}
+async function load(){try{const selected=period.value;const d=await call('/api/v1/ai/billing/usage'+(selected?'?period='+encodeURIComponent(selected):''));const u=d.usage;const wanted=selected||u.period;period.replaceChildren();for(const p of u.available_periods||[u.period])period.add(new Option(p,p));period.value=wanted;render(u)}catch(e){notice.textContent='Eroare la încărcarea consumului: '+e.message}}
+period.addEventListener('change',load);
+document.getElementById('creditAmount').addEventListener('change',()=>{document.getElementById('ronPreview').textContent=(Number(creditAmount.value)*5/100).toFixed(2)+' RON'});
+document.getElementById('buy').addEventListener('click',async()=>{const popup=window.open('about:blank','umn-ai-credit-checkout','popup,width=560,height=780');if(!popup){notice.textContent='Permite ferestrele pop-up pentru Checkout UMN.';return}const button=document.getElementById('buy');button.disabled=true;notice.textContent='Se pregătește checkout-ul securizat…';try{const d=await call('/api/v1/ai/billing/checkout',{credits_minor:Number(creditAmount.value)});popup.location.replace(d.checkout_url);notice.textContent='Comanda '+d.order_id+' a fost creată. Finalizează plata în fila Checkout.'}catch(e){popup.close();notice.textContent=e.message}finally{button.disabled=false}});
+const result=new URLSearchParams(location.search).get('payment');if(result==='success')notice.textContent='✓ Plata a fost confirmată. Creditele au fost adăugate în cont.';else if(result==='declined'||result==='error')notice.textContent='Plata nu a fost finalizată: '+(new URLSearchParams(location.search).get('reason')||'verifică e-mailul UMN pentru detalii.');
+load();</script></body></html>''';
+
+
+
 def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None, load_finance_ledger=None, send_finance_email=None):
     global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS
     _AI_USAGE_ATOMIC_JSON = atomic_json
