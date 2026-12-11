@@ -399,6 +399,13 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
 
 
 
+def _providers_for_mode(mode, provider_slot):
+    # Explicit local selection is strictly local; never wait on cloud providers first.
+    if str(mode or "").lower() == "local":
+        return []
+    return _ordered_provider_configs(mode, provider_slot)
+
+
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
     """Stream local inference exclusively from llama.cpp hosted on Admin."""
     if not local_enabled:
@@ -1486,7 +1493,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode = access["mode"]
         provider_slot = access["provider_slot"]
-        providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
+        providers = _providers_for_mode(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
         if not providers and not (local_enabled and allow_local_fallback):
