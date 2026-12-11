@@ -1023,8 +1023,23 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          echo "Verified api.umn.internal certificate SAN and HTTPS routing on port 8443 against the UMN Root CA."
-          echo "Private DASHBIRD HTTPS dashboard, API hostname and password reset endpoint passed startup checks."
+          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal umn.internal; do
+            openssl verify -CAfile runtime/umn-root-ca.crt -verify_hostname "$hostname" runtime/umn-admin-tls.crt
+          done
+
+          AUTH_HEALTH_CODE="$(curl --silent --show-error --max-time 10 \
+            --resolve "auth.api.umn.internal:8443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-auth-host-health.json -w '%{http_code}' \
+            "https://auth.api.umn.internal:8443/health")"
+          if [ "$AUTH_HEALTH_CODE" != "200" ]; then
+            echo "::error::auth.api.umn.internal did not pass HTTPS hostname verification on the Admin API listener (HTTP $AUTH_HEALTH_CODE)."
+            cat /tmp/umn-auth-host-health.json || true
+            cat logs/umn-api.log || true
+            exit 1
+          fi
+          echo "Verified Admin Root CA chain, SAN and HTTPS routing for admin.umn.internal, api.umn.internal and auth.api.umn.internal on port 8443."
+          echo "Private DASHBIRD HTTPS dashboard, API hostname, Owner Auth hostname and password reset endpoint passed startup checks."
           echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
           echo "UMN API HTTPS: https://api.umn.internal:8443"
 
