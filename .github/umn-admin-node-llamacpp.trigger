@@ -8,3 +8,4 @@ UMN API billing handoff now targets api.umn.internal:8443; API SAN startup verif
 UMN AI Billing JavaScript and refreshable session fix deployment 2026-12-11T13:05:00+02:00
 checkout-api-tls-verification-2026-12-11
 owner-auth-dns-and-api-tls-2026-12-11
+UMN AI prompt-cache warmup, fast startup checks and context compaction 2026-12-11T18:20:00+02:00
