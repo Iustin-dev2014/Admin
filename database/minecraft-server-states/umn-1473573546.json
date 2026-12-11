@@ -1,10 +1,10 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-11T11:30:20+00:00",
+  "received_at": "2026-12-11T11:31:27+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-11T11:30:20.281916+00:00",
-    "configuration_bytes": 30746,
+    "captured_at": "2026-12-11T11:31:27.642967+00:00",
+    "configuration_bytes": 39837,
     "configuration_files": [
       {
         "content": "[]",
@@ -39,7 +39,7 @@
         "path": "server-data/ops.json"
       },
       {
-        "content": "#Minecraft server properties\n#Wed Dec 09 18:41:07 UTC 2026\nallow-flight=false\nallow-nether=true\nbroadcast-console-to-ops=true\nbroadcast-rcon-to-ops=true\ndifficulty=easy\nenable-command-block=false\nenable-jmx-monitoring=false\nenable-query=false\nenable-rcon=false\nenable-status=true\nenforce-secure-profile=true\nenforce-whitelist=false\nentity-broadcast-range-percentage=100\nforce-gamemode=false\nfunction-permission-level=2\ngamemode=survival\ngenerate-structures=true\ngenerator-settings={}\nhardcore=false\nhide-online-players=false\ninitial-disabled-packs=\ninitial-enabled-packs=vanilla\nlevel-name=world\nlevel-seed=\nlevel-type=minecraft\\:normal\nmax-chained-neighbor-updates=1000000\nmax-players=20\nmax-tick-time=60000\nmax-world-size=29999984\nmotd=Ultimate Minecraft Hosting\nnetwork-compression-threshold=256\nonline-mode=true\nop-permission-level=4\nplayer-idle-timeout=0\nprevent-proxy-connections=false\npvp=true\nquery.port=25565\nrate-limit=0\nrcon.password=\n[REDACTED]\nrequire-resource-pack=false\nresource-pack=\nresource-pack-prompt=\nresource-pack-sha1=\nserver-ip=\nserver-port=25565\nsimulation-distance=10\nspawn-animals=true\nspawn-monsters=true\nspawn-npcs=true\nspawn-protection=16\nsync-chunk-writes=true\ntext-filtering-config=\nuse-native-transport=true\nview-distance=10\nwhite-list=false\n",
+        "content": "#Minecraft server properties\n#Fri Dec 11 11:30:43 UTC 2026\nallow-flight=false\nallow-nether=true\nbroadcast-console-to-ops=true\nbroadcast-rcon-to-ops=true\ndifficulty=easy\nenable-command-block=false\nenable-jmx-monitoring=false\nenable-query=false\nenable-rcon=false\nenable-status=true\nenforce-secure-profile=true\nenforce-whitelist=false\nentity-broadcast-range-percentage=100\nforce-gamemode=false\nfunction-permission-level=2\ngamemode=survival\ngenerate-structures=true\ngenerator-settings={}\nhardcore=false\nhide-online-players=false\ninitial-disabled-packs=\ninitial-enabled-packs=vanilla\nlevel-name=world\nlevel-seed=\nlevel-type=minecraft\\:normal\nmax-chained-neighbor-updates=1000000\nmax-players=20\nmax-tick-time=60000\nmax-world-size=29999984\nmotd=Ultimate Minecraft Hosting\nnetwork-compression-threshold=256\nonline-mode=true\nop-permission-level=4\nplayer-idle-timeout=0\nprevent-proxy-connections=false\npvp=true\nquery.port=25565\nrate-limit=0\nrcon.password=\n[REDACTED]\nrequire-resource-pack=false\nresource-pack=\nresource-pack-prompt=\nresource-pack-sha1=\nserver-ip=\nserver-port=25565\nsimulation-distance=10\nspawn-animals=true\nspawn-monsters=true\nspawn-npcs=true\nspawn-protection=16\nsync-chunk-writes=true\ntext-filtering-config=\nuse-native-transport=true\nview-distance=10\nwhite-list=false\n",
         "path": "server-data/server.properties"
       },
       {
@@ -69,10 +69,15 @@
       {
         "content": "\n#Server configuration settings\n[server]\n\t#Set this to true to remove any BlockEntity that throws an error in its update method instead of closing the server and reporting a crash log. BE WARNED THIS COULD SCREW UP EVERYTHING USE SPARINGLY WE ARE NOT RESPONSIBLE FOR DAMAGES.\n\tremoveErroringBlockEntities = false\n\t#Set this to true to remove any Entity (Note: Does not include BlockEntities) that throws an error in its tick method instead of closing the server and reporting a crash log. BE WARNED THIS COULD SCREW UP EVERYTHING USE SPARINGLY WE ARE NOT RESPONSIBLE FOR DAMAGES.\n\tremoveErroringEntities = false\n\t#Set this to true to check the entire entity's collision bounding box for ladders instead of just the block they are in. Causes noticeable differences in mechanics so default is vanilla behavior. Default: false.\n\tfullBoundingBoxLadders = false\n\t#Base zombie summoning spawn chance. Allows changing the bonus zombie summoning mechanic.\n\t#Range: 0.0 ~ 1.0\n\tzombieBaseSummonChance = 0.1\n\t#Chance that a zombie (or subclass) is a baby. Allows changing the zombie spawning mechanic.\n\t#Range: 0.0 ~ 1.0\n\tzombieBabyChance = 0.05\n\t#The permission handler used by the server. Defaults to forge:default_handler if no such handler with that name is registered.\n\tpermissionHandler = \"forge:default_handler\"\n\t#Set this to true to enable advertising the dedicated server to local LAN clients so that it shows up in the Multiplayer screen automatically.\n\tadvertiseDedicatedServerToLan = true\n\t#Set this to true to enable living entities to use items with durations of 0. Fixes being able to use Eyes of Ender repeatedly by holding down the use button. Disabled by default as it could change interactions with items of existing mods.\n\tuseItemWithDurationZero = false\n\n",
         "path": "server-data/world/serverconfig/forge-server.toml"
+      },
+      {
+        "content": "#The chance for the codebreaker to successfully hack a block. 0.33 is 33%. Set to a negative value to disable the codebreaker.\n#Using the codebreaker when this is set to 0.0 will still damage the item, while negative values do not damage it.\n#Range: -1.0 ~ 1.0\ncodebreaker_chance = 0.33\n#Can the admin tool be used?\nallowAdminTool = true\n#Should mines spawn fire after exploding?\nshouldSpawnFire = true\n#Should mines' explosions be smaller than usual?\nsmallerMineExplosion = false\n#Should mines explode if broken while in Creative mode?\nmineExplodesWhenInCreative = true\n#Set this to false if you want mines to not break blocks when they explode. If this is set to true, the blockExplosionDropDecay gamerule will be respected\nmineExplosionsBreakBlocks = true\n#At most from how many blocks away can a laser block connect to another laser block?\n#Range: > 0\nlaserBlockRange = 5\n#At most from how many blocks away can an inventory scanner connect to another inventory scanner?\n#Range: > 0\ninventoryScannerRange = 3\n#What is the maximum value that can be set for an alarm's range option? Do note, that this may be limited by chunk loading distance. Higher values may also lead to the setting being less finetuneable.\n#Range: > 1\nmaxAlarmRange = 100\n#Allows to claim blocks that do not have an owner by rightclicking them with the Universal Owner Changer.\nallowBlockClaim = false\n#Display owner face on retinal scanner?\nretinalScannerFace = true\n#Set this to true to enable every player on a scoreboard team (or FTB Teams party) to own the blocks of every other player on the same team.\n#This enables players on the same team to break each other's reinforced blocks, change options, add/remove modules, and have access to all other owner-restricted things.\nenable_team_ownership = false\n#This list defines in which order SecurityCraft checks teams of players to determine if they're on the same team, if \"enable_team_ownership\" is set to true. First in the list means it's checked first.\n#SecurityCraft will continue checking for teams down the list until it finds a case where the players are on the same team, or the list is over. E.g. Given the default config, if FTB Teams is installed but the players do not share a team, the mod checks if the same players are on the same vanilla team.\n#Removing an entry makes the mod ignore that kind of team. Valid values are \"FTB_TEAMS\" and \"VANILLA\".\nteam_ownership_precedence = [\"FTB_TEAMS\", \"VANILLA\"]\n#Set this to true to disable sending the message that SecurityCraft shows when a player joins.\n#Note, that this stops showing the message for every player, even those that want to see them.\ndisable_thanks_message = false\n#Set this to true if you want players wearing a different player's skull to be able to trick their retinal scanners and scanner doors into activating.\ntrick_scanners_with_player_heads = false\n#Set this to true to prevent players from glitching through a floor made of reinforced blocks using a boat. This is achieved by not letting players exit a boat in a way that would place them inside reinforced blocks.\nprevent_reinforced_floor_glitching = false\n#Set the amount of damage the taser inflicts onto the mobs it hits. Default is half a heart.\n#Range: 0.0 ~ 1.7976931348623157E308\ntaser_damage = 1.0\n#Set the amount of damage the powered taser inflicts onto the mobs it hits. Default is one heart.\n#Range: 0.0 ~ 1.7976931348623157E308\npowered_taser_damage = 2.0\n#Add effects to this list that you want the taser to inflict onto the mobs it hits. One entry corresponds to one effect, and is formatted like this:\n#effect_namespace:effect_path|duration|amplifier\n#Example: The entry \"minecraft:slowness|20|1\" defines slowness 1 for 1 second (20 ticks = 1 second).\ntaser_effects = [\"minecraft:weakness|200|2\", \"minecraft:nausea|200|2\", \"minecraft:slowness|200|2\"]\n#Add effects to this list that you want the powered taser to inflict onto the mobs it hits. One entry corresponds to one effect, and is formatted like this:\n#effect_namespace:effect_path|duration|amplifier\n#Example: The entry \"minecraft:slowness|20|1\" defines slowness 1 for 1 second (20 ticks = 1 second).\npowered_taser_effects = [\"minecraft:weakness|400|5\", \"minecraft:nausea|400|5\", \"minecraft:slowness|400|5\"]\n#Defines the damage inflicted to an entity if it passes through a laser with installed harming module. This is given in health points, meaning 2 health points = 1 heart\n#Range: 0.0 ~ 1.7976931348623157E308\nlaser_damage = 10.0\n#Defines the damage that a block requiring a passcode deals to the player, if the player enters an incorrect code. This only works if a harming module is installed.\n#Default is two hearts of damage.\n#Range: > 1\nincorrectPasscodeDamage = 4\n#Set the amount of damage the default Sentry bullet inflicts onto the mobs it hits. This will not affect other projectiles the Sentry can use, like arrows. Default is one heart.\n#Range: > 0\nsentry_bullet_damage = 2\n#Set the amount of damage the player receives when they are suffocating in a reinforced block. The default is two and a half hearts. If the value is set to -1, vanilla suffocation damage will be used.\n#Range: > -1\nreinforced_suffocation_damage = 5\n#Set this to false to disallow players to activate night vision without having the potion effect when looking through cameras.\nallow_camera_night_vision = true\n#Defines the amount of time in milliseconds that needs to pass between two separate attempts from a player to enter a passcode.\n#Range: 0 ~ 2000\npasscode_check_cooldown = 250\n#Set this to false to disable the log warning that is sent whenever a player tries to enter a passcode while on passcode cooldown.\npasscode_spam_log_warning_enabled = true\n#The warning that is sent into the server log whenever a player tries to enter a passcode while on passcode cooldown. \"%1$s\" will be replaced with the player's name, \"%2$s\" with the passcode-protected object's name and \"%3$s\" with the object's position and dimension.\npasscode_spam_log_warning = \"Player \\\"%1$s\\\" tried to enter a passcode into \\\"%2$s\\\" at position [%3$s] too quickly!\"\n#Setting this to false disables the ability of the Universal Block Reinforcer to (un-)reinforce blocks that are placed in the world.\nin_world_un_reinforcing = true\n#Set this to false to disable the feature that camera feeds can be viewed in frames. While this feature is generally stable, it may also impact server performance due to loading chunks within all active frame cameras' views.\nframe_feed_viewing_enabled = true\n#Set the radius in which chunks viewed in a frame camera should be loaded and sent to players. If this config has a higher value than the \"view-distance\" server property or the vanilla \"Render Distance\" option of the player requesting the chunks, the smaller value is used instead.\n#Range: 2 ~ 32\nframe_feed_view_distance = 16\n#Set the limit of chunks per dimension that may be forceloaded around frame feeds. A value of 0 will prevent any frame feed from forceloading chunks. A value of -1 will allow an unlimited number of chunks to be forceloaded by frame feeds.\n#Range: > -1\nframe_feed_forceloading_limit = -1\n#Whether SecurityCraft's blocks should be broken using vanilla tools (axe, shovel, hoe, ...), instead of the Universal Block Remover. If set to true, this will disable the Universal Block Remover.\nvanilla_tool_block_breaking = true\n#Whether SecurityCraft's blocks always drop themselves no matter which tool is used. If this is set to false, the correct tool must be used for the block to drop (e.g. pickaxe for reinforced stone, or anything for reinforced dirt).\n#This only applies when \"vanilla_tool_block_breaking\" is set to true.\nalways_drop = true\n#Whether players who are not the owner of a block can still destroy it.\n#This applies regardless of what \"vanilla_tool_block_breaking\" is set to.\nallow_breaking_non_owned_blocks = false\n#How much slower it should be to break a block that is not owned by the player breaking it.\n#The value is calculated as the normal block breaking speed divided by the non-owned block breaking slowdown. Example: A value of 2.0 means it takes twice as long to break the block.\n#This only applies when \"allow_breaking_non_owned_blocks\" and \"vanilla_tool_block_breaking\" are set to true.\n#Range: 0.0 ~ 1.7976931348623157E308\nnon_owned_breaking_slowdown = 1.0\n#How much slower it should be to break a block that is owned by the player breaking it.\n#The value is calculated as the normal block breaking speed divided by the owned block breaking slowdown. Example: A value of 2.0 means it takes twice as long to break the block.\n#This only applies when \"vanilla_tool_block_breaking\" is set to true.\n#Range: 0.0 ~ 1.7976931348623157E308\nowned_breaking_slowdown = 1.0\n#Add entities to this list that the Sentry currently does not attack, but that you want the Sentry to attack. The denylist takes priority over the allowlist.\nsentry_attackable_entities_allowlist = []\n#Add entities to this list that the Sentry currently attacks, but that you want the Sentry to NOT attack. The denylist takes priority over the allowlist.\nsentry_attackable_entities_denylist = []\n\n",
+        "path": "server-data/world/serverconfig/securitycraft-server.toml"
       }
     ],
     "directories": [
       "server-data/config",
+      "server-data/defaultconfigs",
       "server-data/libraries",
       "server-data/libraries/com",
       "server-data/libraries/com/electronwill",
@@ -312,31 +317,34 @@
       "server-data/world/DIM1",
       "server-data/world/DIM1/data",
       "server-data/world/data",
+      "server-data/world/datapacks",
       "server-data/world/entities",
+      "server-data/world/playerdata",
+      "server-data/world/poi",
       "server-data/world/region",
       "server-data/world/serverconfig"
     ],
     "files": [
       {
-        "modified_at": "2026-12-11T10:50:44.719925+00:00",
+        "modified_at": "2026-12-11T11:30:49.181285+00:00",
         "path": "server-data/banned-ips.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
       },
       {
-        "modified_at": "2026-12-11T10:50:44.720189+00:00",
+        "modified_at": "2026-12-11T11:30:49.181043+00:00",
         "path": "server-data/banned-players.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
       },
       {
-        "modified_at": "2026-12-11T10:50:44.720189+00:00",
+        "modified_at": "2026-12-11T11:30:41.126350+00:00",
         "path": "server-data/config/create-common.toml",
         "sha256": "6c0f6254798808bce8079a1cfafe4d6c082cead42c51d1e3121f3580f8a44eca",
         "size": 148
       },
       {
-        "modified_at": "2026-12-11T10:50:44.720233+00:00",
+        "modified_at": "2026-12-11T11:30:29.250458+00:00",
         "path": "server-data/config/fml.toml",
         "sha256": "05f17e0700fdaf30b09f732d3a4e2bbe7011a319930b4ca86b4c630885cff7ab",
         "size": 1117
@@ -984,16 +992,28 @@
         "size": 361155
       },
       {
-        "modified_at": "2026-12-11T10:50:45.232394+00:00",
-        "path": "server-data/logs/debug.log",
-        "sha256": "c10c3bf28c936a2c290ad8d8baaf323d49aeb34c3b332fe9c630cf94853fa453",
-        "size": 786940
+        "modified_at": "2026-12-11T11:30:28.563466+00:00",
+        "path": "server-data/logs/2026-12-11-1.log.gz",
+        "sha256": "4847aa56d0785d3809e6621256aa2e24f33276bbf91a18c628652b20834568d4",
+        "size": 5410
       },
       {
-        "modified_at": "2026-12-11T10:50:45.233394+00:00",
+        "modified_at": "2026-12-11T11:30:28.571466+00:00",
+        "path": "server-data/logs/debug-1.log.gz",
+        "sha256": "5c8f80f0a4f8bf8ef2fbe49cc52c5fee899784836d8a5c0c9196e7fcdbbf2c3f",
+        "size": 41998
+      },
+      {
+        "modified_at": "2026-12-11T11:30:57.274210+00:00",
+        "path": "server-data/logs/debug.log",
+        "sha256": "0af10adcb5d7980c3b040b7797d0f6bc09a4f7412dff86072c9873e515210c0a",
+        "size": 751178
+      },
+      {
+        "modified_at": "2026-12-11T11:30:57.212211+00:00",
         "path": "server-data/logs/latest.log",
-        "sha256": "44cd455ae775c051a755e771c347d8a1a4e22b4e51f1e96b17e1a4835f2b9be1",
-        "size": 52729
+        "sha256": "dffa486a84eef8cdab058159f8e243b958f28444c75a00a3e2f263bae60ce9d5",
+        "size": 15443
       },
       {
         "modified_at": "2026-12-11T10:50:45.247395+00:00",
@@ -1008,7 +1028,7 @@
         "size": 19170905
       },
       {
-        "modified_at": "2026-12-11T10:50:45.300395+00:00",
+        "modified_at": "2026-12-11T11:30:49.181553+00:00",
         "path": "server-data/ops.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
@@ -1026,9 +1046,9 @@
         "size": 366
       },
       {
-        "modified_at": "2026-12-11T10:50:45.300395+00:00",
+        "modified_at": "2026-12-11T11:30:43.923331+00:00",
         "path": "server-data/server.properties",
-        "sha256": "172144c4760c1e98e842122c34ce8d25ec8a2ac434c2fb712a180be6875f651c",
+        "sha256": "f81fb1f03870b68946ceb1bc100cd4ec3e4d444183f114443dc63897cb48698e",
         "size": 1280
       },
       {
@@ -1104,7 +1124,7 @@
         "size": 339
       },
       {
-        "modified_at": "2026-12-11T10:50:45.302239+00:00",
+        "modified_at": "2026-12-11T11:30:49.170371+00:00",
         "path": "server-data/usercache.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
@@ -1182,55 +1202,85 @@
         "size": 49152
       },
       {
-        "modified_at": "2026-12-11T10:50:45.302886+00:00",
+        "modified_at": "2026-12-11T11:30:48.923283+00:00",
         "path": "server-data/world/level.dat",
-        "sha256": "7f56b9185cb99262c0c3865b02414fdc898097beb8bc1011ec41694ad01ed34b",
-        "size": 49371
+        "sha256": "31eb5a752fb2b5c94562d71e3f83b658b9bef122cdadb7888cda2393bd3caf7f",
+        "size": 60569
       },
       {
         "modified_at": "2026-12-11T10:50:45.302886+00:00",
         "path": "server-data/world/level.dat_old",
-        "sha256": "f3354539a0d1e1e7c4128cd1e63b7fbd3c91cf9696fc1d48508ec172ce3b7877",
-        "size": 49270
+        "sha256": "7f56b9185cb99262c0c3865b02414fdc898097beb8bc1011ec41694ad01ed34b",
+        "size": 49371
       },
       {
-        "modified_at": "2026-12-11T10:50:45.313396+00:00",
+        "modified_at": "2026-12-11T11:30:53.798242+00:00",
+        "path": "server-data/world/poi/r.-1.-1.mca",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      {
+        "modified_at": "2026-12-11T11:30:54.993231+00:00",
+        "path": "server-data/world/poi/r.-1.0.mca",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      {
+        "modified_at": "2026-12-11T11:30:53.764242+00:00",
+        "path": "server-data/world/poi/r.0.-1.mca",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      {
+        "modified_at": "2026-12-11T11:30:55.008230+00:00",
+        "path": "server-data/world/poi/r.0.0.mca",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "size": 0
+      },
+      {
+        "modified_at": "2026-12-11T11:31:27.320936+00:00",
         "path": "server-data/world/region/r.-1.-1.mca",
-        "sha256": "16d4a915016d150c3fe5813dceba229f637fd8ac7a2fd9e4519bd0cb3a0d507c",
-        "size": 2408448
+        "sha256": "18c0a993a4a3d91c2838f1e5c61e8172a21816ea1893f86ff92bec17e2cb2751",
+        "size": 2454305
       },
       {
-        "modified_at": "2026-12-11T10:50:45.319396+00:00",
+        "modified_at": "2026-12-11T11:31:26.313946+00:00",
         "path": "server-data/world/region/r.-1.0.mca",
-        "sha256": "b81da854a3c6b36f58244351c2a7bbca18f6f696137fdb14340cd08af97566ed",
-        "size": 3051520
+        "sha256": "54f47897293e2af749b0ea108044213d629b9a62d4d5209d9b82f606d525ab7d",
+        "size": 3129398
       },
       {
-        "modified_at": "2026-12-11T10:50:45.320396+00:00",
+        "modified_at": "2026-12-11T11:31:25.814950+00:00",
         "path": "server-data/world/region/r.0.-1.mca",
-        "sha256": "f88f4b6588ce08f1167f3ec01bd625c53af79deccc5a0d28201b6bbd3f66e707",
-        "size": 2506752
+        "sha256": "812bd0a9406881e861975a2d97bf3cb0e06ee14c2cd4f088a1cef5cce326b187",
+        "size": 2613286
       },
       {
-        "modified_at": "2026-12-11T10:50:45.327396+00:00",
+        "modified_at": "2026-12-11T11:31:27.322936+00:00",
         "path": "server-data/world/region/r.0.0.mca",
-        "sha256": "efe95c0a92f707a2b9c9bba221ad7bba84eecee13c35a10ba6dd7818ac3057ad",
-        "size": 3227648
+        "sha256": "10471be61eeee067cee45b5a26fa1c05bf85e1f2f491572c47a0e31221c1a117",
+        "size": 3355432
       },
       {
-        "modified_at": "2026-12-11T10:50:45.328396+00:00",
+        "modified_at": "2026-12-11T11:30:49.243280+00:00",
         "path": "server-data/world/serverconfig/create-server.toml",
         "sha256": "02d76e674a677f296b153e7d30d5fa47dc89e82be1c9d331a67e0d3c11114f99",
         "size": 15118
       },
       {
-        "modified_at": "2026-12-11T10:50:45.328396+00:00",
+        "modified_at": "2026-12-11T11:30:49.236280+00:00",
         "path": "server-data/world/serverconfig/forge-server.toml",
         "sha256": "56196ac767c162f0c40e1d1bdcd088c94fd558302532927da36d57b96294f8f7",
         "size": 1765
       },
       {
-        "modified_at": "2026-12-11T10:50:45.328396+00:00",
+        "modified_at": "2026-12-11T11:30:49.233280+00:00",
+        "path": "server-data/world/serverconfig/securitycraft-server.toml",
+        "sha256": "b31f8ca615835a98cc8187dbb68e3509afd6acad8507c1435ef845bc4d15006d",
+        "size": 9091
+      },
+      {
+        "modified_at": "2026-12-11T11:30:43.958331+00:00",
         "path": "server-data/world/session.lock",
         "sha256": "51643361c79ecaef25a8de802de24f570ba25d9c2df1d22d94fade11b4f466cc",
         "size": 3
@@ -1257,16 +1307,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "a77953cbc001a5681af26adbfb0269c6a034aa4a",
+    "server_repository_commit": "58e393745c3b00254307390833e42c1dfb95db00",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-11T11:30:19.969681+00:00",
+        "modified_at": "2026-12-11T11:31:26.201116+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "2c3bb82fd679b7e0248ac2f3665a5a0ed6f5950c65dfcf775ba00df5d88fd9cc",
-        "size": 981
+        "sha256": "a56782ec1e123871fac8329799cc40152f5dc9121451fe2fc7552fdbfef9bd4f",
+        "size": 979
       },
       "umn-owner-credential-version": {
         "modified_at": "2026-12-11T10:51:47.318150+00:00",
@@ -1275,7 +1325,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-11T11:30:19.970420+00:00",
+        "modified_at": "2026-12-11T11:31:26.202038+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1290,5 +1340,5 @@
       "sha": "a77953cbc001a5681af26adbfb0269c6a034aa4a"
     }
   },
-  "snapshot_sha256": "9c2424a888e5ede31c31a2bc8e9b1997db5af63803d6b367332c1113f7c0e606"
+  "snapshot_sha256": "203939eec83fcde20b2b624b9aa0930da2a29226097f2ebd0977cf3eb2d7469e"
 }
