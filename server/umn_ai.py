@@ -31,6 +31,8 @@ _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
 _AI_ACCESS_LOCK = threading.RLock()
 _AI_ACCESS_TOKENS = {}
+_AI_BILLING_PAGE_HANDOFF_LOCK = threading.RLock()
+_AI_BILLING_PAGE_HANDOFFS = {}
 _AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=0, pool_block=False)
 _LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
@@ -903,7 +905,7 @@ loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message)
 </script></body></html>'''
 
 
-def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None):
+def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None, load_finance_ledger=None, send_finance_email=None):
     global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS
     _AI_USAGE_ATOMIC_JSON = atomic_json
     _AI_USAGE_PERSIST_PATHS = persist_paths
