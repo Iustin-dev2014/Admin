@@ -22,6 +22,7 @@ BRANCH = "main"
 REQUEST_DIR = ".umn-state-bridge/requests"
 RESPONSE_DIR = ".umn-state-bridge/responses"
 REQ_LABEL = b"UMN-STATE-GITHUB-BRIDGE-v1"
+RESP_LABEL = b"UMN-STATE-GITHUB-BRIDGE-RESP-v1"
 MAX_FILE = 900_000
 
 
