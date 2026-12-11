@@ -47,10 +47,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci cu serverul?",
           "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-11T15:57:20Z"
+      "updated_at": "2026-12-11T15:57:38Z"
     }
   }
 }
