@@ -710,17 +710,30 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
     with _AI_USAGE_LOCK:
         store = _ai_usage_load()
         account, period, usage = _ai_usage_account(store, account_id)
-        limits = account["limits"]
-        if int(usage["messages"]) + 1 > int(limits["messages"]):
-            return None, "Ai atins limita lunară de mesaje AI."
-        token_available = int(limits["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
+        free_limits = account["limits"]
+        paid_balance = max(0, int(account.get("paid_credits_minor", 0)))
+        reserved_credit_total = max(0, int(usage.get("reserved_credits_minor", 0)))
+        effective = _ai_effective_limits(free_limits, max(0, paid_balance - reserved_credit_total))
+        if int(usage["messages"]) + 1 > int(effective["messages"]):
+            return None, "Ai atins limita lunară de mesaje și creditele disponibile."
+        token_available = int(effective["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
         if token_available < 1:
-            return None, "Ai atins limita lunară de tokenuri AI."
-        remaining_seconds = float(limits["processing_seconds"]) - float(usage["processing_seconds"]) - float(usage.get("reserved_processing_seconds", 0))
+            return None, "Ai atins limita lunară de tokenuri și creditele disponibile."
+        remaining_seconds = float(effective["processing_seconds"]) - float(usage["processing_seconds"]) - float(usage.get("reserved_processing_seconds", 0))
         if remaining_seconds <= 0:
-            return None, "Ai atins limita lunară de timp de procesare AI."
+            return None, "Ai atins limita lunară de procesare și creditele disponibile."
         reserved_output_tokens = min(1400, token_available)
         reserved_processing_seconds = min(600.0, remaining_seconds)
+        projected_cost = _ai_credit_cost_minor(
+            int(usage["messages"]) + 1,
+            int(usage["tokens"]) + int(usage.get("reserved_tokens", 0)) + input_tokens + reserved_output_tokens,
+            float(usage["processing_seconds"]) + float(usage.get("reserved_processing_seconds", 0)) + reserved_processing_seconds,
+            free_limits,
+        )
+        spent = int(usage.get("paid_credit_spent_minor", 0))
+        reserved_credit = max(0, projected_cost - spent - reserved_credit_total)
+        if projected_cost - spent > paid_balance:
+            return None, "Creditele AI disponibile nu acoperă această solicitare. Cumpără credite suplimentare."
         now = time.time()
         event_id = secrets.token_hex(12)
         usage["messages"] += 1
@@ -728,6 +741,7 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         usage["tokens"] += input_tokens
         usage["reserved_tokens"] = int(usage.get("reserved_tokens", 0)) + reserved_output_tokens
         usage["reserved_processing_seconds"] = float(usage.get("reserved_processing_seconds", 0)) + reserved_processing_seconds
+        usage["reserved_credits_minor"] = reserved_credit_total + reserved_credit
         day = time.strftime("%Y-%m-%d", time.gmtime(now))
         daily = usage["daily"].setdefault(day, {"messages": 0, "tokens": 0, "processing_seconds": 0.0})
         daily["messages"] = int(daily.get("messages", 0)) + 1
@@ -737,17 +751,19 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
             "mode": str(mode), "provider_slot": int(provider_slot), "status": "running",
             "input_tokens": input_tokens, "output_tokens": 0, "processing_seconds": 0.0,
             "reserved_tokens": reserved_output_tokens, "reserved_processing_seconds": reserved_processing_seconds,
+            "reserved_credits_minor": reserved_credit,
         })
         usage["events"] = usage["events"][-200:]
         _ai_usage_save(store, "UMN AI usage: request started")
         context = {
             "account_id": str(account_id), "period": period, "event_id": event_id,
             "input_tokens": input_tokens, "output_budget": reserved_output_tokens, "reserved_output_tokens": reserved_output_tokens,
-            "reserved_processing_seconds": reserved_processing_seconds,
+            "reserved_processing_seconds": reserved_processing_seconds, "reserved_credits_minor": reserved_credit,
             "started": time.monotonic(), "cpu_started": time.process_time(),
             "remaining_seconds": reserved_processing_seconds, "day": day, "mode": str(mode),
         }
         return context, None
+
 
 
 def _ai_usage_output_allowed(context, output_text):
