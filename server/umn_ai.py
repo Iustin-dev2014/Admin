@@ -1185,7 +1185,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 "account_id": str(account_id), "instance_id": instance_id,
                 "owner_login": owner_login, "expires": now + 180,
             }
-        return jsonify(ok=True, url="https://api.umn.internal/account/ai/billing-and-usage/token?handoff=" + quote(token, safe=""))
+        return jsonify(ok=True, url="https://api.umn.internal:8443/account/ai/billing-and-usage/token?handoff=" + quote(token, safe=""))
 
     @app.get("/account/ai/billing-and-usage/token")
     def umn_ai_billing_page_token():
