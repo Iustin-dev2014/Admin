@@ -24,6 +24,14 @@ class UMNAdminShopTlsTests(unittest.TestCase):
         self.assertIn('persist_paths([path], "UMN Shop/Bank:', SOURCE)
         self.assertIn("PRAGMA integrity_check", SOURCE)
 
+
+    def test_shop_checkout_refreshes_only_already_verified_signed_owner_sessions(self):
+        financial = (ROOT / "umn_financial.py").read_text(encoding="utf-8")
+        self.assertIn('session.get("owner_2fa_verified") is True', financial)
+        self.assertIn('session["umn_finance_owner_handoff_verified"]=owner', financial)
+        self.assertIn('session["umn_finance_owner_handoff_expires"]=int(time.time())+900', financial)
+        self.assertIn("fresh finance reauthentication checked by the payment handlers", financial)
+
     def test_admin_internal_finance_calls_are_signed_and_replay_protected(self):
         self.assertIn("X-UMN-Finance-Signature", SOURCE)
         self.assertIn("FINANCE_INTERNAL_NONCES", SOURCE)
