@@ -1202,7 +1202,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         session["umn_ai_billing_expires"] = int(time.time()) + 3600
         session["umn_ai_billing_csrf"] = secrets.token_urlsafe(32)
         session.permanent = True
-        return _ai_billing_page_response()
+        # The handoff token is deliberately one-use. Move the browser to a clean,
+        # refreshable URL after exchanging it for the authenticated session cookie.
+        return redirect("/account/ai/billing-and-usage", code=303)
 
     @app.get("/account/ai/billing-and-usage")
     def umn_ai_billing_page():
