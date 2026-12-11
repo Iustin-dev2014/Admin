@@ -148,24 +148,62 @@ def prepare_request(model: str) -> None:
 
 
 def benchmark(model: str) -> None:
+    """Measure realistic prompt prefill and first-token latency on the actual Admin CPU."""
+    prompt = ("UMN interactive assistant benchmark context. Minecraft server status, "
+              "configuration, account features, plugins, backups, networking and runtime details. ") * 80
     started = time.monotonic()
     response = requests.post(BASE_URL + "/v1/chat/completions", json={
         "model": model,
-        "messages": [{"role": "user", "content": 'Return only JSON: {"ready":true}'}],
+        "messages": [{"role": "user", "content": prompt + '\nReturn only JSON: {"ready":true}'}],
         "temperature": 0,
-        "max_tokens": 24,
+        "max_tokens": 8,
+        "stream": True,
+        "return_progress": True,
+        "timings_per_token": True,
         "response_format": {"type": "json_object"},
-    }, timeout=(3, 180))
+    }, timeout=(3, 600), stream=True)
     response.raise_for_status()
-    data = response.json()
+    response.encoding = "utf-8"
+    first_event = None
+    first_token = None
+    progress = {}
+    timings = {}
+    output_tokens = 0
+    for line in response.iter_lines(chunk_size=1, decode_unicode=True):
+        if not line or not line.startswith("data:"):
+            continue
+        now = time.monotonic()
+        if first_event is None:
+            first_event = now
+        value = line[5:].strip()
+        if value == "[DONE]":
+            break
+        try:
+            packet = json.loads(value)
+        except ValueError:
+            continue
+        if isinstance(packet.get("prompt_progress"), dict):
+            progress = packet["prompt_progress"]
+        if isinstance(packet.get("timings"), dict):
+            timings = packet["timings"]
+        choices = packet.get("choices") or []
+        delta = (choices[0].get("delta") or {}).get("content") if choices else ""
+        if delta:
+            output_tokens += 1
+            if first_token is None:
+                first_token = now
     elapsed = time.monotonic() - started
-    usage = data.get("usage") or {}
+    response.close()
     result = {
         "status": "passed",
         "model": model,
-        "elapsed_seconds": round(elapsed, 2),
-        "prompt_tokens": usage.get("prompt_tokens"),
-        "completion_tokens": usage.get("completion_tokens"),
+        "prompt_characters": len(prompt),
+        "time_to_first_event_seconds": round((first_event - started), 3) if first_event else None,
+        "time_to_first_token_seconds": round((first_token - started), 3) if first_token else None,
+        "elapsed_seconds": round(elapsed, 3),
+        "output_chunks": output_tokens,
+        "prompt_progress": progress,
+        "llama_timings": timings,
     }
     try:
         state = json.loads(OUT.read_text(encoding="utf-8"))
@@ -174,7 +212,8 @@ def benchmark(model: str) -> None:
     state["benchmark"] = result
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    print("[UMN AI Performance] llama.cpp smoke benchmark passed in " + str(result["elapsed_seconds"]) + "s")
+    print("[UMN AI Performance] Realistic CPU benchmark: " + json.dumps(result, ensure_ascii=False, sort_keys=True))
+
 
 
 def main() -> int:
