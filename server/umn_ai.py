@@ -1524,9 +1524,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
         }
-        safe = safe[-2:]
-        safe = [{ "role": item["role"], "content": item["content"][-(1600 if item["role"] == "user" else 450):] } for item in safe]
-        safe_context = json.dumps(context, ensure_ascii=False)[:2500]
+        if mode == "local":
+            safe = safe[-2:]
+            safe = [{"role": item["role"], "content": item["content"][-(1600 if item["role"] == "user" else 450):]} for item in safe]
+            safe_context = json.dumps(context, ensure_ascii=False)[:2500]
+        else:
+            safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         if safe_context.strip():
             safe.insert(0, {"role": "user", "content": "Context tehnic sigur UMN: " + safe_context})
 
