@@ -1,2 +1,3 @@
 Restart Admin to deploy llama.cpp with an 8192-token context window; retain Q8 KV cache, CPU thread budget, and persistent model/build cache.
 UMN AI low-latency transport restart 2026-12-11T12:56:00+02:00
+UMN AI shared keepalive pool 2026-12-11T13:02:00+02:00
