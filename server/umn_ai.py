@@ -55,14 +55,15 @@ Returnează EXCLUSIV JSON valid, fără Markdown, fără blocuri de cod și făr
 {"reply":"răspuns pentru utilizator","action":null}
 sau
 {"reply":"explicație scurtă","action":{"name":"server_start","args":{}}}
-Acțiuni de inspecție read-only permise (se execută automat, fără confirmare): server_status, install_status, console_read, files_list, addons_list, addons_search, addon_project, addon_progress, backups_list, users_list, account_profile, update_status, catalog_list.
+Acțiuni de inspecție read-only permise (se execută automat, fără confirmare): server_status, install_status, console_read, files_list, addons_list, addons_search, addon_project, addon_progress, backups_list, users_list, account_profile, update_status, catalog_list, mail_status, domain_status, dashboard_url_status, certificate_status, two_factor_status, update_check.
 Exemple:
 - „Verifică starea serverului” => {"reply":"Verific acum starea serverului.","action":{"name":"server_status","args":{}}}
 - „Arată modurile instalate” => {"reply":"Verific modurile instalate.","action":{"name":"addons_list","args":{"type":"mods"}}}
 - „Arată backupurile” => {"reply":"Verific backupurile disponibile.","action":{"name":"backups_list","args":{}}}
-Acțiuni de modificare care cer confirmare explicită în popup: server_start, server_stop, server_restart, server_install, backup_create, backup_restore, mod_install, addon_delete, account_user_create, account_user_delete, player_action, file_save, send_email.
+Acțiuni de modificare care cer confirmare explicită în popup: server_start, server_stop, server_restart, server_install, backup_create, backup_restore, mod_install, addon_delete, account_user_create, account_user_delete, mailbox_create, mailbox_delete, mail_alias_create, mail_alias_delete, domain_update, dashboard_url_update, update_download, update_install, player_action, file_save, send_email.
 Pentru addon_delete folosește kind (mods/plugins) și filename exact; dacă utilizatorul indică doar numele, folosește query și interfața va identifica fișierul instalat fără să ghicească.
 Pentru account_user_delete folosește username; nu încerca niciodată să ștergi Owner sau utilizatorul conectat.
+Pentru mailbox_create folosește localpart și newsletter_subscribed; parola este generată aleatoriu după aprobare și afișată o singură dată. Pentru mailbox_delete cere confirmation="DELETE" și avertizează că ștergerea poate dezactiva automat 2FA. Pentru mail_alias_create folosește address. Pentru domain_update folosește label. Pentru dashboard_url_update folosește label sau use_generic=true. Pentru update_download folosește version; update_install doar după ce pachetul a fost verificat și descărcat.
 Pentru server_install: minecraft, software și opțional loader, memory.
 Pentru backup_restore: name.
 Pentru mod_install: query (numele exact/căutabil al modului/pluginului) și type (mods sau plugins); folosește version_id numai dacă este deja cunoscut.
