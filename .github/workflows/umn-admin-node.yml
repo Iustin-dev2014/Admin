@@ -362,9 +362,9 @@ jobs:
           if [ ! -s "$DRAFT_MODEL_FILE" ]; then
             echo "[UMN AI] Downloading the pinned 484 MB Qwen3-0.6B speculative draft model."
             if curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
-              "https://huggingface.co/lmstudio-community/Qwen3-0.6B-GGUF/resolve/3334d82/Qwen3-0.6B-Q4_K_M.gguf" \
+              "https://huggingface.co/SandLogicTechnologies/Qwen3-GGUF/resolve/18f7940/Qwen_Qwen3-0.6B-Q4_K_M.gguf" \
               -o "$DRAFT_MODEL_FILE"; then
-              echo "cd47557a67d8e8f2891d98b5e1dbf298854659fdf4f1bdb30e92b71aa61b548  $DRAFT_MODEL_FILE" | sha256sum -c -
+              echo "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14  $DRAFT_MODEL_FILE" | sha256sum -c -
             else
               echo "::warning::Draft model download failed; using the stable single-model CPU path."
               rm -f "$DRAFT_MODEL_FILE"
@@ -516,7 +516,7 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
+          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v3
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
