@@ -9,10 +9,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci cu serverul?",
           "role": "assistant"
+        },
+        {
+          "content": "C\u00e2te moduri am pe server",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot verifica num\u0103rul de moduri instalate. Po\u021bi verifica fi\u0219ierul 'mods' din folderul serverului sau folosi comanda '/say' \u00een consol\u0103 pentru a verifica modurile instalate.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-11T11:28:43Z"
+      "updated_at": "2026-12-11T11:29:29Z"
     }
   }
 }
