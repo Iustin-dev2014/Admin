@@ -10088,6 +10088,50 @@ def main():
     app.run(host=args.host, port=args.port, threaded=True)
 
 
+# UMN Shop/Bank is served by Admin. The registered Hosting runner remains
+# the identity-bound caller for central finance ledger operations; this internal
+# Flask client preserves the same tag/IP/Owner checks without exposing a bypass.
+def _umn_finance_admin_call(method, owner, payload=None, action=""):
+    finance_host = active_finance_host(load_registry())
+    if not finance_host:
+        return {"ok": False, "error": "finance_runner_unavailable"}, 503
+    instance_id, runner_ip = finance_host
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return {"ok": False, "error": "finance_runner_identity_invalid"}, 503
+    path = f"/api/v1/finance/{instance_id}" + str(action or "")
+    kwargs = {
+        "method": str(method or "GET").upper(),
+        "environ_overrides": {"REMOTE_ADDR": runner_ip},
+    }
+    if kwargs["method"] == "GET":
+        if owner:
+            kwargs["query_string"] = {"owner": owner}
+    elif payload is not None:
+        kwargs["json"] = payload
+    with app.test_client() as client:
+        response = client.open(path, **kwargs)
+        data = response.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {"ok": False, "error": "admin_finance_internal_non_json_response"}
+        return data, response.status_code
+
+
+def _umn_finance_owner_session_valid(owner):
+    return bool(
+        str(session.get("username") or "").strip() == str(owner or "").strip()
+        and session.get("owner_2fa_verified") is True
+        and session.get("umn_finance_owner_handoff_verified") == str(owner or "").strip()
+        and int(session.get("umn_finance_owner_handoff_expires") or 0) >= int(time.time())
+    )
+
+
+os.environ.setdefault("UMN_BANK_DATA", str(ROOT / "database" / "finance-shop"))
+import umn_financial as _umn_financial
+app.config["UMN_FINANCE_ADMIN_CALL"] = _umn_finance_admin_call
+app.config["UMN_FINANCE_OWNER_SESSION_VALID"] = _umn_finance_owner_session_valid
+app.register_blueprint(_umn_financial.bp)
+
+
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
 
