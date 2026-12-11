@@ -31,7 +31,7 @@ _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
 _AI_ACCESS_LOCK = threading.RLock()
 _AI_ACCESS_TOKENS = {}
-_AI_HTTP_LOCAL = threading.local()
+_AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=0, pool_block=False)
 _LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului. Pentru română, scrie natural, fluent și firesc, cu diacritice.
@@ -125,17 +125,14 @@ def _provider_slots():
              "provider": configured.get(slot)} for slot in range(1, 11)]
 
 
-def _ai_http_session():
-    """Reuse warm HTTP/TLS connections per request thread for low-latency AI streaming."""
-    session = getattr(_AI_HTTP_LOCAL, "session", None)
-    if session is None:
-        session = requests.Session()
-        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=0, pool_block=False)
-        session.mount("http://", adapter)
-        session.mount("https://", adapter)
-        session.headers.update({"Connection": "keep-alive", "Accept-Encoding": "identity"})
-        _AI_HTTP_LOCAL.session = session
-    return session
+def _ai_http_post(url, *, headers=None, json=None, timeout=None, stream=False):
+    """Send through urllib3's thread-safe persistent connection pool (HTTP keep-alive)."""
+    request_headers = {"Connection": "keep-alive", "Accept-Encoding": "identity",
+                       "User-Agent": "UMN-AI/1.0"}
+    request_headers.update(headers or {})
+    prepared = requests.Request("POST", url, headers=request_headers, json=json).prepare()
+    return _AI_HTTP_ADAPTER.send(prepared, stream=stream, timeout=timeout,
+                                 verify=True, cert=None, proxies={})
 
 
 def _consume_ai_access_token(instance_id, payload):
@@ -193,7 +190,7 @@ def _provider_stream(entry, messages, deadline):
                               "parts": [{"text": m["content"]}]} for m in messages],
                 "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1400,
                                      "responseMimeType": "application/json"}}
-        with _ai_http_session().post(url, headers={"x-goog-api-key": api_key}, json=body,
+        with _ai_http_post(url, headers={"x-goog-api-key": api_key}, json=body,
                            timeout=timeout, stream=True) as upstream:
             if not upstream.ok:
                 try:
@@ -228,7 +225,7 @@ def _provider_stream(entry, messages, deadline):
             body["max_completion_tokens"] = 1400
         else:
             body["max_tokens"] = 1400
-        with _ai_http_session().post(url, headers={"Authorization": "Bearer " + api_key,
+        with _ai_http_post(url, headers={"Authorization": "Bearer " + api_key,
                                          "Content-Type": "application/json"},
                            json=body, timeout=timeout, stream=True) as upstream:
             if not upstream.ok:
@@ -260,7 +257,7 @@ def _provider_stream(entry, messages, deadline):
     body = {"model": model, "max_tokens": 1400, "system": _SYSTEM_PROMPT,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
             "stream": True}
-    with _ai_http_session().post("https://api.anthropic.com/v1/messages",
+    with _ai_http_post("https://api.anthropic.com/v1/messages",
                        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
                                 "content-type": "application/json"},
                        json=body, timeout=timeout, stream=True) as upstream:
@@ -322,7 +319,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "max_tokens": 700,
         "response_format": {"type": "json_object"},
     }
-    with _ai_http_session().post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
+    with _ai_http_post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
                        headers={"Content-Type": "application/json"},
                        timeout=timeout, stream=True) as upstream:
         if response_holder is not None:
