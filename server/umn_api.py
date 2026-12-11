@@ -44,6 +44,7 @@ from umn_mc_gateway import start_gateway
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
+AI_CAPABILITIES_PATH = ROOT / "database" / "ai-capabilities.json"
 REGISTRATION_EPOCH_FLOOR_PATH = ROOT / "runtime" / "umn-registration-epoch.json"
 COMMANDS_PATH = ROOT / "database" / "commands.json"
 HOSTS_PATH = ROOT / "database" / "hosts.umn.internal"
@@ -10084,6 +10085,23 @@ def main():
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
+
+
+@app.get("/api/v1/ai/capabilities/<instance_id>")
+def umn_ai_capabilities(instance_id):
+    """Serve the versioned UMN AI tool registry only to its authenticated Hosting instance."""
+    if not INSTANCE_ID_RE.fullmatch(str(instance_id or "")):
+        return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+    remote_ip = require_tag("tag:umn-instance")
+    owner_mailbox_context(instance_id, remote_ip)
+    try:
+        manifest = read_json(AI_CAPABILITIES_PATH, {})
+        if manifest.get("schema_version") != 1:
+            raise RuntimeError("The UMN AI capability registry has an unsupported schema.")
+        return jsonify(ok=True, capabilities=manifest)
+    except Exception as exc:
+        app.logger.error("UMN AI capability registry unavailable: %s", type(exc).__name__)
+        return jsonify(ok=False, error="The UMN AI capability registry is unavailable."), 503
 
 
 if __name__ == "__main__":
