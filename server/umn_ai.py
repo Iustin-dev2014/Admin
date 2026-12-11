@@ -4,6 +4,7 @@ Provider credentials stay exclusively on the Admin node. Minecraft Hosting
 receives only short-lived, authenticated responses and never receives API keys.
 """
 import json
+import html
 import hashlib
 import logging
 import os
@@ -633,6 +634,13 @@ def _ai_usage_account(store, account_id, selected_period=None):
     limits = account.setdefault("limits", {})
     for key, value in _AI_USAGE_DEFAULT_LIMITS.items():
         limits.setdefault(key, value)
+    # Migrate the historical 100-minute default to the requested 200-minute free tier,
+    # but preserve an explicit Admin reduction recorded in the quota audit.
+    if int(limits.get("processing_seconds", 0) or 0) == 6000 and not any(
+            item.get("account_id") == str(account_id)
+            and int((item.get("after") or {}).get("processing_seconds", -1)) == 6000
+            for item in store.get("audit", []) if isinstance(item, dict)):
+        limits["processing_seconds"] = 12000
     account.setdefault("periods", {})
     account.setdefault("paid_credits_minor", 0)
     period = selected_period or _ai_usage_period()
@@ -892,7 +900,7 @@ function metric(label,used,limit,unit){const card=el('div','metric');card.append
 function fmt(v){return new Intl.NumberFormat('ro-RO').format(v||0)}
 async function loadUsage(){const id=account.value;if(!id)return;const selected=periodSelect.value;const query=selected?'?period='+encodeURIComponent(selected):'';const d=await call('/dashboard/ai-usage/account/'+encodeURIComponent(id)+query);const u=d.usage;const periods=u.available_periods||[u.period];const wanted=selected||u.period;periodSelect.replaceChildren();for(const p of periods)periodSelect.add(new Option(p,p));periodSelect.value=periods.includes(wanted)?wanted:u.period;document.getElementById('accountMeta').textContent='Cont: '+id+' · Perioadă: '+u.period+' · Resetare: '+new Date(u.reset_at).toLocaleString('ro-RO');
 const m=document.getElementById('metrics');m.replaceChildren(metric('Mesaje',u.used.messages,u.limits.messages,'mesaje'),metric('Tokenuri estimate',u.used.tokens,u.limits.tokens,'tokenuri'),metric('Procesare',Math.round(u.used.processing_seconds/60*10)/10,Math.round(u.limits.processing_seconds/60),'minute'),metric('CPU Python',u.used.cpu_seconds.toFixed(1),null,'secunde CPU în procesul gateway'),metric('RAM gateway peak',u.used.ram_peak_mb.toFixed(1),null,'MB RSS maxim proces Admin'));
-document.getElementById('limitMessages').value=u.limits.messages;document.getElementById('limitTokens').value=u.limits.tokens;document.getElementById('limitMinutes').value=Math.round(u.limits.processing_seconds/60);
+const free=u.free_limits||u.limits;document.getElementById('limitMessages').value=free.messages;document.getElementById('limitTokens').value=free.tokens;document.getElementById('limitMinutes').value=Math.round(free.processing_seconds/60);
 const daily=document.getElementById('daily');daily.replaceChildren();const maxMessages=Math.max(1,...u.daily.map(x=>Number(x.messages||0))),maxTokens=Math.max(1,...u.daily.map(x=>Number(x.tokens||0))),maxSeconds=Math.max(1,...u.daily.map(x=>Number(x.processing_seconds||0)));for(const day of u.daily){const row=el('div','daily-row');row.append(el('strong','',day.date));const bars=el('div','daily-bars');for(const [label,value,max,unit] of [['Mesaje',Number(day.messages||0),maxMessages,''],['Tokenuri',Number(day.tokens||0),maxTokens,''],['Timp',Number(day.processing_seconds||0),maxSeconds,'s']]){const item=el('div','daily-item');item.append(el('span','muted',label));const track=el('div','mini-bar');const fill=el('i');fill.style.width=Math.min(100,value/max*100)+'%';track.append(fill);item.append(track);item.append(el('span','',fmt(value)+(unit||'')));bars.append(item)}row.append(bars);daily.append(row)}
 const body=document.getElementById('events');body.replaceChildren();for(const e of u.events){const tr=el('tr');for(const v of [e.at,e.mode,e.provider||'—',fmt(e.input_tokens),fmt(e.output_tokens),Number(e.processing_seconds||0).toFixed(1)+'s',e.runner||'DASHBIRD Admin',Number(e.cpu_seconds||0).toFixed(1)+'s',Number(e.ram_peak_mb||0).toFixed(1)+' MB',e.status])tr.append(el('td','',v));body.append(tr)}
 const audit=document.getElementById('audit');audit.replaceChildren();for(const a of u.audit||[]){const tr=el('tr');for(const v of [a.at,a.actor,JSON.stringify(a.before||{}),JSON.stringify(a.after||{})])tr.append(el('td','',v));audit.append(tr)}
@@ -1375,7 +1383,7 @@ const money=v=>'app, require_tag, owner_mailbox_context, instance_id_re, load_ma
                 plain = (f"Achiziția UMN AI Credits a fost confirmată.\nComandă: {order_id}\nFactură: {email_payload['invoice']}\n"
                          f"Credite adăugate: USD {amount_usd:.2f}\nDebitat: {amount_ron:.2f} RON\n"
                          f"Sold credite cumpărate: USD {result_balance/100:.2f}\n")
-                address_text = ", ".join(billing[key] for key in ("name", "street", "city", "region", "postal_code", "country"))
+                address_text = html.escape(", ".join(billing[key] for key in ("name", "street", "city", "region", "postal_code", "country")))
                 html_body = ("<h1>UMN AI Credits · Confirmare</h1><p>Plata virtuală UMN a fost confirmată.</p>"
                              f"<p>Comandă: {order_id}<br>Factură: {email_payload['invoice']}<br>"
                              f"Credite: USD {amount_usd:.2f}<br>Debitat: {amount_ron:.2f} RON</p>"
@@ -1422,7 +1430,7 @@ const money=v=>'app, require_tag, owner_mailbox_context, instance_id_re, load_ma
         email_pending = False
         if recipient and callable(send_finance_email):
             plain = f"Plata pentru UMN AI Credits nu a fost finalizată.\nComandă: {order_id}\nMotiv: {reason}\n"
-            html_body = "<h1>UMN AI Credits · Plată nefinalizată</h1><p>Comandă: " + order_id + "</p><p>Motiv: " + reason + "</p>"
+            html_body = "<h1>UMN AI Credits · Plată nefinalizată</h1><p>Comandă: " + html.escape(order_id) + "</p><p>Motiv: " + html.escape(reason) + "</p>"
             try:
                 send_finance_email(recipient, "UMN AI Credits — plată nefinalizată " + order_id,
                                    plain, html_body, "ai-credit-payment-declined")
