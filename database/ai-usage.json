@@ -4,7 +4,7 @@
       "limits": {
         "messages": 10,
         "processing_seconds": 1200,
-        "tokens": 30000
+        "tokens": 300000
       },
       "periods": {
         "2026-12": {
@@ -224,6 +224,21 @@
       "before": {
         "messages": 10,
         "processing_seconds": 1020,
+        "tokens": 30000
+      }
+    },
+    {
+      "account_id": "344413631",
+      "actor": "DASHBIRD Master Admin",
+      "after": {
+        "messages": 10,
+        "processing_seconds": 1200,
+        "tokens": 300000
+      },
+      "at": "2026-12-11T11:25:47Z",
+      "before": {
+        "messages": 10,
+        "processing_seconds": 1200,
         "tokens": 30000
       }
     }
