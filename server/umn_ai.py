@@ -1302,8 +1302,11 @@ const money=v=>'app, require_tag, owner_mailbox_context, instance_id_re, load_ma
         with _AI_USAGE_LOCK:
             store = _ai_usage_load()
             order = _ai_find_credit_order(store, token, instance_id, account_id)
+            requested_owner = str(request.args.get("owner") or "")
             if not order or order.get("status") != "PENDING" or int(order.get("expires", 0)) < int(time.time()):
                 return jsonify(ok=False, error="AI credit order is missing, expired or already completed."), 404
+            if requested_owner and not hmac.compare_digest(requested_owner, str(order.get("owner_login") or "")):
+                return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
             result = {key: order.get(key) for key in ("order_id", "invoice", "owner_login", "credits_minor",
                       "charge_minor", "currency", "charge_currency", "expires")}
         return jsonify(ok=True, order=result)
@@ -1350,6 +1353,8 @@ const money=v=>'app, require_tag, owner_mailbox_context, instance_id_re, load_ma
             order = store.setdefault("credit_orders", {}).get(order_id)
             if not isinstance(order, dict) or order.get("instance_id") != instance_id or order.get("account_id") != str(account_id):
                 return jsonify(ok=False, error="AI credit order does not belong to this UMN account."), 404
+            if not hmac.compare_digest(str(order.get("owner_login") or ""), str(payload.get("owner") or "")):
+                return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
             if order.get("status") == "PAID":
                 result_balance = int(store.setdefault("accounts", {}).setdefault(str(account_id), {}).get("paid_credits_minor", 0))
                 return jsonify(ok=True, status="PAID", replayed=True, order_id=order_id,
