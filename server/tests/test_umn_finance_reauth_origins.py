@@ -71,14 +71,14 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         self.assertIn("checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal", SOURCE)
         self.assertIn("(?::(?:443|8443))?$", SOURCE)
 
-    def test_finance_password_challenge_compares_github_owner_case_insensitively(self):
+    def test_finance_password_challenge_uses_registered_admin_owner_identity(self):
         block = SOURCE.split('if action == "finance-password":', 1)[1].split(
             'if action == "email-send":', 1
         )[0]
-        self.assertIn("username.casefold()", block)
-        self.assertIn("authorized_owner.casefold()", block)
-        self.assertIn("hmac.compare_digest(username_identity, authorized_identity)", block)
-        self.assertIn('"username": username', block)
+        self.assertIn('authorized_owner = str(instance.get("account_login") or "").strip()', block)
+        self.assertIn('"username": authorized_owner', block)
+        self.assertNotIn('payload.get("username")', block)
+        self.assertIn("parent_origin_allowed=bool(allowed_parent_origin)", block)
 
     def test_password_page_uses_same_strict_origin_policy(self):
         self.assertIn("if not owner_2fa_parent_origin_allowed(parent_origin):", SOURCE)
