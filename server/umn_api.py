@@ -3231,7 +3231,7 @@ function decode(s){{const b=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repea
 function encode(b){{return btoa(String.fromCharCode(...new Uint8Array(b))).split('+').join('-').split('/').join('_').replace(/=+$/,'');}}
 function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,response:{{clientDataJSON:encode(c.response.clientDataJSON),authenticatorData:encode(c.response.authenticatorData),signature:encode(c.response.signature),userHandle:c.response.userHandle?encode(c.response.userHandle):null}} ,clientExtensionResults:c.getClientExtensionResults()}};}}
 </script>"""
-        return owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge["origin"])
+        return owner_2fa_html_page("Confirmă autentificarea Owner", body, challenge.get("parent_origin") or challenge["origin"])
     payload = request.get_json(silent=True) or {}
     try:
         if payload.get("action") == "send_login_email":
