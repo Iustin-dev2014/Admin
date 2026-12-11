@@ -19,13 +19,12 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["reply"], "Salut!")
         self.assertIsNone(result["action"])
 
-    def test_optimizer_preparation_runs_for_each_local_request(self):
-        with patch("umn_ai.subprocess.run") as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = "prepared"
-            umn_ai._prepare_local_optimizers("qwen3:4b")
-            umn_ai._prepare_local_optimizers("qwen3:4b")
-            self.assertEqual(run.call_count, 2)
+    def test_ai_http_session_is_reused_for_streaming_connections(self):
+        umn_ai._AI_HTTP_LOCAL.session = None
+        first = umn_ai._ai_http_session()
+        second = umn_ai._ai_http_session()
+        self.assertIs(first, second)
+        self.assertEqual(first.headers.get("Connection"), "keep-alive")
 
     def test_accepts_only_allowlisted_server_install(self):
         result = umn_ai._parse_answer('{"reply":"Gata","action":{"name":"server_install","args":{"minecraft":"1.20.1","software":"Forge","memory":"4G"}}}')
@@ -137,21 +136,19 @@ class UmnAiGatewayTests(unittest.TestCase):
         app = Flask(__name__)
         app.secret_key = "test-only"
         with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "true"}, clear=False):
-            with patch("umn_ai.requests.get") as health:
-                health.return_value.ok = True
-                umn_ai.register_ai_routes(
-                    app,
-                    lambda tag: "100.64.0.10",
-                    lambda instance_id, remote_ip: "owner-account",
-                    re.compile(r"[A-Za-z0-9_-]{3,64}"),
-                    lambda: {"mailboxes": {}},
-                    lambda ciphertext: "not-used",
-                )
-                response = app.test_client().post(
-                    "/api/ai/llama/token",
-                    json={"instance_id": "umn-123", "mode": "local", "provider_slot": 0},
-                    environ_base={"REMOTE_ADDR": "100.64.0.11"},
-                )
+            umn_ai.register_ai_routes(
+                app,
+                lambda tag: "100.64.0.10",
+                lambda instance_id, remote_ip: "owner-account",
+                re.compile(r"[A-Za-z0-9_-]{3,64}"),
+                lambda: {"mailboxes": {}},
+                lambda ciphertext: "not-used",
+            )
+            response = app.test_client().post(
+                "/api/ai/llama/token",
+                json={"instance_id": "umn-123", "mode": "local", "provider_slot": 0},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertTrue(data["token"])
