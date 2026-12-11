@@ -306,8 +306,11 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
-    """Stream OpenAI-compatible chat completions from the loopback llama-server."""
+def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None):
+    """Stream llama.cpp deltas and expose prompt/transport timings without buffering."""
+    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
+    started = time.monotonic()
+    diagnostics.update({"transport": "Admin loopback", "request_started_monotonic": started})
     if cancel_event is not None and cancel_event.is_set():
         return
     timeout = (1, max(30, min(600, deadline - time.monotonic())))
@@ -318,10 +321,17 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "temperature": 0.2,
         "max_tokens": 700,
         "response_format": {"type": "json_object"},
+        "return_progress": True,
+        "timings_per_token": True,
+        "cache_prompt": True,
     }
+    connect_started = time.monotonic()
     with _ai_http_post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
-                       headers={"Content-Type": "application/json"},
+                       headers={"Content-Type": "application/json", "Accept": "text/event-stream",
+                                "Accept-Encoding": "identity", "Connection": "keep-alive"},
                        timeout=timeout, stream=True) as upstream:
+        connected = time.monotonic()
+        diagnostics["upstream_connect_seconds"] = round(connected - connect_started, 4)
         if response_holder is not None:
             response_holder["response"] = upstream
         if cancel_event is not None and cancel_event.is_set():
@@ -332,32 +342,60 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
                 data = upstream.json()
             except Exception:
                 data = {"error": {"message": "llama-server HTTP " + str(upstream.status_code)}}
+            diagnostics["http_status"] = int(upstream.status_code)
             raise RuntimeError(_error_text(data, upstream.status_code))
         upstream.encoding = "utf-8"
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 upstream.close()
                 return
-            if time.monotonic() > deadline:
+            now = time.monotonic()
+            if now > deadline:
+                diagnostics["deadline_exceeded"] = True
                 raise requests.Timeout("llama.cpp exceeded the UMN AI request deadline.")
             if not line or not line.startswith("data:"):
                 continue
+            if "first_sse_data_seconds" not in diagnostics:
+                diagnostics["first_sse_data_seconds"] = round(now - started, 4)
             value = line[5:].strip()
             if value == "[DONE]":
+                diagnostics["total_stream_seconds"] = round(time.monotonic() - started, 4)
                 break
             try:
                 packet = json.loads(value)
             except Exception:
                 continue
+            progress = packet.get("prompt_progress")
+            if isinstance(progress, dict):
+                diagnostics["prompt_progress"] = {
+                    "total": int(progress.get("total", 0) or 0),
+                    "cache": int(progress.get("cache", 0) or 0),
+                    "processed": int(progress.get("processed", 0) or 0),
+                    "time_ms": int(progress.get("time_ms", 0) or 0),
+                }
+                yield ("progress", dict(diagnostics["prompt_progress"]))
+            timings = packet.get("timings")
+            if isinstance(timings, dict):
+                diagnostics["llama_timings"] = {
+                    key: timings.get(key) for key in (
+                        "prompt_n", "prompt_ms", "prompt_per_token_ms", "prompt_per_second",
+                        "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
+                    ) if key in timings
+                }
             if isinstance(packet.get("error"), dict):
                 raise RuntimeError(_error_text(packet, 502))
             choices = packet.get("choices") or []
             delta = (choices[0].get("delta") or {}).get("content") if choices else ""
             if delta:
-                yield str(delta)
+                if "first_token_seconds" not in diagnostics:
+                    diagnostics["first_token_seconds"] = round(time.monotonic() - started, 4)
+                diagnostics["output_chunks"] = int(diagnostics.get("output_chunks", 0)) + 1
+                yield ("delta", str(delta))
+    diagnostics["total_stream_seconds"] = round(time.monotonic() - started, 4)
 
 
-def _stream_local_pool(messages, deadline, local_enabled):
+
+def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
     """Stream local inference exclusively from llama.cpp hosted on Admin."""
     if not local_enabled:
         yield ("error", "DASHBIRD Admin", "Motorul local llama.cpp din Admin nu este activ.")
@@ -367,11 +405,17 @@ def _stream_local_pool(messages, deadline, local_enabled):
         cores = os.cpu_count() or 2
         threads = max(1, min(4, int(round(cores * 0.8))))
         model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
-        for delta in _stream_llama_cpp("http://127.0.0.1:11434", model, messages, deadline, num_threads=threads):
-            yield ("delta", name, delta)
+        for kind, value in _stream_llama_cpp(
+                "http://127.0.0.1:11434", model, messages, deadline,
+                num_threads=threads, diagnostics=diagnostics):
+            if kind == "progress":
+                yield ("progress", name, value)
+            else:
+                yield ("delta", name, value)
         yield ("done", name, None)
     except Exception as exc:
         yield ("error", name, str(exc)[:500])
+
 
 def _apply_action_intent(answer, messages):
     """Recover clear, common Minecraft commands when a small model omits its JSON action."""
@@ -479,7 +523,7 @@ _AI_USAGE_PATH = Path(__file__).resolve().parent.parent / "database" / "ai-usage
 _AI_USAGE_ATOMIC_JSON = None
 _AI_USAGE_PERSIST_PATHS = None
 _AI_USAGE_LOCK = threading.RLock()
-_AI_USAGE_DEFAULT_LIMITS = {"messages": 200, "tokens": 200000, "processing_seconds": 6000}
+_AI_USAGE_DEFAULT_LIMITS = {"messages": 200, "tokens": 200000, "processing_seconds": 12000}
 
 
 def _ai_usage_period(now=None):
@@ -663,7 +707,7 @@ def _ai_usage_output_allowed(context, output_text):
     return output_tokens <= int(context.get("output_budget", 0)), output_tokens
 
 
-def _ai_usage_finish(context, output_text, provider, success, error=None):
+def _ai_usage_finish(context, output_text, provider, success, error=None, diagnostics=None):
     if not context:
         return
     output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
@@ -703,7 +747,9 @@ def _ai_usage_finish(context, output_text, provider, success, error=None):
                     "processing_seconds": round(duration, 2),
                     "cpu_seconds": round(cpu_seconds, 2),
                     "ram_peak_mb": ram_peak_mb,
-                    "runner": "Hosting worker" if "Hosting worker" in str(provider) else ("DASHBIRD Admin" if "llama.cpp" in str(provider) else "Cloud provider"),
+                    "runner": ("Hosting worker" if "Hosting worker" in str(provider) else ("DASHBIRD Admin" if "llama.cpp" in str(provider) else ("Unavailable" if str(provider) == "unavailable" else "Cloud provider"))),
+                    "gateway_cpu_seconds": cpu_seconds,
+                    "inference_timings": dict(diagnostics or {}),
                     "error": str(error or "")[:240],
                 })
                 break
@@ -1110,6 +1156,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             used_provider = "unavailable"
             success = False
             failure_message = ""
+            diagnostics = {"request_mode": mode, "provider_slot": provider_slot}
             deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
 
             def stream_source(source, provider_name):
@@ -1153,8 +1200,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 # never synchronously in the user's message path.
                 local_errors = []
                 try:
-                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
-                        if kind == "delta":
+                    yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics):
+                        if kind == "progress":
+                            yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
+                        elif kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
                         elif kind == "error":
@@ -1166,7 +1216,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         elif kind == "done":
                             answer = _apply_action_intent(_parse_answer(raw), safe)
                             success = True
-                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, **answer}, ensure_ascii=True) + "\n\n"
+                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, "diagnostics": diagnostics, **answer}, ensure_ascii=True) + "\n\n"
                             return
                 except Exception as exc:
                     failure_message = str(exc)[:500]
@@ -1178,7 +1228,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 summary = "Nu a fost disponibil niciun motor AI. " + (failure_message or "Verifică disponibilitatea furnizorilor și a motorului local din Admin.")
                 yield "event: error\ndata: " + json.dumps({"error": summary[:1800]}, ensure_ascii=True) + "\n\n"
             finally:
-                _ai_usage_finish(usage_context, raw, used_provider, success, failure_message)
+                _ai_usage_finish(usage_context, raw, used_provider, success, failure_message, diagnostics)
 
         return Response(stream_with_context(events()), content_type="text/event-stream; charset=utf-8",
                         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no",
