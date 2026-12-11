@@ -95,6 +95,9 @@ LIVE_LOGS = {}
 LIVE_LOGS_LOCK = threading.RLock()
 FINANCE_INTERNAL_NONCES = {}
 FINANCE_INTERNAL_NONCES_LOCK = threading.Lock()
+PENDING_FINANCE_2FA_LOGINS = {}
+PENDING_FINANCE_2FA_LOGINS_LOCK = threading.Lock()
+USED_FINANCE_2FA_ASSERTIONS = {}
 SSH_SESSIONS = {}
 SSH_SESSIONS_LOCK = threading.RLock()
 SSH_SESSION_TTL_SECONDS = 900
@@ -10127,6 +10130,229 @@ def umn_checkout_processing(token):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
     return response
+
+def _umn_finance_owner_instance(owner):
+    registry = load_registry()
+    candidates = []
+    for instance_id, instance in registry.get("instances", {}).items():
+        if (not isinstance(instance, dict)
+                or str(instance.get("repository", "")).strip().lower() != "iustin-dev2014/minecraft-hosting"
+                or instance.get("revoked") or instance.get("resetted") or instance.get("unregistered")
+                or not INSTANCE_ID_RE.fullmatch(str(instance_id))):
+            continue
+        if str(instance.get("account_login") or "").strip().casefold() != str(owner or "").strip().casefold():
+            continue
+        try:
+            ip = ipaddress.ip_address(str(instance.get("tailscale_ip") or ""))
+            seen = datetime.fromisoformat(str(instance.get("last_seen") or "").replace("Z", "+00:00"))
+        except Exception:
+            continue
+        if isinstance(ip, ipaddress.IPv4Address) and ip in ipaddress.ip_network("100.64.0.0/10"):
+            candidates.append((seen, str(instance_id), instance))
+    if not candidates:
+        raise RuntimeError("Registered UMN Owner instance was not found in Admin.")
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    return candidates[0][1], candidates[0][2]
+
+
+def _umn_owner_2fa_internal_call(method, owner, action=None, payload=None):
+    instance_id, instance = _umn_finance_owner_instance(owner)
+    path = f"/api/v1/owner-2fa/{instance_id}" + (("/" + str(action)) if action else "")
+    verb = str(method or "GET").upper()
+    body = b"" if verb == "GET" or payload is None else json.dumps(
+        payload, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+    timestamp = int(time.time())
+    nonce = secrets.token_urlsafe(24)
+    key = hashlib.sha256(
+        b"UMN-FINANCE-INTERNAL-API-v1\\0" + _finance_persistent_encryption_root()
+    ).digest()
+    message = "\\n".join((
+        str(timestamp), nonce, verb, path, hashlib.sha256(body).hexdigest()
+    )).encode("utf-8")
+    headers = {
+        "X-UMN-Finance-Internal": "v1",
+        "X-UMN-Finance-Timestamp": str(timestamp),
+        "X-UMN-Finance-Nonce": nonce,
+        "X-UMN-Finance-Signature": hmac.new(key, message, hashlib.sha256).hexdigest(),
+    }
+    kwargs = {
+        "method": verb, "environ_overrides": {"REMOTE_ADDR": ADMIN_IP},
+        "headers": headers,
+    }
+    if body:
+        kwargs["data"] = body
+        kwargs["content_type"] = "application/json"
+    with app.test_client() as client:
+        response = client.open(path, **kwargs)
+        data = response.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {"ok": False, "error": "admin_owner_2fa_internal_non_json_response"}
+        return data, response.status_code, instance_id, instance
+
+
+@app.post("/api/finance/reauth/start")
+def umn_finance_reauth_start():
+    owner = str(session.get("username") or "").strip()
+    if not owner or not _umn_finance_owner_session_valid(owner):
+        return jsonify(ok=False, error="Owner session required."), 401
+    if not hmac.compare_digest(
+        str(request.headers.get("X-CSRF-Token") or ""),
+        str(session.get("csrf") or ""),
+    ):
+        return jsonify(ok=False, error="CSRF validation failed."), 403
+    parent_origin = str(request.headers.get("Origin") or "").strip().rstrip("/").lower()
+    if not owner_2fa_parent_origin_allowed(parent_origin):
+        return jsonify(ok=False, error="Finance reauthentication is not available on this host."), 403
+    try:
+        status, status_code, instance_id, instance = _umn_owner_2fa_internal_call("GET", owner)
+        if status_code >= 400:
+            return jsonify(ok=False, error=str(status.get("error") or "Admin Auth status unavailable.")), status_code
+        if status.get("enabled") is not True:
+            session.pop("owner_finance_reauth_until", None)
+            session.pop("owner_finance_password_allowed_until", None)
+            challenge, challenge_status, _, _ = _umn_owner_2fa_internal_call(
+                "POST", owner, "finance-password",
+                {"username": owner, "parent_origin": parent_origin},
+            )
+            if challenge_status >= 400:
+                return jsonify(ok=False, error=str(challenge.get("error") or "UMN Auth could not create the password challenge.")), challenge_status
+            login_url = str(challenge.get("url") or "")
+            if not re.fullmatch(r"https://auth[.]api[.]umn[.]internal:8443/account/password/login/[A-Za-z0-9_-]{40,80}", login_url):
+                return jsonify(ok=False, error="Admin Auth returned an invalid one-time password page."), 502
+            session["owner_finance_password_allowed_until"] = int(time.time()) + 120
+            return jsonify(ok=True, requires_password=True, login_url=login_url)
+        session.pop("owner_finance_password_allowed_until", None)
+        session.pop("owner_finance_reauth_until", None)
+        nonce = secrets.token_urlsafe(32)
+        challenge, challenge_status, instance_id, instance = _umn_owner_2fa_internal_call(
+            "POST", owner, "login",
+            {"nonce": nonce, "username": owner, "parent_origin": parent_origin},
+        )
+        if challenge_status >= 400:
+            return jsonify(ok=False, error=str(challenge.get("error") or "UMN Auth could not create the 2FA challenge.")), challenge_status
+        login_url = str(challenge.get("url") or "")
+        if not re.fullmatch(r"https://auth[.]api[.]umn[.]internal:8443/account/2fa/login/[A-Za-z0-9_-]{40,60}", login_url):
+            return jsonify(ok=False, error="Admin Auth returned an invalid one-time 2FA page."), 502
+        now = time.time()
+        with PENDING_FINANCE_2FA_LOGINS_LOCK:
+            for key, item in list(PENDING_FINANCE_2FA_LOGINS.items()):
+                if float(item.get("expires_at", 0)) < now:
+                    PENDING_FINANCE_2FA_LOGINS.pop(key, None)
+            PENDING_FINANCE_2FA_LOGINS[nonce] = {
+                "username": owner, "instance_id": instance_id,
+                "account_id": str(instance.get("account_id") or ""),
+                "expires_at": now + 240,
+            }
+        return jsonify(ok=True, requires_2fa=True, login_url=login_url, nonce=nonce)
+    except Exception as exc:
+        app.logger.warning("Admin-hosted UMN Finance reauthentication could not start: %s", type(exc).__name__)
+        return jsonify(ok=False, error="UMN Auth nu a putut pregăti confirmarea securizată: " + str(exc)[:240]), 503
+
+
+@app.post("/api/finance/reauth/complete")
+def umn_finance_reauth_complete():
+    owner = str(session.get("username") or "").strip()
+    if not owner or not _umn_finance_owner_session_valid(owner):
+        return jsonify(ok=False, error="Owner session required."), 401
+    if not hmac.compare_digest(
+        str(request.headers.get("X-CSRF-Token") or ""),
+        str(session.get("csrf") or ""),
+    ):
+        return jsonify(ok=False, error="CSRF validation failed."), 403
+    now = int(time.time())
+    if int(session.get("owner_finance_password_allowed_until") or 0) < now:
+        return jsonify(ok=False, error="Cererea de reautentificare a expirat. Reia operația din UMN."), 410
+    attempt_window = int(session.get("owner_finance_password_attempt_window") or 0)
+    attempts = int(session.get("owner_finance_password_attempts") or 0)
+    if now - attempt_window >= 600:
+        attempt_window, attempts = now, 0
+    if attempts >= 5:
+        return jsonify(ok=False, reauthenticated=False, error="Prea multe încercări. Reia autentificarea peste câteva minute."), 429
+    payload = request.get_json(silent=True) or {}
+    password = str(payload.get("password") or "")
+    if not password or len(password) > 256:
+        return jsonify(ok=False, reauthenticated=False, error="Parola Owner este invalidă."), 400
+    try:
+        _, instance = _umn_finance_owner_instance(owner)
+        dashboard_url = str(instance.get("dashboard_url") or "").strip()
+        match = re.fullmatch(r"https://([A-Za-z0-9.-]+)(?::[0-9]{1,5})?", dashboard_url)
+        if not match or not match.group(1).lower().endswith(".dashboard.umn.internal"):
+            return jsonify(ok=False, reauthenticated=False, error="Dashboard-ul Owner înregistrat nu este valid."), 503
+        if not ROOT_CA_PUBLIC_PATH.is_file():
+            return jsonify(ok=False, reauthenticated=False, error="UMN Root CA nu este disponibil în Admin pentru verificarea parolei."), 503
+        target = f"https://{match.group(1)}:8443/api/internal/finance/reauth/verify"
+        response = requests.post(
+            target, json={"owner": owner, "password": password},
+            verify=str(ROOT_CA_PUBLIC_PATH), timeout=(5, 20),
+        )
+        try:
+            result = response.json()
+        except Exception:
+            result = {}
+        if response.status_code >= 500:
+            return jsonify(ok=False, reauthenticated=False, error="Serviciul de verificare a parolei Owner nu este disponibil."), 503
+        if response.status_code >= 400 or result.get("reauthenticated") is not True:
+            session["owner_finance_password_attempt_window"] = attempt_window or now
+            session["owner_finance_password_attempts"] = attempts + 1
+            return jsonify(ok=False, reauthenticated=False, error=str(result.get("error") or "Parola Owner este incorectă.")), 401
+        session.pop("owner_finance_password_allowed_until", None)
+        session.pop("owner_finance_password_attempt_window", None)
+        session.pop("owner_finance_password_attempts", None)
+        session["owner_finance_reauth_until"] = now + 300
+        return jsonify(ok=True, reauthenticated=True, expires_in=300)
+    except requests.RequestException:
+        return jsonify(ok=False, reauthenticated=False, error="Nu am putut contacta în siguranță Dashboard-ul Owner pentru verificarea parolei."), 503
+    except Exception as exc:
+        app.logger.warning("Admin-hosted UMN Finance password verification failed: %s", type(exc).__name__)
+        return jsonify(ok=False, reauthenticated=False, error="Verificarea parolei Owner a eșuat în Admin."), 503
+
+
+@app.post("/api/login/2fa/complete")
+def umn_finance_2fa_reauth_complete():
+    owner = str(session.get("username") or "").strip()
+    if not owner or not _umn_finance_owner_session_valid(owner):
+        return jsonify(ok=False, error="Owner session required."), 401
+    payload = request.get_json(silent=True) or {}
+    assertion = str(payload.get("assertion") or "")
+    public_key_path = ROOT / "runtime" / "umn-policy-public.pem"
+    if not assertion or not public_key_path.is_file():
+        return jsonify(ok=False, error="Dovada semnată de Admin lipsește."), 401
+    try:
+        claims = jwt.decode(
+            assertion, public_key_path.read_text(encoding="utf-8"),
+            algorithms=["RS256"], audience="umn-hosting-login",
+            issuer="umn-admin-hosting-2fa",
+        )
+    except Exception:
+        return jsonify(ok=False, error="Codul 2FA nu a fost confirmat de Admin sau dovada a expirat."), 401
+    nonce = str(claims.get("nonce") or "")
+    username = str(claims.get("username") or "")
+    instance_id = str(claims.get("instance_id") or "")
+    account_id = str(claims.get("account_id") or "")
+    jti = str(claims.get("jti") or "")
+    if not nonce or username != owner or not instance_id or not account_id or not jti:
+        return jsonify(ok=False, error="Dovada 2FA nu aparține acestei sesiuni Owner."), 403
+    registry_instance = load_registry().get("instances", {}).get(instance_id) or {}
+    if (str(registry_instance.get("account_login") or "").strip().casefold() != owner.casefold()
+            or str(registry_instance.get("account_id") or "") != account_id):
+        return jsonify(ok=False, error="Dovada 2FA nu aparține instanței Owner înregistrate."), 403
+    now = time.time()
+    with PENDING_FINANCE_2FA_LOGINS_LOCK:
+        pending = PENDING_FINANCE_2FA_LOGINS.pop(nonce, None)
+        for used_jti, expiry in list(USED_FINANCE_2FA_ASSERTIONS.items()):
+            if expiry < now:
+                USED_FINANCE_2FA_ASSERTIONS.pop(used_jti, None)
+        if (not pending or float(pending.get("expires_at", 0)) < now
+                or pending.get("username") != owner
+                or pending.get("instance_id") != instance_id
+                or pending.get("account_id") != account_id
+                or jti in USED_FINANCE_2FA_ASSERTIONS):
+            return jsonify(ok=False, error="Cererea de autentificare a expirat sau a fost deja folosită."), 401
+        USED_FINANCE_2FA_ASSERTIONS[jti] = now + 240
+    session["owner_finance_reauth_until"] = int(now) + 300
+    return jsonify(ok=True, reauthenticated=True, expires_in=300)
+
 
 def _umn_finance_shop_db_path():
     return Path(os.environ.get("UMN_BANK_DATA") or (ROOT / "database" / "finance-shop")) / "bank.sqlite3"
