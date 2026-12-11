@@ -30,6 +30,7 @@ jobs:
             server/umn_ai.py \
             scripts/umn_ai_performance.py \
             server/tests/test_umn_ai.py \
+            server/tests/test_umn_ai_usage.py \
             server/tests/test_umn_state_github_bridge.py \
             server/tests/test_umn_ai_performance.py \
             server/umn_mc_gateway.py \
@@ -74,6 +75,8 @@ jobs:
             "scripts/umn_ai_performance.py"
             "scripts/umn-mail-backup.py"
             "scripts/umn-self-healing.py"
+            "server/ai_billing.html"
+            "server/ai_billing.js"
             "server/umn_api.py"
             "server/umn_ai.py"
             "server/tests/test_umn_ai.py"
