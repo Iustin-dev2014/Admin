@@ -21,6 +21,7 @@ import unicodedata
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
 from flask import Response, abort, jsonify, redirect, request, session, stream_with_context
 
 PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
@@ -30,8 +31,7 @@ _AI_CONTEXT_LOCK = threading.RLock()
 _AI_CONTEXT_CACHE = {}
 _AI_ACCESS_LOCK = threading.RLock()
 _AI_ACCESS_TOKENS = {}
-_AI_OPTIMIZER_LOCK = threading.Lock()
-_AI_OPTIMIZER_CACHE = {}
+_AI_HTTP_LOCAL = threading.local()
 _LOGGER = logging.getLogger("umn.ai")
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin.
 Răspunde în limba utilizatorului. Pentru română, scrie natural, fluent și firesc, cu diacritice.
@@ -125,26 +125,17 @@ def _provider_slots():
              "provider": configured.get(slot)} for slot in range(1, 11)]
 
 
-def _prepare_local_optimizers(model):
-    """Probe and initialize compatible optimizers for every local inference request."""
-    script = Path(__file__).resolve().parent.parent / "scripts" / "umn_ai_performance.py"
-    if not script.is_file():
-        _LOGGER.warning("UMN AI Performance Engine is missing; continuing with llama.cpp defaults.")
-        return False
-    # Serialize probes, but never reuse a stale result: every local request must
-    # refresh the five-component readiness report as explicitly requested.
-    with _AI_OPTIMIZER_LOCK:
-        try:
-            result = subprocess.run(
-                [sys.executable, str(script), "--prepare-request", "--model", str(model or "default")],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=25, check=False)
-            ok = result.returncode == 0
-            if not ok:
-                _LOGGER.warning("UMN optimizer preparation reported a non-fatal error: %s", (result.stdout or "")[-500:])
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            _LOGGER.warning("UMN optimizer preparation skipped: %s", type(exc).__name__)
-            ok = False
-        return ok
+def _ai_http_session():
+    """Reuse warm HTTP/TLS connections per request thread for low-latency AI streaming."""
+    session = getattr(_AI_HTTP_LOCAL, "session", None)
+    if session is None:
+        session = requests.Session()
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=16, max_retries=0, pool_block=False)
+        session.mount("http://", adapter)
+        session.mount("https://", adapter)
+        session.headers.update({"Connection": "keep-alive", "Accept-Encoding": "identity"})
+        _AI_HTTP_LOCAL.session = session
+    return session
 
 
 def _consume_ai_access_token(instance_id, payload):
@@ -202,7 +193,7 @@ def _provider_stream(entry, messages, deadline):
                               "parts": [{"text": m["content"]}]} for m in messages],
                 "generationConfig": {"temperature": 0.3, "maxOutputTokens": 1400,
                                      "responseMimeType": "application/json"}}
-        with requests.post(url, headers={"x-goog-api-key": api_key}, json=body,
+        with _ai_http_session().post(url, headers={"x-goog-api-key": api_key}, json=body,
                            timeout=timeout, stream=True) as upstream:
             if not upstream.ok:
                 try:
@@ -237,7 +228,7 @@ def _provider_stream(entry, messages, deadline):
             body["max_completion_tokens"] = 1400
         else:
             body["max_tokens"] = 1400
-        with requests.post(url, headers={"Authorization": "Bearer " + api_key,
+        with _ai_http_session().post(url, headers={"Authorization": "Bearer " + api_key,
                                          "Content-Type": "application/json"},
                            json=body, timeout=timeout, stream=True) as upstream:
             if not upstream.ok:
@@ -269,7 +260,7 @@ def _provider_stream(entry, messages, deadline):
     body = {"model": model, "max_tokens": 1400, "system": _SYSTEM_PROMPT,
             "messages": [{"role": m["role"], "content": m["content"]} for m in messages],
             "stream": True}
-    with requests.post("https://api.anthropic.com/v1/messages",
+    with _ai_http_session().post("https://api.anthropic.com/v1/messages",
                        headers={"x-api-key": api_key, "anthropic-version": "2023-06-01",
                                 "content-type": "application/json"},
                        json=body, timeout=timeout, stream=True) as upstream:
@@ -322,7 +313,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
     """Stream OpenAI-compatible chat completions from the loopback llama-server."""
     if cancel_event is not None and cancel_event.is_set():
         return
-    timeout = (5, max(30, min(600, deadline - time.monotonic())))
+    timeout = (1, max(30, min(600, deadline - time.monotonic())))
     body = {
         "model": model,
         "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
@@ -331,7 +322,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "max_tokens": 700,
         "response_format": {"type": "json_object"},
     }
-    with requests.post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
+    with _ai_http_session().post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
                        headers={"Content-Type": "application/json"},
                        timeout=timeout, stream=True) as upstream:
         if response_holder is not None:
@@ -1033,12 +1024,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         else:
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
-            try:
-                local_health = requests.get("http://127.0.0.1:11434/health", timeout=(1, 2))
-                if not local_health.ok:
-                    return jsonify(ok=False, error="API-ul llama.cpp de pe Admin nu este pregătit."), 503
-            except requests.RequestException:
-                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu răspunde."), 503
+            # Skip a separate health round-trip on every message. The stream request
+            # itself reports a connection failure immediately if llama-server is down.
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
@@ -1165,9 +1152,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         failure_message = message
                         continue
 
-                local_model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
-                if allow_local_fallback:
-                    _prepare_local_optimizers(local_model)
+                # Runtime readiness and CPU-library checks are performed at Admin startup,
+                # never synchronously in the user's message path.
                 local_errors = []
                 try:
                     for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
@@ -1275,7 +1261,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception as exc:
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
                 failures.append(entry["provider"] + ": " + message)
-        _prepare_local_optimizers(local_model)
         local_raw = ""
         local_provider = "unavailable"
         for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
