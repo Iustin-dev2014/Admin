@@ -3,8 +3,8 @@
     "344413631": {
       "limits": {
         "messages": 7,
-        "processing_seconds": 600,
-        "tokens": 20000
+        "processing_seconds": 1020,
+        "tokens": 30000
       },
       "periods": {
         "2026-12": {
@@ -151,6 +151,21 @@
         "messages": 200,
         "processing_seconds": 6000,
         "tokens": 200000
+      }
+    },
+    {
+      "account_id": "344413631",
+      "actor": "DASHBIRD Master Admin",
+      "after": {
+        "messages": 7,
+        "processing_seconds": 1020,
+        "tokens": 30000
+      },
+      "at": "2026-12-11T11:22:34Z",
+      "before": {
+        "messages": 7,
+        "processing_seconds": 600,
+        "tokens": 20000
       }
     }
   ],
