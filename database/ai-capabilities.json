@@ -424,7 +424,7 @@
     {
       "name": "send_email",
       "description": "Trimite e-mail prin căsuța UMN Mail activă a Owner-ului.",
-      "method": "ADMIN_MAIL",
+      "method": "POST",
       "path": "/api/v1/ai/mail/{instance_id}",
       "roles": [
         "Owner"
