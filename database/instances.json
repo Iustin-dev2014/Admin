@@ -13,7 +13,7 @@
       "event_name": "workflow_dispatch",
       "instance_id": "umn-1473573546",
       "java_version": "21",
-      "last_seen": "2026-12-11T18:59:06+00:00",
+      "last_seen": "2026-12-11T23:59:31+00:00",
       "lock_reason": "",
       "lock_updated_at": "2026-12-04T16:33:22+00:00",
       "locked": false,
@@ -33,7 +33,7 @@
       "run_id": "48853038861",
       "server_software": "Forge",
       "sha": "bd8bb08c82f4ee4452e62abbfd797c62052aa8e7",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -49,5 +49,5 @@
   },
   "registration_epoch": 2026120102,
   "schema_version": 1,
-  "updated_at": "2026-12-11T18:59:06+00:00"
+  "updated_at": "2026-12-11T23:59:31+00:00"
 }
