@@ -87,18 +87,6 @@
       "origin": "https://iustin.dashboard.umn.internal:8443",
       "username": "owner"
     },
-    "ba0846e47e1668f22245cbbff1c89b709cf0a5287755678c5a5d53346713b9e3": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1797014004,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1797014604,
-      "instance_id": "umn-1473573546",
-      "kind": "finance-password",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "parent_origin": "https://checkout.api.umn.internal",
-      "username": "Iustin-dev2014"
-    },
     "e4b48778fafdde1cf13b654ccd10212f297dbec8c83c6dfcec59d861565d042e": {
       "account_id": "344413631",
       "attempts": 0,
