@@ -1,1 +1,1 @@
-Restart UMN Admin services to load the Auth-hosted finance password reauthentication route.
+Restart UMN Admin after final one-time Auth challenge hardening.
