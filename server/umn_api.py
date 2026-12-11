@@ -3285,6 +3285,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
 
 
 @app.get("/account/finance/password/<token>")
+@owner_2fa_serialized
 def owner_finance_password_page(token):
     data, digest, challenge = owner_2fa_challenge(token, "finance-password")
     parent_origin = str(challenge.get("parent_origin") or "")
