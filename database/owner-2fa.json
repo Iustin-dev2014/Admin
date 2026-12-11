@@ -36,6 +36,18 @@
       },
       "secret_created_at": 1796656404
     },
+    "077925531e87e36a8372c93e5d63bb3b0f7ca2204d62bc043283369b50793445": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1797017392,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1797017992,
+      "instance_id": "umn-1473573546",
+      "kind": "finance-password",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "parent_origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "Iustin-dev2014"
+    },
     "124dd754ce3e88369d0c31477748652fe3e261d18389194a0037cfe1602d853e": {
       "account_id": "344413631",
       "attempts": 0,
@@ -130,5 +142,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-11T19:23:53+00:00"
+  "updated_at": "2026-12-11T19:29:52+00:00"
 }
