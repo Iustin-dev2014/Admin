@@ -332,7 +332,7 @@ jobs:
           echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); llama.cpp threads=$THREADS."
           echo "[UMN AI] llama.cpp context window: 8192 tokens; Q8 KV cache retained to limit memory use."
           sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-          if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=5 \
+          if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
             --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
             --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
             --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
