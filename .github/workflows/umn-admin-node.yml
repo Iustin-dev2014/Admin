@@ -364,7 +364,10 @@ jobs:
             if curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
               "https://huggingface.co/SandLogicTechnologies/Qwen3-GGUF/resolve/18f7940/Qwen_Qwen3-0.6B-Q4_K_M.gguf" \
               -o "$DRAFT_MODEL_FILE"; then
-              echo "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14  $DRAFT_MODEL_FILE" | sha256sum -c -
+              if ! echo "9acfc1e001311f34b4252001b626f2e466d592a42065f66571bff3790d4e1b14  $DRAFT_MODEL_FILE" | sha256sum -c -; then
+                echo "::warning::Draft model checksum mismatch; discarding the draft and retaining the safe target-only runtime."
+                rm -f "$DRAFT_MODEL_FILE"
+              fi
             else
               echo "::warning::Draft model download failed; using the stable single-model CPU path."
               rm -f "$DRAFT_MODEL_FILE"
@@ -401,7 +404,7 @@ jobs:
             FLASH_ARGS=(--flash-attn on)
           fi
           SPEC_ARGS=()
-          if [ -s "$DRAFT_MODEL_FILE" ] && grep -q -- '--spec-draft-model' <<< "$LLAMA_HELP" && grep -q -- '--spec-type' <<< "$LLAMA_HELP"; then
+          if [ -s "$DRAFT_MODEL_FILE" ] && grep -q -- '--spec-draft-model' <<< "$LLAMA_HELP" && grep -q -- '--spec-type' <<< "$LLAMA_HELP" && grep -q -- '--spec-draft-n-max' <<< "$LLAMA_HELP" && grep -q -- '--spec-draft-threads' <<< "$LLAMA_HELP"; then
             SPEC_ARGS=(--spec-type draft-simple --spec-draft-model "$DRAFT_MODEL_FILE"
               --spec-draft-n-max 4 --spec-draft-threads 1 --spec-draft-threads-batch 1)
           fi
