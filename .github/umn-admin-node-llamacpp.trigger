@@ -7,3 +7,4 @@ UMN AI Billing receipt retry and final runtime synchronization restart 2026-12-1
 UMN API billing handoff now targets api.umn.internal:8443; API SAN startup verification 2026-12-11T12:52:00Z
 UMN AI Billing JavaScript and refreshable session fix deployment 2026-12-11T13:05:00+02:00
 checkout-api-tls-verification-2026-12-11
+owner-auth-dns-and-api-tls-2026-12-11
