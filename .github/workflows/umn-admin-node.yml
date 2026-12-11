@@ -215,9 +215,25 @@ jobs:
               print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
           python -m py_compile server/umn_api.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dnsutils iptables libcap2-bin
-          docker pull coredns/coredns:1.13.1
+          APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
+          BASE_PACKAGES_MISSING=0
+          for package in dnsutils iptables libcap2-bin; do
+            if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+              BASE_PACKAGES_MISSING=1
+            fi
+          done
+          if [ "$BASE_PACKAGES_MISSING" -eq 1 ]; then
+            sudo apt-get update
+            touch "$APT_UPDATED_MARKER"
+            sudo apt-get install -y --no-install-recommends dnsutils iptables libcap2-bin
+          else
+            echo "[UMN startup] Base system packages already installed; skipping apt index refresh and package reinstall."
+          fi
+          if ! docker image inspect coredns/coredns:1.13.1 >/dev/null 2>&1; then
+            docker pull coredns/coredns:1.13.1
+          else
+            echo "[UMN startup] Pinned CoreDNS image already cached; skipping registry pull."
+          fi
           mkdir -p database logs runtime
           git config user.name "UMN Admin Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -281,8 +297,22 @@ jobs:
           sudo systemctl daemon-reload
           rm -rf .umn-ollama-cache
 
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
+          AI_BUILD_PACKAGES_MISSING=0
+          for package in build-essential cmake git libopenblas-dev libcurl4-openssl-dev; do
+            if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+              AI_BUILD_PACKAGES_MISSING=1
+            fi
+          done
+          if [ "$AI_BUILD_PACKAGES_MISSING" -eq 1 ]; then
+            APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
+            if [ ! -f "$APT_UPDATED_MARKER" ]; then
+              sudo apt-get update
+              touch "$APT_UPDATED_MARKER"
+            fi
+            sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
+          else
+            echo "[UMN AI] Build and runtime packages already installed; skipping apt update/install."
+          fi
           if [ ! -x .umn-llama.cpp/build/bin/llama-server ]; then
             if [ ! -d .umn-llama.cpp/.git ]; then
               rm -rf .umn-llama.cpp
@@ -341,7 +371,7 @@ jobs:
               --model "$MODEL_FILE" --alias qwen3:4b \
               --host 127.0.0.1 --port 11434 \
               --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \
-              --batch-size 2048 --ubatch-size 512 --parallel 1 --cache-reuse 256 \
+              --batch-size 2048 --ubatch-size 512 --parallel 1 --cache-prompt --cache-reuse 256 \
               --sse-ping-interval 5 --perf \
               --n-gpu-layers 0 --jinja --reasoning off \
               --cache-type-k q8_0 --cache-type-v q8_0 --metrics; then
@@ -372,8 +402,9 @@ jobs:
             echo "UMN_AI_LOCAL_ENABLED=true"
             echo "UMN_AI_ENABLED=true"
           } >> "$GITHUB_ENV"
-          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --benchmark
-          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
+          # Full 2K-token benchmarks are diagnostic-only; never block every Admin restart.
+          # Warm the exact shared UMN system prompt so the first real chat can reuse its KV prefix.
+          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --warmup --model qwen3:4b
           python - <<'PY'
           import json
           from pathlib import Path
