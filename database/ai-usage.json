@@ -4,7 +4,7 @@
       "limits": {
         "messages": 100,
         "processing_seconds": 12000,
-        "tokens": 110000
+        "tokens": 1100000
       },
       "paid_credits_minor": 0,
       "periods": {
@@ -1359,6 +1359,21 @@
         "messages": 100,
         "processing_seconds": 12000,
         "tokens": 200000
+      }
+    },
+    {
+      "account_id": "344413631",
+      "actor": "DASHBIRD Master Admin",
+      "after": {
+        "messages": 100,
+        "processing_seconds": 12000,
+        "tokens": 1100000
+      },
+      "at": "2026-12-11T16:06:28Z",
+      "before": {
+        "messages": 100,
+        "processing_seconds": 12000,
+        "tokens": 110000
       }
     }
   ],
