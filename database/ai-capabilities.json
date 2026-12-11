@@ -1,0 +1,542 @@
+{
+  "schema_version": 1,
+  "version": "2026-12-11.2",
+  "description": "Registry authoritative pentru acțiunile asistentului UMN. Acest fișier este servit numai instanței Hosting autentificate prin API-ul privat Admin. Nu conține secrete sau credențiale.",
+  "read_actions": [
+    {
+      "name": "server_status",
+      "description": "Verifică starea serverului Minecraft, CPU, RAM, TPS, uptime și configurația non-secretă.",
+      "method": "GET",
+      "path": "/api/status",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "install_status",
+      "description": "Verifică progresul instalării serverului Minecraft.",
+      "method": "GET",
+      "path": "/api/install/status",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "console_read",
+      "description": "Citește ultimele mesaje din consola serverului și diagnosticul de crash; rezultatul este limitat și redactat.",
+      "method": "GET",
+      "path": "/api/console",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "max_chars": 5000
+      }
+    },
+    {
+      "name": "files_list",
+      "description": "Listează fișierele și directoarele din zona serverului sau citește un fișier permis. Căile sensibile sunt blocate.",
+      "method": "GET",
+      "path": "/api/files",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "path": ""
+      }
+    },
+    {
+      "name": "addons_list",
+      "description": "Listează modurile sau pluginurile instalate.",
+      "method": "GET",
+      "path": "/api/addons",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "type": "mods|plugins"
+      }
+    },
+    {
+      "name": "addons_search",
+      "description": "Caută moduri sau pluginuri pe Modrinth pentru versiunea și loaderul serverului.",
+      "method": "GET",
+      "path": "/api/addons/search",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "type": "mods|plugins",
+        "q": "search query"
+      }
+    },
+    {
+      "name": "addon_project",
+      "description": "Verifică descrierea, versiunile compatibile și incompatibile ale unui proiect Modrinth.",
+      "method": "GET",
+      "path": "/api/addons/project/{project_id}",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "project_id": "Modrinth project ID"
+      }
+    },
+    {
+      "name": "addon_progress",
+      "description": "Verifică progresul unei instalări de mod/plugin.",
+      "method": "GET",
+      "path": "/api/addons/progress/{job_id}",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "job_id": "installation job ID"
+      }
+    },
+    {
+      "name": "backups_list",
+      "description": "Listează backupurile disponibile fără a modifica serverul.",
+      "method": "GET",
+      "path": "/api/backups",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "users_list",
+      "description": "Listează utilizatorii contului și rolurile lor; nu returnează parole.",
+      "method": "GET",
+      "path": "/api/users",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "account_profile",
+      "description": "Verifică profilul și rolul sesiunii curente.",
+      "method": "GET",
+      "path": "/api/me",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "update_status",
+      "description": "Verifică starea actualizărilor UMN.",
+      "method": "GET",
+      "path": "/api/umn/update/status",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "catalog_list",
+      "description": "Listează opțiunile software pentru o versiune Minecraft.",
+      "method": "GET",
+      "path": "/api/catalog/{kind}",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "kind": "minecraft|software",
+        "minecraft": "version"
+      }
+    },
+    {
+      "name": "mail_status",
+      "description": "Verifică starea căsuței UMN Mail și aliasurile active.",
+      "method": "GET",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "domain_status",
+      "description": "Verifică domeniul personalizat UMN al contului.",
+      "method": "GET",
+      "path": "/api/umn/domain",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "dashboard_url_status",
+      "description": "Verifică URL-ul privat Dashboard și potrivirea certificatului HTTPS.",
+      "method": "GET",
+      "path": "/api/umn/dashboard-url",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "certificate_status",
+      "description": "Verifică starea UMN Root CA și certificatul HTTPS.",
+      "method": "GET",
+      "path": "/api/umn/certificates/status",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "two_factor_status",
+      "description": "Verifică dacă 2FA este activ și metodele înregistrate; nu dezvăluie secrete.",
+      "method": "GET",
+      "path": "/api/2fa/status",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "update_check",
+      "description": "Verifică versiunile UMN disponibile și versiunea instalată.",
+      "method": "GET",
+      "path": "/api/umn/update/check",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    }
+  ],
+  "write_actions": [
+    {
+      "name": "server_start",
+      "description": "Pornește serverul Minecraft.",
+      "method": "POST",
+      "path": "/api/start",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "server_stop",
+      "description": "Oprește serverul Minecraft.",
+      "method": "POST",
+      "path": "/api/stop",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "server_restart",
+      "description": "Repornește serverul Minecraft.",
+      "method": "POST",
+      "path": "/api/restart",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "server_install",
+      "description": "Instalează sau schimbă software-ul și versiunea Minecraft.",
+      "method": "POST",
+      "path": "/api/install",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {
+        "minecraft": "version",
+        "software": "vanilla|paper|fabric|forge|neoforge",
+        "loader": "optional",
+        "memory": "optional"
+      }
+    },
+    {
+      "name": "backup_create",
+      "description": "Creează un backup nou.",
+      "method": "POST",
+      "path": "/api/backups/create",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "backup_restore",
+      "description": "Restaurează un backup existent; serverul trebuie să fie oprit.",
+      "method": "POST",
+      "path": "/api/backups/restore",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "name": "backup filename"
+      }
+    },
+    {
+      "name": "mod_install",
+      "description": "Instalează un mod/plugin dintr-o versiune Modrinth verificată ca fiind compatibilă.",
+      "method": "POST",
+      "path": "/api/addons/install",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {
+        "type": "mods|plugins",
+        "version_id": "Modrinth version ID"
+      }
+    },
+    {
+      "name": "addon_delete",
+      "description": "Șterge un fișier JAR de mod/plugin instalat. Necesită confirmare explicită.",
+      "method": "DELETE",
+      "path": "/api/addons/{kind}/{filename}",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {
+        "kind": "mods|plugins",
+        "filename": "exact installed JAR filename"
+      }
+    },
+    {
+      "name": "account_user_create",
+      "description": "Creează un utilizator Admin sau Moderator cu parolă generată local.",
+      "method": "POST",
+      "path": "/api/users",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "username": "3-24 characters",
+        "role": "Admin|Moderator"
+      }
+    },
+    {
+      "name": "account_user_delete",
+      "description": "Șterge un utilizator Admin sau Moderator; nu poate șterge Owner sau propria sesiune.",
+      "method": "DELETE",
+      "path": "/api/users/{username}",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "username": "existing username"
+      }
+    },
+    {
+      "name": "player_action",
+      "description": "Execută kick, ban, pardon, op, deop sau modificări whitelist pentru un jucător.",
+      "method": "POST",
+      "path": "/api/player",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": true,
+      "args": {
+        "name": "Minecraft player",
+        "action": "kick|ban|pardon|op|deop|whitelist_add|whitelist_remove"
+      }
+    },
+    {
+      "name": "file_save",
+      "description": "Creează sau modifică un fișier permis în zona serverului; căile sensibile și secretele sunt blocate.",
+      "method": "POST",
+      "path": "/api/files/save",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {
+        "path": "relative server path",
+        "content": "file contents"
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "Trimite e-mail prin căsuța UMN Mail activă a Owner-ului.",
+      "method": "ADMIN_MAIL",
+      "path": "/api/v1/ai/mail/{instance_id}",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "to": "1-10 addresses",
+        "subject": "subject",
+        "body": "message"
+      }
+    },
+    {
+      "name": "domain_update",
+      "description": "Configurează sau schimbă domeniul UMN al instanței.",
+      "method": "POST",
+      "path": "/api/umn/domain",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "label": "domain label"
+      }
+    },
+    {
+      "name": "dashboard_url_update",
+      "description": "Configurează URL-ul privat al Dashboard-ului și reînnoiește certificatul HTTPS.",
+      "method": "POST",
+      "path": "/api/umn/dashboard-url",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "label": "dashboard label",
+        "use_generic": false
+      }
+    },
+    {
+      "name": "mailbox_create",
+      "description": "Creează căsuța UMN Mail Owner cu parolă aleatorie generată la execuție și afișată o singură dată.",
+      "method": "POST",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "localpart": "mailbox local part",
+        "newsletter_subscribed": false
+      }
+    },
+    {
+      "name": "mailbox_delete",
+      "description": "Șterge căsuța UMN Mail Owner după introducerea adresei exacte de e-mail în popup. Operația dezactivează automat metodele 2FA legate de căsuță.",
+      "method": "DELETE",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "confirmation": "exact current Owner mailbox address, e.g. owner-...@mail.umn.internal"
+      }
+    },
+    {
+      "name": "mail_alias_create",
+      "description": "Configurează aliasul de e-mail UMN pentru căsuța Owner.",
+      "method": "PUT",
+      "path": "/api/umn/mail/alias",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "address": "email address"
+      }
+    },
+    {
+      "name": "mail_alias_delete",
+      "description": "Șterge aliasul de e-mail UMN activ.",
+      "method": "DELETE",
+      "path": "/api/umn/mail/alias",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "update_download",
+      "description": "Descarcă și verifică pachetul de actualizare UMN semnat.",
+      "method": "POST",
+      "path": "/api/umn/update/download",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "version": "signed release version"
+      }
+    },
+    {
+      "name": "update_install",
+      "description": "Instalează actualizarea UMN verificată criptografic; poate reporni serviciile.",
+      "method": "POST",
+      "path": "/api/umn/update/install",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {}
+    }
+  ]
+}
