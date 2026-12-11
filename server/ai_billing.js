@@ -26,5 +26,11 @@ async function load(){try{const selected=period.value;const d=await call('/api/v
 period.addEventListener('change',load);
 document.getElementById('creditAmount').addEventListener('change',()=>{document.getElementById('ronPreview').textContent=(Number(document.getElementById('creditAmount').value)*5/100).toFixed(2)+' RON'});
 document.getElementById('buy').addEventListener('click',async()=>{const popup=window.open('about:blank','umn-ai-credit-checkout','popup,width=560,height=780');if(!popup){notice.textContent='Permite ferestrele pop-up pentru Checkout UMN.';return}const button=document.getElementById('buy');button.disabled=true;notice.textContent='Se pregătește checkout-ul securizat…';try{const d=await call('/api/v1/ai/billing/checkout',{credits_minor:Number(document.getElementById('creditAmount').value)});popup.location.replace(d.checkout_url);notice.textContent='Comanda '+d.order_id+' a fost creată. Finalizează plata în fila Checkout.'}catch(e){popup.close();notice.textContent=e.message}finally{button.disabled=false}});
-const result=new URLSearchParams(location.search).get('payment');if(result==='success'){const reason=new URLSearchParams(location.search).get('reason');notice.textContent='✓ Plata a fost confirmată. Creditele au fost adăugate în cont.'+(reason?' '+reason:'')};else if(result==='declined'||result==='error')notice.textContent='Plata nu a fost finalizată: '+(new URLSearchParams(location.search).get('reason')||'verifică e-mailul UMN pentru detalii.');
+const result=new URLSearchParams(location.search).get('payment');
+if(result==='success'){
+ const reason=new URLSearchParams(location.search).get('reason');
+ notice.textContent='✓ Plata a fost confirmată. Creditele au fost adăugate în cont.'+(reason?' '+reason:'');
+}else if(result==='declined'||result==='error'){
+ notice.textContent='Plata nu a fost finalizată: '+(new URLSearchParams(location.search).get('reason')||'verifică e-mailul UMN pentru detalii.');
+}
 load();
