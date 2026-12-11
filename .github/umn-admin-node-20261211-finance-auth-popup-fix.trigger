@@ -1,1 +1,1 @@
-Restart Admin with non-blocking AI startup, RSA-wrapped state bridge and final AI/Finance Auth fixes 2026-12-11T17:48:00Z
+Finance Auth repair: normalize GitHub Owner identity casing in secure password challenge; regression test included 2026-12-11T17:55:00Z
