@@ -491,7 +491,7 @@ jobs:
           } >> "$GITHUB_ENV"
           # Full 2K-token benchmarks are diagnostic-only; never block every Admin restart.
           # Warm the exact shared UMN system prompt so the first real chat can reuse its KV prefix.
-          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --warmup --model qwen3:4b
+          UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --model qwen3:4b
           python - <<'PY'
           import json
           from pathlib import Path
