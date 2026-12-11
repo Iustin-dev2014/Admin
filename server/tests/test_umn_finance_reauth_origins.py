@@ -12,15 +12,16 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         tree = ast.parse(SOURCE)
-        function = next(
+        functions = [
             node for node in tree.body
             if isinstance(node, ast.FunctionDef)
-            and node.name == "owner_2fa_parent_origin_allowed"
-        )
-        module = ast.Module(body=[function], type_ignores=[])
+            and node.name in {"owner_2fa_parent_origin_allowed", "owner_2fa_login_parent_origin"}
+        ]
+        module = ast.Module(body=functions, type_ignores=[])
         namespace = {"re": re}
-        exec(compile(module, "<owner_2fa_parent_origin_allowed>", "exec"), namespace)
+        exec(compile(module, "<owner_2fa_origin_helpers>", "exec"), namespace)
         cls.allowed = staticmethod(namespace["owner_2fa_parent_origin_allowed"])
+        cls.login_parent = staticmethod(namespace["owner_2fa_login_parent_origin"])
 
     def test_trusted_finance_and_dashboard_origins_are_allowed(self):
         for origin in (
@@ -44,6 +45,24 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         ):
             with self.subTest(origin=origin):
                 self.assertFalse(self.allowed(origin))
+
+
+    def test_finance_2fa_challenge_targets_the_exact_checkout_or_dashboard_opener(self):
+        dashboard = "https://node.dashboard.umn.internal:8443"
+        self.assertEqual(
+            self.login_parent({"parent_origin": "https://checkout.api.umn.internal:8443"}, dashboard),
+            "https://checkout.api.umn.internal:8443",
+        )
+        self.assertEqual(
+            self.login_parent({"parent_origin": "https://shop.umn.internal"}, dashboard),
+            "https://shop.umn.internal",
+        )
+        self.assertEqual(self.login_parent({}, dashboard), dashboard)
+        self.assertEqual(self.login_parent({"parent_origin": "https://evil.example"}, dashboard), "")
+
+    def test_login_challenge_uses_validated_popup_origin_for_postmessage(self):
+        self.assertIn('"parent_origin": challenge_origin', SOURCE)
+        self.assertIn('owner_2fa_new_challenge(data, account_id, instance_id, email_address, challenge_origin, action, extra)', SOURCE)
 
     def test_password_page_uses_same_strict_origin_policy(self):
         self.assertIn("if not owner_2fa_parent_origin_allowed(parent_origin):", SOURCE)
