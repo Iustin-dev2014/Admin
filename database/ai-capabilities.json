@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2026-12-11.2",
+  "version": "2026-12-11.3",
   "description": "Registry authoritative pentru acțiunile asistentului UMN. Acest fișier este servit numai instanței Hosting autentificate prin API-ul privat Admin. Nu conține secrete sau credențiale.",
   "read_actions": [
     {
@@ -255,6 +255,20 @@
     }
   ],
   "write_actions": [
+    {
+      "name": "server_command",
+      "description": "Execută o comandă Minecraft în consola serverului. Afișează comanda exactă și necesită confirmare explicită.",
+      "method": "POST",
+      "path": "/api/command",
+      "roles": [
+        "Owner",
+        "Admin"
+      ],
+      "confirmation": true,
+      "args": {
+        "command": "one Minecraft console command, maximum 512 characters"
+      }
+    },
     {
       "name": "server_start",
       "description": "Pornește serverul Minecraft.",
