@@ -1353,7 +1353,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 return jsonify(ok=False, error="AI credit order details do not match the verified checkout."), 409
             account = store.setdefault("accounts", {}).setdefault(str(account_id), {
                 "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}, "paid_credits_minor": 0})
-            if order.get("status") == "PAID":
+            replayed = order.get("status") == "PAID"
+            if replayed:
                 result_balance = max(0, int(account.get("paid_credits_minor", 0)))
                 billing = order.get("billing_address") if isinstance(order.get("billing_address"), dict) else billing
             else:
@@ -1399,7 +1400,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     email_pending = True
             else:
                 email_pending = True
-        return jsonify(ok=True, status="PAID", order_id=order_id, invoice=payload.get("invoice"),
+        return jsonify(ok=True, status="PAID", replayed=replayed, order_id=order_id, invoice=payload.get("invoice"),
                        credits_minor=credits_minor, purchased_balance_minor=result_balance,
                        email_pending=email_pending)
 
