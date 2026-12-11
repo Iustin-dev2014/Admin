@@ -6,12 +6,18 @@ import unittest
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+AI_SOURCE = (ROOT / "server" / "umn_ai.py").read_text(encoding="utf-8")
 SPEC = importlib.util.spec_from_file_location("umn_ai_performance_test", ROOT / "scripts" / "umn_ai_performance.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
 class AIPerformanceReportTests(unittest.TestCase):
+    def test_cold_prompt_context_and_history_are_bounded(self):
+        self.assertIn("safe = safe[-2:]", AI_SOURCE)
+        self.assertIn("1600 if item[\"role\"] == \"user\" else 450", AI_SOURCE)
+        self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
+
     def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "performance.json"
