@@ -1,8 +1,5 @@
 # Managed by server/umn_api.py. Do not edit by hand.
 100.99.238.119 admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal umn.internal
-100.102.212.4 iustin.mc.umn.internal
+100.99.238.119 iustin.mc.umn.internal
 100.99.238.119 iustin.mc-gateway.umn.internal
-100.102.212.4 iustin.dashboard.umn.internal
-100.102.212.4 shop.umn.internal checkout.api.umn.internal
-100.102.212.4 iustin.umn.internal
-100.102.212.4 umn-1473573546.umn.internal
+100.99.238.119 iustin.dashboard.umn.internal
