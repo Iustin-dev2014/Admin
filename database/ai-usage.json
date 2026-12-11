@@ -1644,7 +1644,7 @@
       "credits_minor": 100,
       "currency": "USD",
       "expires": 1797018903,
-      "handoff_consumed": false,
+      "handoff_consumed": true,
       "instance_id": "umn-1473573546",
       "internal_usd_to_ron": 5,
       "invoice": "UMN-AIINV-CF381BAB41A6BAF4EE",
