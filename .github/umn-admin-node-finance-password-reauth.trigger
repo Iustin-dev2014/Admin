@@ -1,1 +1,1 @@
-Restart UMN Admin for Dashboard Auth-origin support.
+Restart UMN Admin after final finance Auth origin allowlist update.
