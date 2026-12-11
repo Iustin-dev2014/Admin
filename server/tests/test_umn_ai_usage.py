@@ -34,7 +34,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         summary = umn_ai._ai_usage_summary("account-1")
         self.assertEqual(summary["limits"]["messages"], 200)
         self.assertEqual(summary["limits"]["tokens"], 200000)
-        self.assertEqual(summary["limits"]["processing_seconds"], 6000)
+        self.assertEqual(summary["limits"]["processing_seconds"], 12000)
 
     def test_cloud_failover_tries_selected_slot_then_all_other_configured_slots(self):
         providers = [
@@ -50,9 +50,9 @@ class AIUsageQuotaTests(unittest.TestCase):
     def test_local_inference_uses_only_admin_llama_cpp(self):
         calls = []
 
-        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None):
+        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None):
             calls.append((url, model, num_threads))
-            yield '{"reply":"ok"}'
+            yield ("delta", '{"reply":"ok"}')
 
         with patch.object(umn_ai.os, "cpu_count", return_value=4), \
              patch.object(umn_ai, "_stream_llama_cpp", side_effect=fake_stream):
