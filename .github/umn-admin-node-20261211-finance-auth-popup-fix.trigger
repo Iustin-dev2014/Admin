@@ -1,1 +1,1 @@
-Restart Admin to deploy RSA-wrapped Tailscale state responses and the final UMN AI/Finance Auth fixes 2026-12-11T17:43:00Z
+Restart Admin with non-blocking AI startup, RSA-wrapped state bridge and final AI/Finance Auth fixes 2026-12-11T17:48:00Z
