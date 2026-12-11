@@ -9,7 +9,7 @@
       "paid_credits_minor": 0,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 124.41,
+          "cpu_seconds": 139.41,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -18,7 +18,7 @@
             },
             "2026-12-11": {
               "messages": 23,
-              "processing_seconds": 2926.63,
+              "processing_seconds": 3241.6,
               "tokens": 70386
             }
           },
@@ -652,40 +652,86 @@
             },
             {
               "at": "2026-12-11T15:22:06Z",
+              "cpu_seconds": 7.82,
+              "error": "llama.cpp (DASHBIRD Admin): server is shutting down",
+              "gateway_cpu_seconds": 7.815446381000001,
               "id": "72131045c77c69e885ebbf0a",
+              "inference_timings": {
+                "first_sse_data_seconds": 0.0092,
+                "llama_timings": {
+                  "predicted_ms": 0.0,
+                  "predicted_n": 0,
+                  "predicted_per_second": 0.0,
+                  "predicted_per_token_ms": 0.0,
+                  "prompt_ms": 118374.21,
+                  "prompt_n": 2048,
+                  "prompt_per_second": 17.30106583182266,
+                  "prompt_per_token_ms": 57.7999072265625
+                },
+                "prompt_progress": {
+                  "cache": 1,
+                  "processed": 2049,
+                  "time_ms": 118374,
+                  "total": 3758
+                },
+                "provider_slot": 0,
+                "request_mode": "local",
+                "request_started_monotonic": 1063.886446702,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 0.0083
+              },
               "input_tokens": 3015,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 163.02,
+              "provider": "unavailable",
               "provider_slot": 0,
+              "ram_peak_mb": 108.5,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Unavailable",
+              "status": "failed"
             },
             {
               "at": "2026-12-11T15:22:17Z",
+              "cpu_seconds": 7.18,
+              "error": "llama.cpp (DASHBIRD Admin): server is shutting down",
+              "gateway_cpu_seconds": 7.1813831530000005,
               "id": "96bdf3e889cdefb24b7d524a",
+              "inference_timings": {
+                "http_status": 503,
+                "provider_slot": 0,
+                "request_mode": "local",
+                "request_started_monotonic": 1074.959210142,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 151.9494
+              },
               "input_tokens": 3015,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 151.95,
+              "provider": "unavailable",
               "provider_slot": 0,
+              "ram_peak_mb": 108.5,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Unavailable",
+              "status": "failed"
             }
           ],
           "input_tokens": 76123,
           "messages": 25,
           "output_tokens": 293,
           "paid_credit_spent_minor": 0,
-          "processing_seconds": 2927.08,
+          "processing_seconds": 3242.05,
           "ram_peak_mb": 109.2,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 1200.0,
-          "reserved_tokens": 2800,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
           "tokens": 76416
         }
       }
