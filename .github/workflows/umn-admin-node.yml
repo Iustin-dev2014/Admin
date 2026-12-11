@@ -1011,8 +1011,21 @@ jobs:
             echo "::error::HTTPS password reset endpoint did not return HTTP 404 (got $RESET_INVALID_CODE)."
             exit 1
           fi
-          echo "Private DASHBIRD HTTPS dashboard and password reset endpoint passed startup checks."
+          API_HEALTH_CODE="$(curl --silent --show-error --max-time 10 \
+            --resolve "api.umn.internal:8443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-api-host-health.json -w '%{http_code}' \
+            "https://api.umn.internal:8443/health")"
+          if [ "$API_HEALTH_CODE" != "200" ]; then
+            echo "::error::api.umn.internal did not pass HTTPS hostname verification on the Admin API listener (HTTP $API_HEALTH_CODE)."
+            cat /tmp/umn-api-host-health.json || true
+            cat logs/umn-api.log || true
+            exit 1
+          fi
+          echo "Verified api.umn.internal certificate SAN and HTTPS routing on port 8443 against the UMN Root CA."
+          echo "Private DASHBIRD HTTPS dashboard, API hostname and password reset endpoint passed startup checks."
           echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
+          echo "UMN API HTTPS: https://api.umn.internal:8443"
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
