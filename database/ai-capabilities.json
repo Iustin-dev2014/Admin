@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2026-12-11.1",
+  "version": "2026-12-11.2",
   "description": "Registry authoritative pentru acțiunile asistentului UMN. Acest fișier este servit numai instanței Hosting autentificate prin API-ul privat Admin. Nu conține secrete sau credențiale.",
   "read_actions": [
     {
@@ -186,6 +186,72 @@
         "kind": "minecraft|software",
         "minecraft": "version"
       }
+    },
+    {
+      "name": "mail_status",
+      "description": "Verifică starea căsuței UMN Mail și aliasurile active.",
+      "method": "GET",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "domain_status",
+      "description": "Verifică domeniul personalizat UMN al contului.",
+      "method": "GET",
+      "path": "/api/umn/domain",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "dashboard_url_status",
+      "description": "Verifică URL-ul privat Dashboard și potrivirea certificatului HTTPS.",
+      "method": "GET",
+      "path": "/api/umn/dashboard-url",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "certificate_status",
+      "description": "Verifică starea UMN Root CA și certificatul HTTPS.",
+      "method": "GET",
+      "path": "/api/umn/certificates/status",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "two_factor_status",
+      "description": "Verifică dacă 2FA este activ și metodele înregistrate; nu dezvăluie secrete.",
+      "method": "GET",
+      "path": "/api/2fa/status",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "update_check",
+      "description": "Verifică versiunile UMN disponibile și versiunea instalată.",
+      "method": "GET",
+      "path": "/api/umn/update/check",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
     }
   ],
   "write_actions": [
@@ -369,6 +435,108 @@
         "subject": "subject",
         "body": "message"
       }
+    },
+    {
+      "name": "domain_update",
+      "description": "Configurează sau schimbă domeniul UMN al instanței.",
+      "method": "POST",
+      "path": "/api/umn/domain",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "label": "domain label"
+      }
+    },
+    {
+      "name": "dashboard_url_update",
+      "description": "Configurează URL-ul privat al Dashboard-ului și reînnoiește certificatul HTTPS.",
+      "method": "POST",
+      "path": "/api/umn/dashboard-url",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "label": "dashboard label",
+        "use_generic": false
+      }
+    },
+    {
+      "name": "mailbox_create",
+      "description": "Creează căsuța UMN Mail Owner cu parolă aleatorie generată la execuție și afișată o singură dată.",
+      "method": "POST",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "localpart": "mailbox local part",
+        "newsletter_subscribed": false
+      }
+    },
+    {
+      "name": "mailbox_delete",
+      "description": "Șterge căsuța UMN Mail Owner. Cere confirmarea explicită DELETE.",
+      "method": "DELETE",
+      "path": "/api/umn/mail",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "confirmation": "DELETE"
+      }
+    },
+    {
+      "name": "mail_alias_create",
+      "description": "Configurează aliasul de e-mail UMN pentru căsuța Owner.",
+      "method": "PUT",
+      "path": "/api/umn/mail/alias",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "address": "email address"
+      }
+    },
+    {
+      "name": "mail_alias_delete",
+      "description": "Șterge aliasul de e-mail UMN activ.",
+      "method": "DELETE",
+      "path": "/api/umn/mail/alias",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {}
+    },
+    {
+      "name": "update_download",
+      "description": "Descarcă și verifică pachetul de actualizare UMN semnat.",
+      "method": "POST",
+      "path": "/api/umn/update/download",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {
+        "version": "signed release version"
+      }
+    },
+    {
+      "name": "update_install",
+      "description": "Instalează actualizarea UMN verificată criptografic; poate reporni serviciile.",
+      "method": "POST",
+      "path": "/api/umn/update/install",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": true,
+      "args": {}
     }
   ]
 }
