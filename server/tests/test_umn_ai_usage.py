@@ -194,8 +194,14 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertTrue(page_url.startswith("https://api.umn.internal:8443/account/ai/billing-and-usage/token?handoff="))
         token = page_url.split("handoff=", 1)[1]
         page = client.get("/account/ai/billing-and-usage/token?handoff=" + token)
+        self.assertEqual(page.status_code, 303)
+        self.assertEqual(page.headers["Location"], "/account/ai/billing-and-usage")
+        page = client.get(page.headers["Location"])
         self.assertEqual(page.status_code, 200)
         self.assertIn(b"Billing", page.data)
+        # Refreshing the clean page URL must not replay the one-use handoff token.
+        refreshed = client.get("/account/ai/billing-and-usage")
+        self.assertEqual(refreshed.status_code, 200)
         with client.session_transaction() as state:
             csrf = state["umn_ai_billing_csrf"]
         usage = client.get("/api/v1/ai/billing/usage")
