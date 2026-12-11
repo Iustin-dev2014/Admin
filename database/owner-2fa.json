@@ -130,5 +130,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-11T19:36:24+00:00"
+  "updated_at": "2026-12-11T19:36:39+00:00"
 }
