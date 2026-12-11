@@ -652,8 +652,11 @@ def _ai_usage_summary(account_id, selected_period=None):
     with _AI_USAGE_LOCK:
         store = _ai_usage_load()
         account, period, usage = _ai_usage_account(store, account_id, selected_period)
-        limits = {key: max(0, int(account["limits"].get(key, default)))
-                  for key, default in _AI_USAGE_DEFAULT_LIMITS.items()}
+        free_limits = {key: max(0, int(account["limits"].get(key, default)))
+                       for key, default in _AI_USAGE_DEFAULT_LIMITS.items()}
+        paid_balance = max(0, int(account.get("paid_credits_minor", 0)))
+        paid_available = max(0, paid_balance - int(usage.get("reserved_credits_minor", 0)))
+        limits = _ai_effective_limits(free_limits, paid_available)
         used = {
             "messages": int(usage.get("messages", 0)),
             "input_tokens": int(usage.get("input_tokens", 0)),
@@ -665,22 +668,41 @@ def _ai_usage_summary(account_id, selected_period=None):
         }
         remaining = {
             "messages": max(0, limits["messages"] - used["messages"]),
-            "tokens": max(0, limits["tokens"] - used["tokens"]),
+            "tokens": max(0, limits["tokens"] - used["tokens"] - int(usage.get("reserved_tokens", 0))),
             "processing_seconds": max(0, round(limits["processing_seconds"] - used["processing_seconds"] - float(usage.get("reserved_processing_seconds", 0)), 2)),
         }
-        remaining["tokens"] = max(0, limits["tokens"] - used["tokens"] - int(usage.get("reserved_tokens", 0)))
+        free_remaining = {
+            "messages": max(0, free_limits["messages"] - used["messages"]),
+            "tokens": max(0, free_limits["tokens"] - used["tokens"] - int(usage.get("reserved_tokens", 0))),
+            "processing_seconds": max(0, round(free_limits["processing_seconds"] - used["processing_seconds"] - float(usage.get("reserved_processing_seconds", 0)), 2)),
+        }
         exhausted = [key for key in ("messages", "tokens", "processing_seconds")
                      if used[key] >= limits[key]]
         daily = [{"date": key, **value} for key, value in sorted(usage["daily"].items())][-31:]
+        credits = {
+            "currency": "USD",
+            "free_monthly_minor": _ai_credit_bundle_minor(free_limits),
+            "free_remaining_minor": _ai_credit_bundle_minor(free_remaining),
+            "purchased_balance_minor": paid_balance,
+            "purchased_reserved_minor": int(usage.get("reserved_credits_minor", 0)),
+            "total_remaining_minor": _ai_credit_bundle_minor(free_remaining) + paid_balance,
+            "paid_spent_this_month_minor": int(usage.get("paid_credit_spent_minor", 0)),
+            "rate": {"tokens_per_usd": 100000, "messages_per_usd": 100,
+                     "processing_minutes_per_usd": 100, "internal_usd_to_ron": 5},
+        }
         return {
             "period": period, "available_periods": sorted(set(account.get("periods", {}).keys()) | {_ai_usage_period()}, reverse=True),
-            "limits": limits, "used": used, "remaining": remaining,
-            "reserved": {"tokens": int(usage.get("reserved_tokens", 0)), "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2)},
+            "limits": limits, "free_limits": free_limits, "used": used, "remaining": remaining,
+            "reserved": {"tokens": int(usage.get("reserved_tokens", 0)),
+                         "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2),
+                         "credits_minor": int(usage.get("reserved_credits_minor", 0))},
+            "credits": credits,
             "exhausted": exhausted, "reset_at": _ai_usage_reset_at(period),
             "daily": daily, "events": list(reversed(usage["events"][-100:])),
             "audit": [dict(item) for item in reversed(store.get("audit", []))
                       if item.get("account_id") == str(account_id)][:50],
         }
+
 
 
 def _ai_usage_begin(account_id, messages, mode, provider_slot):
