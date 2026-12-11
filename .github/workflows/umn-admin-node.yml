@@ -41,11 +41,33 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'nuclear_purge' && 'umn-nuclear-purge' || 'umn-admin-node' }}
-  cancel-in-progress: true
+  # Give every restart a short-lived coordinator; it cancels the previous long-lived Admin run.
+  group: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'nuclear_purge' && 'umn-nuclear-purge' || format('umn-admin-node-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 jobs:
+  cancel_previous:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.operation != 'nuclear_purge' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel older Admin node runs before starting the replacement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.event == "push" and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' |
+            while read -r run_id; do
+              [ -n "${run_id}" ] || continue
+              [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
+              echo "[UMN Admin] Cancelling previous run ${run_id}."
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
+            done
+
   admin-node:
+    needs: cancel_previous
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.operation != 'nuclear_purge' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
