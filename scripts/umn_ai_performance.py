@@ -14,6 +14,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -216,10 +217,45 @@ def benchmark(model: str) -> None:
 
 
 
+
+def warmup(model: str) -> None:
+    """Prime the exact stable system-prompt prefix used by the UMN AI gateway."""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    try:
+        from server.umn_ai import _SYSTEM_PROMPT
+    except Exception as exc:
+        raise SystemExit("Could not load the canonical UMN AI system prompt: " + type(exc).__name__) from exc
+    started = time.monotonic()
+    response = requests.post(BASE_URL + "/v1/chat/completions", json={
+        "model": model,
+        "messages": [
+            {"role": "system", "content": _SYSTEM_PROMPT},
+            {"role": "user", "content": "Warm-up only. Reply OK."},
+        ],
+        "temperature": 0,
+        "max_tokens": 1,
+        "stream": False,
+        "cache_prompt": True,
+    }, timeout=(3, 180))
+    response.raise_for_status()
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    timings = payload.get("timings", {}) if isinstance(payload, dict) else {}
+    print("[UMN AI Performance] Stable system-prompt prefix warmed; elapsed_seconds="
+          + str(round(time.monotonic() - started, 3))
+          + "; prompt_tokens=" + str(timings.get("prompt_n", "unknown"))
+          + "; prompt_ms=" + str(timings.get("prompt_ms", "unknown")))
+
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", action="store_true", help="validate installed CPU runtime")
     parser.add_argument("--benchmark", action="store_true")
+    parser.add_argument("--warmup", action="store_true", help="prime the canonical UMN system-prompt cache")
     parser.add_argument("--prepare-request", action="store_true")
     parser.add_argument("--model", default=MODEL)
     args = parser.parse_args()
@@ -231,6 +267,8 @@ def main() -> int:
         print("[UMN AI Performance] " + version)
     if args.benchmark:
         benchmark(args.model)
+    if args.warmup:
+        warmup(args.model)
     return 0
 
 
