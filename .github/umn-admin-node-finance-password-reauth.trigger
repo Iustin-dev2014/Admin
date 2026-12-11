@@ -1,1 +1,1 @@
-Restart UMN Admin after final finance Auth origin allowlist update.
+Restart Admin with final trusted API-origin allowlist.
