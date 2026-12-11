@@ -2925,25 +2925,23 @@ def create_owner_2fa_challenge(instance_id, action):
 
     if action == "finance-password":
         payload = request.get_json(silent=True) or {}
-        username = str(payload.get("username") or "").strip()
-        parent_origin = str(payload.get("parent_origin") or "").rstrip("/")
+        parent_origin = str(payload.get("parent_origin") or "").strip().rstrip("/")
         allowed_parent_origin = owner_2fa_parent_origin_allowed(parent_origin)
+        # Admin is the authority for the registered Owner identity. Do not
+        # trust a duplicated username supplied by the Hosting runner: a stale
+        # or missing UMN_ACCOUNT_LOGIN must not invalidate an otherwise
+        # authenticated finance challenge.
         authorized_owner = str(instance.get("account_login") or "").strip()
-        # GitHub account names are case-insensitive. Hosting may preserve the
-        # dashboard's display casing while the Admin registration stores the
-        # canonical repository-owner casing; compare normalized identities but
-        # retain the exact session username in the one-time challenge.
-        username_identity = username.casefold()
-        authorized_identity = authorized_owner.casefold()
-        if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
-                or not authorized_owner or not hmac.compare_digest(username_identity, authorized_identity)
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", authorized_owner)
                 or not allowed_parent_origin):
-            return jsonify(ok=False, error="invalid_finance_password_challenge"), 403
+            return jsonify(ok=False, error="invalid_finance_password_challenge",
+                           identity_configured=bool(authorized_owner),
+                           parent_origin_allowed=bool(allowed_parent_origin)), 403
         if account.get("enabled") is True:
             return jsonify(ok=False, error="owner_2fa_is_enabled"), 409
         token = owner_2fa_new_challenge(
             data, account_id, instance_id, email_address, origin,
-            "finance-password", {"username": username, "parent_origin": parent_origin}
+            "finance-password", {"username": authorized_owner, "parent_origin": parent_origin}
         )
         return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/password/login/{token}")
 
