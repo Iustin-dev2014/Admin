@@ -787,16 +787,28 @@ def _ai_usage_finish(context, output_text, provider, success, error=None, diagno
         store = _ai_usage_load()
         account = store.setdefault("accounts", {}).setdefault(context["account_id"], {
             "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}})
+        account.setdefault("paid_credits_minor", 0)
         usage = account.setdefault("periods", {}).setdefault(context["period"], {
             "messages": 0, "input_tokens": 0, "output_tokens": 0, "tokens": 0,
             "processing_seconds": 0.0, "cpu_seconds": 0.0, "ram_peak_mb": 0.0, "daily": {}, "events": []})
+        usage.setdefault("reserved_credits_minor", 0)
+        usage.setdefault("paid_credit_spent_minor", 0)
         usage["reserved_tokens"] = max(0, int(usage.get("reserved_tokens", 0)) - int(context.get("reserved_output_tokens", 0)))
         usage["reserved_processing_seconds"] = max(0.0, float(usage.get("reserved_processing_seconds", 0)) - float(context.get("reserved_processing_seconds", 0)))
+        usage["reserved_credits_minor"] = max(0, int(usage.get("reserved_credits_minor", 0)) - int(context.get("reserved_credits_minor", 0)))
         usage["output_tokens"] = int(usage.get("output_tokens", 0)) + output_tokens
         usage["tokens"] = int(usage.get("tokens", 0)) + output_tokens
         usage["processing_seconds"] = round(float(usage.get("processing_seconds", 0)) + duration, 2)
         usage["cpu_seconds"] = round(float(usage.get("cpu_seconds", 0)) + cpu_seconds, 2)
         usage["ram_peak_mb"] = max(float(usage.get("ram_peak_mb", 0)), ram_peak_mb)
+        previous_paid_spend = int(usage.get("paid_credit_spent_minor", 0))
+        actual_paid_spend = _ai_credit_cost_minor(
+            int(usage.get("messages", 0)), int(usage.get("tokens", 0)),
+            float(usage.get("processing_seconds", 0)), account.get("limits", _AI_USAGE_DEFAULT_LIMITS))
+        credit_charge = max(0, actual_paid_spend - previous_paid_spend)
+        credit_charge = min(credit_charge, max(0, int(account.get("paid_credits_minor", 0))))
+        account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0)) - credit_charge)
+        usage["paid_credit_spent_minor"] = max(previous_paid_spend, actual_paid_spend)
         daily = usage.setdefault("daily", {}).setdefault(context["day"], {
             "messages": 0, "tokens": 0, "processing_seconds": 0.0})
         daily["tokens"] = int(daily.get("tokens", 0)) + output_tokens
@@ -807,7 +819,8 @@ def _ai_usage_finish(context, output_text, provider, success, error=None, diagno
                     "status": "completed" if success else "failed",
                     "provider": str(provider or "unavailable")[:80],
                     "output_tokens": output_tokens,
-                    "reserved_tokens": 0, "reserved_processing_seconds": 0,
+                    "reserved_tokens": 0, "reserved_processing_seconds": 0, "reserved_credits_minor": 0,
+                    "paid_credit_charge_minor": credit_charge,
                     "processing_seconds": round(duration, 2),
                     "cpu_seconds": round(cpu_seconds, 2),
                     "ram_peak_mb": ram_peak_mb,
