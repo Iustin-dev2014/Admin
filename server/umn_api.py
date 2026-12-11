@@ -2901,8 +2901,9 @@ def create_owner_2fa_challenge(instance_id, action):
         if action == "login":
             return jsonify(ok=False, error="2fa_not_enabled", mailbox_required=True,
                            message="Căsuța UMN Mail a fost ștearsă. 2FA a fost dezactivată; autentifică-te cu parola și recreează căsuța înainte de a activa din nou 2FA."), 409
-        return jsonify(ok=False, error="mailbox_required",
-                       message="Recreează și verifică o căsuță UMN Mail înainte de a configura sau modifica 2FA."), 409
+        if action != "finance-password":
+            return jsonify(ok=False, error="mailbox_required",
+                           message="Recreează și verifică o căsuță UMN Mail înainte de a configura sau modifica 2FA."), 409
 
     if action == "finance-password":
         payload = request.get_json(silent=True) or {}
