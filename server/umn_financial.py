@@ -13,6 +13,10 @@ def _admin_http_request(method,url,*,payload=None,params=None,timeout=(2,90)):
  prepared=requests.Request(method,url,json=payload,params=params,headers=headers).prepare()
  return _ADMIN_HTTP_ADAPTER.send(prepared,stream=False,timeout=timeout,verify=True,cert=None,proxies={})
 FEATURES={"visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate"}
+def commit(c):
+ commit(c)
+ persist=current_app.config.get("UMN_FINANCE_DB_PERSIST")
+ if callable(persist):persist()
 def db():
  ROOT.mkdir(parents=True,exist_ok=True);c=sqlite3.connect(ROOT/"bank.sqlite3",timeout=20);c.row_factory=sqlite3.Row;c.execute("PRAGMA journal_mode=WAL")
  c.executescript("""CREATE TABLE IF NOT EXISTS institutions(owner TEXT PRIMARY KEY,bank_id TEXT UNIQUE NOT NULL,name TEXT NOT NULL,legal_name TEXT NOT NULL,description TEXT NOT NULL,country TEXT NOT NULL,currency TEXT NOT NULL,website TEXT NOT NULL,contact_email TEXT NOT NULL,created INTEGER NOT NULL);
@@ -24,10 +28,10 @@ def db():
  CREATE TABLE IF NOT EXISTS domain_handoffs(token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,target_host TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
  CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
- c.commit();return c
+ commit(c);return c
 def issue_domain_handoff(owner,target_host):
  token=secrets.token_urlsafe(36);digest=hashlib.sha256(token.encode()).hexdigest();now=int(time.time())
- c=db();c.execute("INSERT INTO domain_handoffs(token_hash,owner,target_host,expires,consumed) VALUES(?,?,?,?,0)",(digest,owner,target_host,now+180));c.commit();c.close()
+ c=db();c.execute("INSERT INTO domain_handoffs(token_hash,owner,target_host,expires,consumed) VALUES(?,?,?,?,0)",(digest,owner,target_host,now+180));commit(c);c.close()
  return token
 def consume_domain_handoff(token,target_host):
  if not re.fullmatch(r"[A-Za-z0-9_-]{32,64}",str(token or "")):return None
@@ -38,7 +42,7 @@ def consume_domain_handoff(token,target_host):
   if not row:c.rollback();return None
   c.execute("UPDATE domain_handoffs SET consumed=1 WHERE token_hash=? AND consumed=0",(digest,))
   if c.total_changes<1:c.rollback();return None
-  c.commit();return str(row["owner"])
+  commit(c);return str(row["owner"])
  finally:c.close()
 def dashboard_origin():
  try:
@@ -48,6 +52,8 @@ def dashboard_origin():
  return "https://dashboard.umn.internal:8443"
 @bp.before_app_request
 def financial_domain_session_router():
+ if not current_app.testing and current_app.config.get("UMN_FINANCE_DB_READY") is False and request.host.split(":",1)[0].lower() in {"shop.umn.internal","checkout.api.umn.internal"}:
+  return err("Serviciul UMN Shop/Checkout nu a restaurat încă baza de date Admin.",503)
  host=request.host.split(":",1)[0].lower()
  if host not in {"shop.umn.internal","checkout.api.umn.internal"}:return None
  credit_open = re.fullmatch(r"/ai-credits/open/([A-Za-z0-9_-]{32,64})", request.path)
@@ -225,7 +231,7 @@ def create_bank():
  if c.execute("SELECT 1 FROM institutions WHERE owner=?",(u,)).fetchone():c.close();return err("Poți înființa o singură bancă UMN.",409)
  bid="UMN-BANK-"+secrets.token_hex(7).upper();now=int(time.time())
  try:
-  c.execute("BEGIN IMMEDIATE");c.execute("INSERT INTO institutions VALUES(?,?,?,?,?,?,?,?,?,?)",(u,bid,f["name"],f["legal_name"],f["description"],f["country"],"RON",f["website"],f["contact_email"],now));account(c,u);c.commit()
+  c.execute("BEGIN IMMEDIATE");c.execute("INSERT INTO institutions VALUES(?,?,?,?,?,?,?,?,?,?)",(u,bid,f["name"],f["legal_name"],f["description"],f["country"],"RON",f["website"],f["contact_email"],now));account(c,u);commit(c)
  except sqlite3.IntegrityError:c.rollback();c.close();return err("Banca există deja.",409)
  c.close();return jsonify(ok=True,bank_id=bid,status="ACTIVE",message="Banca UMN a fost înființată. Sold inițial: 0 RON."),201
 @bp.post("/api/bank/cards")
@@ -245,7 +251,7 @@ def create_card():
   if register_status>=400:raise RuntimeError(str(registered.get("error","Cardul nu a putut fi înregistrat în Admin Finance.")))
  except Exception as exc:
   c.rollback();c.close();return err("Admin Finance nu a putut inițializa soldul zero al cardului: "+str(exc),503)
- c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));c.commit();c.close()
+ c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_ISSUED",0,cid,json.dumps({"network":net,"last4":pan[-4:]}),now));commit(c);c.close()
  return jsonify(ok=True,card={"id":cid,"network":net,"number":"•••• •••• •••• "+pan[-4:],"last4":pan[-4:],"holder":holder,"status":"ACTIVE","cvv":"•••","notice":"Card virtual intern UMN; datele complete sunt disponibile numai după reautentificare UMN Auth."}),201
 @bp.post("/api/bank/cards/<cid>/reveal")
 def reveal_card(cid):
@@ -275,7 +281,7 @@ def block(cid):
  if not csrf():return err("CSRF validation failed",403)
  c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
  if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
- c.commit();c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
+ commit(c);c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
 @bp.get("/shop/open")
 def open_shop_domain():
  owner=str(session.get("username") or "").strip()
@@ -298,7 +304,7 @@ def order():
  if p=="FULL" and fs:return err("FULL include pachetul complet.")
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
- c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));c.commit();c.close()
+ c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));commit(c);c.close()
  handoff=issue_domain_handoff(str(session.get("username") or ""), "checkout.api.umn.internal")
  checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
  return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
@@ -334,20 +340,20 @@ def pay(token):
   c.execute("BEGIN IMMEDIATE");s=c.execute("SELECT s.*,o.plan,o.months,o.features,o.amount_minor,o.invoice,o.status AS order_status FROM checkout s JOIN orders o ON o.order_id=s.order_id WHERE s.token_hash=? AND s.owner=?",(mac(token),u)).fetchone()
   if not s or s["expires"]<=int(time.time()) or s["status"]!="OPEN" or s["order_status"]!="PENDING":c.rollback();return err("Sesiune expirată sau deja utilizată.",409)
   if not re.fullmatch(r"\d{16}",pan) or not luhn(pan) or not re.fullmatch(r"\d{3}",cvv) or not 1<=m<=12:
-   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
    return err("Datele cardului sunt incorecte.",402)
   card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
-   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
   ref="UMN-SHOP-"+s["order_id"]
   central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
   if status==402:
-   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));c.commit()
+   c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Sold insuficient.",402)
@@ -356,7 +362,7 @@ def pay(token):
   if fstatus>=400:c.rollback();return err("payment_recorded_license_delivery_pending",503)
   lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
   c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
-  c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));c.commit()
+  c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));commit(c)
   shop_handoff=issue_domain_handoff(str(session.get("username") or ""), "shop.umn.internal")
   shop_return_url="https://shop.umn.internal/shop?payment=success&handoff="+shop_handoff
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref,shop_return_url=shop_return_url)
