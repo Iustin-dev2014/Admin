@@ -21,6 +21,10 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)
 
+    def test_admin_startup_does_not_block_on_prompt_warmup(self):
+        self.assertIn("umn_ai_performance.py --install --model qwen3:4b", WORKFLOW)
+        self.assertNotIn("umn_ai_performance.py --install --warmup", WORKFLOW)
+
     def test_admin_restart_cancels_the_previous_long_lived_run(self):
         self.assertIn("cancel_previous:", WORKFLOW)
         self.assertIn("needs: cancel_previous", WORKFLOW)
