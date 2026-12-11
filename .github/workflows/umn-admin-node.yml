@@ -773,7 +773,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal mail.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -820,6 +820,14 @@ jobs:
             exit 1
           fi
           echo "Private password-reset hostname verified: api.umn.internal -> $ADMIN_IP"
+          DNS_AUTH_RESULT="$(dig +time=3 +tries=1 +short @"$ADMIN_IP" auth.api.umn.internal A)"
+          if [ "$DNS_AUTH_RESULT" != "$ADMIN_IP" ]; then
+            echo "::error::CoreDNS did not resolve auth.api.umn.internal to the Admin node."
+            dig +time=3 +tries=1 @"$ADMIN_IP" auth.api.umn.internal A || true
+            docker logs umn-coredns || true
+            exit 1
+          fi
+          echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
 
           # The runner intentionally keeps Tailscale DNS disabled so public
           # DNS remains unchanged. CoreDNS is verified directly above, but
