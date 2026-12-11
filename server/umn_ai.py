@@ -37,6 +37,7 @@ _AI_BILLING_PAGE_HANDOFF_LOCK = threading.RLock()
 _AI_BILLING_PAGE_HANDOFFS = {}
 _AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=0, pool_block=False)
 _LOGGER = logging.getLogger("umn.ai")
+# The prompt names actions only; Admin's capability registry is authoritative for endpoint, role and approval validation.
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin. Răspunde în limba utilizatorului, natural, direct și concis.
 Folosește numai contextul și rezultatele instrumentelor. Nu inventa starea, compatibilitatea, endpointuri sau rezultate. Nu pretinde că ai executat o modificare înainte de confirmarea aplicației.
 Returnează EXCLUSIV JSON valid, fără Markdown: {"reply":"răspuns","action":null} sau {"reply":"răspuns","action":{"name":"acțiune","args":{}}}.
