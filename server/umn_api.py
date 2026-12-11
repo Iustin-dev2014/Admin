@@ -2910,7 +2910,7 @@ def create_owner_2fa_challenge(instance_id, action):
         username = str(payload.get("username") or "").strip()
         parent_origin = str(payload.get("parent_origin") or "").rstrip("/")
         allowed_parent_origin = bool(re.fullmatch(
-            r"https://(?:checkout[.]api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?",
+            r"https://(?:checkout[.]api[.]umn[.]internal|api[.]umn[.]internal|shop[.]umn[.]internal|dashboard[.]umn[.]internal|[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.]dashboard[.]umn[.]internal)(?::(?:443|8443))?",
             parent_origin,
         ))
         authorized_owner = str(instance.get("account_login") or "").strip()
