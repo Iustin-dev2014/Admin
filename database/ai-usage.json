@@ -8,7 +8,7 @@
       },
       "periods": {
         "2026-12": {
-          "cpu_seconds": 17.02,
+          "cpu_seconds": 29.34,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -17,8 +17,8 @@
             },
             "2026-12-11": {
               "messages": 4,
-              "processing_seconds": 380.26,
-              "tokens": 12128
+              "processing_seconds": 654.7,
+              "tokens": 12160
             }
           },
           "events": [
@@ -75,15 +75,20 @@
             },
             {
               "at": "2026-12-11T10:54:26Z",
+              "cpu_seconds": 12.32,
+              "error": "",
               "id": "f4bbe52b297a25038ce17c49",
               "input_tokens": 3041,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 32,
+              "processing_seconds": 274.44,
+              "provider": "llama.cpp (DASHBIRD Admin)",
               "provider_slot": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 104.6,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             },
             {
               "at": "2026-12-11T10:57:06Z",
@@ -112,12 +117,12 @@
           ],
           "input_tokens": 18144,
           "messages": 6,
-          "output_tokens": 14,
-          "processing_seconds": 380.71,
+          "output_tokens": 46,
+          "processing_seconds": 655.15,
           "ram_peak_mb": 104.6,
-          "reserved_processing_seconds": 1800.0,
-          "reserved_tokens": 4200,
-          "tokens": 18158
+          "reserved_processing_seconds": 1200.0,
+          "reserved_tokens": 2800,
+          "tokens": 18190
         }
       }
     }
