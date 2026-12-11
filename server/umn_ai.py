@@ -6,6 +6,7 @@ receives only short-lived, authenticated responses and never receives API keys.
 import json
 import html
 import hashlib
+import hmac
 import logging
 import os
 import secrets
