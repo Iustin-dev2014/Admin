@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-11T18:29:55+00:00",
+  "received_at": "2026-12-11T18:30:59+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-11T18:29:55.552159+00:00",
+    "captured_at": "2026-12-11T18:30:59.530354+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1061,10 +1061,10 @@
         "size": 1280
       },
       {
-        "modified_at": "2026-12-11T18:28:05.718296+00:00",
+        "modified_at": "2026-12-11T18:30:36.160540+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
-        "sha256": "9b86962c510f1154ab4c0a17143cb552d166ebe919a4c2a2f0da0c5dcb559a35",
-        "size": 98304
+        "sha256": "e6ce4812d3f233dd26878c37028d73a7dd7c67b7833354d3e4e38faea4ccd91b",
+        "size": 106496
       },
       {
         "modified_at": "2026-12-11T18:24:23.106557+00:00",
@@ -1316,15 +1316,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "4395edda943ab02105c1a05ec3f1ab41267a58c5",
+    "server_repository_commit": "68440435ec818c27a2cdbaca2143a615b8d86de8",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-11T18:29:54.963968+00:00",
+        "modified_at": "2026-12-11T18:30:58.461665+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "1a7819d76d3149c440ab1fddbf22e9395ca5bc4c117684bb9e31353b61a67ebf",
+        "sha256": "6525dbf05d3ef226242ac04947fe1f0444483c1ff33304847f88a116490c0f35",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1334,7 +1334,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-11T18:29:54.965459+00:00",
+        "modified_at": "2026-12-11T18:30:58.463061+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1349,5 +1349,5 @@
       "sha": "24442b6167b99a4c6f65f5209a36b26bc00e3ccc"
     }
   },
-  "snapshot_sha256": "7225d630f2492a77cbffe9ba0e8f1e0ebfd893cd5f4d7b7ad3804f635bcb51a7"
+  "snapshot_sha256": "ac70902d342205b4c8bb7fe7391362ecc16a8f972f84c6a9f9f0ecb04b47ab5e"
 }
