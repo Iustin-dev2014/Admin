@@ -191,6 +191,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         issued = client.post("/api/v1/ai/billing/handoff/umn-test-1")
         self.assertEqual(issued.status_code, 200)
         page_url = issued.get_json()["url"]
+        self.assertTrue(page_url.startswith("https://api.umn.internal:8443/account/ai/billing-and-usage/token?handoff="))
         token = page_url.split("handoff=", 1)[1]
         page = client.get("/account/ai/billing-and-usage/token?handoff=" + token)
         self.assertEqual(page.status_code, 200)
