@@ -39,10 +39,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci cu serverul?",
           "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci cu serverul?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-11T15:39:30Z"
+      "updated_at": "2026-12-11T15:57:20Z"
     }
   }
 }
