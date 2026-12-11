@@ -14,9 +14,11 @@ SPEC.loader.exec_module(MODULE)
 
 class AIPerformanceReportTests(unittest.TestCase):
     def test_cold_prompt_context_and_history_are_bounded(self):
+        self.assertIn('if mode == "local":', AI_SOURCE)
         self.assertIn("safe = safe[-2:]", AI_SOURCE)
         self.assertIn("1600 if item[\"role\"] == \"user\" else 450", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
+        self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)
 
     def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
