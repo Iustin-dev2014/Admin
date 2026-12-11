@@ -2945,7 +2945,7 @@ def create_owner_2fa_challenge(instance_id, action):
             data, account_id, instance_id, email_address, origin,
             "finance-password", {"username": username, "parent_origin": parent_origin}
         )
-        return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/finance/password/{token}")
+        return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/password/login/{token}")
 
     if action == "email-send":
         if not account.get("enabled"):
@@ -3312,6 +3312,7 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
 
 
 
+@app.get("/account/password/login/<token>")
 @app.get("/account/finance/password/<token>")
 @owner_2fa_serialized
 def owner_finance_password_page(token):
