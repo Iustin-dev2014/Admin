@@ -37,6 +37,9 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["processing_seconds"], 12000)
 
     def test_default_free_bundle_is_two_usd_and_tracks_admin_limits(self):
+        store = umn_ai._ai_usage_load()
+        account, _, _ = umn_ai._ai_usage_account(store, "credits-default")
+        umn_ai._ai_usage_save(store)
         summary = umn_ai._ai_usage_summary("credits-default")
         self.assertEqual(summary["free_limits"]["processing_seconds"], 12000)
         self.assertEqual(summary["credits"]["free_monthly_minor"], 200)
