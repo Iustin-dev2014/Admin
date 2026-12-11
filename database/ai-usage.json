@@ -8,7 +8,7 @@
       },
       "periods": {
         "2026-12": {
-          "cpu_seconds": 38.55,
+          "cpu_seconds": 45.87,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -17,7 +17,7 @@
             },
             "2026-12-11": {
               "messages": 6,
-              "processing_seconds": 843.08,
+              "processing_seconds": 1023.16,
               "tokens": 18275
             }
           },
@@ -126,15 +126,20 @@
             },
             {
               "at": "2026-12-11T11:22:42Z",
+              "cpu_seconds": 7.32,
+              "error": "llama.cpp (DASHBIRD Admin): llama.cpp exceeded the UMN AI request deadline.",
               "id": "a71d044e018fb95f57d8cb91",
               "input_tokens": 3024,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "processing_seconds": 180.08,
+              "provider": "unavailable",
               "provider_slot": 0,
-              "reserved_processing_seconds": 176.47000000000003,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 107.6,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Cloud provider",
+              "status": "failed"
             },
             {
               "at": "2026-12-11T11:23:55Z",
@@ -152,10 +157,10 @@
           "input_tokens": 24190,
           "messages": 8,
           "output_tokens": 115,
-          "processing_seconds": 843.53,
-          "ram_peak_mb": 106.8,
-          "reserved_processing_seconds": 356.47,
-          "reserved_tokens": 2800,
+          "processing_seconds": 1023.61,
+          "ram_peak_mb": 107.6,
+          "reserved_processing_seconds": 180.0,
+          "reserved_tokens": 1400,
           "tokens": 24305
         }
       }
