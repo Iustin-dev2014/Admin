@@ -1242,7 +1242,6 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
         deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
         failures = []
-        local_model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
         for index, entry in enumerate(providers):
             if time.monotonic() >= deadline - 2:
                 break
