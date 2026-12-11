@@ -1347,28 +1347,29 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 return jsonify(ok=False, error="AI credit order does not belong to this UMN account."), 404
             if not hmac.compare_digest(str(order.get("owner_login") or ""), str(payload.get("owner") or "")):
                 return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
-            if order.get("status") == "PAID":
-                result_balance = int(store.setdefault("accounts", {}).setdefault(str(account_id), {}).get("paid_credits_minor", 0))
-                return jsonify(ok=True, status="PAID", replayed=True, order_id=order_id,
-                               invoice=order.get("invoice"), credits_minor=credits_minor,
-                               purchased_balance_minor=result_balance)
-            if (order.get("status") != "PENDING" or int(order.get("credits_minor", 0)) != credits_minor
+            if (int(order.get("credits_minor", 0)) != credits_minor
                     or int(order.get("charge_minor", 0)) != charge_minor
                     or str(order.get("invoice") or "") != str(payload.get("invoice") or "")):
                 return jsonify(ok=False, error="AI credit order details do not match the verified checkout."), 409
             account = store.setdefault("accounts", {}).setdefault(str(account_id), {
                 "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}, "paid_credits_minor": 0})
-            account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0))) + credits_minor
-            order.update({"status": "PAID", "paid_at": int(time.time()), "debit_reference": debit_reference,
-                          "card_id": card_id, "billing_address": billing})
-            store.setdefault("credit_ledger", []).append({
-                "order_id": order_id, "invoice": order["invoice"], "account_id": str(account_id),
-                "credits_minor": credits_minor, "charge_minor": charge_minor,
-                "created_at": int(time.time()), "kind": "AI_CREDIT_PURCHASE",
-            })
-            store["credit_ledger"] = store["credit_ledger"][-2000:]
-            _ai_usage_save(store, "UMN AI Billing: credit verified purchase " + order_id)
-            result_balance = int(account["paid_credits_minor"])
+            if order.get("status") == "PAID":
+                result_balance = max(0, int(account.get("paid_credits_minor", 0)))
+                billing = order.get("billing_address") if isinstance(order.get("billing_address"), dict) else billing
+            else:
+                if order.get("status") != "PENDING":
+                    return jsonify(ok=False, error="AI credit order is not pending."), 409
+                account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0))) + credits_minor
+                order.update({"status": "PAID", "paid_at": int(time.time()), "debit_reference": debit_reference,
+                              "card_id": card_id, "billing_address": billing})
+                store.setdefault("credit_ledger", []).append({
+                    "order_id": order_id, "invoice": order["invoice"], "account_id": str(account_id),
+                    "credits_minor": credits_minor, "charge_minor": charge_minor,
+                    "created_at": int(time.time()), "kind": "AI_CREDIT_PURCHASE",
+                })
+                store["credit_ledger"] = store["credit_ledger"][-2000:]
+                _ai_usage_save(store, "UMN AI Billing: credit verified purchase " + order_id)
+                result_balance = int(account["paid_credits_minor"])
             email_payload = dict(order)
         email_pending = False
         if email_payload and not email_payload.get("receipt_delivered_at"):
