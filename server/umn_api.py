@@ -10030,6 +10030,71 @@ def umn_checkout_processing(token):
     response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"
     return response
 
+def _umn_finance_shop_db_path():
+    return Path(os.environ.get("UMN_BANK_DATA") or (ROOT / "database" / "finance-shop")) / "bank.sqlite3"
+
+
+def _umn_finance_db_persist():
+    path = _umn_finance_shop_db_path()
+    if not path.is_file():
+        raise RuntimeError("UMN Shop database disappeared before persistence.")
+    persist_paths([path], "UMN Shop/Bank: persist encrypted-card database transaction")
+
+
+def restore_finance_shop_database():
+    import sqlite3
+    path = _umn_finance_shop_db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.is_file():
+        # One-time migration source: the current Hosting runtime's committed
+        # SQLite state. It is copied only into Admin's private Vault; the Admin
+        # public source repository never receives the raw database.
+        source = (
+            "https://raw.githubusercontent.com/Iustin-dev2014/Minecraft-Hosting/"
+            "main/server-data/umn-bank/bank.sqlite3"
+        )
+        response = requests.get(source, timeout=(10, 45))
+        response.raise_for_status()
+        temporary = path.with_suffix(".sqlite3.migrating")
+        temporary.write_bytes(response.content)
+        try:
+            if temporary.stat().st_size < 4096:
+                raise RuntimeError("The legacy UMN Shop database snapshot is unexpectedly small.")
+            connection = sqlite3.connect(str(temporary), timeout=15)
+            try:
+                integrity = connection.execute("PRAGMA integrity_check").fetchone()
+                tables = {
+                    row[0] for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    ).fetchall()
+                }
+            finally:
+                connection.close()
+            if not integrity or integrity[0] != "ok" or not {"cards", "orders", "ledger"}.issubset(tables):
+                raise RuntimeError("The legacy UMN Shop database failed integrity/schema validation.")
+            os.replace(temporary, path)
+            persist_paths([path], "UMN Shop/Bank: one-time SQLite migration from Hosting into private Admin Vault")
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except Exception:
+                pass
+    connection = sqlite3.connect(str(path), timeout=15)
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()
+        tables = {
+            row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+    finally:
+        connection.close()
+    if not integrity or integrity[0] != "ok" or not {"cards", "orders", "ledger"}.issubset(tables):
+        raise RuntimeError("The restored UMN Shop database failed integrity/schema validation.")
+    app.config["UMN_FINANCE_DB_READY"] = True
+    app.logger.info("UMN Shop/Bank SQLite database is restored and integrity-checked on Admin.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default=ADMIN_IP or "127.0.0.1")
@@ -10040,6 +10105,7 @@ def main():
     try:
         restore_admin_vault_snapshot()
         sync_admin_vault_snapshot()
+        restore_finance_shop_database()
     except Exception:
         app.logger.exception("Admin Vault startup synchronization is unavailable; background retry remains active.")
     threading.Thread(target=admin_vault_sync_worker, daemon=True,
@@ -10129,6 +10195,8 @@ os.environ.setdefault("UMN_BANK_DATA", str(ROOT / "database" / "finance-shop"))
 import umn_financial as _umn_financial
 app.config["UMN_FINANCE_ADMIN_CALL"] = _umn_finance_admin_call
 app.config["UMN_FINANCE_OWNER_SESSION_VALID"] = _umn_finance_owner_session_valid
+app.config["UMN_FINANCE_DB_READY"] = False
+app.config["UMN_FINANCE_DB_PERSIST"] = _umn_finance_db_persist
 app.register_blueprint(_umn_financial.bp)
 
 
