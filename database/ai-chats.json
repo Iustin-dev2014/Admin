@@ -1,19 +1,5 @@
 {
   "umn-1473573546:344413631": {
-    "3ee765694b0945c0990f42eff2350057": {
-      "messages": [
-        {
-          "content": "Salut! Porne\u0219te serverul",
-          "role": "user"
-        },
-        {
-          "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
-          "role": "assistant"
-        }
-      ],
-      "title": "Salut! Porne\u0219te serverul",
-      "updated_at": "2026-12-11T10:59:24Z"
-    },
     "becc8e3ebdcb4b1a844f4f7f50416c2a": {
       "messages": [
         {
