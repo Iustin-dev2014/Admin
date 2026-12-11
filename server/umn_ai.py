@@ -1418,6 +1418,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             order = store.setdefault("credit_orders", {}).get(order_id)
             if not isinstance(order, dict) or order.get("instance_id") != instance_id or order.get("account_id") != str(account_id):
                 return jsonify(ok=False, error="AI credit order not found."), 404
+            if not hmac.compare_digest(str(order.get("owner_login") or ""), str(payload.get("owner") or "")):
+                return jsonify(ok=False, error="AI credit order Owner identity mismatch."), 403
             if order.get("status") == "PAID":
                 return jsonify(ok=False, error="A paid order cannot be marked declined."), 409
             order.update({"status": "DECLINED", "declined_at": int(time.time()), "decline_reason": reason})
