@@ -701,7 +701,7 @@ def _ai_usage_summary(account_id, selected_period=None):
             "free_remaining_minor": _ai_credit_bundle_minor(free_remaining),
             "purchased_balance_minor": paid_balance,
             "purchased_reserved_minor": int(usage.get("reserved_credits_minor", 0)),
-            "total_remaining_minor": _ai_credit_bundle_minor(free_remaining) + paid_balance,
+            "total_remaining_minor": _ai_credit_bundle_minor(free_remaining) + max(0, paid_balance - int(usage.get("reserved_credits_minor", 0))),
             "paid_spent_this_month_minor": int(usage.get("paid_credit_spent_minor", 0)),
             "rate": {"tokens_per_usd": 100000, "messages_per_usd": 100,
                      "processing_minutes_per_usd": 100, "internal_usd_to_ron": 5},
