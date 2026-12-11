@@ -2876,7 +2876,7 @@ def get_owner_2fa_status(instance_id):
 @owner_2fa_serialized
 def create_owner_2fa_challenge(instance_id, action):
     if action not in {"setup", "login", "disable", "email-send", "email-verify", "email-disable",
-                       "passkey-options", "passkey-verify", "passkey-delete"}:
+                       "passkey-options", "passkey-verify", "passkey-delete", "finance-password"}:
         abort(404)
     remote_ip = require_tag("tag:umn-instance")
     account_id, email_address, origin, instance = owner_2fa_account_context(instance_id, remote_ip)
@@ -2903,6 +2903,20 @@ def create_owner_2fa_challenge(instance_id, action):
                            message="Căsuța UMN Mail a fost ștearsă. 2FA a fost dezactivată; autentifică-te cu parola și recreează căsuța înainte de a activa din nou 2FA."), 409
         return jsonify(ok=False, error="mailbox_required",
                        message="Recreează și verifică o căsuță UMN Mail înainte de a configura sau modifica 2FA."), 409
+
+    if action == "finance-password":
+        payload = request.get_json(silent=True) or {}
+        username = str(payload.get("username") or "").strip()
+        parent_origin = str(payload.get("parent_origin") or "").rstrip("/")
+        allowed_origins = {"https://checkout.api.umn.internal", "https://shop.umn.internal"}
+        if (not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
+                or parent_origin not in allowed_origins):
+            return jsonify(ok=False, error="invalid_finance_password_challenge"), 400
+        token = owner_2fa_new_challenge(
+            data, account_id, instance_id, email_address, origin,
+            "finance-password", {"username": username, "parent_origin": parent_origin}
+        )
+        return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/finance/password/{token}")
 
     if action == "email-send":
         if not account.get("enabled"):
@@ -3263,6 +3277,45 @@ function serialize(c){{return {{id:c.id,rawId:encode(c.rawId),type:c.type,respon
         app.logger.exception("UMN Hosting 2FA login verification failed.")
         return jsonify(ok=False, error="Admin could not complete the security verification."), 503
 
+
+
+@app.get("/account/finance/password/<token>")
+def owner_finance_password_page(token):
+    data, digest, challenge = owner_2fa_challenge(token, "finance-password")
+    parent_origin = str(challenge.get("parent_origin") or "")
+    username = str(challenge.get("username") or "")
+    if parent_origin not in {"https://checkout.api.umn.internal", "https://shop.umn.internal"}:
+        abort(404)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username):
+        abort(404)
+    # Consume before rendering: this Auth page is a one-time, purpose-bound
+    # handoff to the already-open Shop/Checkout tab.
+    data["challenges"].pop(digest, None)
+    save_owner_2fa(data, "UMN Auth: consume one-time finance password page challenge")
+    page = """<!doctype html><html lang="ro"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>UMN Auth · Confirmare Owner</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:#07111f;color:#edf5ff;font:15px system-ui}main{width:min(440px,100%);padding:30px;background:#102239;border:1px solid #31516c;border-radius:18px;box-shadow:0 20px 70px #0005}small{color:#67e8f9;font-weight:800;letter-spacing:1.5px}h1{font-size:25px;margin:12px 0}p{color:#bfd0e1;line-height:1.6}label{display:block;margin:20px 0 8px}input{width:100%;padding:13px;border:1px solid #47627e;border-radius:9px;background:#081727;color:white;font:inherit}button{width:100%;padding:13px;border:0;border-radius:9px;background:#2563eb;color:white;font-weight:800;font-size:15px;margin-top:12px}button:disabled{opacity:.55}#status{min-height:24px;color:#a7f3d0}.error{color:#fca5a5!important}</style>
+<main><small>UMN · AUTH SECURE REAUTHENTICATION</small><h1>Confirmă identitatea Owner</h1>
+<p>2FA nu este activ pentru acest cont. Introdu parola Owner pentru a autoriza o singură operație financiară. Parola este verificată de serviciul UMN Hosting; nu este inclusă în URL sau în datele plății.</p>
+<form id="reauth"><label for="password">Parola Owner</label><input id="password" type="password" autocomplete="current-password" required maxlength="256"><button id="submit" type="submit">Confirmă în siguranță</button></form>
+<p id="status" role="status" aria-live="polite"></p></main>
+<script>
+const parentOrigin=__PARENT_ORIGIN__;
+const form=document.getElementById('reauth'),password=document.getElementById('password'),submit=document.getElementById('submit'),status=document.getElementById('status');
+function report(message,bad=false){status.textContent=message;status.className=bad?'error':'';}
+window.addEventListener('message',event=>{if(event.origin!==parentOrigin||event.source!==window.opener||!event.data||event.data.type!=='umn-finance-password-result')return;submit.disabled=false;password.value='';if(event.data.ok){report('Identitatea a fost confirmată. Poți reveni la UMN.');setTimeout(()=>window.close(),700)}else{report(event.data.error||'Parola nu a putut fi verificată. Încearcă din nou.',true);password.focus()}});
+form.addEventListener('submit',event=>{event.preventDefault();if(!window.opener||window.opener.closed){report('Fereastra Shop/Checkout nu mai este disponibilă. Reia operația din UMN.',true);return}submit.disabled=true;report('Se verifică parola Owner prin UMN Hosting…');window.opener.postMessage({type:'umn-finance-password-submit',password:password.value},parentOrigin)});
+password.focus();
+</script></html>""".replace("__PARENT_ORIGIN__", json.dumps(parent_origin))
+    response = app.response_class(page, status=200, content_type="text/html; charset=utf-8")
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    return response
 
 
 @app.route("/account/2fa/confirm/<method>/<token>", methods=["GET", "POST"])
