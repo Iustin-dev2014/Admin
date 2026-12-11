@@ -9,7 +9,7 @@
       "paid_credits_minor": 0,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 139.41,
+          "cpu_seconds": 139.85,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -18,8 +18,8 @@
             },
             "2026-12-11": {
               "messages": 24,
-              "processing_seconds": 3241.6,
-              "tokens": 73400
+              "processing_seconds": 3248.27,
+              "tokens": 73430
             }
           },
           "events": [
@@ -724,28 +724,39 @@
             },
             {
               "at": "2026-12-11T15:25:58Z",
+              "cpu_seconds": 0.44,
+              "error": "",
+              "gateway_cpu_seconds": 0.4432396900000022,
               "id": "bfc699ff961058e6f19b885b",
+              "inference_timings": {
+                "provider_slot": 1,
+                "request_mode": "cloud"
+              },
               "input_tokens": 3014,
               "mode": "cloud",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 30,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 6.67,
+              "provider": "Gemini",
               "provider_slot": 1,
+              "ram_peak_mb": 108.5,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Cloud provider",
+              "status": "completed"
             }
           ],
           "input_tokens": 79137,
           "messages": 26,
-          "output_tokens": 293,
+          "output_tokens": 323,
           "paid_credit_spent_minor": 0,
-          "processing_seconds": 3242.05,
+          "processing_seconds": 3248.72,
           "ram_peak_mb": 109.2,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 79430
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 79460
         }
       }
     }
