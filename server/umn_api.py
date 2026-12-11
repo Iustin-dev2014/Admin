@@ -9974,6 +9974,27 @@ def notify_runner_finance_decline(instance_id):
 
 
 
+@app.post("/api/v1/finance/<instance_id>/shop/handoff")
+def create_admin_shop_handoff(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    owner_mailbox_context(instance_id, remote_ip)
+    instance = load_registry().get("instances", {}).get(instance_id) or {}
+    registered_owner = str(instance.get("account_login") or "").strip()
+    payload = request.get_json(silent=True) or {}
+    supplied_owner = str(payload.get("owner") or "").strip()
+    if (not registered_owner or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", registered_owner)
+            or (supplied_owner and not hmac.compare_digest(supplied_owner.casefold(), registered_owner.casefold()))):
+        return jsonify(ok=False, error="shop_owner_identity_mismatch"), 403
+    if app.config.get("UMN_FINANCE_DB_READY") is not True:
+        return jsonify(ok=False, error="shop_database_unavailable"), 503
+    try:
+        token = _umn_financial.issue_domain_handoff(registered_owner, "shop.umn.internal")
+        return jsonify(ok=True, token=token, target="https://shop.umn.internal/shop")
+    except Exception as exc:
+        app.logger.error("Unable to create Admin-owned Shop handoff: %s", type(exc).__name__)
+        return jsonify(ok=False, error="shop_handoff_unavailable"), 503
+
+
 @app.get("/api/v1/finance/<instance_id>/card-key")
 def get_runner_finance_card_key(instance_id):
     # This route is pinned to the registered runner's exact Tailscale address.
