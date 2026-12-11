@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-11T19:00:24+00:00",
+  "received_at": "2026-12-11T19:22:30+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-11T19:00:24.426545+00:00",
+    "captured_at": "2026-12-11T19:22:30.754361+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1316,15 +1316,15 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "2c67390db8f3431b386a87dbd4f29a75a202597d",
+    "server_repository_commit": "5ac11ff72cccaf38da46ee2f7337e48f863ed928",
     "users": {
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-11T19:00:23.828559+00:00",
+        "modified_at": "2026-12-11T19:22:29.668581+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "9e023803d413947e0e295331e44a3e27b8bed1a3eb330688344ee5f76bb52876",
+        "sha256": "0d92fb35ed2f19468f0e796bc6d9e8d23a2c904150b42b4f26fb533adec9a8b8",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1334,7 +1334,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-11T19:00:23.829493+00:00",
+        "modified_at": "2026-12-11T19:22:29.669581+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1349,5 +1349,5 @@
       "sha": "2c67390db8f3431b386a87dbd4f29a75a202597d"
     }
   },
-  "snapshot_sha256": "5b0a74562d75df5f0d22357dfc23bd1b5d8a6ff4fd6c8c698dfcf931fe4d6f81"
+  "snapshot_sha256": "2997734d286c77fb3ac73435e5dd3f931a44603da0083b7f36f8171f04804179"
 }
