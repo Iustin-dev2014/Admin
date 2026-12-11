@@ -17,9 +17,9 @@
               "tokens": 6030
             },
             "2026-12-11": {
-              "messages": 18,
+              "messages": 19,
               "processing_seconds": 2171.73,
-              "tokens": 54978
+              "tokens": 58076
             }
           },
           "events": [
@@ -448,18 +448,31 @@
               "reserved_processing_seconds": 600.0,
               "reserved_tokens": 1400,
               "status": "running"
+            },
+            {
+              "at": "2026-12-11T14:45:29Z",
+              "id": "a302b4e938fabac7a74087e8",
+              "input_tokens": 3098,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 60795,
-          "messages": 20,
+          "input_tokens": 63893,
+          "messages": 21,
           "output_tokens": 213,
           "paid_credit_spent_minor": 0,
           "processing_seconds": 2172.18,
           "ram_peak_mb": 109.2,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 1800.0,
-          "reserved_tokens": 4200,
-          "tokens": 61008
+          "reserved_processing_seconds": 2400.0,
+          "reserved_tokens": 5600,
+          "tokens": 64106
         }
       }
     }
