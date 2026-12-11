@@ -36,6 +36,32 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 12000)
 
+    def test_default_free_bundle_is_two_usd_and_tracks_admin_limits(self):
+        summary = umn_ai._ai_usage_summary("credits-default")
+        self.assertEqual(summary["free_limits"]["processing_seconds"], 12000)
+        self.assertEqual(summary["credits"]["free_monthly_minor"], 200)
+        store = umn_ai._ai_usage_load()
+        account = store["accounts"]["credits-default"]
+        account["limits"] = {"tokens": 400000, "messages": 400, "processing_seconds": 24000}
+        umn_ai._ai_usage_save(store)
+        changed = umn_ai._ai_usage_summary("credits-default")
+        self.assertEqual(changed["credits"]["free_monthly_minor"], 400)
+
+    def test_one_usd_paid_credit_adds_bundle_capacity_and_is_spent_after_free_quota(self):
+        store = umn_ai._ai_usage_load()
+        account = store.setdefault("accounts", {}).setdefault("paid-credit-test", {
+            "limits": {"tokens": 0, "messages": 0, "processing_seconds": 0},
+            "periods": {}, "paid_credits_minor": 100})
+        account["paid_credits_minor"] = 100
+        umn_ai._ai_usage_save(store)
+        summary = umn_ai._ai_usage_summary("paid-credit-test")
+        self.assertEqual(summary["limits"]["tokens"], 100000)
+        self.assertEqual(summary["limits"]["messages"], 100)
+        self.assertEqual(summary["limits"]["processing_seconds"], 6000)
+        self.assertEqual(summary["credits"]["purchased_balance_minor"], 100)
+        self.assertEqual(umn_ai._ai_credit_cost_minor(100, 100000, 6000,
+                         {"messages": 0, "tokens": 0, "processing_seconds": 0}), 100)
+
     def test_unavailable_local_engine_is_not_mislabeled_as_cloud(self):
         context, error = umn_ai._ai_usage_begin(
             "account-1", [{"role": "user", "content": "Salut"}], "local", 0)
