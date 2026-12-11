@@ -1,18 +1,3 @@
 {
-  "umn-1473573546:344413631": {
-    "becc8e3ebdcb4b1a844f4f7f50416c2a": {
-      "messages": [
-        {
-          "content": "Salut",
-          "role": "user"
-        },
-        {
-          "content": "Salut! Sunt UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Ce dore\u0219ti s\u0103 faci?",
-          "role": "assistant"
-        }
-      ],
-      "title": "Salut",
-      "updated_at": "2026-12-10T16:50:17Z"
-    }
-  }
+  "umn-1473573546:344413631": {}
 }
