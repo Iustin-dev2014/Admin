@@ -340,7 +340,8 @@ jobs:
               --model "$MODEL_FILE" --alias qwen3:4b \
               --host 127.0.0.1 --port 11434 \
               --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \
-              --batch-size 256 --ubatch-size 128 --parallel 1 \
+              --batch-size 1024 --ubatch-size 512 --parallel 1 --cache-reuse 256 \
+              --sse-ping-interval 5 --perf \
               --n-gpu-layers 0 --jinja --reasoning off \
               --cache-type-k q8_0 --cache-type-v q8_0 --metrics; then
             echo "::warning::Could not start llama-server; local AI remains disabled while Admin services continue."
