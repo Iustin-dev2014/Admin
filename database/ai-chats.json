@@ -63,10 +63,18 @@
         {
           "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "Lam pornit mersi!",
+          "role": "user"
+        },
+        {
+          "content": "Serverul a fost pornit cu succes. Dac\u0103 ai nevoie de ajutor cu ceva altceva, spune-mi!",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-11T15:58:03Z"
+      "updated_at": "2026-12-11T15:58:23Z"
     }
   }
 }
