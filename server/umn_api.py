@@ -34,6 +34,7 @@ from werkzeug.serving import make_server
 from werkzeug.exceptions import HTTPException
 import jwt
 import requests
+from urllib.parse import urlencode
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -92,6 +93,8 @@ VAULT_SYNC_LOCK = threading.RLock()
 LAST_HEARTBEAT_COMMIT = 0.0
 LIVE_LOGS = {}
 LIVE_LOGS_LOCK = threading.RLock()
+FINANCE_INTERNAL_NONCES = {}
+FINANCE_INTERNAL_NONCES_LOCK = threading.Lock()
 SSH_SESSIONS = {}
 SSH_SESSIONS_LOCK = threading.RLock()
 SSH_SESSION_TTL_SECONDS = 900
@@ -428,9 +431,78 @@ def record_security_violation(reason, claims):
         app.logger.exception("Unable to persist UMN security violation state.")
 
 
+def _finance_internal_target():
+    query = request.query_string.decode("ascii", "ignore")
+    return request.path + (("?" + query) if query else "")
+
+
+def _finance_internal_request_valid():
+    if request.environ.get("umn_finance_internal_authenticated") is True:
+        return True
+    if (str(request.remote_addr or "") != str(ADMIN_IP or "")
+            or request.headers.get("X-UMN-Finance-Internal") != "v1"
+            or not request.path.startswith(("/api/v1/finance/", "/api/v1/owner-2fa/", "/api/v1/ai/"))):
+        return False
+    try:
+        timestamp = int(request.headers.get("X-UMN-Finance-Timestamp") or "0")
+    except (TypeError, ValueError):
+        return False
+    nonce = str(request.headers.get("X-UMN-Finance-Nonce") or "")
+    supplied = str(request.headers.get("X-UMN-Finance-Signature") or "")
+    now = int(time.time())
+    if abs(now - timestamp) > 60 or not re.fullmatch(r"[A-Za-z0-9_-]{20,100}", nonce):
+        return False
+    if not re.fullmatch(r"[a-f0-9]{64}", supplied):
+        return False
+    try:
+        key = hashlib.sha256(
+            b"UMN-FINANCE-INTERNAL-API-v1\\0" + _finance_persistent_encryption_root()
+        ).digest()
+        body_hash = hashlib.sha256(request.get_data(cache=True)).hexdigest()
+        message = "\\n".join((
+            str(timestamp), nonce, request.method.upper(), _finance_internal_target(), body_hash
+        )).encode("utf-8")
+        expected = hmac.new(key, message, hashlib.sha256).hexdigest()
+    except Exception:
+        return False
+    if not hmac.compare_digest(expected, supplied):
+        return False
+    with FINANCE_INTERNAL_NONCES_LOCK:
+        for old_nonce, expiry in list(FINANCE_INTERNAL_NONCES.items()):
+            if expiry < now:
+                FINANCE_INTERNAL_NONCES.pop(old_nonce, None)
+        if nonce in FINANCE_INTERNAL_NONCES:
+            return False
+        FINANCE_INTERNAL_NONCES[nonce] = now + 90
+    request.environ["umn_finance_internal_authenticated"] = True
+    return True
+
+
+def _finance_internal_runner_ip():
+    if not _finance_internal_request_valid():
+        return ""
+    view_args = request.view_args or {}
+    instance_id = str(view_args.get("instance_id") or "")
+    instance = load_registry().get("instances", {}).get(instance_id) or {}
+    candidate = str(instance.get("tailscale_ip") or "")
+    try:
+        address = ipaddress.ip_address(candidate)
+    except ValueError:
+        return ""
+    if not isinstance(address, ipaddress.IPv4Address) or address not in ipaddress.ip_network("100.64.0.0/10"):
+        return ""
+    request.environ["umn_finance_internal_runner_ip"] = candidate
+    return candidate
+
+
 def require_tag(required_tag):
     if security_state().get("status") == "blocked":
         abort(423, description="UMN security lock is active. Owner approval is required in DASHBIRD.")
+    if required_tag == "tag:umn-instance" and _finance_internal_request_valid():
+        internal_ip = _finance_internal_runner_ip()
+        if internal_ip:
+            return internal_ip
+        abort(403, description="Signed Admin finance request has no valid registered Hosting instance.")
     remote_text, remote = normalized_remote_ip()
     if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
         abort(403, description="UMN API accepts only Tailscale IPv4 peers.")
@@ -9907,10 +9979,15 @@ def get_runner_finance_card_key(instance_id):
     # This route is pinned to the registered runner's exact Tailscale address.
     # Do not additionally require a mutable ACL tag: the registry identity and
     # source IP together authorize this one instance-scoped key retrieval.
-    remote_text, remote = normalized_remote_ip()
-    if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
-        return jsonify(ok=False, error="tailscale_ipv4_peer_required"), 403
-    remote_ip = remote_text
+    if _finance_internal_request_valid():
+        remote_ip = _finance_internal_runner_ip()
+        if not remote_ip:
+            return jsonify(ok=False, error="finance_internal_instance_invalid"), 403
+    else:
+        remote_text, remote = normalized_remote_ip()
+        if not isinstance(remote, ipaddress.IPv4Address) or remote not in ipaddress.ip_network("100.64.0.0/10"):
+            return jsonify(ok=False, error="tailscale_ipv4_peer_required"), 403
+        remote_ip = remote_text
     if not INSTANCE_ID_RE.fullmatch(instance_id):
         return jsonify(ok=False, error="invalid_instance_id"), 400
     with LOCK, FINANCE_LOCK:
@@ -10158,22 +10235,60 @@ def main():
 # the identity-bound caller for central finance ledger operations; this internal
 # Flask client preserves the same tag/IP/Owner checks without exposing a bypass.
 def _umn_finance_admin_call(method, owner, payload=None, action=""):
-    finance_host = active_finance_host(load_registry())
-    if not finance_host:
-        return {"ok": False, "error": "finance_runner_unavailable"}, 503
-    instance_id, runner_ip = finance_host
-    if not INSTANCE_ID_RE.fullmatch(instance_id):
-        return {"ok": False, "error": "finance_runner_identity_invalid"}, 503
+    registry = load_registry()
+    candidates = []
+    for instance_id, instance in registry.get("instances", {}).items():
+        if (not isinstance(instance, dict)
+                or str(instance.get("repository", "")).strip().lower() != "iustin-dev2014/minecraft-hosting"
+                or instance.get("revoked") or instance.get("resetted") or instance.get("unregistered")):
+            continue
+        if owner and str(instance.get("account_login") or "").strip().casefold() != str(owner).strip().casefold():
+            continue
+        if not INSTANCE_ID_RE.fullmatch(str(instance_id)):
+            continue
+        try:
+            ip = ipaddress.ip_address(str(instance.get("tailscale_ip") or ""))
+            if not isinstance(ip, ipaddress.IPv4Address) or ip not in ipaddress.ip_network("100.64.0.0/10"):
+                continue
+            seen = datetime.fromisoformat(str(instance.get("last_seen") or "").replace("Z", "+00:00"))
+        except Exception:
+            continue
+        candidates.append((seen, str(instance_id), str(ip)))
+    if not candidates:
+        return {"ok": False, "error": "finance_owner_instance_not_registered"}, 403
+    candidates.sort(reverse=True)
+    instance_id = candidates[0][1]
     path = f"/api/v1/finance/{instance_id}" + str(action or "")
-    kwargs = {
-        "method": str(method or "GET").upper(),
-        "environ_overrides": {"REMOTE_ADDR": runner_ip},
+    verb = str(method or "GET").upper()
+    query = {"owner": owner} if verb == "GET" and owner else None
+    body = b"" if verb == "GET" or payload is None else json.dumps(
+        payload, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+    timestamp = int(time.time())
+    nonce = secrets.token_urlsafe(24)
+    query_text = ("?" + urlencode(query)) if query else ""
+    target = path + query_text
+    key = hashlib.sha256(
+        b"UMN-FINANCE-INTERNAL-API-v1\\0" + _finance_persistent_encryption_root()
+    ).digest()
+    message = "\\n".join((
+        str(timestamp), nonce, verb, target, hashlib.sha256(body).hexdigest()
+    )).encode("utf-8")
+    signature = hmac.new(key, message, hashlib.sha256).hexdigest()
+    headers = {
+        "X-UMN-Finance-Internal": "v1",
+        "X-UMN-Finance-Timestamp": str(timestamp),
+        "X-UMN-Finance-Nonce": nonce,
+        "X-UMN-Finance-Signature": signature,
     }
-    if kwargs["method"] == "GET":
-        if owner:
-            kwargs["query_string"] = {"owner": owner}
-    elif payload is not None:
-        kwargs["json"] = payload
+    kwargs = {
+        "method": verb, "query_string": query,
+        "environ_overrides": {"REMOTE_ADDR": ADMIN_IP},
+        "headers": headers,
+    }
+    if body:
+        kwargs["data"] = body
+        kwargs["content_type"] = "application/json"
     with app.test_client() as client:
         response = client.open(path, **kwargs)
         data = response.get_json(silent=True)
