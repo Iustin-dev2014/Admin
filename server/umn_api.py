@@ -2648,6 +2648,16 @@ def owner_2fa_parent_origin_allowed(value):
     ))
 
 
+def owner_2fa_login_parent_origin(payload, default_origin):
+    """Use the exact trusted opener origin for finance 2FA popups, or the registered dashboard."""
+    if not isinstance(payload, dict):
+        return default_origin
+    requested = str(payload.get("parent_origin") or "").strip().rstrip("/").lower()
+    if not requested:
+        return default_origin
+    return requested if owner_2fa_parent_origin_allowed(requested) else ""
+
+
 def owner_2fa_account_context(instance_id, remote_ip):
     account_id = owner_mailbox_context(instance_id, remote_ip)
     registry = load_registry()
@@ -3028,16 +3038,20 @@ def create_owner_2fa_challenge(instance_id, action):
         return jsonify(ok=False, error="2fa_temporarily_locked"), 429
     payload = request.get_json(silent=True) or {}
     extra = {}
+    challenge_origin = origin
     if action == "login":
         nonce = str(payload.get("nonce") or "")
         username = str(payload.get("username") or "")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", nonce) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username):
+        challenge_origin = owner_2fa_login_parent_origin(payload, origin)
+        if (not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", nonce)
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", username)
+                or not challenge_origin):
             return jsonify(ok=False, error="invalid_login_challenge"), 400
-        extra.update({"nonce": nonce, "username": username})
+        extra.update({"nonce": nonce, "username": username, "parent_origin": challenge_origin})
     if action == "disable":
         if payload.get("password_reauthenticated") is not True:
             return jsonify(ok=False, error="owner_password_reauthentication_required"), 403
-    token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, origin, action, extra)
+    token = owner_2fa_new_challenge(data, account_id, instance_id, email_address, challenge_origin, action, extra)
     page_kind = "configure" if action == "setup" else action
     return jsonify(ok=True, url=f"{OWNER_2FA_PUBLIC_BASE}/account/2fa/{'activate' if action == 'setup' else page_kind}/{token}")
 
