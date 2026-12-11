@@ -8,7 +8,7 @@ function render(u){
  const credits=u.credits||{},used=u.used||{},limits=u.limits||{};
  document.getElementById('freeCredits').textContent=money(credits.free_monthly_minor);
  document.getElementById('freeReset').textContent='Disponibil acum: '+money(credits.free_remaining_minor)+' · reset '+new Date(u.reset_at).toLocaleString('ro-RO');
- document.getElementById('paidCredits').textContent=money(credits.purchased_balance_minor);
+ document.getElementById('paidCredits').textContent=money(Math.max(0,Number(credits.purchased_balance_minor||0)-Number(credits.purchased_reserved_minor||0)));
  document.getElementById('totalCredits').textContent=money(credits.total_remaining_minor);
  document.getElementById('spentCredits').textContent=money(credits.paid_spent_this_month_minor);
  document.getElementById('periodMeta').textContent='Perioadă '+u.period+' · resetare '+new Date(u.reset_at).toLocaleString('ro-RO');
