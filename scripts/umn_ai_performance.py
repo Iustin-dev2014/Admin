@@ -89,11 +89,24 @@ def prepare_request(model: str) -> None:
         server_ready = False
         health_detail = type(exc).__name__ + ": " + str(exc)[:220]
 
+    gpu_backend = os.environ.get("UMN_LLAMA_GPU_BACKEND", "none").strip().lower()
+    gpu_layers = max(0, int(os.environ.get("UMN_LLAMA_GPU_LAYERS", "0") or 0))
+    gpu_name = os.environ.get("UMN_LLAMA_GPU_NAME", "").strip()
+    if gpu_backend not in {"none", "cuda", "rocm", "vulkan", "sycl"}:
+        gpu_backend, gpu_layers = "none", 0
+    gpu_active = gpu_backend != "none" and gpu_layers > 0
     features = {
-        "CPU-only execution": {
+        "GPU acceleration": {
+            "status": "enabled" if gpu_active else "not detected",
+            "backend": gpu_backend,
+            "device": gpu_name or None,
+            "gpu_layers": gpu_layers,
+            "detail": "llama-server offloads model layers to a detected GPU when a matching build toolchain and driver are available; otherwise it runs on CPU.",
+        },
+        "CPU execution": {
             "status": "enabled",
-            "gpu_layers": 0,
-            "detail": "llama-server is launched with --n-gpu-layers 0; no GPU backend is enabled.",
+            "cpu_budget_percent": 80,
+            "detail": "The Admin llama-server retains the 80% CPU budget as its guaranteed fallback and mixed CPU/GPU execution path.",
         },
         "Native CPU optimizations": {
             "status": "enabled" if binary else "pending",
@@ -103,12 +116,12 @@ def prepare_request(model: str) -> None:
         },
         "OpenMP": {
             "status": "linked" if "libgomp" in linked or "libomp" in linked else ("pending" if not binary else "not detected"),
-            "detail": "OpenMP is enabled in the llama.cpp CPU build.",
+            "detail": "OpenMP is enabled in the llama.cpp CPU execution path.",
         },
         "OpenBLAS": {
             "status": "linked" if "openblas" in linked.lower() else ("pending" if not binary else "not linked"),
             "library": ctypes.util.find_library("openblas"),
-            "detail": "OpenBLAS is linked into llama.cpp for supported prompt/batch matrix operations; it does not accelerate token generation by itself.",
+            "detail": "OpenBLAS accelerates supported prompt/batch matrix operations; it does not accelerate token generation by itself.",
         },
         "llama-server": {
             "status": "ready" if server_ready else ("installed, not ready" if binary else "pending"),
@@ -128,7 +141,7 @@ def prepare_request(model: str) -> None:
     state.update({
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "primary_runtime": "llama.cpp",
-        "runtime_policy": "Admin-only llama-server; CPU-only execution; no GPU offload and no remote RPC workers.",
+        "runtime_policy": "Admin llama-server with automatic CUDA/Vulkan GPU detection and an 80% Admin CPU fallback; authenticated Hosting workers receive 50% CPU each and are selected by live capacity/health.",
         "hardware": report,
         "per_request_optimization": {
             "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -140,8 +153,8 @@ def prepare_request(model: str) -> None:
             "cpu_budget_percent": 80,
             "cpu_threads_target": cpu_threads_target,
             "batch_threads_target": cpu_threads_target,
-            "remote_runner_cpu_percent": 0,
-            "policy": "Each local request is served by the central Admin llama-server process, capped at 80% of Admin CPU capacity. Hosting runner CPU is not pooled; the upstream llama.cpp RPC backend is intentionally disabled because it is documented as fragile and insecure.",
+            "remote_runner_cpu_percent": 50,
+            "policy": "Admin retains an 80% CPU fallback. Active authenticated Hosting workers run an independent Qwen3 inference endpoint capped at 50% of each runner CPU and are selected for whole-request scheduling; no experimental RPC tensor sharding is used.",
         },
     })
     OUT.parent.mkdir(parents=True, exist_ok=True)
