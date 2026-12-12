@@ -26,12 +26,12 @@
       "updated_at": "2026-12-09T17:53:58+00:00"
     },
     "umn-1473573546:UMN-CARD-4EF1E27A9E6975AA6B": {
-      "balance_minor": 64632400,
+      "balance_minor": 64629400,
       "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
       "created_at": "2026-12-09T17:01:25+00:00",
       "instance_id": "umn-1473573546",
       "owner": "Iustin-dev2014",
-      "updated_at": "2026-12-11T19:36:51+00:00"
+      "updated_at": "2026-12-12T10:57:39+00:00"
     },
     "umn-1473573546:UMN-CARD-6F20195210814DAB6A": {
       "balance_minor": 0,
@@ -331,6 +331,17 @@
       "owner": "Iustin-dev2014",
       "reason": "UMN Shop card payment",
       "reference": "UMN-SHOP-UMN-ORDER-FC4E5ACD9E2EABD2EEAD"
+    },
+    {
+      "amount_minor": -3000,
+      "balance_after_minor": 64629400,
+      "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
+      "created_at": "2026-12-12T10:57:39+00:00",
+      "instance_id": "umn-1473573546",
+      "kind": "CARD_SHOP_PAYMENT",
+      "owner": "Iustin-dev2014",
+      "reason": "UMN Shop card payment",
+      "reference": "UMN-SHOP-UMN-ORDER-C56BA67117A271308862"
     }
   ]
 }
