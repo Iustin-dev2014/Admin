@@ -75,10 +75,18 @@
         {
           "content": "Confirm\u0103 instalarea modului SecurityCraft prin ap\u0103sarea butonului 'Instaleaz\u0103' \u00een sec\u021biunea Moduri din DASHBIRD Admin.",
           "role": "assistant"
+        },
+        {
+          "content": "inchidete",
+          "role": "user"
+        },
+        {
+          "content": "Serverul a fost oprit cu succes.",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:13:07Z"
+      "updated_at": "2026-12-12T10:13:31Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
