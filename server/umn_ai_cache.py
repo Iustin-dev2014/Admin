@@ -21,6 +21,7 @@ _CACHE_SCHEMA = 1
 _DEFAULT_TTL = 30 * 24 * 60 * 60
 _SECRET_PATTERNS = [
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]{16,}"), "Bearer [REDACTED]"),
+    (re.compile(r"""(?i)["']?(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|cvv|cvc|security[_ ]code)["']?\s*[:=]\s*["']?([^"'\s,;}]+)["']?"""), r"\1=[REDACTED]"),
     (re.compile(r"(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|cvv|cvc|security[_ ]code)\s*[:=]\s*[^\s,;]+"), r"\1=[REDACTED]"),
     (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"), "[REDACTED PRIVATE KEY]"),
     (re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)"), "[REDACTED CARD NUMBER]"),
