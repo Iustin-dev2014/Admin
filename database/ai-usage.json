@@ -22,9 +22,9 @@
               "tokens": 105092
             },
             "2026-12-12": {
-              "messages": 33,
+              "messages": 34,
               "processing_seconds": 727.47,
-              "tokens": 5129
+              "tokens": 5287
             }
           },
           "events": [
@@ -2790,18 +2790,31 @@
               "reserved_tokens": 0,
               "runner": "Cloud provider",
               "status": "completed"
+            },
+            {
+              "at": "2026-12-12T13:04:55Z",
+              "id": "f503df411f2055ebe0fc9245",
+              "input_tokens": 158,
+              "mode": "cloud",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 1,
+              "reserved_credits_minor": 16,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 114588,
-          "messages": 72,
+          "input_tokens": 114746,
+          "messages": 73,
           "output_tokens": 1663,
           "paid_credit_spent_minor": 1163,
           "processing_seconds": 4380.77,
           "ram_peak_mb": 133.2,
-          "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 116251
+          "reserved_credits_minor": 16,
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 116409
         }
       }
     }
