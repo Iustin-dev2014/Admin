@@ -85,10 +85,18 @@
         {
           "content": "server_start",
           "role": "assistant"
+        },
+        {
+          "content": "Opre\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Confirm\u0103 oprirea serverului?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:05:42Z"
+      "updated_at": "2026-12-12T18:06:01Z"
     }
   }
 }
