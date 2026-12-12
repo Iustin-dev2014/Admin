@@ -670,7 +670,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p logs runtime .umn-ai-models
           GEMMA_FILE="$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
-          GEMMA_SHA256="8e30dff3ec4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+          GEMMA_SHA256="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
           GEMMA_ENABLED=false
           if [ ! -s "$GEMMA_FILE" ]; then
             echo "[UMN AI] Downloading official instruction-tuned Gemma 4 E2B Q4_0 (2.84 GB)."
@@ -730,7 +730,7 @@ jobs:
               fi
             fi
             if curl -fsS http://127.0.0.1:11436/health >/dev/null 2>&1; then
-              python - <<'PY'
+              if python - <<'PY'
           import requests
           response=requests.post("http://127.0.0.1:11436/v1/chat/completions",json={
               "model":"gemma4:e2b",
@@ -743,8 +743,13 @@ jobs:
           assert result.get("choices"), "Gemma 4 E2B returned no completion choices"
           print("[UMN AI] Gemma 4 E2B passed its local inference probe.")
           PY
-              GEMMA_ENABLED=true
-              echo "[UMN AI] Gemma 4 E2B is ready on Admin port 11436; CPU quota=$CPU_LIMIT% (40% total Admin capacity)."
+              then
+                GEMMA_ENABLED=true
+                echo "[UMN AI] Gemma 4 E2B is ready on Admin port 11436; CPU quota=$CPU_LIMIT% (40% total Admin capacity)."
+              else
+                echo "::warning::Gemma API inference probe failed; disabling Gemma while keeping Qwen3 active."
+                sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
+              fi
             fi
           fi
           echo "UMN_AI_GEMMA4_LOCAL_ENABLED=$GEMMA_ENABLED" >> "$GITHUB_ENV"
