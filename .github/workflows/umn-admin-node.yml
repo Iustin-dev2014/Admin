@@ -559,7 +559,7 @@ jobs:
               done
             fi
             sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-            if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
+            if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" \
               --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
@@ -739,7 +739,7 @@ jobs:
               local gpu_layers="$1"
               sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
               sudo systemd-run --unit=umn-llama-gemma \
-                --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
+                --property="CPUQuota=$CPU_LIMIT%" \
                 --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
                 --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
                 --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
