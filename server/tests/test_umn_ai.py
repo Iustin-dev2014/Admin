@@ -116,7 +116,7 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertNotIn(secret, message)
         self.assertIn("[redacted]", message)
 
-    def test_worker_registration_requires_private_tailscale_peer(self):
+    def test_worker_registration_creates_private_authenticated_lease(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
         umn_ai.register_ai_routes(
@@ -127,16 +127,56 @@ class UmnAiGatewayTests(unittest.TestCase):
             lambda: {"mailboxes": {}},
             lambda ciphertext: "not-used",
         )
-        client = app.test_client()
-        response = client.post(
+        token = umn_ai.secrets.token_urlsafe(48)
+        with umn_ai._AI_WORKERS_LOCK:
+            umn_ai._AI_WORKERS.pop("umn-123", None)
+        with patch("umn_ai.threading.Thread") as thread:
+            response = app.test_client().post(
+                "/api/v1/ai/worker/register/umn-123",
+                json={"worker_token": token, "model": "qwen3:4b", "port": 11435,
+                      "cpu_cores": 2, "cpu_percent": 20, "memory_available_mb": 8192,
+                      "gpu_backend": "none"},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["registered"])
+        self.assertEqual(response.get_json()["lease_seconds"], 45)
+        with umn_ai._AI_WORKERS_LOCK:
+            worker = dict(umn_ai._AI_WORKERS["umn-123"])
+            umn_ai._AI_WORKERS.pop("umn-123", None)
+        self.assertEqual(worker["base_url"], "http://100.64.0.10:11435")
+        self.assertEqual(worker["worker_token"], token)
+        self.assertEqual(worker["cpu_budget_percent"], 50)
+        self.assertNotIn(token, str(response.get_json()))
+        thread.assert_called_once()
+
+    def test_worker_registration_rejects_invalid_authentication_token(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        response = app.test_client().post(
             "/api/v1/ai/worker/register/umn-123",
-            json={"model": "qwen3:4b", "cpu_cores": 2, "cpu_percent": 20,
-                  "memory_available_mb": 8192, "capacity": True},
+            json={"worker_token": "short", "model": "qwen3:4b", "port": 11435,
+                  "cpu_cores": 2, "cpu_percent": 20, "memory_available_mb": 8192},
             environ_base={"REMOTE_ADDR": "100.64.0.11"},
         )
-        self.assertEqual(response.status_code, 410)
-        self.assertFalse(response.get_json()["ok"])
-        self.assertIn("Admin llama.cpp", response.get_json()["error"])
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("authentication token", response.get_json()["error"])
+
+    def test_worker_registry_expires_after_missing_heartbeats(self):
+        with umn_ai._AI_WORKERS_LOCK:
+            umn_ai._AI_WORKERS["umn-stale"] = {
+                "worker_token": "token", "last_seen": umn_ai.time.time() - 60,
+                "active_requests": 0, "cpu_percent": 0, "memory_available_mb": 1000,
+            }
+        self.assertNotIn("umn-stale", [key for key, _ in umn_ai._ai_worker_snapshot()])
 
     def test_local_token_endpoint_issues_short_lived_bearer_token(self):
         app = Flask(__name__)
