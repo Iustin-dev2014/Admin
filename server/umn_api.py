@@ -5980,6 +5980,37 @@ def website_hostnames_for_certificate(instance_id):
     return jsonify(ok=True, hostnames=sorted(names))
 
 
+@app.post("/api/v1/finance/<instance_id>/subscription/revoke-website")
+def revoke_runner_premium_website_entitlement(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner") or "").strip()
+    subscription_id = str(payload.get("subscription_id") or "").strip()
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        if not re.fullmatch(r"UMN-PREMIUM-[A-F0-9]{20}", subscription_id):
+            return jsonify(ok=False, error="invalid_subscription_id"), 400
+        store = load_website_licenses()
+        digest = hashlib.sha256(("UMN-PREMIUM-ENTITLEMENT:" + owner).encode("utf-8")).hexdigest()
+        claims = store["licenses"].get(digest)
+        if isinstance(claims, dict) and claims.get("subscription_id") == subscription_id:
+            claims["status"] = "revoked"
+            claims["expires_at"] = min(int(claims.get("expires_at") or 0), int(time.time()))
+            store["licenses"][digest] = claims
+            atomic_json(WEBSITE_LICENSES_PATH, store)
+            persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: revoke Premium entitlement after cancellation")
+        return jsonify(ok=True, revoked=True)
+
+
 @app.post("/api/v2/<instance_id>/api/website/premium")
 def website_premium_entitlement_for_instance(instance_id):
     """Expose the paid UMN Premium Website Hosting entitlement without a second license charge."""
