@@ -71,10 +71,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
           "role": "assistant"
+        },
+        {
+          "content": "vreau sa ma juti",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot s\u0103 te juc. Po\u021bi s\u0103 \u00eencepi jocul \u00een Minecraft.",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T12:58:50Z"
+      "updated_at": "2026-12-12T12:59:16Z"
     }
   }
 }
