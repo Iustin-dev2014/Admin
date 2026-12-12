@@ -49,6 +49,11 @@ def db():
  CREATE TABLE IF NOT EXISTS subscription_checkouts(
   token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,amount_minor INTEGER NOT NULL,
   expires INTEGER NOT NULL,status TEXT NOT NULL,billing_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL
+ );
+ CREATE TABLE IF NOT EXISTS subscription_prepaids(
+  prepaid_id TEXT PRIMARY KEY,subscription_id TEXT NOT NULL,amount_minor INTEGER NOT NULL,
+  period_start INTEGER NOT NULL,period_end INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at INTEGER NOT NULL
  );""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
@@ -503,8 +508,13 @@ def subscription_cancel():
   now=int(time.time());refund=0
   if row["plan"]=="annual":
    annual_period=365*86400
-   unused=min(annual_period,max(0,int(row["period_end"])-now))
-   refund=(int(row["amount_minor"])*unused)//annual_period
+   prepaids=c.execute("SELECT amount_minor,period_start,period_end FROM subscription_prepaids WHERE subscription_id=? AND status='ACTIVE' ORDER BY period_start",(row["subscription_id"],)).fetchall()
+   current_period_end=min([int(p["period_start"]) for p in prepaids if int(p["period_start"])>int(row["period_start"] or 0)]+[int(row["period_end"])])
+   current_unused=min(annual_period,max(0,current_period_end-now))
+   refund=(int(row["amount_minor"])*current_unused)//annual_period
+   for prepaid in prepaids:
+    prepaid_unused=min(annual_period,max(0,int(prepaid["period_end"])-max(now,int(prepaid["period_start"]))))
+    refund+=(int(prepaid["amount_minor"])*prepaid_unused)//annual_period
    if refund:
     ref="UMN-SHOP-SUB-REFUND-"+str(row["subscription_id"])
     result,status=admin_finance_call("POST",u,{"owner":u,"reference":ref,"amount_minor":refund,"reason":"Refund UMN Premium anual pentru lunile neutilizate"},"/credit")
@@ -539,7 +549,12 @@ def subscription_pay_in_advance():
   result,status=admin_finance_call("POST",u,{"owner":u,"card_id":row["card_id"],"reference":ref,"amount_minor":amount},"/cards/"+row["card_id"]+"/debit")
   if status>=400:c.rollback();return err(str(result.get("error") or "Plata în avans a eșuat."),status)
   period=30*86400 if row["plan"]=="monthly" else 365*86400
-  next_at=max(now,int(row["next_charge_at"]))+period
+  prepaid_start=max(now,int(row["period_end"]))
+  next_at=prepaid_start+period
+  if row["plan"]=="annual":
+   prepaid_id="UMN-PREPAID-"+secrets.token_hex(10).upper()
+   c.execute("INSERT INTO subscription_prepaids(prepaid_id,subscription_id,amount_minor,period_start,period_end,status,created_at) VALUES(?,?,?,?,?,'ACTIVE',?)",
+    (prepaid_id,row["subscription_id"],amount,prepaid_start,next_at,now))
   c.execute("UPDATE subscriptions SET next_charge_at=?,period_end=?,last_charge_reference=?,updated_at=? WHERE subscription_id=?",
    (next_at,next_at,ref,now,row["subscription_id"]))
   commit(c)
