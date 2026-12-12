@@ -25,10 +25,22 @@
         {
           "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
           "role": "assistant"
+        },
+        {
+          "content": "ok! mersi",
+          "role": "user"
+        },
+        {
+          "content": "ok! mersi",
+          "role": "user"
+        },
+        {
+          "content": "ok! mersi",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:27:41Z"
+      "updated_at": "2026-12-12T14:39:34Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
