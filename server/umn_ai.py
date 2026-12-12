@@ -451,6 +451,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     or int(current.get("active_requests", 0)) >= 1):
                 continue
             current["active_requests"] = int(current.get("active_requests", 0)) + 1
+        emitted_chunks = False
         try:
             if diagnostics is not None:
                 diagnostics["distributed_worker"] = {
@@ -458,7 +459,6 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     "gpu_backend": worker.get("gpu_backend", "none"),
                     "active_requests": int(current.get("active_requests", 0)),
                 }
-            emitted_chunks = False
             for kind, value in _stream_llama_cpp(
                     str(worker["base_url"]), model, messages, deadline,
                     diagnostics=diagnostics, api_key=str(worker["worker_token"])):
