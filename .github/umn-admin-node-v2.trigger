@@ -18,3 +18,5 @@ Repair AI Credits delivery verification: accept the Admin's CARD_AI_CREDITS_PAYM
 UMN AI Credits: add automatic idempotent recovery for pending orders with a verified durable card debit; update Billing and Usage recovery notice; regenerate API-primary multi-SAN certificate 2026-12-12T11:17Z
 Deploy revised AI credit economics, detailed AI/Shop receipts, dynamic 80% Admin CPU allocation and background prompt warmup 2026-12-12T12:05Z
 Deploy fully tested 10x AI credit economics, premium 100+ line AI/Shop email templates, 80% dynamic Admin CPU threads, async prompt-cache warmup; runtime sync and AI CI passed 2026-12-12T12:20Z
+
+Deploy GPU-aware distributed AI worker scheduling and complete-response UMN chat integration 2026-12-12T13:02Z
