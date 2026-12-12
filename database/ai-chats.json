@@ -41,10 +41,18 @@
         {
           "content": "Nu \u00een\u021beleg \u00eentrebarea ta. Ce dore\u0219ti s\u0103 faci?",
           "role": "assistant"
+        },
+        {
+          "content": "porneste serverullllllllllllllllllllllllllll",
+          "role": "user"
+        },
+        {
+          "content": "Serverul nu poate fi pornit deoarece nu ai confirmat modificarea. Vrei s\u0103 confirmi startul serverului?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T12:32:23Z"
+      "updated_at": "2026-12-12T12:33:03Z"
     }
   }
 }
