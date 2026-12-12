@@ -38,6 +38,10 @@ _AI_BILLING_PAGE_HANDOFF_LOCK = threading.RLock()
 _AI_BILLING_PAGE_HANDOFFS = {}
 _AI_HTTP_ADAPTER = HTTPAdapter(pool_connections=16, pool_maxsize=32, max_retries=0, pool_block=False)
 _LOGGER = logging.getLogger("umn.ai")
+_AI_WORKERS_LOCK = threading.RLock()
+_AI_WORKERS = {}
+_AI_WORKER_TTL_SECONDS = 45
+_AI_WORKER_PORT = 11435
 # The prompt names actions only; Admin's capability registry is authoritative for endpoint, role and approval validation.
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin. Răspunde în limba utilizatorului, natural, direct și concis.
 Folosește numai contextul și rezultatele instrumentelor. Nu inventa starea, compatibilitatea, endpointuri sau rezultate. Nu pretinde că ai executat o modificare înainte de confirmarea aplicației.
@@ -291,7 +295,7 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None):
+def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None):
     """Stream llama.cpp deltas and expose prompt/transport timings without buffering."""
     diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
     started = time.monotonic()
@@ -311,10 +315,12 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "cache_prompt": True,
     }
     connect_started = time.monotonic()
+    request_headers = {"Content-Type": "application/json", "Accept": "text/event-stream",
+                       "Accept-Encoding": "identity", "Connection": "keep-alive"}
+    if api_key:
+        request_headers["Authorization"] = "Bearer " + str(api_key)
     with _ai_http_post(base_url.rstrip("/") + "/v1/chat/completions", json=body,
-                       headers={"Content-Type": "application/json", "Accept": "text/event-stream",
-                                "Accept-Encoding": "identity", "Connection": "keep-alive"},
-                       timeout=timeout, stream=True) as upstream:
+                       headers=request_headers, timeout=timeout, stream=True) as upstream:
         connected = time.monotonic()
         diagnostics["upstream_connect_seconds"] = round(connected - connect_started, 4)
         if response_holder is not None:
@@ -387,16 +393,70 @@ def _providers_for_mode(mode, provider_slot):
     return _ordered_provider_configs(mode, provider_slot)
 
 
+def _ai_worker_snapshot():
+    """Return fresh workers only; a missed heartbeat automatically removes a runner."""
+    now = time.time()
+    with _AI_WORKERS_LOCK:
+        for instance_id, worker in list(_AI_WORKERS.items()):
+            if now - float(worker.get("last_seen", 0)) > _AI_WORKER_TTL_SECONDS:
+                _AI_WORKERS.pop(instance_id, None)
+        return sorted(
+            [(key, dict(value)) for key, value in _AI_WORKERS.items()],
+            key=lambda item: (
+                int(item[1].get("active_requests", 0)),
+                float(item[1].get("cpu_percent", 0)),
+                -int(item[1].get("memory_available_mb", 0)),
+            ),
+        )
+
+
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
-    """Stream local inference exclusively from llama.cpp hosted on Admin."""
+    """Schedule complete inference requests across authenticated Hosting workers, then Admin."""
+    model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
+    for instance_id, worker in _ai_worker_snapshot():
+        if time.monotonic() >= deadline - 2:
+            break
+        name = "llama.cpp (Hosting worker " + str(instance_id) + ")"
+        with _AI_WORKERS_LOCK:
+            current = _AI_WORKERS.get(instance_id)
+            if not isinstance(current, dict) or current.get("worker_token") != worker.get("worker_token"):
+                continue
+            current["active_requests"] = int(current.get("active_requests", 0)) + 1
+        try:
+            if diagnostics is not None:
+                diagnostics["distributed_worker"] = {
+                    "instance_id": instance_id,
+                    "gpu_backend": worker.get("gpu_backend", "none"),
+                    "active_requests": int(worker.get("active_requests", 0)),
+                }
+            for kind, value in _stream_llama_cpp(
+                    str(worker["base_url"]), model, messages, deadline,
+                    diagnostics=diagnostics, api_key=str(worker["worker_token"])):
+                if kind == "progress":
+                    yield ("progress", name, value)
+                else:
+                    yield ("delta", name, value)
+            yield ("done", name, None)
+            return
+        except Exception as exc:
+            app.logger.warning("UMN distributed AI worker %s failed; falling back: %s",
+                               instance_id, str(exc)[:300])
+            yield ("error", name, str(exc)[:500])
+        finally:
+            with _AI_WORKERS_LOCK:
+                current = _AI_WORKERS.get(instance_id)
+                if isinstance(current, dict):
+                    current["active_requests"] = max(0, int(current.get("active_requests", 1)) - 1)
+                    if time.time() - float(current.get("last_seen", 0)) > _AI_WORKER_TTL_SECONDS:
+                        _AI_WORKERS.pop(instance_id, None)
+
     if not local_enabled:
-        yield ("error", "DASHBIRD Admin", "Motorul local llama.cpp din Admin nu este activ.")
+        yield ("error", "DASHBIRD Admin", "Nu există workeri UMN disponibili, iar motorul local llama.cpp din Admin nu este activ.")
         return
     name = "llama.cpp (DASHBIRD Admin)"
     try:
         cores = os.cpu_count() or 2
         threads = max(1, (cores * 80 + 99) // 100)
-        model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
         for kind, value in _stream_llama_cpp(
                 "http://127.0.0.1:11434", model, messages, deadline,
                 num_threads=threads, diagnostics=diagnostics):
@@ -1580,8 +1640,64 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
     @app.post("/api/v1/ai/worker/register/<instance_id>")
     def umn_ai_worker_register(instance_id):
-        # Legacy endpoint intentionally retired: model inference is Admin-only.
-        return jsonify(ok=False, error="Hosting AI workers are disabled. Use the central Admin llama.cpp engine."), 410
+        """Register a private Tailscale worker; the lease is renewed by heartbeat."""
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return jsonify(ok=False, error="Invalid UMN instance identity."), 400
+        remote_ip = require_tag("tag:umn-instance")
+        owner_mailbox_context(instance_id, remote_ip)
+        payload = request.get_json(silent=True) or {}
+        state = str(payload.get("state") or "online").lower()
+        if state == "offline":
+            with _AI_WORKERS_LOCK:
+                _AI_WORKERS.pop(instance_id, None)
+            return jsonify(ok=True, removed=True)
+        token = str(payload.get("worker_token") or "")
+        model = str(payload.get("model") or "")
+        try:
+            port = int(payload.get("port") or _AI_WORKER_PORT)
+            cpu_percent = float(payload.get("cpu_percent") or 0)
+            memory_available_mb = int(payload.get("memory_available_mb") or 0)
+            cpu_cores = int(payload.get("cpu_cores") or 0)
+        except (TypeError, ValueError):
+            return jsonify(ok=False, error="Worker hardware metadata is invalid."), 400
+        if not re.fullmatch(r"[A-Za-z0-9_-]{40,160}", token):
+            return jsonify(ok=False, error="Worker authentication token is invalid."), 400
+        if model != os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b") or port != _AI_WORKER_PORT:
+            return jsonify(ok=False, error="Worker model or port is not supported by this Admin runtime."), 409
+        if not 0 <= cpu_percent <= 100 or not 1 <= cpu_cores <= 512 or memory_available_mb < 512:
+            return jsonify(ok=False, error="Worker capacity report is outside safe limits."), 400
+        gpu_backend = str(payload.get("gpu_backend") or "none").lower()
+        if gpu_backend not in {"none", "cuda", "rocm", "vulkan", "sycl"}:
+            gpu_backend = "none"
+        base_url = "http://" + str(remote_ip) + ":" + str(port)
+        worker = {
+            "instance_id": instance_id, "base_url": base_url, "worker_token": token,
+            "model": model, "cpu_percent": cpu_percent, "cpu_cores": cpu_cores,
+            "cpu_budget_percent": 50, "memory_available_mb": memory_available_mb,
+            "gpu_backend": gpu_backend, "gpu_name": str(payload.get("gpu_name") or "")[:120],
+            "last_seen": time.time(), "active_requests": 0, "status": "online",
+        }
+        with _AI_WORKERS_LOCK:
+            previous = _AI_WORKERS.get(instance_id)
+            if isinstance(previous, dict) and previous.get("worker_token") == token:
+                worker["active_requests"] = int(previous.get("active_requests", 0))
+            _AI_WORKERS[instance_id] = worker
+
+        def warm_worker():
+            try:
+                requests.post(base_url + "/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + token},
+                    json={"model": model,
+                          "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
+                                      {"role": "user", "content": "UMN worker warm-up. Reply OK."}],
+                          "temperature": 0, "max_tokens": 1, "stream": False, "cache_prompt": True},
+                    timeout=(3, 180))
+            except Exception as exc:
+                app.logger.info("UMN worker %s warm-up deferred: %s", instance_id, str(exc)[:180])
+        if not isinstance(previous, dict) or previous.get("worker_token") != token:
+            threading.Thread(target=warm_worker, daemon=True, name="umn-ai-worker-warmup").start()
+        return jsonify(ok=True, registered=True, lease_seconds=_AI_WORKER_TTL_SECONDS,
+                       worker_url=base_url, gpu_backend=gpu_backend)
 
     @app.post("/api/v1/ai/chat/stream/<instance_id>")
     def umn_ai_chat_stream(instance_id):
@@ -1674,7 +1790,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     raw = candidate
                     token_started = True
                     used_provider = provider_name
-                    yield "event: delta\ndata: " + json.dumps({"text": str(delta)}, ensure_ascii=True) + "\n\n"
+                    # Local mode buffers the complete answer; the client displays a typing bubble.
+                    if mode != "local":
+                        yield "event: delta\ndata: " + json.dumps({"text": str(delta)}, ensure_ascii=True) + "\n\n"
 
             try:
                 for index, entry in enumerate(providers):
