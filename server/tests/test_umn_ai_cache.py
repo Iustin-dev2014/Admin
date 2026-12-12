@@ -86,11 +86,14 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
                  patch("umn_ai._ai_cache_get_response", return_value={
                     "reply": "Răspuns din cache", "action": None}), \
                  patch("umn_ai._ai_cache_remember"), \
+                 patch("umn_ai._ai_cache_get_context", return_value={"persistent_marker": "restored"}) as get_context, \
+                 patch("umn_ai._ai_cache_set_context") as set_context, \
                  patch("umn_ai._ai_usage_summary", return_value={"cached": True}), \
                  patch("umn_ai._stream_local_pool") as inference:
                 response = app.test_client().post(
                     "/api/v1/ai/chat/umn-123",
-                    json={"messages": [{"role": "user", "content": "Salut"}],
+                    json={"messages": [{"role": "user", "content": "Salut"}], "context": {},
+                          "chat_id": "chat-123456789012",
                           "mode": "local", "local_model": "qwen3:4b"},
                     environ_base={"REMOTE_ADDR": "100.64.0.11"},
                 )
@@ -100,6 +103,8 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.assertEqual(data["provider"], "persistent-cache")
         self.assertEqual(data["reply"], "Răspuns din cache")
         inference.assert_not_called()
+        get_context.assert_called_once_with(umn_ai_cache.scope_id("umn-123", "owner-a"), "chat-123456789012")
+        set_context.assert_not_called()
 
     def test_owner_scopes_are_separate(self):
         self.assertNotEqual(umn_ai_cache.scope_id("umn-test", "owner-a"),
