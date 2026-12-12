@@ -31,3 +31,5 @@ Deploy verified synchronous context-cache restore, full-length response retentio
 Deploy live five-cache runtime metrics in UMN Hosting chat, cross-chat memory retrieval, stable exact-response hits, and Q8 KV/prefix cache reporting; restart Admin after CI + runtime sync 2026-12-12T15:52Z
 
 Restart Admin for live AI stream telemetry, prompt-cache progress, stable persistent memory keying, and Qwen/Gemma fallback fixes 2026-12-12T16:11Z
+
+Restart Admin with the final streamed prompt progress, live heartbeat, cache token metrics, and scoped memory fix 2026-12-12T16:14Z
