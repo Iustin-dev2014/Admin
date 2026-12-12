@@ -2190,6 +2190,7 @@
             },
             {
               "at": "2026-12-12T10:41:28Z",
+              "error": "Gateway restarted before the request completed.",
               "id": "19b04c0c448ef459325fbb1b",
               "input_tokens": 136,
               "mode": "cloud",
@@ -2197,9 +2198,9 @@
               "processing_seconds": 0.0,
               "provider_slot": 1,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "status": "interrupted"
             }
           ],
           "input_tokens": 112905,
@@ -2209,8 +2210,8 @@
           "processing_seconds": 4017.66,
           "ram_peak_mb": 133.2,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
           "tokens": 114217
         }
       }
