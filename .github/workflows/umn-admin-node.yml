@@ -764,7 +764,7 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v3
+          key: umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-v4
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
