@@ -36,19 +36,19 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 12000)
 
-    def test_default_free_bundle_is_two_usd_and_tracks_admin_limits(self):
+    def test_default_free_bundle_equivalent_tracks_new_paid_credit_rate(self):
         store = umn_ai._ai_usage_load()
         account, _, _ = umn_ai._ai_usage_account(store, "credits-default")
         umn_ai._ai_usage_save(store)
         summary = umn_ai._ai_usage_summary("credits-default")
         self.assertEqual(summary["free_limits"]["processing_seconds"], 12000)
-        self.assertEqual(summary["credits"]["free_monthly_minor"], 200)
+        self.assertEqual(summary["credits"]["free_monthly_minor"], 2000)
         store = umn_ai._ai_usage_load()
         account = store["accounts"]["credits-default"]
         account["limits"] = {"tokens": 400000, "messages": 400, "processing_seconds": 24000}
         umn_ai._ai_usage_save(store)
         changed = umn_ai._ai_usage_summary("credits-default")
-        self.assertEqual(changed["credits"]["free_monthly_minor"], 400)
+        self.assertEqual(changed["credits"]["free_monthly_minor"], 4000)
 
     def test_one_usd_paid_credit_adds_bundle_capacity_and_is_spent_after_free_quota(self):
         store = umn_ai._ai_usage_load()
@@ -58,11 +58,11 @@ class AIUsageQuotaTests(unittest.TestCase):
         account["paid_credits_minor"] = 100
         umn_ai._ai_usage_save(store)
         summary = umn_ai._ai_usage_summary("paid-credit-test")
-        self.assertEqual(summary["limits"]["tokens"], 100000)
-        self.assertEqual(summary["limits"]["messages"], 100)
-        self.assertEqual(summary["limits"]["processing_seconds"], 6000)
+        self.assertEqual(summary["limits"]["tokens"], 10000)
+        self.assertEqual(summary["limits"]["messages"], 10)
+        self.assertEqual(summary["limits"]["processing_seconds"], 600)
         self.assertEqual(summary["credits"]["purchased_balance_minor"], 100)
-        self.assertEqual(umn_ai._ai_credit_cost_minor(100, 100000, 6000,
+        self.assertEqual(umn_ai._ai_credit_cost_minor(10, 10000, 600,
                          {"messages": 0, "tokens": 0, "processing_seconds": 0}), 100)
 
     def test_unavailable_local_engine_is_not_mislabeled_as_cloud(self):
@@ -206,7 +206,7 @@ class AIUsageQuotaTests(unittest.TestCase):
             csrf = state["umn_ai_billing_csrf"]
         usage = client.get("/api/v1/ai/billing/usage")
         self.assertEqual(usage.status_code, 200)
-        self.assertEqual(usage.get_json()["usage"]["credits"]["free_monthly_minor"], 200)
+        self.assertEqual(usage.get_json()["usage"]["credits"]["free_monthly_minor"], 2000)
         checkout = client.post("/api/v1/ai/billing/checkout", json={"credits_minor": 100},
                                headers={"X-UMN-AI-CSRF": csrf})
         self.assertEqual(checkout.status_code, 201)
