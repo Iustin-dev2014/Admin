@@ -93,10 +93,14 @@
         {
           "content": "Confirm\u0103 oprirea serverului?",
           "role": "assistant"
+        },
+        {
+          "content": "\u2705 Opera\u021biunea a fost executat\u0103.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:06:01Z"
+      "updated_at": "2026-12-12T18:06:03Z"
     }
   }
 }
