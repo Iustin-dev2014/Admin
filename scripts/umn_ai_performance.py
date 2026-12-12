@@ -153,7 +153,7 @@ def prepare_request(model: str) -> None:
             "cpu_budget_percent": 80,
             "cpu_threads_target": cpu_threads_target,
             "batch_threads_target": cpu_threads_target,
-            "remote_runner_cpu_percent": 50,
+            "remote_runner_cpu_percent": 0,\n        "remote_runner_cpu_budget_percent": 50,
             "policy": "Admin retains an 80% CPU fallback. Active authenticated Hosting workers run an independent Qwen3 inference endpoint capped at 50% of each runner CPU and are selected for whole-request scheduling; no experimental RPC tensor sharding is used.",
         },
     })
