@@ -419,7 +419,9 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
         name = "llama.cpp (Hosting worker " + str(instance_id) + ")"
         with _AI_WORKERS_LOCK:
             current = _AI_WORKERS.get(instance_id)
-            if not isinstance(current, dict) or current.get("worker_token") != worker.get("worker_token"):
+            if (not isinstance(current, dict)
+                    or current.get("worker_token") != worker.get("worker_token")
+                    or int(current.get("active_requests", 0)) >= 1):
                 continue
             current["active_requests"] = int(current.get("active_requests", 0)) + 1
         try:
@@ -429,18 +431,23 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
                     "gpu_backend": worker.get("gpu_backend", "none"),
                     "active_requests": int(worker.get("active_requests", 0)),
                 }
+            worker_chunks = []
             for kind, value in _stream_llama_cpp(
                     str(worker["base_url"]), model, messages, deadline,
                     diagnostics=diagnostics, api_key=str(worker["worker_token"])):
                 if kind == "progress":
                     yield ("progress", name, value)
                 else:
-                    yield ("delta", name, value)
+                    worker_chunks.append(str(value))
+            # Do not expose partial worker output. If a worker drops mid-generation,
+            # the request can safely retry on Admin without mixing two answers.
+            for chunk in worker_chunks:
+                yield ("delta", name, chunk)
             yield ("done", name, None)
             return
         except Exception as exc:
-            app.logger.warning("UMN distributed AI worker %s failed; falling back: %s",
-                               instance_id, str(exc)[:300])
+            _LOGGER.warning("UMN distributed AI worker %s failed; falling back: %s",
+                            instance_id, str(exc)[:300])
             yield ("error", name, str(exc)[:500])
         finally:
             with _AI_WORKERS_LOCK:
@@ -1685,7 +1692,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
         def warm_worker():
             try:
-                requests.post(base_url + "/v1/chat/completions",
+                _ai_http_post(base_url + "/v1/chat/completions",
                     headers={"Authorization": "Bearer " + token},
                     json={"model": model,
                           "messages": [{"role": "system", "content": _SYSTEM_PROMPT},
