@@ -75,12 +75,12 @@ jobs:
             local label="$1"
             local model="$2"
             local output="logs/burst-$label.csv"
-            echo "[UMN AI Burst] $label: 80% total CPU, threads 2,3,4,6,8, two repetitions."
+            echo "[UMN AI Burst] $label: 80% total CPU, threads 1,2,3,4,6,8, three repetitions."
             sudo systemd-run --scope \
               --property="CPUQuota=$CPU_LIMIT%" \
               --setenv=OMP_NUM_THREADS="$THREADS" \
               --setenv=OPENBLAS_NUM_THREADS="$THREADS" \
-              "$BENCH" -m "$model" -p 0 -n 128 -t 2,3,4,6,8 -r 2 -o csv | tee "$output"
+              "$BENCH" -m "$model" -p 0 -n 128 -t 1,2,3,4,6,8 -r 3 -o csv | tee "$output"
           }
           run_model qwen3 "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
           run_model gemma4 "$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
@@ -94,7 +94,7 @@ jobs:
           report = {
               "mode": "cold single-model burst, no response/prefix cache reuse",
               "cpu_limit_percent_of_total": 80,
-              "threads_tested": [2, 3, 4, 6, 8],
+              "threads_tested": [1, 2, 3, 4, 6, 8],
               "target_tokens_per_second": 30.0,
               "models": {},
           }
