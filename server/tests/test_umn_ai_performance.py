@@ -8,6 +8,7 @@ from unittest.mock import patch
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 AI_SOURCE = (ROOT / "server" / "umn_ai.py").read_text(encoding="utf-8")
 WORKFLOW = (ROOT / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+BENCHMARK_WORKFLOW = (ROOT / ".github" / "workflows" / "umn-ai-speed-benchmark.yml").read_text(encoding="utf-8")
 SPEC = importlib.util.spec_from_file_location("umn_ai_performance_test", ROOT / "scripts" / "umn_ai_performance.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
@@ -29,6 +30,15 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("--port 11436", WORKFLOW)
         self.assertIn("--alias gemma4:e2b", WORKFLOW)
         self.assertIn("UMN_AI_GEMMA4_LOCAL_ENABLED", WORKFLOW)
+
+    def test_temporary_benchmark_measures_generated_tokens_per_second_for_both_models(self):
+        self.assertIn("llama-bench", BENCHMARK_WORKFLOW)
+        self.assertIn("-p 0 -n 128", BENCHMARK_WORKFLOW)
+        self.assertIn("-t 1,2,3,4,6,8 -r 3 -o csv", BENCHMARK_WORKFLOW)
+        self.assertIn("10 generated tokens/s was not reached on both models", BENCHMARK_WORKFLOW)
+        self.assertIn("benchmark-qwen3.csv", BENCHMARK_WORKFLOW)
+        self.assertIn("benchmark-gemma4.csv", BENCHMARK_WORKFLOW)
+        self.assertIn("8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52", BENCHMARK_WORKFLOW)
 
     def test_admin_startup_does_not_block_on_prompt_warmup(self):
         self.assertIn("umn_ai_performance.py --install --model qwen3:4b", WORKFLOW)
