@@ -39,10 +39,22 @@
         {
           "content": "Bun\u0103 ziua! Ce pot s\u0103 te ajut\u0103 ast\u0103zi?",
           "role": "assistant"
+        },
+        {
+          "content": "porete serverul",
+          "role": "user"
+        },
+        {
+          "content": "porneste serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi pornit. A\u0219tepta\u021bi c\u00e2teva minute pentru a fi confirmat c\u0103 serverul a fost retras.",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:10:34Z"
+      "updated_at": "2026-12-12T10:11:47Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
