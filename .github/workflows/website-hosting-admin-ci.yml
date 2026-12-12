@@ -20,6 +20,7 @@ on:
       - "scripts/umn_ai_performance.py"
       - "server/tests/test_website_feature_catalog.py"
       - "server/tests/test_umn_finance_reauth_origins.py"
+      - "server/tests/test_umn_admin_shop_tls.py"
       - ".github/workflows/website-hosting-admin-ci.yml"
 
 permissions:
