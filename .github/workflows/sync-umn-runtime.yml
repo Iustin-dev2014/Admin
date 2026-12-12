@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             server/umn_api.py \
+            server/umn_financial.py \
             server/umn_ai.py \
             scripts/umn_ai_performance.py \
             server/tests/test_umn_ai.py \
@@ -79,8 +80,10 @@ jobs:
             "server/ai_billing.js"
             "server/umn_api.py"
             "server/umn_financial.py"
+            "server/umn_financial.py"
             "server/umn_ai.py"
             "server/tests/test_umn_ai.py"
+            "server/tests/test_umn_finance_reauth_origins.py"
             "server/tests/test_umn_finance_reauth_origins.py"
             "server/tests/test_umn_ai_usage.py"
             "server/tests/test_umn_state_github_bridge.py"
