@@ -2626,6 +2626,8 @@
       "created_at": 1797072444,
       "credits_minor": 100,
       "currency": "USD",
+      "decline_reason": "Datele cardului sunt incorecte.",
+      "declined_at": 1797072499,
       "expires": 1797073344,
       "handoff_consumed": true,
       "instance_id": "umn-1473573546",
@@ -2634,7 +2636,7 @@
       "order_id": "UMN-AICREDIT-81C1DA1837AF71CB8C9A",
       "owner_login": "Iustin-dev2014",
       "receipt_delivered_at": null,
-      "status": "PENDING"
+      "status": "DECLINED"
     },
     "UMN-AICREDIT-8538F712B82D3D2A4B64": {
       "account_id": "344413631",
