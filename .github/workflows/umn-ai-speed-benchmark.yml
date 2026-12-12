@@ -196,7 +196,7 @@ jobs:
               report["models"][label] = {
                   "name": model_name, "measurements": generation,
                   "best": best, "target_tokens_per_second": 30.0,
-                  "target_met": best["tokens_per_second"] >= 10.0,
+                  "target_met": best["tokens_per_second"] >= 30.0,
               }
           report["target_met_for_both_models"] = all(item["target_met"] for item in report["models"].values())
           cache_report = json.loads(pathlib.Path("runtime/umn-ai-cache-throughput.json").read_text(encoding="utf-8"))
