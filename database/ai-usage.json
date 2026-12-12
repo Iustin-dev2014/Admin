@@ -6,7 +6,7 @@
         "processing_seconds": 12000,
         "tokens": 200000
       },
-      "paid_credits_minor": 100,
+      "paid_credits_minor": 300,
       "periods": {
         "2026-12": {
           "cpu_seconds": 169.41,
@@ -2483,6 +2483,15 @@
       "invoice": "UMN-AIINV-FA4234374E90810DFD",
       "kind": "AI_CREDIT_PURCHASE",
       "order_id": "UMN-AICREDIT-43C9D0FDAB3219B11F20"
+    },
+    {
+      "account_id": "344413631",
+      "charge_minor": 1000,
+      "created_at": 1797076377,
+      "credits_minor": 200,
+      "invoice": "UMN-AIINV-974CDF481ED927DA30",
+      "kind": "AI_CREDIT_PURCHASE",
+      "order_id": "UMN-AICREDIT-35D0CCD8648C1DA4AC3A"
     }
   ],
   "credit_orders": {
@@ -2596,12 +2605,22 @@
     },
     "UMN-AICREDIT-35D0CCD8648C1DA4AC3A": {
       "account_id": "344413631",
+      "billing_address": {
+        "city": "iasi",
+        "country": "Rom\u00e2nia",
+        "name": "iustin",
+        "postal_code": "700273",
+        "region": "martac",
+        "street": "isutin"
+      },
+      "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
       "charge_currency": "RON",
       "charge_minor": 1000,
       "checkout_token_hash": "867d89edd6aa28611352595281646f61de4925e73bb01523f98dc8171c13d9bc",
       "created_at": 1797076332,
       "credits_minor": 200,
       "currency": "USD",
+      "debit_reference": "UMN-AI-CREDITS-UMN-AICREDIT-35D0CCD8648C1DA4AC3A",
       "expires": 1797077232,
       "handoff_consumed": true,
       "instance_id": "umn-1473573546",
@@ -2609,8 +2628,9 @@
       "invoice": "UMN-AIINV-974CDF481ED927DA30",
       "order_id": "UMN-AICREDIT-35D0CCD8648C1DA4AC3A",
       "owner_login": "Iustin-dev2014",
+      "paid_at": 1797076377,
       "receipt_delivered_at": null,
-      "status": "PENDING"
+      "status": "PAID"
     },
     "UMN-AICREDIT-43C9D0FDAB3219B11F20": {
       "account_id": "344413631",
