@@ -6,6 +6,7 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "umn_api.py").read_text(encoding="utf-8")
+FINANCIAL_SOURCE = (ROOT / "umn_financial.py").read_text(encoding="utf-8")
 
 
 class UMNFinanceReauthOriginTests(unittest.TestCase):
@@ -90,6 +91,29 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         self.assertIn('@app.get("/account/password/login/<token>")', SOURCE)
         self.assertIn('@app.get("/account/finance/password/<token>")', SOURCE)
 
+
+
+    def test_shop_checkout_repairs_signed_legacy_owner_handoff_session(self):
+        self.assertIn('session.get("owner_2fa_verified") is True', FINANCIAL_SOURCE)
+        self.assertIn('session["umn_finance_owner_handoff_verified"]=owner', FINANCIAL_SOURCE)
+        self.assertIn('session["umn_finance_owner_handoff_expires"]=int(time.time())+900', FINANCIAL_SOURCE)
+
+    def test_shop_database_restore_is_not_blocked_by_vault_sync_failure(self):
+        self.assertIn("def finance_shop_restore_worker():", SOURCE)
+        self.assertIn('name="umn-finance-shop-db-restore"', SOURCE)
+        self.assertIn('if vault_restore_ok:', SOURCE)
+        self.assertIn('restore_finance_shop_database()', SOURCE)
+
+    def test_finance_sqlite_commit_is_real_and_checkpoints_wal_before_vault_sync(self):
+        tree = ast.parse(FINANCIAL_SOURCE)
+        commit_fn = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "commit"
+        )
+        body = ast.get_source_segment(FINANCIAL_SOURCE, commit_fn)
+        self.assertIn("c.commit()", body)
+        self.assertIn('PRAGMA wal_checkpoint(FULL)', body)
+        self.assertNotIn("commit(c)", body)
 
 
 if __name__ == "__main__":
