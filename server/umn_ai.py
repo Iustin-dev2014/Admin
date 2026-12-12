@@ -17,6 +17,10 @@ import ssl
 from email.message import EmailMessage
 from pathlib import Path
 import re
+from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as _ai_cache_get_response,
+                        make_key as _ai_cache_make_key, put_response as _ai_cache_put_response,
+                        remember_conversation as _ai_cache_remember, scope_id as _ai_cache_scope_id,
+                        set_context as _ai_cache_set_context)
 import threading
 import time
 import unicodedata
@@ -1801,15 +1805,19 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
             return jsonify(ok=False, error="ID conversație invalid."), 400
         cache_key = instance_id + ":" + chat_id
+        cache_scope = _ai_cache_scope_id(instance_id, account_id)
         with _AI_CONTEXT_LOCK:
             cached = _AI_CONTEXT_CACHE.get(cache_key)
             if context:
                 _AI_CONTEXT_CACHE[cache_key] = {"context": context, "updated": time.time()}
                 cached = _AI_CONTEXT_CACHE[cache_key]
+                _ai_cache_set_context(cache_scope, chat_id, context)
             elif cached and time.time() - cached.get("updated", 0) < 86400:
                 context = cached.get("context", {})
             else:
-                context = {}
+                context = _ai_cache_get_context(cache_scope, chat_id)
+                if context:
+                    _AI_CONTEXT_CACHE[cache_key] = {"context": context, "updated": time.time()}
             for key, value in list(_AI_CONTEXT_CACHE.items()):
                 if time.time() - value.get("updated", 0) > 86400:
                     _AI_CONTEXT_CACHE.pop(key, None)
@@ -1826,6 +1834,16 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         if safe_context.strip():
             safe.insert(0, {"role": "user", "content": "Context tehnic sigur UMN: " + safe_context})
+
+        persistent_cache_key = _ai_cache_make_key(cache_scope, local_model, safe, context) if mode == "local" else ""
+        cached_answer = _ai_cache_get_response(persistent_cache_key) if persistent_cache_key else None
+        if cached_answer:
+            _ai_cache_remember(cache_scope, local_model, safe, cached_answer["reply"])
+            def cached_events():
+                yield "event: status\\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\\n\\n"
+                yield "event: done\\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\\n\\n"
+            return Response(stream_with_context(cached_events()), content_type="text/event-stream; charset=utf-8",
+                            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
 
         usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
         if quota_error:
@@ -1867,6 +1885,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             yield event
                         answer = _apply_action_intent(_parse_answer(raw), safe)
                         success = True
+                        _ai_cache_remember(cache_scope, local_model or entry["provider"], safe, answer.get("reply", ""))
                         yield "event: done\ndata: " + json.dumps({"ok": True, "provider": entry["provider"], **answer}, ensure_ascii=True) + "\n\n"
                         return
                     except Exception as exc:
@@ -1899,6 +1918,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         elif kind == "done":
                             answer = _apply_action_intent(_parse_answer(raw), safe)
                             success = True
+                            _ai_cache_remember(cache_scope, local_model or node, safe, answer.get("reply", ""))
+                            if mode == "local" and answer.get("action") is None:
+                                _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                             yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, "diagnostics": diagnostics, **answer}, ensure_ascii=True) + "\n\n"
                             return
                 except Exception as exc:
@@ -1970,6 +1992,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception:
                 pass
         safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        cache_scope = _ai_cache_scope_id(instance_id, account_id)
+        persistent_cache_key = _ai_cache_make_key(cache_scope, local_model, safe, context) if mode == "local" else ""
+        cached_answer = _ai_cache_get_response(persistent_cache_key) if persistent_cache_key else None
+        if cached_answer:
+            _ai_cache_remember(cache_scope, local_model, safe, cached_answer["reply"])
+            return jsonify(ok=True, provider="persistent-cache", cached=True, cache_type="full_response",
+                           usage=_ai_usage_summary(account_id), **cached_answer)
         usage_context, quota_error = _ai_usage_begin(account_id, safe, mode, provider_slot)
         if quota_error:
             return jsonify(ok=False, error=quota_error, usage=_ai_usage_summary(account_id)), 429
@@ -1989,6 +2018,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     return jsonify(ok=False, error=error, usage=_ai_usage_summary(account_id)), 429
                 answer = _apply_action_intent(_parse_answer(raw), safe)
                 _ai_usage_finish(usage_context, raw, entry["provider"], True)
+                _ai_cache_remember(cache_scope, entry["provider"], safe, answer.get("reply", ""))
                 return jsonify(ok=True, provider=entry["provider"], usage=_ai_usage_summary(account_id), **answer)
             except Exception as exc:
                 message = str(exc).replace(entry.get("api_key", ""), "[redacted]")[:500]
@@ -2009,6 +2039,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             elif kind == "done":
                 answer = _apply_action_intent(_parse_answer(local_raw), safe)
                 _ai_usage_finish(usage_context, local_raw, local_provider, True)
+                _ai_cache_remember(cache_scope, local_model, safe, answer.get("reply", ""))
+                if answer.get("action") is None:
+                    _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                 return jsonify(ok=True, provider=local_provider, usage=_ai_usage_summary(account_id), **answer)
         detail = " | ".join(failures[-5:]) or "No AI backend is configured."
         _ai_usage_finish(usage_context, "", "unavailable", False, detail)
