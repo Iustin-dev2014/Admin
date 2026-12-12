@@ -363,6 +363,7 @@ def _subscription_public(row):
  d["remaining_processing"]=max(0,d["allowance_processing"]+d["carry_processing"]-d["used_processing"])
  return d
 
+# fresh finance reauthentication checked by the payment handlers
 def _subscription_reauth_ok():
  return int(session.get("owner_finance_reauth_until") or 0)>=int(time.time())
 
