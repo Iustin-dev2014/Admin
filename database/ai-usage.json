@@ -3883,7 +3883,7 @@
       "order_id": "UMN-AICREDIT-3C3C56E0AB3923BCB868",
       "owner_login": "Iustin-dev2014",
       "paid_at": 1797084029,
-      "receipt_delivered_at": null,
+      "receipt_delivered_at": 1797084036,
       "status": "PAID"
     },
     "UMN-AICREDIT-43C9D0FDAB3219B11F20": {
