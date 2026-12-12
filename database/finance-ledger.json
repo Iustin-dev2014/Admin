@@ -159,6 +159,29 @@
       "receipt_delivered_at": 1796818532,
       "recipient": "iustin@mail.umn.internal",
       "status": "FULFILLED"
+    },
+    "UMN-ORDER-C56BA67117A271308862": {
+      "account_id": "344413631",
+      "amount_minor": 3000,
+      "created_at": 1797073079,
+      "debit_reference": "UMN-SHOP-UMN-ORDER-C56BA67117A271308862",
+      "expires": 1799665065,
+      "features": [],
+      "instance_id": "umn-1473573546",
+      "invoice": "UMN-INV-7E34CEC0CD97500F2F",
+      "license_digest": "66b0bd872eafed3bfbd91ad99f2c9f38ac231e6f0a65d1889ae1049cfd2f2ea3",
+      "license_id": "tWibLAI1twshaX6e2BxcxtI-",
+      "license_key_cipher": {
+        "ciphertext": "7c3f24dd534f1a76c0e5456e71f4db08508dcc6d6867cb98f9e25b52d1550f93b2330c61145c0441be",
+        "nonce": "c464e92d8be89664f743ad07",
+        "version": 2
+      },
+      "months": 1,
+      "order_id": "UMN-ORDER-C56BA67117A271308862",
+      "owner": "Iustin-dev2014",
+      "plan": "FULL",
+      "recipient": "iustin@mail.umn.internal",
+      "status": "DELIVERY_PENDING"
     }
   },
   "schema_version": 1,
