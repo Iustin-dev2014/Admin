@@ -8,3 +8,5 @@ Reload Admin state bridge retry handling and post-install optimizer readiness re
 UMN Shop database restore isolation, SQLite commit/WAL persistence fix, and secure legacy Owner checkout session recovery; deploy validated Admin main + umn-runtime 2026-12-12T09:54Z
 
 UMN Shop Vault binary SQLite snapshot/restore fix and schema-init persistence correction; redeploy Admin 2026-12-12T10:04Z
+
+UMN Shop private Vault binary SQLite support validated; restart Admin on corrected runtime 2026-12-12T10:06Z
