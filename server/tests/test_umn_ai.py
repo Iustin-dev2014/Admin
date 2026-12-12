@@ -143,7 +143,7 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(response.get_json()["lease_seconds"], 45)
         with umn_ai._AI_WORKERS_LOCK:
             worker = dict(umn_ai._AI_WORKERS["umn-123:qwen3:4b"])
-            umn_ai._AI_WORKERS.pop("umn-123", None)
+            umn_ai._AI_WORKERS.pop("umn-123:qwen3:4b", None)
         self.assertEqual(worker["base_url"], "http://100.64.0.10:11435")
         self.assertEqual(worker["worker_token"], token)
         self.assertEqual(worker["cpu_budget_percent"], 50)
