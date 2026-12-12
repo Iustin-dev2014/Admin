@@ -7,6 +7,7 @@ on:
       - umn-runtime
     paths:
       - "server/umn_api.py"
+      - "server/umn_financial.py"
       - "server/umn_ai.py"
       - "server/umn_mc_gateway.py"
       - "server/umn_state_github_bridge.py"
