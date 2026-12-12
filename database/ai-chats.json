@@ -247,6 +247,20 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-11T16:07:14Z"
+    },
+    "f28169c181bc47a8b90cafd401d9ea4c": {
+      "messages": [
+        {
+          "content": "da op la userul iIustin14",
+          "role": "user"
+        },
+        {
+          "content": "Accesul la utilizatorul iIustin14 nu este permis. Vrei s\u0103 creezi un utilizator nou?",
+          "role": "assistant"
+        }
+      ],
+      "title": "da op la userul iIustin14",
+      "updated_at": "2026-12-12T10:19:35Z"
     }
   }
 }
