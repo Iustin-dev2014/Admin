@@ -87,10 +87,18 @@
         {
           "content": "Despre ce ai nevoie?",
           "role": "assistant"
+        },
+        {
+          "content": "bunaa",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce po\u021bi face cu mine?",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T12:59:33Z"
+      "updated_at": "2026-12-12T13:00:22Z"
     }
   }
 }
