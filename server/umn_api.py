@@ -6011,6 +6011,63 @@ def revoke_runner_premium_website_entitlement(instance_id):
         return jsonify(ok=True, revoked=True)
 
 
+@app.post("/api/v1/finance/<instance_id>/subscription/sync-website")
+def sync_runner_premium_website_entitlement(instance_id):
+    remote_ip = require_tag("tag:umn-instance")
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner") or "").strip()
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        bank_path = _umn_finance_shop_db_path()
+        subscription = None
+        if bank_path.is_file():
+            import sqlite3
+            connection = sqlite3.connect(str(bank_path), timeout=5)
+            connection.row_factory = sqlite3.Row
+            try:
+                subscription = connection.execute(
+                    "SELECT subscription_id,period_end FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
+                    (owner, int(time.time()))
+                ).fetchone()
+            except sqlite3.Error:
+                subscription = None
+            finally:
+                connection.close()
+        store = load_website_licenses()
+        digest = hashlib.sha256(("UMN-PREMIUM-ENTITLEMENT:" + owner).encode("utf-8")).hexdigest()
+        if not subscription:
+            claims = store["licenses"].get(digest)
+            if isinstance(claims, dict) and claims.get("source") == "umn-premium":
+                claims["status"] = "revoked"
+                claims["expires_at"] = min(int(claims.get("expires_at") or 0), int(time.time()))
+                store["licenses"][digest] = claims
+                atomic_json(WEBSITE_LICENSES_PATH, store)
+                persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: revoke inactive Premium entitlement")
+            return jsonify(ok=True, active=False)
+        expires = int(subscription["period_end"])
+        license_id = "UMN-PREMIUM-" + hashlib.sha256((owner + ":" + str(subscription["subscription_id"])).encode("utf-8")).hexdigest()[:24].upper()
+        claims = {
+            "license_id": license_id, "kind": "full", "instance_id": instance_id,
+            "account_id": str(instance.get("account_id") or ""), "recipient": "",
+            "created_at": int(time.time()), "expires_at": expires, "max_activations": 1,
+            "activations": [instance_id], "features": WEBSITE_SIMPLE_FEATURE_IDS + WEBSITE_ADVANCED_FEATURE_IDS,
+            "status": "active", "source": "umn-premium", "subscription_id": str(subscription["subscription_id"]),
+        }
+        store["licenses"][digest] = claims
+        atomic_json(WEBSITE_LICENSES_PATH, store)
+        persist_paths([WEBSITE_LICENSES_PATH], "UMN Website Hosting: sync Premium Full entitlement")
+        return jsonify(ok=True, active=True, website_hosting_full=True, license_id=license_id, expires=expires)
+
+
 @app.post("/api/v2/<instance_id>/api/website/premium")
 def website_premium_entitlement_for_instance(instance_id):
     """Expose the paid UMN Premium Website Hosting entitlement without a second license charge."""
