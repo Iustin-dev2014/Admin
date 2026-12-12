@@ -238,6 +238,50 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(umn_ai._ai_usage_summary("account-1")["credits"]["purchased_balance_minor"], 100)
         self.assertEqual(len(emails), 1)
 
+    def test_billing_usage_recovers_pending_order_with_verified_ai_card_debit(self):
+        app = Flask(__name__)
+        app.secret_key = "test-ai-billing-recovery"
+        order_id = "UMN-AICREDIT-" + "A" * 20
+        ledger = {"transactions": [{
+            "reference": "UMN-AI-CREDITS-" + order_id,
+            "owner": "owner", "kind": "CARD_AI_CREDITS_PAYMENT",
+            "instance_id": "umn-test-1", "card_id": "UMN-CARD-" + "A" * 18,
+            "amount_minor": -500,
+        }]}
+        umn_ai.register_ai_routes(
+            app,
+            require_tag=lambda tag: "100.64.0.2",
+            owner_mailbox_context=lambda instance, ip: "account-1",
+            instance_id_re=re.compile(r"umn-[A-Za-z0-9-]{1,100}"),
+            load_mailboxes=lambda: {"mailboxes": {}},
+            decrypt_mail_password=lambda value: value,
+            load_registry=lambda: {"instances": {"umn-test-1": {"account_id": "account-1", "account_login": "owner"}}},
+            load_finance_ledger=lambda: ledger,
+            send_finance_email=lambda *args: None,
+        )
+        store = umn_ai._ai_usage_load()
+        store.setdefault("credit_orders", {})[order_id] = {
+            "order_id": order_id, "invoice": "UMN-AIINV-RECOVERY",
+            "account_id": "account-1", "instance_id": "umn-test-1", "owner_login": "owner",
+            "credits_minor": 100, "charge_minor": 500, "status": "PENDING",
+            "created_at": int(time.time()) - 120, "expires": int(time.time()) - 30,
+        }
+        umn_ai._ai_usage_save(store)
+        client = app.test_client()
+        with client.session_transaction() as state:
+            state["umn_ai_billing_account_id"] = "account-1"
+            state["umn_ai_billing_instance_id"] = "umn-test-1"
+            state["umn_ai_billing_owner"] = "owner"
+            state["umn_ai_billing_expires"] = int(time.time()) + 3600
+            state["umn_ai_billing_csrf"] = "csrf"
+        recovered = client.get("/api/v1/ai/billing/usage")
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual(recovered.get_json()["recovered_deliveries"][0]["order_id"], order_id)
+        self.assertEqual(recovered.get_json()["usage"]["credits"]["purchased_balance_minor"], 100)
+        replay = client.get("/api/v1/ai/billing/usage")
+        self.assertEqual(replay.get_json()["recovered_deliveries"], [])
+        self.assertEqual(replay.get_json()["usage"]["credits"]["purchased_balance_minor"], 100)
+
     def test_owner_usage_and_admin_limit_routes_are_connected(self):
         app = Flask(__name__)
         app.secret_key = "test-ai-usage"
