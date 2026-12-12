@@ -3,17 +3,17 @@
     "umn-1473573546": {
       "account_id": "344413631",
       "account_login": "Iustin-dev2014",
-      "authorization_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ1bW4tYWRtaW4tZG9tYWluIiwiYXVkIjoidW1uLW93bmVyLWRvbWFpbiIsImlhdCI6MTc5NjE1NDM0NywianRpIjoiOGYzMmUyMzBhMDljZjM3OTE4YzU2YTRiZjBhM2MxZjgiLCJpbnN0YW5jZV9pZCI6InVtbi0xNDczNTczNTQ2IiwicmVwb3NpdG9yeV9pZCI6IjE0NzM1NzM1NDYiLCJhY2NvdW50X2lkIjoiMzQ0NDEzNjMxIiwiZnFkbiI6Iml1c3Rpbi5tYy51bW4uaW50ZXJuYWwiLCJyZWdpc3RyYXRpb25fZXBvY2giOjIwMjYxMjAxMDF9.tM89iE6GH1M9P_Rgt9PwfJzkKNvM4lFFUQbmUPSIyOsfLFcLClqYx7PvMwMK1QcvFxeMIDk_8VVLS4Vi9_wnUdBDjW4iN7nbzqnL89X7f_HvH3Sik92bJq15jxCActVuvRx9rl2MCmu0_Z6f0O2LxO9gndB9UMAQDE8B1RF2VjiSnM6Cxrw7HL3mlr6Edw-adnbU5Ro9P2MkJZWvi9Pj4SylJynSmqhnuBJuZtg5N_slQXQkifIiEvxR4eeysCkV9GRN5rL1EESJVzyjyNZ-4AYOtwokPulwed5TEFKTL-5p_oMbkbgQ7luKsHQGcfV5zWHZmpF8JaWL3RfxKtIgLw",
+      "authorization_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJ1bW4tYWRtaW4tZG9tYWluIiwiYXVkIjoidW1uLW93bmVyLWRvbWFpbiIsImlhdCI6MTc5NzA4MzQxMiwianRpIjoiNzY4YjQwZjg3MjRiOWNhMzcxZWU5NjZlYzA3YTUzYTkiLCJpbnN0YW5jZV9pZCI6InVtbi0xNDczNTczNTQ2IiwicmVwb3NpdG9yeV9pZCI6IjE0NzM1NzM1NDYiLCJhY2NvdW50X2lkIjoiMzQ0NDEzNjMxIiwiZnFkbiI6Im1hcnRhYy5tYy51bW4uaW50ZXJuYWwiLCJyZWdpc3RyYXRpb25fZXBvY2giOjIwMjYxMjAxMDJ9.mGPswKwQ_2n4XUXQxJQ-j8u07PLG7Jyiq2PxaWejzyLlef1K_f-Y-bKT-voWQWINecbJyjJgHWhUIKpaoSRc_Gtm-av-7OMytyvyHcWgfEhIAhBtKPb7WHTfu0vubdkESUvkbhNDGCgdtD57xjho168JWB9wazUxzY7bqJXWz1FFizO3CVZB07EhOHTbE-qWqSiPHmY22g3JNe7fuy5pI_grqXxRE3C7yGVRq0zcZV6iwUVoItLrvn0TlWxQHAoN-qWRyNSOD1zzTxHrhVRN6z30GOaY4Y8VcefYTXtfEgHiDCBjH-4riVg0rC4WfX38sCHl9LA9msbFb4lk5Phf6A",
       "created_at": "2026-12-01T19:45:47+00:00",
-      "fqdn": "iustin.mc.umn.internal",
+      "fqdn": "martac.mc.umn.internal",
       "instance_id": "umn-1473573546",
-      "label": "iustin",
+      "label": "martac",
       "progress": 100,
       "stage": "Published to private UMN DNS",
       "status": "active",
-      "updated_at": "2026-12-01T19:45:47+00:00"
+      "updated_at": "2026-12-12T13:50:12+00:00"
     }
   },
   "schema_version": 1,
-  "updated_at": "2026-12-01T19:45:47+00:00"
+  "updated_at": "2026-12-12T13:50:12+00:00"
 }
