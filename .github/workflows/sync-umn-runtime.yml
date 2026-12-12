@@ -29,9 +29,11 @@ jobs:
             server/umn_api.py \
             server/umn_financial.py \
             server/umn_ai.py \
+            server/umn_finance_email_templates.py \
             scripts/umn_ai_performance.py \
             server/tests/test_umn_ai.py \
             server/tests/test_umn_ai_usage.py \
+            server/tests/test_umn_finance_email_templates.py \
             server/tests/test_umn_state_github_bridge.py \
             server/tests/test_umn_ai_performance.py \
             server/umn_mc_gateway.py \
