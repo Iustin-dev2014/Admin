@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1246,
+      "paid_credits_minor": 1244,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 181.89,
+          "cpu_seconds": 184.18,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -23,8 +23,8 @@
             },
             "2026-12-12": {
               "messages": 29,
-              "processing_seconds": 631.99,
-              "tokens": 4389
+              "processing_seconds": 680.75,
+              "tokens": 4446
             }
           },
           "events": [
@@ -2627,28 +2627,62 @@
             },
             {
               "at": "2026-12-12T13:01:15Z",
+              "cpu_seconds": 2.29,
+              "error": "HTTPSConnectionPool(host='generativelanguage.googleapis.com', port=443): Read timed out. (read timeout=21.9999924560002)",
+              "gateway_cpu_seconds": 2.2912719659999965,
               "id": "bfcda39dd2e4cb14733adb6a",
+              "inference_timings": {
+                "first_sse_data_seconds": 0.0286,
+                "first_token_seconds": 3.1942,
+                "llama_timings": {
+                  "predicted_ms": 23515.651,
+                  "predicted_n": 74,
+                  "predicted_per_second": 3.1043155045973423,
+                  "predicted_per_token_ms": 322.13220547945207,
+                  "prompt_ms": 3167.212,
+                  "prompt_n": 29,
+                  "prompt_per_second": 9.156317922513555,
+                  "prompt_per_token_ms": 109.21420689655173
+                },
+                "output_chunks": 73,
+                "prompt_progress": {
+                  "cache": 720,
+                  "processed": 749,
+                  "time_ms": 3166,
+                  "total": 749
+                },
+                "provider_slot": 1,
+                "request_mode": "cloud",
+                "request_started_monotonic": 2761.331765818,
+                "total_stream_seconds": 26.7173,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 0.0267
+              },
               "input_tokens": 113,
               "mode": "cloud",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 57,
+              "paid_credit_charge_minor": 2,
+              "processing_seconds": 48.76,
+              "provider": "llama.cpp (DASHBIRD Admin)",
               "provider_slot": 1,
-              "reserved_credits_minor": 16,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 131.9,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 114033,
           "messages": 68,
-          "output_tokens": 1478,
-          "paid_credit_spent_minor": 1154,
-          "processing_seconds": 4285.29,
+          "output_tokens": 1535,
+          "paid_credit_spent_minor": 1156,
+          "processing_seconds": 4334.05,
           "ram_peak_mb": 133.2,
-          "reserved_credits_minor": 16,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 115511
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 115568
         }
       }
     }
