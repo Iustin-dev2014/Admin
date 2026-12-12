@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-12T14:46:04+00:00",
+  "received_at": "2026-12-12T14:50:31+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-12T14:46:04.225317+00:00",
+    "captured_at": "2026-12-12T14:50:31.856603+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -39,7 +39,7 @@
         "path": "server-data/ops.json"
       },
       {
-        "content": "#Minecraft server properties\n#Sat Dec 12 14:44:50 UTC 2026\nallow-flight=false\nallow-nether=true\nbroadcast-console-to-ops=true\nbroadcast-rcon-to-ops=true\ndifficulty=easy\nenable-command-block=false\nenable-jmx-monitoring=false\nenable-query=false\nenable-rcon=false\nenable-status=true\nenforce-secure-profile=true\nenforce-whitelist=false\nentity-broadcast-range-percentage=100\nforce-gamemode=false\nfunction-permission-level=2\ngamemode=survival\ngenerate-structures=true\ngenerator-settings={}\nhardcore=false\nhide-online-players=false\ninitial-disabled-packs=\ninitial-enabled-packs=vanilla\nlevel-name=world\nlevel-seed=\nlevel-type=minecraft\\:normal\nmax-chained-neighbor-updates=1000000\nmax-players=20\nmax-tick-time=60000\nmax-world-size=29999984\nmotd=Ultimate Minecraft Hosting\nnetwork-compression-threshold=256\nonline-mode=true\nop-permission-level=4\nplayer-idle-timeout=0\nprevent-proxy-connections=false\npvp=true\nquery.port=25565\nrate-limit=0\nrcon.password=\n[REDACTED]\nrequire-resource-pack=false\nresource-pack=\nresource-pack-prompt=\nresource-pack-sha1=\nserver-ip=\nserver-port=25565\nsimulation-distance=10\nspawn-animals=true\nspawn-monsters=true\nspawn-npcs=true\nspawn-protection=16\nsync-chunk-writes=true\ntext-filtering-config=\nuse-native-transport=true\nview-distance=10\nwhite-list=false\n",
+        "content": "#Minecraft server properties\n#Sat Dec 12 14:49:45 UTC 2026\nallow-flight=false\nallow-nether=true\nbroadcast-console-to-ops=true\nbroadcast-rcon-to-ops=true\ndifficulty=easy\nenable-command-block=false\nenable-jmx-monitoring=false\nenable-query=false\nenable-rcon=false\nenable-status=true\nenforce-secure-profile=true\nenforce-whitelist=false\nentity-broadcast-range-percentage=100\nforce-gamemode=false\nfunction-permission-level=2\ngamemode=survival\ngenerate-structures=true\ngenerator-settings={}\nhardcore=false\nhide-online-players=false\ninitial-disabled-packs=\ninitial-enabled-packs=vanilla\nlevel-name=world\nlevel-seed=\nlevel-type=minecraft\\:normal\nmax-chained-neighbor-updates=1000000\nmax-players=20\nmax-tick-time=60000\nmax-world-size=29999984\nmotd=Ultimate Minecraft Hosting\nnetwork-compression-threshold=256\nonline-mode=true\nop-permission-level=4\nplayer-idle-timeout=0\nprevent-proxy-connections=false\npvp=true\nquery.port=25565\nrate-limit=0\nrcon.password=\n[REDACTED]\nrequire-resource-pack=false\nresource-pack=\nresource-pack-prompt=\nresource-pack-sha1=\nserver-ip=\nserver-port=25565\nsimulation-distance=10\nspawn-animals=true\nspawn-monsters=true\nspawn-npcs=true\nspawn-protection=16\nsync-chunk-writes=true\ntext-filtering-config=\nuse-native-transport=true\nview-distance=10\nwhite-list=false\n",
         "path": "server-data/server.properties"
       },
       {
@@ -326,25 +326,25 @@
     ],
     "files": [
       {
-        "modified_at": "2026-12-12T14:44:55.728313+00:00",
+        "modified_at": "2026-12-12T14:49:50.307567+00:00",
         "path": "server-data/banned-ips.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
       },
       {
-        "modified_at": "2026-12-12T14:44:55.727415+00:00",
+        "modified_at": "2026-12-12T14:49:50.307263+00:00",
         "path": "server-data/banned-players.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
       },
       {
-        "modified_at": "2026-12-12T14:44:48.475352+00:00",
+        "modified_at": "2026-12-12T14:49:42.991406+00:00",
         "path": "server-data/config/create-common.toml",
         "sha256": "6c0f6254798808bce8079a1cfafe4d6c082cead42c51d1e3121f3580f8a44eca",
         "size": 148
       },
       {
-        "modified_at": "2026-12-12T14:44:37.611201+00:00",
+        "modified_at": "2026-12-12T14:49:32.566262+00:00",
         "path": "server-data/config/fml.toml",
         "sha256": "05f17e0700fdaf30b09f732d3a4e2bbe7011a319930b4ca86b4c630885cff7ab",
         "size": 1117
@@ -1004,63 +1004,69 @@
         "size": 5410
       },
       {
-        "modified_at": "2026-12-12T14:44:36.815190+00:00",
+        "modified_at": "2026-12-12T14:49:32.265768+00:00",
         "path": "server-data/logs/2026-12-12-1.log.gz",
+        "sha256": "0f5326bc726ccb00693f55eb319ad5a9a6d3c940f464741e4f7f976f1ac77c9b",
+        "size": 2145
+      },
+      {
+        "modified_at": "2026-12-12T14:44:36.815190+00:00",
+        "path": "server-data/logs/2026-12-12-2.log.gz",
         "sha256": "c2bc14a2b860c0e0876929418980feb7861d873395f7c8d2d93f1d8cbbbc77b6",
         "size": 2659
       },
       {
         "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/2026-12-12-2.log.gz",
+        "path": "server-data/logs/2026-12-12-3.log.gz",
         "sha256": "e873a8dd82575ca7d5edb14a7ddfc372cc0b542508a72c163a30a8d134c4c5f0",
         "size": 2134
       },
       {
         "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/2026-12-12-3.log.gz",
+        "path": "server-data/logs/2026-12-12-4.log.gz",
         "sha256": "197411010dc4f5492a379c9162d10cf5af9f1369c309187b38b8c8c5c8f0519d",
         "size": 2124
       },
       {
-        "modified_at": "2026-12-12T14:44:36.821190+00:00",
+        "modified_at": "2026-12-12T14:49:32.291258+00:00",
         "path": "server-data/logs/debug-1.log.gz",
+        "sha256": "5e1a91ef8d8d82505a9e41da25cb64a9b547b402a921302341f2330e4662171b",
+        "size": 39781
+      },
+      {
+        "modified_at": "2026-12-12T14:44:36.821190+00:00",
+        "path": "server-data/logs/debug-2.log.gz",
         "sha256": "7cefbbf14da1ada0c4aee8ece63929ef0aac9999b8462b2879e3344ca6ff2742",
         "size": 40296
       },
       {
         "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/debug-2.log.gz",
+        "path": "server-data/logs/debug-3.log.gz",
         "sha256": "dbb89c9f5065fd5f6ce5b7ace7f081e9884a97ce8ed2a5834411af0cbc3ce578",
         "size": 39563
       },
       {
         "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/debug-3.log.gz",
+        "path": "server-data/logs/debug-4.log.gz",
         "sha256": "4b38d18a7a0be26a8d69338443f3e5b45ed90f1b378fadac56b8c0db0e1eec99",
         "size": 40229
       },
       {
         "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/debug-4.log.gz",
+        "path": "server-data/logs/debug-5.log.gz",
         "sha256": "8cf4b3611f02d0f70c7f7fb06e8c357003cfaa420cae696e2957c0bb7ba8adb3",
         "size": 41466
       },
       {
-        "modified_at": "2026-12-12T14:13:14.091184+00:00",
-        "path": "server-data/logs/debug-5.log.gz",
-        "sha256": "5c8f80f0a4f8bf8ef2fbe49cc52c5fee899784836d8a5c0c9196e7fcdbbf2c3f",
-        "size": 41998
-      },
-      {
-        "modified_at": "2026-12-12T14:45:01.707535+00:00",
+        "modified_at": "2026-12-12T14:49:56.332590+00:00",
         "path": "server-data/logs/debug.log",
-        "sha256": "7dcb62faf6f1adfbe4d7e3f48e21ebec5c21e695454440f0f7f79ac49c3a76bd",
-        "size": 735203
+        "sha256": "865190ae1ed07cc167065ce71b37f457d655069525ec6486380d5e314a0ef384",
+        "size": 735526
       },
       {
-        "modified_at": "2026-12-12T14:45:01.638534+00:00",
+        "modified_at": "2026-12-12T14:49:56.271589+00:00",
         "path": "server-data/logs/latest.log",
-        "sha256": "f7de9acbff89eaa92cf9d0d2dc799362733b9296df3d576663ca60f9bf48b390",
+        "sha256": "462bc22292105f1923e9bf1ef8a3cd13fb7a427bebc7f72659c1bf61661ab9d2",
         "size": 7715
       },
       {
@@ -1076,7 +1082,7 @@
         "size": 19170905
       },
       {
-        "modified_at": "2026-12-12T14:44:55.728710+00:00",
+        "modified_at": "2026-12-12T14:49:50.307884+00:00",
         "path": "server-data/ops.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
@@ -1094,9 +1100,9 @@
         "size": 366
       },
       {
-        "modified_at": "2026-12-12T14:44:50.882385+00:00",
+        "modified_at": "2026-12-12T14:49:45.815445+00:00",
         "path": "server-data/server.properties",
-        "sha256": "c0aed442439d0697a229e2144011670db75e6eff4f901cfe519be71c37b1aa32",
+        "sha256": "36f7866af35f390409ce14a93599525b1424b5ad1b60a6e8ba35979c37eab7d3",
         "size": 1280
       },
       {
@@ -1172,7 +1178,7 @@
         "size": 339
       },
       {
-        "modified_at": "2026-12-12T14:44:55.723381+00:00",
+        "modified_at": "2026-12-12T14:49:50.303782+00:00",
         "path": "server-data/usercache.json",
         "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
         "size": 2
@@ -1190,76 +1196,76 @@
         "size": 2
       },
       {
-        "modified_at": "2026-12-12T14:13:14.162185+00:00",
+        "modified_at": "2026-12-12T14:47:05.036971+00:00",
         "path": "server-data/world/DIM-1/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163189+00:00",
+        "modified_at": "2026-12-12T14:47:05.037197+00:00",
         "path": "server-data/world/DIM-1/data/raids.dat",
-        "sha256": "1ad25b869143db8ef603108a0e069cc4022b3abf523829907757b2a1a12dc262",
+        "sha256": "f1b8c0cf2611971608f78e55b67216c8ed6d5e89647b741901bd7645f407c672",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163263+00:00",
+        "modified_at": "2026-12-12T14:47:05.037728+00:00",
         "path": "server-data/world/DIM1/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163306+00:00",
+        "modified_at": "2026-12-12T14:47:05.037915+00:00",
         "path": "server-data/world/DIM1/data/raids_end.dat",
-        "sha256": "1ad25b869143db8ef603108a0e069cc4022b3abf523829907757b2a1a12dc262",
+        "sha256": "f1b8c0cf2611971608f78e55b67216c8ed6d5e89647b741901bd7645f407c672",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163306+00:00",
+        "modified_at": "2026-12-12T14:47:04.492622+00:00",
         "path": "server-data/world/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163374+00:00",
+        "modified_at": "2026-12-12T14:47:04.493654+00:00",
         "path": "server-data/world/data/raids.dat",
-        "sha256": "1ad25b869143db8ef603108a0e069cc4022b3abf523829907757b2a1a12dc262",
+        "sha256": "f1b8c0cf2611971608f78e55b67216c8ed6d5e89647b741901bd7645f407c672",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163374+00:00",
+        "modified_at": "2026-12-12T14:47:05.034236+00:00",
         "path": "server-data/world/entities/r.-1.-1.mca",
-        "sha256": "33dc43427de0bbebb0a1a5e5a1fc6ede93a750a1af7f869b0433793ad3d479e6",
+        "sha256": "c6a2864d7edb4b77f7304ae5f727de26e635861b1f4087385d2c991d759a4205",
         "size": 28672
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163718+00:00",
+        "modified_at": "2026-12-12T14:47:05.062237+00:00",
         "path": "server-data/world/entities/r.-1.0.mca",
-        "sha256": "97d6adc3d7e4509308b2210cb20e60fec7e65039c246f7f826e5adc440c4285d",
-        "size": 53248
+        "sha256": "f9cc76ae52cccad14bfe3d95f60d5d86f76d51cd6005933c8a4f3a170e937c37",
+        "size": 57344
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163718+00:00",
+        "modified_at": "2026-12-12T14:47:05.034236+00:00",
         "path": "server-data/world/entities/r.0.-1.mca",
-        "sha256": "0b7fe704932e8ffc5d7453cf41e1035506fb91abe765cd17fc61a694aae28b91",
+        "sha256": "95a41c8f679e642b42e63d1ce55e41daa4f0904a5b17090d49fd8687cb5a330a",
         "size": 118784
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163718+00:00",
+        "modified_at": "2026-12-12T14:47:05.062237+00:00",
         "path": "server-data/world/entities/r.0.0.mca",
-        "sha256": "1d1484665f4f2f59596e53d6de4ed65cfffc5158a392cc7d481f9aaa9ec9e4bf",
-        "size": 94208
+        "sha256": "ab4db903dc98c94a6567fc51f7ffcedd3ecb6af07090cf65e46fd0af33db8a2c",
+        "size": 98304
       },
       {
-        "modified_at": "2026-12-12T14:44:55.494449+00:00",
+        "modified_at": "2026-12-12T14:49:50.071503+00:00",
         "path": "server-data/world/level.dat",
-        "sha256": "598c4f6c0d10b5bb836151829e78eb8e0709afd71ee9958dbc2c32e74d6a8bf9",
+        "sha256": "0244a71d26366db423d047d3b1092a2186714737c9baf48bf1bfce2ac3f2e716",
         "size": 60573
       },
       {
-        "modified_at": "2026-12-12T14:13:14.163718+00:00",
+        "modified_at": "2026-12-12T14:47:05.056237+00:00",
         "path": "server-data/world/level.dat_old",
-        "sha256": "ffb079ffba164dc7d5bee9d83f579297e91b17efacab99fc9a2d155a5ab457c6",
-        "size": 60574
+        "sha256": "bb5ab66b7c13ab1e3d4bc701ad29acf0a2029c6334d364f228166083caa22ad7",
+        "size": 60573
       },
       {
         "modified_at": "2026-12-12T14:13:14.163718+00:00",
@@ -1286,49 +1292,49 @@
         "size": 0
       },
       {
-        "modified_at": "2026-12-12T14:45:03.295557+00:00",
+        "modified_at": "2026-12-12T14:49:57.739609+00:00",
         "path": "server-data/world/region/r.-1.-1.mca",
-        "sha256": "8ded162aeee4ce2ca6d85d36e79a26a7dd7bded9a3a66b553c38d583b8730246",
+        "sha256": "ff580ba5f6b93a001d72cdbdb74199d7b689cf0237763a56d65ed981d640444c",
         "size": 2473984
       },
       {
-        "modified_at": "2026-12-12T14:45:03.360558+00:00",
+        "modified_at": "2026-12-12T14:50:07.374742+00:00",
         "path": "server-data/world/region/r.-1.0.mca",
-        "sha256": "4090f4e8f104467bd878caf3a15575c3ebad62231ad0df41254d6ce5f8b33951",
+        "sha256": "dfa5c56c2775009b89a492ce68ab31f13d3601a253d0c655daaed174b9fa94ce",
         "size": 3149824
       },
       {
-        "modified_at": "2026-12-12T14:45:03.414558+00:00",
+        "modified_at": "2026-12-12T14:49:57.883611+00:00",
         "path": "server-data/world/region/r.0.-1.mca",
-        "sha256": "cb0dff7bf7e8590851a44b514c8e894d310c4906f89976bfff895213c15165ff",
+        "sha256": "45fa78c967f414078faddef41df1efbae2650f480b96bd00b08a0e1a05a32f4e",
         "size": 2617344
       },
       {
-        "modified_at": "2026-12-12T14:45:03.460559+00:00",
+        "modified_at": "2026-12-12T14:50:09.724774+00:00",
         "path": "server-data/world/region/r.0.0.mca",
-        "sha256": "e8c6d86aa7ebc27aa638556463a05b6d3248b7028d4d8d5d76a92e4b153bf7eb",
+        "sha256": "a9a30b1cc326a97aa8d15784f294f43ccc829c647d17248d066746e34a71d5cb",
         "size": 3358720
       },
       {
-        "modified_at": "2026-12-12T14:44:55.749453+00:00",
+        "modified_at": "2026-12-12T14:49:50.323507+00:00",
         "path": "server-data/world/serverconfig/create-server.toml",
         "sha256": "02d76e674a677f296b153e7d30d5fa47dc89e82be1c9d331a67e0d3c11114f99",
         "size": 15118
       },
       {
-        "modified_at": "2026-12-12T14:44:55.743453+00:00",
+        "modified_at": "2026-12-12T14:49:50.317507+00:00",
         "path": "server-data/world/serverconfig/forge-server.toml",
         "sha256": "56196ac767c162f0c40e1d1bdcd088c94fd558302532927da36d57b96294f8f7",
         "size": 1765
       },
       {
-        "modified_at": "2026-12-12T14:44:55.739452+00:00",
+        "modified_at": "2026-12-12T14:49:50.314507+00:00",
         "path": "server-data/world/serverconfig/securitycraft-server.toml",
         "sha256": "b31f8ca615835a98cc8187dbb68e3509afd6acad8507c1435ef845bc4d15006d",
         "size": 9091
       },
       {
-        "modified_at": "2026-12-12T14:44:50.918386+00:00",
+        "modified_at": "2026-12-12T14:49:45.851445+00:00",
         "path": "server-data/world/session.lock",
         "sha256": "51643361c79ecaef25a8de802de24f570ba25d9c2df1d22d94fade11b4f466cc",
         "size": 3
@@ -1355,16 +1361,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "645d501555450b8a16c0e667c06bdb1791389600",
+    "server_repository_commit": "c187bba94907a64594713ed901faa08f4a79b678",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-12T14:46:04.004824+00:00",
+        "modified_at": "2026-12-12T14:50:30.620390+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "d3007e09b9f8eac068d2d6d5b04dbc3fe0ba9b74643b34993b187676099c8dfe",
+        "sha256": "63d6b2b3a4f97423c134c03cb71800d960ca697f4c9bc088b29fbf20305749a6",
         "size": 979
       },
       "umn-owner-credential-version": {
@@ -1374,7 +1380,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-12T14:46:04.005840+00:00",
+        "modified_at": "2026-12-12T14:50:30.621316+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1389,5 +1395,5 @@
       "sha": "d1fd25018805b403922b7d5cfc48e0aa4e5c1f38"
     }
   },
-  "snapshot_sha256": "2a420d761263c43f579ef62535d0d1a83fffbfceca1d5d82bbb70c294a713d64"
+  "snapshot_sha256": "890bea8f1e13b3f3ea57e31af141e8f352b47b9a65bd9e320da79c2baa92d8f4"
 }
