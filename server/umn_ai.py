@@ -1466,7 +1466,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     continue
                 if (not re.fullmatch(r"UMN-AICREDIT-[A-F0-9]{20}", str(order_id))
                         or credits_minor not in {100, 200, 500, 1000, 2000}
-                        or charge_minor != credits_minor * 5):
+                        or charge_minor not in {credits_minor * 5, credits_minor * 3}):
                     continue
                 debit_reference = "UMN-AI-CREDITS-" + str(order_id)
                 debit = next((item for item in reversed(transactions)
