@@ -117,10 +117,18 @@
         {
           "content": "\u00cemi cer scuze! Sunt aici s\u0103 te ajut cu orice \u00eentrebare sau comand\u0103 legat\u0103 de Minecraft Hosting \u0219i DASHBIRD Admin, cu un ton prietenos. Ce mai pot face pentru tine?",
           "role": "assistant"
+        },
+        {
+          "content": "porneet servrrul, te rog",
+          "role": "user"
+        },
+        {
+          "content": "Pentru a porni serverul, trebuie s\u0103 folose\u0219ti comanda `server_start` din interfa\u021ba DASHBIRD Admin. Care este numele instan\u021bei pe care dore\u0219ti s\u0103 porne\u0219ti? (Ex: numele instan\u021bei sau ID-ul s\u0103u.)",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:43:20Z"
+      "updated_at": "2026-12-12T14:43:51Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
