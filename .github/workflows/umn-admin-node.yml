@@ -433,17 +433,22 @@ jobs:
               if [ "$GPU_BACKEND" != "none" ]; then
                 echo "::warning::GPU llama.cpp build failed; rebuilding the Admin engine for CPU."
                 GPU_BACKEND="none"
-                GPU_NAME=""
                 GGML_CUDA=OFF
                 GGML_HIP=OFF
                 GGML_SYCL=OFF
                 GGML_VULKAN=OFF
                 GPU_LAYERS=0
+                GPU_ACTIVE=false
+                GPU_DETAIL="GPU detected ($GPU_NAME), but the llama.cpp GPU build failed; CPU fallback is selected."
                 export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+                export UMN_LLAMA_GPU_DETECTED="$GPU_DETECTED" UMN_LLAMA_GPU_ACTIVE="$GPU_ACTIVE" UMN_LLAMA_GPU_DETAIL="$GPU_DETAIL"
                 {
                   echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
                   echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
                   echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+                  echo "UMN_LLAMA_GPU_DETECTED=$GPU_DETECTED"
+                  echo "UMN_LLAMA_GPU_ACTIVE=$GPU_ACTIVE"
+                  echo "UMN_LLAMA_GPU_DETAIL=$GPU_DETAIL"
                 } >> "$GITHUB_ENV"
                 rm -rf .umn-llama.cpp/build
                 if ! configure_llama || ! build_llama; then
@@ -457,7 +462,7 @@ jobs:
             fi
             printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           else
-            echo "[UMN AI] Reusing cached llama.cpp CPU build from the Admin repository cache; compilation skipped."
+            echo "[UMN AI] Reusing cached llama.cpp build for backend=$GPU_BACKEND from the Admin repository cache; compilation skipped."
           fi
           sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
           /usr/local/bin/llama-server --version | tee logs/llama-cpp-version.log
@@ -629,7 +634,7 @@ jobs:
           for name, component in optimization["components"].items():
               print("[UMN AI] "+name+": "+str(component.get("status","unknown")))
           PY
-          echo "[UMN AI] Central llama.cpp CPU runtime is ready on Admin."
+          echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; GPU status was explicitly verified above."
 
       - name: Verify central Admin llama.cpp endpoint and Qwen3 model
         if: always()
