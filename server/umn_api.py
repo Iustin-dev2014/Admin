@@ -10174,6 +10174,7 @@ def notify_runner_finance_decline(instance_id):
     owner = str(payload.get("owner", "")).strip()
     order_id = str(payload.get("order_id", "")).strip()
     reason = str(payload.get("reason", "Plata nu a putut fi procesată.")).strip()[:240]
+    success = payload.get("success") is True
     if not re.fullmatch(r"UMN-ORDER-[A-F0-9]{20}", order_id):
         return jsonify(ok=False, error="invalid_order_id"), 400
     with LOCK:
@@ -10194,57 +10195,81 @@ def notify_runner_finance_decline(instance_id):
         notices = data.setdefault("declined_notifications", {})
         existing_notice = notices.get(order_id)
         if isinstance(existing_notice, dict) and existing_notice.get("delivered_at"):
-            return jsonify(ok=True, delivered_to=recipient, replayed=True)
+            return jsonify(ok=True, delivered_to=recipient, replayed=True,
+                           success=bool(existing_notice.get("success", False)))
         try:
             amount_minor = int(payload.get("amount_minor", 0) or 0)
         except (TypeError, ValueError, OverflowError):
             amount_minor = 0
-        months = payload.get("months")
         try:
-            months = int(months) if months is not None else None
+            months = int(payload.get("months")) if payload.get("months") is not None else None
         except (TypeError, ValueError, OverflowError):
             months = None
         features = payload.get("features") if isinstance(payload.get("features"), list) else []
         features = [str(item)[:80] for item in features[:40]]
+        plan = str(payload.get("plan") or "UMN Premium")[:100]
+        invoice = str(payload.get("invoice") or "")[:80]
+        billing = payload.get("billing_address") if isinstance(payload.get("billing_address"), dict) else {}
+        billing = {str(k)[:40]: str(v)[:160] for k, v in billing.items()
+                   if str(k) in {"name", "street", "city", "region", "postal_code", "country"}}
+        amount_text = (f"{amount_minor / 100:.2f} RON" if amount_minor > 0
+                       else "Suma nu a putut fi confirmată")
         details = {
             "order_id": order_id,
-            "invoice": str(payload.get("invoice") or "")[:80],
-            "quantity": str(payload.get("plan") or "UMN Shop") + ((" · " + ", ".join(features)) if features else ""),
-            "amount": (f"{amount_minor / 100:.2f} RON solicitați" if amount_minor > 0 else "Suma nu a putut fi confirmată"),
+            "invoice": invoice,
+            "quantity": plan + ((" · " + ", ".join(features)) if features else ""),
+            "amount": amount_text + (" achitați" if success else " solicitați"),
             "owner": owner,
             "instance_id": instance_id,
-            "duration": (str(months) + " luni") if months else "",
+            "duration": (str(months) + (" luni" if months != 1 else " lună")) if months else "",
             "reason": reason,
-            "transaction": "Nicio debitare confirmată",
-            "method": "Card virtual UMN · plată refuzată sau neconfirmată",
+            "transaction": str(payload.get("transaction") or
+                               ("Plată confirmată în UMN Bank" if success else "Nicio debitare confirmată"))[:120],
+            "method": "Card virtual UMN · sold virtual intern",
             "currency": "RON",
             "created_at": int(time.time()),
+            "billing_address": billing,
         }
-        plain = (
-            "UMN SHOP · PLATĂ NEFINALIZATĂ\\n\\n"
-            f"Comandă: {order_id}\\nFactură: {details['invoice'] or '—'}\\n"
-            f"Motiv: {reason}\\n"
-            f"Pachet: {details['quantity']}\\n"
-            f"Durată: {details['duration'] or '—'}\\n"
-            f"Suma solicitată: {details['amount']}\\n"
-            "Nu presupune că plata a fost efectuată. Verifică starea comenzii înainte de o nouă încercare.\\n"
-            "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\\n"
-            "Pentru ajutor: admin@admin.umn.internal.\\n"
-        )
-        body = render_shop_decline_html(details)
-        _finance_send_message(recipient, "UMN Shop — plata nu a fost acceptată",
-                              plain, body, "shop-payment-declined")
+        if success:
+            plain = (
+                "UMN PREMIUM · PLATĂ CONFIRMATĂ\n\n"
+                f"Comandă: {order_id}\nFactură: {invoice or '—'}\n"
+                f"Abonament: {plan}\nDurată: {details['duration'] or '—'}\n"
+                f"Total debitat: {amount_text}\n"
+                f"Cont UMN: {owner}\n"
+                f"Referință: {details['transaction']}\n"
+                "Abonamentul a fost activat în contul UMN. Website Hosting Full este inclus cât timp abonamentul rămâne activ.\n"
+                "Metodă: sold virtual intern UMN. Aceasta nu este o plată bancară reală.\n"
+                "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\n"
+                "Pentru ajutor: admin@admin.umn.internal.\n"
+            )
+            subject = "UMN Premium — abonament activat " + order_id
+            body = render_shop_receipt_html(details)
+            message_kind = "premium-subscription-receipt"
+        else:
+            plain = (
+                "UMN PREMIUM · PLATĂ NEFINALIZATĂ\n\n"
+                f"Comandă: {order_id}\nFactură: {invoice or '—'}\n"
+                f"Motiv: {reason}\nAbonament: {plan}\n"
+                f"Durată: {details['duration'] or '—'}\n"
+                f"Suma solicitată: {amount_text}\n"
+                "Nu presupune că plata a fost efectuată. Verifică starea comenzii înainte de o nouă încercare.\n"
+                "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\n"
+                "Pentru ajutor: admin@admin.umn.internal.\n"
+            )
+            subject = "UMN Premium — plata nu a fost acceptată " + order_id
+            body = render_shop_decline_html(details)
+            message_kind = "premium-subscription-declined"
+        _finance_send_message(recipient, subject, plain, body, message_kind)
         notices[order_id] = {
             "owner": owner, "instance_id": instance_id,
-            "invoice": details["invoice"], "reason": reason,
-            "delivered_at": int(time.time()),
+            "invoice": invoice, "reason": reason,
+            "success": success, "delivered_at": int(time.time()),
         }
         data["declined_notifications"] = dict(list(notices.items())[-1000:])
         atomic_json(FINANCE_LEDGER_PATH, data)
-        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: persist Shop decline notice " + order_id)
-    return jsonify(ok=True, delivered_to=recipient)
-
-
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: persist subscription payment notice " + order_id)
+    return jsonify(ok=True, delivered_to=recipient, success=success)
 
 @app.post("/api/v1/finance/<instance_id>/shop/handoff")
 def create_admin_shop_handoff(instance_id):
