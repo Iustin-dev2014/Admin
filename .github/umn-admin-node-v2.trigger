@@ -22,3 +22,4 @@ Deploy fully tested 10x AI credit economics, premium 100+ line AI/Shop email tem
 Deploy GPU-aware distributed AI worker scheduling and complete-response UMN chat integration 2026-12-12T13:02Z
 
 UMN AI: repair CPU readiness assertion; report detected/active GPU separately; remove Qwen3-0.6B draft model and all speculative decoding; keep Qwen3-4B only; redeploy Admin and sync umn-runtime 2026-12-12T13:18Z
+Deploy dual-model local AI (Qwen3-4B + Gemma 4 E2B), 80% Admin CPU split 40/40, GPU readiness diagnostics and selected-model routing; CI and runtime sync verified 2026-12-12T14:03Z
