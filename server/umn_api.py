@@ -941,10 +941,16 @@ def _vault_snapshot_files():
             raw = path.read_bytes()
             try:
                 content = raw.decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise RuntimeError(f"Admin Vault snapshot encountered a non-UTF-8 persistent file: {relative}") from exc
+                encoding = "utf-8"
+            except UnicodeDecodeError:
+                # SQLite databases (including the UMN Shop/Bank database) are
+                # binary. Preserve their exact bytes in the private Vault using
+                # base64 instead of aborting the entire snapshot.
+                content = base64.b64encode(raw).decode("ascii")
+                encoding = "base64"
             files[relative] = {
                 "sha256": hashlib.sha256(raw).hexdigest(),
+                "encoding": encoding,
                 "content": content,
             }
     return files
@@ -1031,7 +1037,16 @@ def restore_admin_vault_snapshot():
             raise RuntimeError(f"Admin Vault snapshot contains a path outside the persistent allowlist: {relative}")
         if not isinstance(record, dict) or not isinstance(record.get("content"), str):
             raise RuntimeError(f"Admin Vault snapshot entry is malformed: {relative}")
-        raw = record["content"].encode("utf-8")
+        encoding = str(record.get("encoding") or "utf-8")
+        if encoding == "utf-8":
+            raw = record["content"].encode("utf-8")
+        elif encoding == "base64":
+            try:
+                raw = base64.b64decode(record["content"], validate=True)
+            except Exception as exc:
+                raise RuntimeError(f"Admin Vault binary snapshot encoding is invalid for {relative}.") from exc
+        else:
+            raise RuntimeError(f"Admin Vault snapshot uses an unsupported encoding for {relative}: {encoding}")
         if not hmac.compare_digest(hashlib.sha256(raw).hexdigest(), str(record.get("sha256", ""))):
             raise RuntimeError(f"Admin Vault snapshot checksum failed for {relative}; refusing restoration.")
         destination = (ROOT / relative).resolve()
@@ -10005,7 +10020,7 @@ def create_admin_shop_handoff(instance_id):
         token = _umn_financial.issue_domain_handoff(registered_owner, "shop.umn.internal")
         return jsonify(ok=True, token=token, target="https://shop.umn.internal/shop")
     except Exception as exc:
-        app.logger.error("Unable to create Admin-owned Shop handoff: %s", type(exc).__name__)
+        app.logger.exception("Unable to create Admin-owned Shop handoff.")
         return jsonify(ok=False, error="shop_handoff_unavailable"), 503
 
 
