@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-12T18:37:12+00:00",
+  "received_at": "2026-12-12T18:38:14+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-12T18:37:12.065274+00:00",
+    "captured_at": "2026-12-12T18:38:14.802609+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1109,10 +1109,10 @@
         "size": 1280
       },
       {
-        "modified_at": "2026-12-12T18:12:55.892929+00:00",
+        "modified_at": "2026-12-12T18:37:31.745662+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
-        "sha256": "ab3c3462d2a1a428e5e95ea57368f65dd3bdcc4affcaa5f89b37c6402898ba50",
-        "size": 155648
+        "sha256": "b2dce67265c529a2a2ef202323c09a401d201473ff149885dbf0a3f8bbda4946",
+        "size": 159744
       },
       {
         "modified_at": "2026-12-12T17:47:43.302249+00:00",
@@ -1364,16 +1364,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "3b42428338275a6610f7f9134161b028df303649",
+    "server_repository_commit": "edfd1e230358ac5f213df6bb5200686ce0f0591d",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-12T18:37:11.307802+00:00",
+        "modified_at": "2026-12-12T18:38:14.739401+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "36978ea5f71bfb897d5c70ed054b0692c38ddf105655b9ce2962bc3bd2c56112",
+        "sha256": "6b9d364f15127170f71127ed3b717df4c1ad2d2b57c2902573e33778c2e1c0ca",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1383,7 +1383,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-12T18:37:11.308501+00:00",
+        "modified_at": "2026-12-12T18:38:14.740158+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1398,5 +1398,5 @@
       "sha": "54c28aa95d00c3e2de863539291f56448779cb2a"
     }
   },
-  "snapshot_sha256": "e5ef0aac35a44b11cdc2d0b85d824ef2a185668fcb8ac49e88db349e589d9b78"
+  "snapshot_sha256": "b30936201b891272d926ae08d091147616e69aefd545fa00537ae80c81008606"
 }
