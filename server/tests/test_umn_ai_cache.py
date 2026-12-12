@@ -1,9 +1,13 @@
 import os
 import pathlib
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
+SERVER = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+import umn_ai
 import umn_ai_cache
 
 
@@ -62,6 +66,40 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.assertEqual(stats["conversation_records"], 2)
         self.assertEqual(stats["context_entries"], 1)
         self.assertGreater(stats["database_bytes"], 0)
+
+    def test_sync_chat_returns_full_response_cache_hit_without_running_inference(self):
+        from flask import Flask
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "true"}, clear=False):
+            umn_ai.register_ai_routes(
+                app,
+                lambda tag: "100.64.0.10",
+                lambda instance_id, remote_ip: "owner-a",
+                __import__("re").compile(r"[A-Za-z0-9_-]{3,64}"),
+                lambda: {"mailboxes": {}},
+                lambda ciphertext: "not-used",
+            )
+            with patch("umn_ai._consume_ai_access_token", return_value={
+                    "mode": "local", "provider_slot": 0, "local_model": "qwen3:4b"}), \
+                 patch("umn_ai._rate_limited", return_value=False), \
+                 patch("umn_ai._ai_cache_get_response", return_value={
+                    "reply": "Răspuns din cache", "action": None}), \
+                 patch("umn_ai._ai_cache_remember"), \
+                 patch("umn_ai._ai_usage_summary", return_value={"cached": True}), \
+                 patch("umn_ai._stream_local_pool") as inference:
+                response = app.test_client().post(
+                    "/api/v1/ai/chat/umn-123",
+                    json={"messages": [{"role": "user", "content": "Salut"}],
+                          "mode": "local", "local_model": "qwen3:4b"},
+                    environ_base={"REMOTE_ADDR": "100.64.0.11"},
+                )
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()
+        self.assertTrue(data["cached"])
+        self.assertEqual(data["provider"], "persistent-cache")
+        self.assertEqual(data["reply"], "Răspuns din cache")
+        inference.assert_not_called()
 
     def test_owner_scopes_are_separate(self):
         self.assertNotEqual(umn_ai_cache.scope_id("umn-test", "owner-a"),
