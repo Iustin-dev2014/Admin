@@ -58,7 +58,9 @@ class UMNFinanceEmailTemplateTests(unittest.TestCase):
 
     def test_dynamic_values_are_escaped_and_decline_never_claims_success(self):
         receipt = render_ai_credit_receipt_html(self.details)
-        decline_details = dict(self.details)\n        decline_details["transaction"] = "Nicio debitare confirmată"\n        decline = render_shop_decline_html(decline_details)
+        decline_details = dict(self.details)
+        decline_details["transaction"] = "Nicio debitare confirmată"
+        decline = render_shop_decline_html(decline_details)
         self.assertIn("&lt;script&gt;", receipt)
         self.assertNotIn("<script>alert(1)</script>", receipt)
         self.assertIn("&lt;img src=x onerror=alert(1)&gt;", decline)
