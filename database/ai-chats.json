@@ -63,10 +63,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
           "role": "assistant"
+        },
+        {
+          "content": "vreau sa vorbim impreuna",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T12:57:45Z"
+      "updated_at": "2026-12-12T12:58:50Z"
     }
   }
 }
