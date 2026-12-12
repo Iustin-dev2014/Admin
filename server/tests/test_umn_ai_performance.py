@@ -20,7 +20,15 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("1600 if item[\"role\"] == \"user\" else 450", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)
-        self.assertIn("threads = max(1, (cores * 80 + 99) // 100)", AI_SOURCE)
+        self.assertIn("threads = max(1, (cores * 40 + 99) // 100)", AI_SOURCE)
+
+    def test_admin_runtime_splits_eighty_percent_cpu_between_two_models(self):
+        self.assertIn('THREADS="$(( (CORES * 40 + 99) / 100 ))"', WORKFLOW)
+        self.assertIn('CPU_LIMIT="$((CORES * 40))"', WORKFLOW)
+        self.assertIn("combined AI budget=80%", WORKFLOW)
+        self.assertIn("--port 11436", WORKFLOW)
+        self.assertIn("--alias gemma4:e2b", WORKFLOW)
+        self.assertIn("UMN_AI_GEMMA4_LOCAL_ENABLED", WORKFLOW)
 
     def test_admin_startup_does_not_block_on_prompt_warmup(self):
         self.assertIn("umn_ai_performance.py --install --model qwen3:4b", WORKFLOW)
@@ -81,9 +89,11 @@ class AIPerformanceReportTests(unittest.TestCase):
             self.assertEqual(report["benchmark"]["elapsed_seconds"], 4.2)
             self.assertEqual(report["primary_runtime"], "llama.cpp")
             self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)
-            self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 4)
+            self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 2)
+            self.assertEqual(report["per_request_optimization"]["cpu_budget_per_model_percent"], 40)
             self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 0)
             self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_budget_percent"], 50)
+            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_budget_per_model_percent"], 25)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
                              {"GPU acceleration", "CPU execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
             gpu = report["per_request_optimization"]["components"]["GPU acceleration"]
