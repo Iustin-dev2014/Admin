@@ -393,7 +393,7 @@ def _providers_for_mode(mode, provider_slot):
     return _ordered_provider_configs(mode, provider_slot)
 
 
-def _ai_worker_snapshot():
+def _ai_worker_snapshot(account_id=None):
     """Return fresh workers only; a missed heartbeat automatically removes a runner."""
     now = time.time()
     with _AI_WORKERS_LOCK:
@@ -401,7 +401,8 @@ def _ai_worker_snapshot():
             if now - float(worker.get("last_seen", 0)) > _AI_WORKER_TTL_SECONDS:
                 _AI_WORKERS.pop(instance_id, None)
         return sorted(
-            [(key, dict(value)) for key, value in _AI_WORKERS.items()],
+            [(key, dict(value)) for key, value in _AI_WORKERS.items()
+             if account_id is None or str(value.get("account_id") or "") == str(account_id)],
             key=lambda item: (
                 int(item[1].get("active_requests", 0)),
                 float(item[1].get("cpu_percent", 0)),
@@ -410,10 +411,10 @@ def _ai_worker_snapshot():
         )
 
 
-def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
+def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None):
     """Schedule complete inference requests across authenticated Hosting workers, then Admin."""
     model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
-    for instance_id, worker in _ai_worker_snapshot():
+    for instance_id, worker in _ai_worker_snapshot(account_id):
         if time.monotonic() >= deadline - 2:
             break
         name = "llama.cpp (Hosting worker " + str(instance_id) + ")"
@@ -1082,7 +1083,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not instance_id_re.fullmatch(instance_id):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        workers = _ai_worker_snapshot(account_id)
         local_ready = False
         if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
             try:
@@ -1090,7 +1092,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except requests.RequestException:
                 pass
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
-                       local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"))
+                       local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"),
+                       distributed_worker_count=len(workers),
+                       distributed_worker_gpu_count=sum(1 for _, worker in workers if worker.get("gpu_backend") != "none"),
+                       distributed_worker_cpu_budget_percent=50)
 
 
     @app.get("/api/v1/ai/usage/<instance_id>")
@@ -1651,7 +1656,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not instance_id_re.fullmatch(str(instance_id)):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
+        account_id = owner_mailbox_context(instance_id, remote_ip)
         payload = request.get_json(silent=True) or {}
         state = str(payload.get("state") or "online").lower()
         if state == "offline":
@@ -1678,7 +1683,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             gpu_backend = "none"
         base_url = "http://" + str(remote_ip) + ":" + str(port)
         worker = {
-            "instance_id": instance_id, "base_url": base_url, "worker_token": token,
+            "instance_id": instance_id, "account_id": str(account_id),
+            "base_url": base_url, "worker_token": token,
             "model": model, "cpu_percent": cpu_percent, "cpu_cores": cpu_cores,
             "cpu_budget_percent": 50, "memory_available_mb": memory_available_mb,
             "gpu_backend": gpu_backend, "gpu_name": str(payload.get("gpu_name") or "")[:120],
@@ -1829,7 +1835,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 local_errors = []
                 try:
                     yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
-                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics):
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "delta":
@@ -1937,7 +1943,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 failures.append(entry["provider"] + ": " + message)
         local_raw = ""
         local_provider = "unavailable"
-        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled):
+        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, account_id=account_id):
             if kind == "delta":
                 local_raw += str(value or "")
                 local_provider = node

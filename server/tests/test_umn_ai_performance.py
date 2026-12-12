@@ -66,7 +66,8 @@ class AIPerformanceReportTests(unittest.TestCase):
             self.assertEqual(report["primary_runtime"], "llama.cpp")
             self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)
             self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 4)
-            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 50)
+            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 0)
+            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_budget_percent"], 50)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
                              {"GPU acceleration", "CPU execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
             self.assertEqual(report["per_request_optimization"]["components"]["GPU acceleration"]["status"], "not detected")
