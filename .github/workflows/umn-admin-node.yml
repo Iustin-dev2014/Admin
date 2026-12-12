@@ -321,7 +321,7 @@ jobs:
           rm -rf .umn-ollama-cache
 
           AI_BUILD_PACKAGES_MISSING=0
-          for package in build-essential cmake git libopenblas-dev libcurl4-openssl-dev; do
+          for package in build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools; do
             if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
               AI_BUILD_PACKAGES_MISSING=1
             fi
@@ -332,11 +332,38 @@ jobs:
               sudo apt-get update
               touch "$APT_UPDATED_MARKER"
             fi
-            sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
+            sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
           else
             echo "[UMN AI] Build and runtime packages already installed; skipping apt update/install."
           fi
-          if [ ! -x .umn-llama.cpp/build/bin/llama-server ]; then
+          GPU_BACKEND="none"
+          GPU_NAME=""
+          GGML_CUDA=OFF
+          GGML_VULKAN=OFF
+          GPU_LAYERS=0
+          if command -v nvidia-smi >/dev/null 2>&1 && command -v nvcc >/dev/null 2>&1; then
+            GPU_BACKEND="cuda"
+            GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || true)"
+            GGML_CUDA=ON
+            GPU_LAYERS=99
+          elif command -v vulkaninfo >/dev/null 2>&1 && command -v glslc >/dev/null 2>&1; then
+            if vulkaninfo --summary 2>/dev/null | grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU'; then
+              GPU_BACKEND="vulkan"
+              GPU_NAME="$(vulkaninfo --summary 2>/dev/null | awk -F= '/deviceName/{gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit}')"
+              GGML_VULKAN=ON
+              GPU_LAYERS=99
+            fi
+          fi
+          export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+          {
+            echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
+            echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
+            echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+          } >> "$GITHUB_ENV"
+          echo "[UMN AI] Admin GPU scan: backend=$GPU_BACKEND device=${GPU_NAME:-none}; CPU fallback remains available."
+
+          BUILD_MARKER=".umn-llama.cpp/build/umn-gpu-backend.txt"
+          if [ ! -x .umn-llama.cpp/build/bin/llama-server ] || [ ! -f "$BUILD_MARKER" ] || [ "$(cat "$BUILD_MARKER" 2>/dev/null || true)" != "$GPU_BACKEND" ]; then
             if [ ! -d .umn-llama.cpp/.git ]; then
               rm -rf .umn-llama.cpp
               if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
@@ -354,12 +381,13 @@ jobs:
               -DGGML_OPENMP=ON \
               -DGGML_BLAS=ON \
               -DGGML_BLAS_VENDOR=OpenBLAS \
-              -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_METAL=OFF \
+              -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF \
               -DLLAMA_BUILD_SERVER=ON
             if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
-              echo "::warning::llama.cpp CPU build failed; local AI remains disabled while Admin services continue."
+              echo "::warning::llama.cpp build failed; local AI remains disabled while Admin services continue."
               exit 0
             fi
+            printf '%s\\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           else
             echo "[UMN AI] Reusing cached llama.cpp CPU build from the Admin repository cache; compilation skipped."
           fi
@@ -415,7 +443,7 @@ jobs:
             --ctx-size 8192 --threads "$THREADS" --threads-batch "$BATCH_THREADS"
             --batch-size 2048 --ubatch-size 1024 --parallel 1 --cache-prompt --cache-reuse 256
             --sse-ping-interval 2 --perf
-            --n-gpu-layers 0 --jinja --reasoning off
+            --n-gpu-layers "$GPU_LAYERS" --jinja --reasoning off
             --cache-type-k q8_0 --cache-type-v q8_0 --metrics
           )
           LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
@@ -431,12 +459,21 @@ jobs:
 
           start_llama_runtime() {
             local ready=0
+            local -a runtime_args=("${BASE_LLAMA_ARGS[@]}")
+            if [ "${UMN_LLAMA_FORCE_CPU:-0}" = "1" ]; then
+              for index in "${!runtime_args[@]}"; do
+                if [ "${runtime_args[$index]}" = "--n-gpu-layers" ]; then
+                  runtime_args[$((index + 1))]="0"
+                  break
+                fi
+              done
+            fi
             sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
             if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
               --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
-              /usr/local/bin/llama-server "${BASE_LLAMA_ARGS[@]}" "$@"; then
+              /usr/local/bin/llama-server "${runtime_args[@]}" "$@"; then
               return 1
             fi
             for attempt in $(seq 1 90); do
@@ -465,8 +502,17 @@ jobs:
               if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
                 echo "::warning::Flash-Attention runtime failed; retrying the stable CPU configuration."
                 if ! start_llama_runtime; then
-                  echo "::error::llama.cpp could not start in either optimized or fallback mode."
-                  exit 0
+                  if [ "$GPU_BACKEND" != "none" ]; then
+                    echo "::warning::GPU startup failed; retrying the Admin worker on its reserved CPU budget."
+                    UMN_LLAMA_FORCE_CPU=1
+                    if ! start_llama_runtime; then
+                      echo "::error::llama.cpp could not start on GPU or CPU."
+                      exit 0
+                    fi
+                  else
+                    echo "::error::llama.cpp could not start in optimized or fallback mode."
+                    exit 0
+                  fi
                 fi
               fi
             fi
@@ -475,8 +521,17 @@ jobs:
             if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
               echo "::warning::Optimized CPU startup failed; retrying stable CPU configuration."
               if ! start_llama_runtime; then
-                echo "::error::llama.cpp could not start in optimized or fallback mode."
-                exit 0
+                if [ "$GPU_BACKEND" != "none" ]; then
+                  echo "::warning::GPU startup failed; retrying the Admin worker on its reserved CPU budget."
+                  UMN_LLAMA_FORCE_CPU=1
+                  if ! start_llama_runtime; then
+                    echo "::error::llama.cpp could not start on GPU or CPU."
+                    exit 0
+                  fi
+                else
+                  echo "::error::llama.cpp could not start in optimized or fallback mode."
+                  exit 0
+                fi
               fi
             fi
           fi
