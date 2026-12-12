@@ -92,16 +92,31 @@ def prepare_request(model: str) -> None:
     gpu_backend = os.environ.get("UMN_LLAMA_GPU_BACKEND", "none").strip().lower()
     gpu_layers = max(0, int(os.environ.get("UMN_LLAMA_GPU_LAYERS", "0") or 0))
     gpu_name = os.environ.get("UMN_LLAMA_GPU_NAME", "").strip()
+    gpu_detected = os.environ.get("UMN_LLAMA_GPU_DETECTED", "").strip().lower() == "true"
+    gpu_active = os.environ.get("UMN_LLAMA_GPU_ACTIVE", "").strip().lower() == "true"
+    gpu_detail = os.environ.get("UMN_LLAMA_GPU_DETAIL", "").strip()
     if gpu_backend not in {"none", "cuda", "rocm", "vulkan", "sycl"}:
-        gpu_backend, gpu_layers = "none", 0
-    gpu_active = gpu_backend != "none" and gpu_layers > 0
+        gpu_backend, gpu_layers, gpu_active = "none", 0, False
+    if gpu_backend != "none" and gpu_name:
+        gpu_detected = True
+    if not gpu_detected:
+        gpu_active = False
+    if not gpu_active:
+        gpu_layers = 0
+    gpu_status = "active" if gpu_active else "detected_not_used" if gpu_detected else "not detected"
+    if not gpu_detail:
+        gpu_detail = ("GPU detected and llama.cpp confirmed GPU layer offload." if gpu_active else
+                      "GPU hardware detected, but llama.cpp is not using it; inference is running on CPU." if gpu_detected else
+                      "No supported GPU device was detected; inference is running on CPU.")
     features = {
         "GPU acceleration": {
-            "status": "enabled" if gpu_active else "not detected",
+            "status": gpu_status,
+            "detected": gpu_detected,
+            "active": gpu_active,
             "backend": gpu_backend,
             "device": gpu_name or None,
             "gpu_layers": gpu_layers,
-            "detail": "llama-server offloads model layers to a detected GPU when a matching build toolchain and driver are available; otherwise it runs on CPU.",
+            "detail": gpu_detail,
         },
         "CPU execution": {
             "status": "enabled",
@@ -162,7 +177,15 @@ def prepare_request(model: str) -> None:
     temporary = OUT.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(OUT)
-    print("[UMN AI Performance] CPU-only llama.cpp readiness report saved.")
+    print("[UMN AI Performance] llama.cpp hardware readiness report saved.")
+    if gpu_detected:
+        print("[UMN AI GPU] DETECTED: " + (gpu_name or "device name unavailable") + "; backend=" + gpu_backend)
+    else:
+        print("[UMN AI GPU] NOT DETECTED: no supported GPU device is visible to this runner.")
+    if gpu_active:
+        print("[UMN AI GPU] ACTIVE: llama.cpp confirmed GPU layer offload; layers=" + str(gpu_layers))
+    else:
+        print("[UMN AI GPU] NOT IN USE: inference is running on CPU. " + gpu_detail)
 
 
 def benchmark(model: str) -> None:
