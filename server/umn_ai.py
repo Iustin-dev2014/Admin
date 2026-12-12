@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 import requests
 from requests.adapters import HTTPAdapter
+from umn_finance_email_templates import render_ai_credit_receipt_html, render_ai_credit_decline_html
 from flask import Response, abort, jsonify, redirect, request, session, stream_with_context
 
 PROVIDERS = {"ChatGPT", "Gemini", "Claude", "Grok"}
@@ -592,7 +593,7 @@ def _ai_usage_recover_stale(usage):
     return changed
 
 
-_AI_CREDIT_UNITS = {"tokens": 100000, "messages": 100, "processing_seconds": 6000}
+_AI_CREDIT_UNITS = {"tokens": 10000, "messages": 10, "processing_seconds": 600}
 
 
 def _ai_credit_bundle_minor(values):
@@ -683,8 +684,8 @@ def _ai_usage_summary(account_id, selected_period=None):
             "purchased_reserved_minor": int(usage.get("reserved_credits_minor", 0)),
             "total_remaining_minor": _ai_credit_bundle_minor(free_remaining) + max(0, paid_balance - int(usage.get("reserved_credits_minor", 0))),
             "paid_spent_this_month_minor": int(usage.get("paid_credit_spent_minor", 0)),
-            "rate": {"tokens_per_usd": 100000, "messages_per_usd": 100,
-                     "processing_minutes_per_usd": 100, "internal_usd_to_ron": 5},
+            "rate": {"tokens_per_usd": 10000, "messages_per_usd": 10,
+                     "processing_minutes_per_usd": 10, "internal_usd_to_ron": 5},
         }
         return {
             "period": period, "available_periods": sorted(set(account.get("periods", {}).keys()) | {_ai_usage_period()}, reverse=True),
@@ -1423,14 +1424,32 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if recipient and callable(send_finance_email):
                 amount_usd = credits_minor / 100
                 amount_ron = charge_minor / 100
-                plain = (f"Achiziția UMN AI Credits a fost confirmată.\nComandă: {order_id}\nFactură: {email_payload['invoice']}\n"
-                         f"Credite adăugate: USD {amount_usd:.2f}\nDebitat: {amount_ron:.2f} RON\n"
-                         f"Sold credite cumpărate: USD {result_balance/100:.2f}\n")
-                address_text = html.escape(", ".join(billing[key] for key in ("name", "street", "city", "region", "postal_code", "country")))
-                html_body = ("<h1>UMN AI Credits · Confirmare</h1><p>Plata virtuală UMN a fost confirmată.</p>"
-                             f"<p>Comandă: {order_id}<br>Factură: {email_payload['invoice']}<br>"
-                             f"Credite: USD {amount_usd:.2f}<br>Debitat: {amount_ron:.2f} RON</p>"
-                             f"<p>Adresă de facturare: {address_text}</p>")
+                receipt_details = {
+                    "order_id": order_id, "invoice": email_payload["invoice"],
+                    "credits": f"USD {amount_usd:.2f} · {int(credits_minor) * 100} tokenuri · {int(credits_minor) // 10} mesaje · {int(credits_minor) // 10} minute",
+                    "quantity": f"USD {amount_usd:.2f} AI Credits",
+                    "amount": f"{amount_ron:.2f} RON debitați",
+                    "owner": str(email_payload.get("owner_login") or ""),
+                    "instance_id": str(email_payload.get("instance_id") or ""),
+                    "transaction": debit_reference,
+                    "method": "Card virtual UMN · debitare confirmată",
+                    "currency": "RON",
+                    "billing_address": billing,
+                    "created_at": email_payload.get("paid_at"),
+                }
+                plain = (
+                    "UMN AI CREDITS · CONFIRMARE PLATĂ\\n\\n"
+                    f"Comandă: {order_id}\\nFactură: {email_payload['invoice']}\\n"
+                    f"Credite adăugate: USD {amount_usd:.2f}\\n"
+                    f"Capacitate: {int(credits_minor) * 100} tokenuri · {int(credits_minor) // 10} mesaje · {int(credits_minor) // 10} minute\\n"
+                    f"Debitat: {amount_ron:.2f} RON\\n"
+                    f"Sold credite cumpărate: USD {result_balance/100:.2f}\\n"
+                    f"Referință: {debit_reference}\\n"
+                    f"Cont UMN: {receipt_details['owner']}\\n"
+                    f"Instanță: {receipt_details['instance_id']}\\n"
+                    "Plată virtuală internă UMN; nu reprezintă o tranzacție bancară reală.\\n"
+                )
+                html_body = render_ai_credit_receipt_html(receipt_details)
                 try:
                     send_finance_email(recipient, "UMN AI Credits — confirmare " + order_id,
                                        plain, html_body, "ai-credit-receipt")
@@ -1469,19 +1488,54 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if order.get("status") == "PAID":
                 return jsonify(ok=False, error="A paid order cannot be marked declined."), 409
             order.update({"status": "DECLINED", "declined_at": int(time.time()), "decline_reason": reason})
+            if isinstance(payload.get("billing_address"), dict):
+                order["billing_address"] = {
+                    key: str(payload["billing_address"].get(key) or "").strip()[:160]
+                    for key in ("name", "street", "city", "region", "postal_code", "country")
+                }
             _ai_usage_save(store, "UMN AI Billing: declined order " + order_id)
+            decline_order = dict(order)
         mailbox = (load_mailboxes() or {}).get("mailboxes", {}).get(str(account_id), {}) if load_mailboxes else {}
         recipient = str(mailbox.get("selected_email") or mailbox.get("email") or mailbox.get("address") or "").strip()
         email_pending = False
-        if recipient and callable(send_finance_email):
-            plain = f"Plata pentru UMN AI Credits nu a fost finalizată.\nComandă: {order_id}\nMotiv: {reason}\n"
-            html_body = "<h1>UMN AI Credits · Plată nefinalizată</h1><p>Comandă: " + html.escape(order_id) + "</p><p>Motiv: " + html.escape(reason) + "</p>"
+        if recipient and callable(send_finance_email) and not decline_order.get("decline_receipt_delivered_at"):
+            credits_minor = int(decline_order.get("credits_minor", 0) or 0)
+            charge_minor = int(decline_order.get("charge_minor", 0) or 0)
+            details = {
+                "order_id": order_id, "invoice": decline_order.get("invoice"),
+                "quantity": f"USD {credits_minor / 100:.2f} AI Credits",
+                "credits": f"{credits_minor * 100} tokenuri · {credits_minor // 10} mesaje · {credits_minor // 10} minute",
+                "amount": f"{charge_minor / 100:.2f} RON solicitați",
+                "owner": str(decline_order.get("owner_login") or ""),
+                "instance_id": instance_id, "reason": reason,
+                "transaction": "Nicio debitare confirmată",
+                "method": "Card virtual UMN · plată refuzată sau neconfirmată",
+                "currency": "RON",
+                "billing_address": decline_order.get("billing_address") or payload.get("billing_address") or {},
+                "created_at": decline_order.get("declined_at"),
+            }
+            plain = (
+                "UMN AI CREDITS · PLATĂ NEFINALIZATĂ\\n\\n"
+                f"Comandă: {order_id}\\nFactură: {details['invoice'] or '—'}\\n"
+                f"Motiv: {reason}\\nSuma solicitată: {charge_minor / 100:.2f} RON\\n"
+                f"Credite solicitate: USD {credits_minor / 100:.2f}\\n"
+                "Nu presupune că plata a fost efectuată. Verifică Billing and Usage înainte de o nouă încercare.\\n"
+                "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\\n"
+            )
+            html_body = render_ai_credit_decline_html(details)
             try:
                 send_finance_email(recipient, "UMN AI Credits — plată nefinalizată " + order_id,
                                    plain, html_body, "ai-credit-payment-declined")
+                with _AI_USAGE_LOCK:
+                    store = _ai_usage_load()
+                    saved = store.setdefault("credit_orders", {}).get(order_id, {})
+                    saved["decline_receipt_delivered_at"] = int(time.time())
+                    _ai_usage_save(store, "UMN AI Billing: decline receipt delivered " + order_id)
             except Exception:
                 _LOGGER.exception("UMN AI credit decline email failed for %s", order_id)
                 email_pending = True
+        else:
+            email_pending = not bool(decline_order.get("decline_receipt_delivered_at"))
         return jsonify(ok=True, status="DECLINED", email_pending=email_pending)
 
     @app.post("/api/ai/llama/token")
