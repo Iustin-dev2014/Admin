@@ -384,7 +384,7 @@ def pay(token):
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
    return err("Datele cardului sunt incorecte.",402)
-  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan)).fetchone();now=int(time.time())
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
@@ -496,7 +496,7 @@ def ai_credit_checkout_pay(token):
   notify_decline("Datele cardului sunt incorecte.");return err("Datele cardului sunt incorecte.",402)
  c=db()
  try:
-  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan)).fetchone()
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone()
   if not card:
    notify_decline("Cardul nu a fost găsit în contul Owner.");return err("Cardul nu a fost găsit în contul Owner.",402)
    if not card_share_authorized(c,card,u):
