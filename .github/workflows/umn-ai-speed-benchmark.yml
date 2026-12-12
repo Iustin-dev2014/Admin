@@ -58,6 +58,7 @@ jobs:
             -DGGML_BLAS=ON \
             -DGGML_BLAS_VENDOR=OpenBLAS \
             -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_TOOLS=ON \
             -DLLAMA_BUILD_TESTS=OFF
           cmake --build .umn-llama.cpp/build --config Release -j 2 --target llama-bench
           .umn-llama.cpp/build/bin/llama-bench --version || true
@@ -102,7 +103,7 @@ jobs:
             local file="$2"
             local output="logs/benchmark-$label.csv"
             echo "[UMN AI Benchmark] Running $label generation benchmark with a 40% total-CPU cap and thread sweep 1,2,3,4,6,8."
-            sudo systemd-run --scope --wait \
+            sudo systemd-run --scope \
               --property="CPUQuota=$UMN_BENCH_CPU_LIMIT%" \
               --property=Nice=0 --property=CPUWeight=1000 \
               --setenv=OMP_NUM_THREADS="$UMN_BENCH_THREADS" \
