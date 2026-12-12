@@ -405,6 +405,7 @@ def _ai_worker_snapshot(account_id=None):
              if account_id is None or str(value.get("account_id") or "") == str(account_id)],
             key=lambda item: (
                 int(item[1].get("active_requests", 0)),
+                0 if str(item[1].get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"} else 1,
                 float(item[1].get("cpu_percent", 0)),
                 -int(item[1].get("memory_available_mb", 0)),
             ),
