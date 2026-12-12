@@ -125,10 +125,18 @@
         {
           "content": "Pentru a porni serverul, trebuie s\u0103 folose\u0219ti comanda `server_start` din interfa\u021ba DASHBIRD Admin. Care este numele instan\u021bei pe care dore\u0219ti s\u0103 porne\u0219ti? (Ex: numele instan\u021bei sau ID-ul s\u0103u.)",
           "role": "assistant"
+        },
+        {
+          "content": "insta e umn-17429763",
+          "role": "user"
+        },
+        {
+          "content": "r\u0103spuns",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:43:51Z"
+      "updated_at": "2026-12-12T14:44:13Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
