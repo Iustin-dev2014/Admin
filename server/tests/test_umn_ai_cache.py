@@ -53,9 +53,9 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
 
     def test_context_and_conversation_memory_are_persisted_per_owner(self):
         scope = umn_ai_cache.scope_id("umn-test", "owner-a")
-        umn_ai_cache.set_context(scope, "chat-123456789012", {"minecraft_version": "1.21.1"})
+        umn_ai_cache.set_context(scope, "chat-123456789012", {"minecraft_version": "1.21.1", "password": "never-store-this", "cvv": "123"})
         self.assertEqual(umn_ai_cache.get_context(scope, "chat-123456789012"),
-                         {"minecraft_version": "1.21.1"})
+                         {"minecraft_version": "1.21.1", "password": "[REDACTED]", "cvv": "[REDACTED]"})
         umn_ai_cache.remember_conversation(scope, "qwen3:4b",
             [{"role": "user", "content": "How do I restart UMN?"}], "Use the restart control.")
         stats = umn_ai_cache.stats()
