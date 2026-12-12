@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1658,
+      "paid_credits_minor": 1639,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 205.54,
+          "cpu_seconds": 206.11,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -23,8 +23,8 @@
             },
             "2026-12-12": {
               "messages": 54,
-              "processing_seconds": 1211.51,
-              "tokens": 24827
+              "processing_seconds": 1225.44,
+              "tokens": 24941
             }
           },
           "events": [
@@ -3466,28 +3466,36 @@
             },
             {
               "at": "2026-12-12T14:41:23Z",
+              "cpu_seconds": 0.57,
+              "error": "",
+              "gateway_cpu_seconds": 0.5713649529999998,
               "id": "051616f5bc5a868074037ccd",
+              "inference_timings": {},
               "input_tokens": 1826,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 114,
+              "paid_credit_charge_minor": 19,
+              "processing_seconds": 13.93,
+              "provider": "llama.cpp (Gemma 4 E2B \u00b7 Hosting umn-1473573546)",
               "provider_slot": 0,
-              "reserved_credits_minor": 32,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 141.3,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 133622,
           "messages": 93,
-          "output_tokens": 2327,
-          "paid_credit_spent_minor": 1342,
-          "processing_seconds": 4864.81,
+          "output_tokens": 2441,
+          "paid_credit_spent_minor": 1361,
+          "processing_seconds": 4878.74,
           "ram_peak_mb": 141.3,
-          "reserved_credits_minor": 32,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 135949
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 136063
         }
       }
     }
