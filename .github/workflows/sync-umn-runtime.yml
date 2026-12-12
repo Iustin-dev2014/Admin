@@ -29,9 +29,11 @@ jobs:
             server/umn_api.py \
             server/umn_financial.py \
             server/umn_ai.py \
+            server/umn_ai_cache.py \
             server/umn_finance_email_templates.py \
             scripts/umn_ai_performance.py \
             server/tests/test_umn_ai.py \
+            server/tests/test_umn_ai_cache.py \
             server/tests/test_umn_ai_usage.py \
             server/tests/test_umn_finance_email_templates.py \
             server/tests/test_umn_state_github_bridge.py \
@@ -53,7 +55,8 @@ jobs:
             .github/workflows/umn-admin-node.yml \
             .github/workflows/umn-admin-cancel-run.yml \
             .github/workflows/sync-umn-runtime.yml \
-            .github/workflows/umn-ai-ci.yml
+            .github/workflows/umn-ai-ci.yml \
+            .github/workflows/umn-ai-speed-benchmark.yml
           git diff --check
 
       - name: Mirror approved runtime files to umn-runtime
@@ -83,8 +86,10 @@ jobs:
             "server/umn_api.py"
             "server/umn_financial.py"
             "server/umn_ai.py"
+            "server/umn_ai_cache.py"
             "server/umn_finance_email_templates.py"
             "server/tests/test_umn_ai.py"
+            "server/tests/test_umn_ai_cache.py"
             "server/tests/test_umn_finance_reauth_origins.py"
             "server/tests/test_umn_ai_usage.py"
             "server/tests/test_umn_finance_email_templates.py"
