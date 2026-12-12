@@ -41,6 +41,14 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("UMN_LLAMA_FORCE_CPU=1", WORKFLOW)
         self.assertIn('-DGGML_CUDA="$GGML_CUDA"', WORKFLOW)
         self.assertIn('-DGGML_VULKAN="$GGML_VULKAN"', WORKFLOW)
+        self.assertIn("[UMN AI GPU] DETECTED:", WORKFLOW)
+        self.assertIn("[UMN AI GPU] NOT DETECTED:", WORKFLOW)
+        self.assertIn("[UMN AI GPU] ACTIVE:", WORKFLOW)
+        self.assertIn("UMN_LLAMA_GPU_ACTIVE", WORKFLOW)
+        self.assertIn("offloaded [1-9]", WORKFLOW)
+        self.assertNotIn("SandLogicTechnologies", WORKFLOW)
+        self.assertNotIn("--spec-draft-model", WORKFLOW)
+        self.assertNotIn("SPEC_ARGS", WORKFLOW)
 
     def test_distributed_scheduler_prefers_gpu_workers_after_load(self):
         snapshot = AI_SOURCE.split("def _ai_worker_snapshot", 1)[1].split("def _stream_local_pool", 1)[0]
@@ -78,10 +86,43 @@ class AIPerformanceReportTests(unittest.TestCase):
             self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_budget_percent"], 50)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
                              {"GPU acceleration", "CPU execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
-            self.assertEqual(report["per_request_optimization"]["components"]["GPU acceleration"]["status"], "not detected")
+            gpu = report["per_request_optimization"]["components"]["GPU acceleration"]
+            self.assertEqual(gpu["status"], "not detected")
+            self.assertFalse(gpu["detected"])
+            self.assertFalse(gpu["active"])
             self.assertEqual(report["per_request_optimization"]["components"]["CPU execution"]["status"], "enabled")
             self.assertEqual(report["per_request_optimization"]["components"]["llama-server"]["status"], "ready")
             self.assertEqual(report["per_request_optimization"]["components"]["OpenBLAS"]["status"], "linked")
+
+
+
+    def test_detected_gpu_without_confirmed_offload_is_reported_as_cpu_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = pathlib.Path(directory) / "performance.json"
+            fake_response = type("Response", (), {"ok": True, "text": '{"status":"ok"}'})()
+            env = {
+                "UMN_LLAMA_GPU_BACKEND": "none",
+                "UMN_LLAMA_GPU_LAYERS": "0",
+                "UMN_LLAMA_GPU_NAME": "AMD Radeon test device",
+                "UMN_LLAMA_GPU_DETECTED": "true",
+                "UMN_LLAMA_GPU_ACTIVE": "false",
+                "UMN_LLAMA_GPU_DETAIL": "GPU detected but no llama.cpp offload was confirmed.",
+            }
+            with patch.object(MODULE, "OUT", output), \
+                 patch.object(MODULE, "BASE_URL", "http://127.0.0.1:11434"), \
+                 patch.object(MODULE, "cpu_report", return_value={"logical_cpus": 4, "cpu_flags": []}), \
+                 patch.object(MODULE, "_binary_info", return_value=("/usr/local/bin/llama-server", "llama.cpp test build")), \
+                 patch.object(MODULE, "_linked_libraries", return_value="libopenblas.so libgomp.so"), \
+                 patch.object(MODULE.requests, "get", return_value=fake_response), \
+                 patch.dict(MODULE.os.environ, env, clear=False):
+                MODULE.prepare_request("qwen3:4b")
+            report = json.loads(output.read_text(encoding="utf-8"))
+            gpu = report["per_request_optimization"]["components"]["GPU acceleration"]
+            self.assertEqual(gpu["status"], "detected_not_used")
+            self.assertTrue(gpu["detected"])
+            self.assertFalse(gpu["active"])
+            self.assertEqual(gpu["device"], "AMD Radeon test device")
+            self.assertIn("no llama.cpp offload", gpu["detail"])
 
 
 if __name__ == "__main__":
