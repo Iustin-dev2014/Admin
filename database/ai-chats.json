@@ -225,6 +225,20 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-12T19:19:39Z"
+    },
+    "7f88370b83d04c8a89df2060fdfd22b7": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-12T19:22:24Z"
     }
   }
 }
