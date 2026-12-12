@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: umn-ai-dual-model-benchmark
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   benchmark:
