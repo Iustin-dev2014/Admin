@@ -404,6 +404,7 @@
       "account_id": "344413631",
       "activations": [],
       "created_at": 1797083344,
+      "delivered_at": 1797083352,
       "expires_at": 1799675344,
       "features": [
         "custom_title",
@@ -462,7 +463,7 @@
       "license_id": "5p0dq3Lu6ds8w2_nftYKoGHb",
       "max_activations": 1,
       "recipient": "iustin@mail.umn.internal",
-      "status": "pending_delivery"
+      "status": "issued"
     }
   },
   "schema_version": 1
