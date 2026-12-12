@@ -137,7 +137,7 @@ jobs:
               mean = statistics.mean(samples)
               estimated_tokens = len(reply.split())
               report["models"][model] = {
-                  "cache_hits": len(samples), "estimated_tokens_per_cached_reply": estimated_tokens,
+                  "cache_hits": len(samples), "estimated_words_per_cached_reply": estimated_tokens,
                   "median_lookup_ms": median * 1000, "mean_lookup_ms": mean * 1000,
                   "effective_cached_token_equivalent_per_second": estimated_tokens / median,
                   "target_tokens_per_second": 30.0,
@@ -209,7 +209,7 @@ jobs:
                   output.write("| " + item["name"] + " | " + format(item["best"]["tokens_per_second"], ".2f") +
                                " | " + str(item["best"]["threads"]) + " | " +
                                ("PASS" if item["target_met"] else "NOT MET") + " |\n")
-              output.write("\nThe cold target is 30 actual generated tokens/s per model, measured under the production 40% total-CPU allocation. Persistent-cache replay is reported separately as cached token-equivalent throughput; it is not model inference speed.\n")
+              output.write("\nThe cold target is 30 actual generated tokens/s per model, measured under the production 40% total-CPU allocation. Persistent-cache replay is reported as complete response hits per second; it is not model token generation speed.\n")
               output.write("\n| Model | Cache hit median (ms) | Cached token-equivalent/s | Cache target |\n|---|---:|---:|---:|\n")
               for model, item in cache_report["models"].items():
                   output.write("| " + model + " | " + format(item["median_lookup_ms"], ".4f") + " | " + format(item["effective_cached_token_equivalent_per_second"], ".2f") + " | " + ("PASS" if item["cache_target_met"] else "NOT MET") + " |\n")
