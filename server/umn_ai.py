@@ -934,7 +934,7 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         if premium:
             usage["premium_reserved_messages"] = int(usage.get("premium_reserved_messages", 0)) + 1
             usage["premium_reserved_tokens"] = int(usage.get("premium_reserved_tokens", 0)) + input_tokens + reserved_output_tokens
-            usage["premium_reserved_processing_seconds"] = float(usage.get("premium_reserved_processing_seconds", 0)) + reserved_processing_seconds
+            usage["premium_reserved_processing_seconds"] = float(usage.get("premium_reserved_processing_seconds", 0)) + premium_reserved_processing
         now = time.time()
         event_id = secrets.token_hex(12)
         usage["messages"] += 1
