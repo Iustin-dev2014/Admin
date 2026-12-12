@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1872,
+      "paid_credits_minor": 1871,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 221.65,
+          "cpu_seconds": 221.89,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -23,8 +23,8 @@
             },
             "2026-12-12": {
               "messages": 80,
-              "processing_seconds": 1702.54,
-              "tokens": 51731
+              "processing_seconds": 1708.21,
+              "tokens": 51756
             }
           },
           "events": [
@@ -4391,28 +4391,70 @@
             },
             {
               "at": "2026-12-12T18:06:09Z",
+              "cpu_seconds": 0.24,
+              "error": "",
+              "gateway_cpu_seconds": 0.24197697500000004,
               "id": "bfeff2ad73c5a9966eb5ce39",
+              "inference_timings": {
+                "context_cache_hit": true,
+                "distributed_worker": {
+                  "active_requests": 1,
+                  "gpu_backend": "none",
+                  "instance_id": "umn-1473573546",
+                  "model": "qwen3:4b"
+                },
+                "first_sse_data_seconds": 0.08,
+                "first_token_seconds": 2.1018,
+                "llama_timings": {
+                  "predicted_ms": 3562.454,
+                  "predicted_n": 30,
+                  "predicted_per_second": 8.140455989045753,
+                  "predicted_per_token_ms": 122.84324137931036,
+                  "prompt_ms": 2021.063,
+                  "prompt_n": 32,
+                  "prompt_per_second": 15.833252105451438,
+                  "prompt_per_token_ms": 63.15821875
+                },
+                "output_chunks": 29,
+                "persistent_memory_records_used": 0,
+                "prompt_progress": {
+                  "cache": 720,
+                  "processed": 752,
+                  "time_ms": 2020,
+                  "total": 752
+                },
+                "provider_slot": 0,
+                "request_mode": "local",
+                "request_started_monotonic": 2701.296377967,
+                "total_stream_seconds": 5.6637,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 0.0792
+              },
               "input_tokens": 116,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 25,
+              "paid_credit_charge_minor": 1,
+              "processing_seconds": 5.67,
+              "provider": "llama.cpp (Qwen3-4B \u00b7 Hosting umn-1473573546)",
               "provider_slot": 0,
-              "reserved_credits_minor": 15,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 149.2,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 159627,
           "messages": 119,
-          "output_tokens": 3226,
-          "paid_credit_spent_minor": 1628,
-          "processing_seconds": 5355.84,
-          "ram_peak_mb": 142.7,
-          "reserved_credits_minor": 15,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 162853
+          "output_tokens": 3251,
+          "paid_credit_spent_minor": 1629,
+          "processing_seconds": 5361.51,
+          "ram_peak_mb": 149.2,
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 162878
         }
       }
     }
