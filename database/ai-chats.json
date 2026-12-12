@@ -59,10 +59,18 @@
         {
           "content": "Nu am informa\u021bii despre modurile instalate pe server. Po\u021bi verifica fi\u0219ierul README.md sau contacta suportul pentru detalii suplimentare.",
           "role": "assistant"
+        },
+        {
+          "content": "tu cine esti?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Pot s\u0103 te ajut cu \u00eentreb\u0103ri \u0219i cereri legate de serverul t\u0103u.",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:12:16Z"
+      "updated_at": "2026-12-12T10:12:37Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
