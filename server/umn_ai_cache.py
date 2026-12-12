@@ -201,6 +201,20 @@ def remember_conversation(scope_hash: str, model: str, messages: list[dict], rep
         )""", (str(scope_hash),))
 
 
+
+def get_recent_memory(scope_hash: str, model: str, limit: int = 6) -> list[dict]:
+    """Return a small, redacted cross-chat memory for this owner and model."""
+    limit = max(1, min(12, int(limit)))
+    with _db() as db:
+        rows = db.execute(
+            "SELECT role,content,created_at FROM conversation_memory "
+            "WHERE scope_hash=? AND model=? ORDER BY id DESC LIMIT ?",
+            (str(scope_hash), str(model), limit)
+        ).fetchall()
+    return [{"role": str(row[0]), "content": redact(row[1]),
+             "created_at": float(row[2])} for row in reversed(rows)
+            if str(row[1]).strip()]
+
 def set_context(scope_hash: str, chat_id: str, context: dict) -> None:
     if not isinstance(context, dict) or not chat_id:
         return
