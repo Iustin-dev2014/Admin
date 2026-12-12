@@ -51,10 +51,18 @@
         {
           "content": "Serverul va fi pornit. A\u0219tepta\u021bi c\u00e2teva minute pentru a fi confirmat c\u0103 serverul a fost retras.",
           "role": "assistant"
+        },
+        {
+          "content": "ce moduri am pe server?",
+          "role": "user"
+        },
+        {
+          "content": "Nu am informa\u021bii despre modurile instalate pe server. Po\u021bi verifica fi\u0219ierul README.md sau contacta suportul pentru detalii suplimentare.",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:11:47Z"
+      "updated_at": "2026-12-12T10:12:16Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
