@@ -9845,6 +9845,7 @@ def _finance_deliver_order_emails(order_record, license_key):
             "method": "Card virtual UMN · sold intern",
             "currency": "RON",
             "created_at": order_record.get("created_at"),
+            "recipient": recipient,
         }
         receipt_html = render_shop_receipt_html(receipt_details)
         _finance_send_message(recipient, "UMN Shop — confirmare comandă " + order_id,
@@ -9982,6 +9983,8 @@ def notify_runner_finance_decline(instance_id):
     owner = str(payload.get("owner", "")).strip()
     order_id = str(payload.get("order_id", "")).strip()
     reason = str(payload.get("reason", "Plata nu a putut fi procesată.")).strip()[:240]
+    if not re.fullmatch(r"UMN-ORDER-[A-F0-9]{20}", order_id):
+        return jsonify(ok=False, error="invalid_order_id"), 400
     with LOCK:
         registry = load_registry()
         instance = registry.get("instances", {}).get(instance_id)
@@ -9996,6 +9999,11 @@ def notify_runner_finance_decline(instance_id):
         recipient = str((mailbox or {}).get("selected_email") or (mailbox or {}).get("email") or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
             return jsonify(ok=False, error="active_umn_mailbox_required"), 409
+        data = load_finance_ledger()
+        notices = data.setdefault("declined_notifications", {})
+        existing_notice = notices.get(order_id)
+        if isinstance(existing_notice, dict) and existing_notice.get("delivered_at"):
+            return jsonify(ok=True, delivered_to=recipient, replayed=True)
         try:
             amount_minor = int(payload.get("amount_minor", 0) or 0)
         except (TypeError, ValueError, OverflowError):
@@ -10035,6 +10043,14 @@ def notify_runner_finance_decline(instance_id):
         body = render_shop_decline_html(details)
         _finance_send_message(recipient, "UMN Shop — plata nu a fost acceptată",
                               plain, body, "shop-payment-declined")
+        notices[order_id] = {
+            "owner": owner, "instance_id": instance_id,
+            "invoice": details["invoice"], "reason": reason,
+            "delivered_at": int(time.time()),
+        }
+        data["declined_notifications"] = dict(list(notices.items())[-1000:])
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: persist Shop decline notice " + order_id)
     return jsonify(ok=True, delivered_to=recipient)
 
 

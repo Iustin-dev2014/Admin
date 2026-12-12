@@ -118,6 +118,7 @@ def prepare_request(model: str) -> None:
         },
     }
     initialized = sum(1 for value in features.values() if value.get("status") in {"enabled", "linked", "ready"})
+    cpu_threads_target = max(1, (int(report.get("logical_cpus", 1) or 1) * 80 + 99) // 100)
     try:
         state = json.loads(OUT.read_text(encoding="utf-8"))
         if not isinstance(state, dict):
@@ -137,6 +138,8 @@ def prepare_request(model: str) -> None:
             "component_count": len(features),
             "initialized_count": initialized,
             "cpu_budget_percent": 80,
+            "cpu_threads_target": cpu_threads_target,
+            "batch_threads_target": cpu_threads_target,
             "remote_runner_cpu_percent": 0,
             "policy": "Each local request is served by the central Admin llama-server process, capped at 80% of Admin CPU capacity. Hosting runner CPU is not pooled; the upstream llama.cpp RPC backend is intentionally disabled because it is documented as fragile and insecure.",
         },

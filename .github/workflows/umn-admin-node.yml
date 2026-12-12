@@ -151,7 +151,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_ai.py server/umn_api.py server/umn_financial.py scripts/umn_ai_performance.py
+          python -m py_compile server/umn_ai.py server/umn_api.py server/umn_financial.py server/umn_finance_email_templates.py scripts/umn_ai_performance.py
           node --check server/ai_billing.js
           python -m unittest discover -s server/tests -p 'test_*.py' -v
           python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
@@ -402,12 +402,10 @@ jobs:
           grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
 
           CORES="$(nproc)"
-          THREADS="$(( (CORES * 80 + 50) / 100 ))"
+          THREADS="$(( (CORES * 80 + 99) / 100 ))"
           [ "$THREADS" -ge 1 ] || THREADS=1
-          [ "$THREADS" -le 4 ] || THREADS=4
+          # Let prompt prefill use the same full 80% CPU allocation as generation.
           BATCH_THREADS="$THREADS"
-          if [ "$BATCH_THREADS" -lt "$CORES" ]; then BATCH_THREADS=$((BATCH_THREADS + 1)); fi
-          [ "$BATCH_THREADS" -le 4 ] || BATCH_THREADS=4
           CPU_LIMIT="$((CORES * 80))"
           echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); generation threads=$THREADS, prompt/batch threads=$BATCH_THREADS."
           echo "[UMN AI] llama.cpp context window: 8192 tokens; Q8 KV cache retained to limit memory use."
@@ -492,6 +490,9 @@ jobs:
           # Full 2K-token benchmarks are diagnostic-only; never block every Admin restart.
           # Warm the exact shared UMN system prompt so the first real chat can reuse its KV prefix.
           UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --install --model qwen3:4b
+          # Prime the exact stable system prompt without delaying Admin readiness.
+          nohup env UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --warmup --model qwen3:4b > logs/umn-ai-prompt-warmup.log 2>&1 &
+          echo $! > runtime/umn-ai-prompt-warmup.pid
           python - <<'PY'
           import json
           from pathlib import Path

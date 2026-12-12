@@ -102,7 +102,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "http://127.0.0.1:11434")
         self.assertEqual(calls[0][1], "qwen3:4b")
-        self.assertEqual(calls[0][2], 3)
+        self.assertEqual(calls[0][2], 4)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
@@ -237,6 +237,9 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertTrue(replay.get_json()["replayed"])
         self.assertEqual(umn_ai._ai_usage_summary("account-1")["credits"]["purchased_balance_minor"], 100)
         self.assertEqual(len(emails), 1)
+        self.assertGreaterEqual(len(emails[0][3].splitlines()), 100)
+        self.assertIn("UMN · SECURE FINANCE", emails[0][3])
+        self.assertIn("UMN AI Credits", emails[0][3])
 
     def test_billing_usage_recovers_pending_order_with_verified_ai_card_debit(self):
         app = Flask(__name__)
