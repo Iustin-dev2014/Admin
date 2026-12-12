@@ -70,7 +70,7 @@ jobs:
           # executing its always()-guarded SQLite checkpoint and actions/cache/save.
           for attempt in $(seq 1 90); do
             active_old="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" \
-              --jq ".workflow_runs[] | select(.event == \\\"push\\\" and .id != ${GITHUB_RUN_ID} and (.status == \\\"in_progress\\\" or .status == \\\"queued\\\" or .status == \\\"pending\\\")) | .id" | wc -l)"
+              --jq ".workflow_runs[] | select(.event == \"push\" and .id != ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id" | wc -l)"
             if [ "$active_old" -eq 0 ]; then
               echo "[UMN Admin] Previous run has fully stopped; its final cache save can no longer race this restore."
               break
