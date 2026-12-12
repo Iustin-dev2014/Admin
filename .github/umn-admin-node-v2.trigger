@@ -29,3 +29,5 @@ Deploy five-layer UMN AI caching: Q8 KV cache, prompt/prefix reuse, persistent c
 Deploy verified synchronous context-cache restore, full-length response retention, private SQLite file permissions, and startup cache-database initialization. The next Admin run must wait for the previous run's always()-guarded checkpoint and GitHub Actions cache save before restoring.
 
 Deploy live five-cache runtime metrics in UMN Hosting chat, cross-chat memory retrieval, stable exact-response hits, and Q8 KV/prefix cache reporting; restart Admin after CI + runtime sync 2026-12-12T15:52Z
+
+Restart Admin for live AI stream telemetry, prompt-cache progress, stable persistent memory keying, and Qwen/Gemma fallback fixes 2026-12-12T16:11Z
