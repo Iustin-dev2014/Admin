@@ -52,7 +52,8 @@ class AIPerformanceReportTests(unittest.TestCase):
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["benchmark"]["elapsed_seconds"], 4.2)
             self.assertEqual(report["primary_runtime"], "llama.cpp")
-            self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)\n            self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 4)
+            self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)
+            self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 4)
             self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 0)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
                              {"CPU-only execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
