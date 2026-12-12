@@ -149,10 +149,18 @@
         {
           "content": "Da, pot opri serverul. Vrei s\u0103 confirme aceast\u0103 ac\u021biune?",
           "role": "assistant"
+        },
+        {
+          "content": "Cine e\u0219ti?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Pot s\u0103 v\u0103 ajut cu opera\u021biunile serverului \u0219i admin. Ce dori\u021bi s\u0103 face\u021bi?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:08:04Z"
+      "updated_at": "2026-12-12T18:08:16Z"
     }
   }
 }
