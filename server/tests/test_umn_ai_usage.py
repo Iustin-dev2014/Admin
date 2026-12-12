@@ -219,7 +219,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         card_id = "UMN-CARD-" + "A" * 18
         debit_reference = "UMN-AI-CREDITS-" + order["order_id"]
         ledger["transactions"].append({
-            "reference": debit_reference, "owner": "owner", "kind": "CARD_SHOP_PAYMENT",
+            "reference": debit_reference, "owner": "owner", "kind": "CARD_AI_CREDITS_PAYMENT",
             "instance_id": "umn-test-1", "card_id": card_id, "amount_minor": -500,
         })
         payload = {
