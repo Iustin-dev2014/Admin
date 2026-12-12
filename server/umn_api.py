@@ -42,6 +42,7 @@ from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography import x509
 from umn_v2_updates import build_release, version_tuple, public_key_pem
 from umn_mc_gateway import start_gateway
+from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -9831,18 +9832,21 @@ def _finance_deliver_order_emails(order_record, license_key):
             "Codul licenței este trimis separat într-un al doilea e-mail.\n"
             "Dacă nu ai autorizat această comandă, contactează imediat admin@admin.umn.internal.\n"
         )
-        receipt_html = (
-            '<div style="background:#eef3f8;padding:28px;font-family:Arial;color:#172033"><div style="max-width:620px;margin:auto;background:#fff;border-radius:18px;padding:30px">'
-            '<div style="font-size:12px;letter-spacing:3px;color:#2879c7;font-weight:bold">UMN · SHOP</div>'
-            '<h1>Comanda ta a fost confirmată ✓</h1><p>Plata internă UMN a fost procesată cu succes.</p>'
-            '<table style="width:100%;border-collapse:collapse"><tr><td>Comandă</td><td>' + html.escape(order_id) + '</td></tr>'
-            '<tr><td>Factură</td><td>' + html.escape(invoice) + '</td></tr><tr><td>Pachet</td><td>' + html.escape(plan) + '</td></tr>'
-            '<tr><td>Durată</td><td>' + str(months) + ' luni</td></tr><tr><td>Total</td><td><b>' + html.escape(amount_text) + '</b></td></tr>'
-            '<tr><td>Licență</td><td>' + html.escape(license_id) + '</td></tr><tr><td>Expiră</td><td>' + html.escape(expiry_text) + '</td></tr></table>'
-            '<p>Funcții: ' + html.escape(feature_text) + '</p><p>Codul licenței sosește separat, într-un al doilea e-mail.</p>'
-            '<p style="color:#a22">Nu recunoști această achiziție? Raporteaz-o imediat la admin@admin.umn.internal.</p>'
-            '<small>UMN Shop · Monedă virtuală internă UMN</small></div></div>'
-        )
+        receipt_details = {
+            "order_id": order_id, "invoice": invoice,
+            "quantity": feature_text,
+            "amount": amount_text + " achitați",
+            "owner": order_record.get("owner"),
+            "instance_id": order_record.get("instance_id"),
+            "duration": str(months) + " luni",
+            "license_id": license_id,
+            "expires": expiry_text,
+            "transaction": order_record.get("debit_reference"),
+            "method": "Card virtual UMN · sold intern",
+            "currency": "RON",
+            "created_at": order_record.get("created_at"),
+        }
+        receipt_html = render_shop_receipt_html(receipt_details)
         _finance_send_message(recipient, "UMN Shop — confirmare comandă " + order_id,
                               receipt_plain, receipt_html, "shop-order-receipt")
         order_record["receipt_delivered_at"] = int(time.time())
@@ -9992,12 +9996,43 @@ def notify_runner_finance_decline(instance_id):
         recipient = str((mailbox or {}).get("selected_email") or (mailbox or {}).get("email") or "").strip().lower()
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?@mail\.umn\.internal", recipient):
             return jsonify(ok=False, error="active_umn_mailbox_required"), 409
-        plain = ("Plata UMN Shop nu a fost acceptată.\n\nComandă: " + order_id +
-                 "\nMotiv: " + reason +
-                 "\nVerifică soldul virtual UMN, starea cardului și datele introduse. Dacă ai nevoie de ajutor, contactează admin@admin.umn.internal.\n")
-        body = ('<div style="font-family:Arial;background:#eef3f8;padding:28px;color:#172033"><div style="max-width:600px;margin:auto;background:white;padding:28px;border-radius:16px">'
-                '<h1>Plata nu a fost finalizată</h1><p>Comandă: ' + html.escape(order_id) + '</p><p>Motiv: ' + html.escape(reason) + '</p>'
-                '<p>Verifică soldul virtual UMN, starea cardului și datele introduse. Pentru ajutor: admin@admin.umn.internal.</p></div></div>')
+        try:
+            amount_minor = int(payload.get("amount_minor", 0) or 0)
+        except (TypeError, ValueError, OverflowError):
+            amount_minor = 0
+        months = payload.get("months")
+        try:
+            months = int(months) if months is not None else None
+        except (TypeError, ValueError, OverflowError):
+            months = None
+        features = payload.get("features") if isinstance(payload.get("features"), list) else []
+        features = [str(item)[:80] for item in features[:40]]
+        details = {
+            "order_id": order_id,
+            "invoice": str(payload.get("invoice") or "")[:80],
+            "quantity": str(payload.get("plan") or "UMN Shop") + ((" · " + ", ".join(features)) if features else ""),
+            "amount": (f"{amount_minor / 100:.2f} RON solicitați" if amount_minor > 0 else "Suma nu a putut fi confirmată"),
+            "owner": owner,
+            "instance_id": instance_id,
+            "duration": (str(months) + " luni") if months else "",
+            "reason": reason,
+            "transaction": "Nicio debitare confirmată",
+            "method": "Card virtual UMN · plată refuzată sau neconfirmată",
+            "currency": "RON",
+            "created_at": int(time.time()),
+        }
+        plain = (
+            "UMN SHOP · PLATĂ NEFINALIZATĂ\\n\\n"
+            f"Comandă: {order_id}\\nFactură: {details['invoice'] or '—'}\\n"
+            f"Motiv: {reason}\\n"
+            f"Pachet: {details['quantity']}\\n"
+            f"Durată: {details['duration'] or '—'}\\n"
+            f"Suma solicitată: {details['amount']}\\n"
+            "Nu presupune că plata a fost efectuată. Verifică starea comenzii înainte de o nouă încercare.\\n"
+            "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\\n"
+            "Pentru ajutor: admin@admin.umn.internal.\\n"
+        )
+        body = render_shop_decline_html(details)
         _finance_send_message(recipient, "UMN Shop — plata nu a fost acceptată",
                               plain, body, "shop-payment-declined")
     return jsonify(ok=True, delivered_to=recipient)
