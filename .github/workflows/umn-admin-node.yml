@@ -293,13 +293,13 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
-      - name: Restore persistent llama.cpp source, build and Qwen3 model from Admin repository cache
+      - name: Restore persistent llama.cpp source and Qwen3 + Gemma models from Admin repository cache
         uses: actions/cache/restore@v4
         with:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v3
+          key: umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-v4
           restore-keys: |
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
@@ -488,12 +488,12 @@ jobs:
           grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
 
           CORES="$(nproc)"
-          THREADS="$(( (CORES * 80 + 99) / 100 ))"
+          THREADS="$(( (CORES * 40 + 99) / 100 ))"
           [ "$THREADS" -ge 1 ] || THREADS=1
-          # Let prompt prefill use the same full 80% CPU allocation as generation.
+          # Each local model receives 40% of Admin CPU; Gemma receives the other 40%.
           BATCH_THREADS="$THREADS"
-          CPU_LIMIT="$((CORES * 80))"
-          echo "[UMN AI] Admin CPU budget: $CPU_LIMIT% of one core per logical CPU (80% total capacity); generation threads=$THREADS, prompt/batch threads=$BATCH_THREADS."
+          CPU_LIMIT="$((CORES * 40))"
+          echo "[UMN AI] Qwen3-4B CPU quota: $CPU_LIMIT% of one core per logical CPU (40% total Admin capacity); Gemma 4 E2B receives a separate 40%; combined AI budget=80%."
           echo "[UMN AI] llama.cpp context window: 8192 tokens; Q8 KV cache retained to limit memory use."
           BASE_LLAMA_ARGS=(
             --model "$MODEL_FILE" --alias qwen3:4b
@@ -546,7 +546,7 @@ jobs:
             return 1
           }
 
-          echo "[UMN AI] Starting single-model Qwen3-4B runtime; draft model and speculative decoding are disabled."
+          echo "[UMN AI] Starting Qwen3-4B runtime with 40% CPU quota; Gemma 4 E2B gets a separate 40% service; speculative decoding is disabled."
           if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
             echo "::warning::Optimized llama.cpp startup failed; retrying the stable Qwen3-4B configuration."
             if ! start_llama_runtime; then
@@ -634,7 +634,7 @@ jobs:
           for name, component in optimization["components"].items():
               print("[UMN AI] "+name+": "+str(component.get("status","unknown")))
           PY
-          echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; GPU status was explicitly verified above."
+          echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; shared Admin AI CPU budget is 80% (40% per model). GPU status was explicitly verified above."
 
       - name: Verify central Admin llama.cpp endpoint and Qwen3 model
         if: always()
@@ -663,7 +663,96 @@ jobs:
           print("[UMN AI] Verified Qwen3-4B response through OpenAI-compatible API; GPU state is reported separately above.")
           PY
 
-      - name: Save persistent llama.cpp source, compiled CPU runtime and Qwen3 model in Admin repository cache
+      - name: Build, start and verify Gemma 4 E2B on Admin (40% shared CPU budget)
+        if: env.UMN_AI_LOCAL_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p logs runtime .umn-ai-models
+          GEMMA_FILE="$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+          GEMMA_SHA256="8e30dff3ec4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+          GEMMA_ENABLED=false
+          if [ ! -s "$GEMMA_FILE" ]; then
+            echo "[UMN AI] Downloading official instruction-tuned Gemma 4 E2B Q4_0 (2.84 GB)."
+            if ! curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
+              -o "$GEMMA_FILE"; then
+              echo "::warning::Gemma 4 E2B download failed; Qwen3-4B remains available."
+              rm -f "$GEMMA_FILE"
+            fi
+          fi
+          if [ -s "$GEMMA_FILE" ]; then
+            ACTUAL_SHA="$(sha256sum "$GEMMA_FILE" | awk '{print $1}')"
+            if [ "$ACTUAL_SHA" != "$GEMMA_SHA256" ]; then
+              echo "::warning::Gemma GGUF checksum mismatch; refusing to run the downloaded model."
+              rm -f "$GEMMA_FILE"
+            fi
+          fi
+          if [ -s "$GEMMA_FILE" ]; then
+            CORES="$(nproc)"
+            THREADS="$(( (CORES * 40 + 99) / 100 ))"
+            [ "$THREADS" -ge 1 ] || THREADS=1
+            CPU_LIMIT="$((CORES * 40))"
+            GPU_LAYERS="${UMN_LLAMA_GPU_LAYERS:-0}"
+            [[ "$GPU_LAYERS" =~ ^[0-9]+$ ]] || GPU_LAYERS=0
+            LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
+            FLASH_ARGS=()
+            if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
+            start_gemma() {
+              local gpu_layers="$1"
+              sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
+              sudo systemd-run --unit=umn-llama-gemma \
+                --property="CPUQuota=$CPU_LIMIT%" --property=Nice=0 --property=CPUWeight=1000 \
+                --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
+                --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
+                --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
+                /usr/local/bin/llama-server \
+                --model "$GEMMA_FILE" --alias gemma4:e2b --host 127.0.0.1 --port 11436 \
+                --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \
+                --batch-size 1024 --ubatch-size 512 --parallel 1 --cache-prompt --cache-reuse 128 \
+                --sse-ping-interval 2 --perf --n-gpu-layers "$gpu_layers" --jinja \
+                --cache-type-k q8_0 --cache-type-v q8_0 --metrics "${FLASH_ARGS[@]}"
+              for attempt in $(seq 1 90); do
+                if curl -fsS http://127.0.0.1:11436/health >/dev/null 2>&1; then return 0; fi
+                if ! sudo systemctl is-active --quiet umn-llama-gemma.service; then break; fi
+                sleep 2
+              done
+              sudo systemctl status umn-llama-gemma.service --no-pager -l || true
+              tail -n 100 logs/llama-gemma.log || true
+              sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
+              return 1
+            }
+            if ! start_gemma "$GPU_LAYERS"; then
+              echo "::warning::Gemma GPU/optimized startup failed; retrying CPU-only with the same 40% quota."
+              if ! start_gemma 0; then
+                echo "::warning::Gemma 4 E2B did not become ready; Qwen3-4B remains operational."
+                sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
+              fi
+            fi
+            if curl -fsS http://127.0.0.1:11436/health >/dev/null 2>&1; then
+              python - <<'PY'
+          import requests
+          response=requests.post("http://127.0.0.1:11436/v1/chat/completions",json={
+              "model":"gemma4:e2b",
+              "messages":[{"role":"user","content":"Reply only with valid JSON containing ready=true."}],
+              "temperature":1.0,"top_p":0.95,"max_tokens":24,
+              "response_format":{"type":"json_object"}
+          },timeout=(5,180))
+          response.raise_for_status()
+          result=response.json()
+          assert result.get("choices"), "Gemma 4 E2B returned no completion choices"
+          print("[UMN AI] Gemma 4 E2B passed its local inference probe.")
+          PY
+              GEMMA_ENABLED=true
+              echo "[UMN AI] Gemma 4 E2B is ready on Admin port 11436; CPU quota=$CPU_LIMIT% (40% total Admin capacity)."
+            fi
+          fi
+          echo "UMN_AI_GEMMA4_LOCAL_ENABLED=$GEMMA_ENABLED" >> "$GITHUB_ENV"
+          if [ "$GEMMA_ENABLED" != "true" ]; then
+            echo "[UMN AI] Gemma 4 E2B is unavailable on this Admin run; Qwen3-4B remains selectable and operational."
+          fi
+
+      - name: Save persistent llama.cpp source, compiled runtime, Qwen3 and Gemma models in Admin repository cache
         if: always()
         uses: actions/cache/save@v4
         with:
