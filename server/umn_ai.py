@@ -321,6 +321,9 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "timings_per_token": True,
         "cache_prompt": True,
     }
+    if str(model).lower() == "gemma4:e2b":
+        # Official Gemma 4 sampling defaults; Qwen keeps its low-temperature profile.
+        body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
     connect_started = time.monotonic()
     request_headers = {"Content-Type": "application/json", "Accept": "text/event-stream",
                        "Accept-Encoding": "identity", "Connection": "keep-alive"}
