@@ -1316,7 +1316,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         ledger = load_finance_ledger()
         debit = next((item for item in reversed(ledger.get("transactions", []))
                       if item.get("reference") == debit_reference), None)
-        if (not isinstance(debit, dict) or debit.get("kind") != "CARD_SHOP_PAYMENT"
+        if (not isinstance(debit, dict) or debit.get("kind") not in {"CARD_AI_CREDITS_PAYMENT", "CARD_SHOP_PAYMENT"}
                 or debit.get("owner") != str(payload.get("owner") or "")
                 or debit.get("instance_id") != instance_id or debit.get("card_id") != card_id
                 or int(debit.get("amount_minor", 0)) != -charge_minor):
