@@ -9549,6 +9549,57 @@ def dashboard_finance_card_adjust():
     return jsonify(ok=True, reference=reference, balance_minor=balance + delta)
 
 
+
+@app.post("/api/v1/finance/<instance_id>/credit")
+def credit_runner_finance_account(instance_id):
+    """Credit a virtual UMN account for an approved internal subscription refund."""
+    remote_ip = require_tag("tag:umn-instance")
+    if not INSTANCE_ID_RE.fullmatch(instance_id):
+        return jsonify(ok=False, error="invalid_instance_id"), 400
+    payload = request.get_json(silent=True) or {}
+    owner = str(payload.get("owner", "")).strip()
+    reference = str(payload.get("reference", "")).strip()
+    reason = str(payload.get("reason", "UMN Premium virtual refund")).strip()[:240]
+    try:
+        amount_minor = int(payload.get("amount_minor"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="invalid_amount"), 400
+    if not re.fullmatch(r"UMN-SHOP-SUB-REFUND-UMN-PREMIUM-[A-F0-9]{20}", reference):
+        return jsonify(ok=False, error="invalid_refund_reference"), 400
+    if not 1 <= amount_minor <= 1000000000 or not reason:
+        return jsonify(ok=False, error="invalid_refund_amount_or_reason"), 400
+    with LOCK, FINANCE_LOCK:
+        registry = load_registry()
+        instance = registry.get("instances", {}).get(instance_id)
+        if (not instance or instance.get("revoked") or instance.get("resetted")
+                or instance.get("unregistered") or instance.get("tailscale_ip") != remote_ip):
+            abort(403)
+        authorized_owner = str(instance.get("account_login") or "").strip()
+        if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
+            abort(403)
+        data = load_finance_ledger()
+        existing = next((item for item in data["transactions"] if item.get("reference") == reference), None)
+        if existing:
+            if existing.get("owner") != owner or int(existing.get("amount_minor", 0)) != amount_minor:
+                return jsonify(ok=False, error="idempotency_reference_conflict"), 409
+            balance = int(data["accounts"].get(owner, {}).get("balance_minor", 0))
+            return jsonify(ok=True, credited=True, replayed=True, reference=reference, balance_minor=balance)
+        account = data.setdefault("accounts", {}).setdefault(owner, {"balance_minor": 0})
+        balance = int(account.get("balance_minor", 0))
+        account["balance_minor"] = balance + amount_minor
+        account["updated_at"] = utc_now()
+        data["transactions"].append({
+            "reference": reference, "owner": owner, "kind": "SUBSCRIPTION_REFUND",
+            "amount_minor": amount_minor, "balance_after_minor": balance + amount_minor,
+            "reason": reason, "created_at": utc_now(), "instance_id": instance_id
+        })
+        data["transactions"] = data["transactions"][-10000:]
+        atomic_json(FINANCE_LEDGER_PATH, data)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: credit virtual subscription refund " + reference)
+    return jsonify(ok=True, credited=True, replayed=False, reference=reference,
+                   balance_minor=balance + amount_minor), 201
+
+
 @app.get("/api/v1/finance/<instance_id>/cards")
 def get_runner_finance_cards(instance_id):
     remote_ip = require_tag("tag:umn-instance")
