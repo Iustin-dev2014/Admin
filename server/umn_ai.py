@@ -1550,16 +1550,16 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     "created_at": email_payload.get("paid_at"),
                 }
                 plain = (
-                    "UMN AI CREDITS · CONFIRMARE PLATĂ\\n\\n"
-                    f"Comandă: {order_id}\\nFactură: {email_payload['invoice']}\\n"
-                    f"Credite adăugate: USD {amount_usd:.2f}\\n"
-                    f"Capacitate: {int(credits_minor) * 100} tokenuri · {int(credits_minor) // 10} mesaje · {int(credits_minor) // 10} minute\\n"
-                    f"Debitat: {amount_ron:.2f} RON\\n"
-                    f"Sold credite cumpărate: USD {result_balance/100:.2f}\\n"
-                    f"Referință: {debit_reference}\\n"
-                    f"Cont UMN: {receipt_details['owner']}\\n"
-                    f"Instanță: {receipt_details['instance_id']}\\n"
-                    "Plată virtuală internă UMN; nu reprezintă o tranzacție bancară reală.\\n"
+                    "UMN AI CREDITS · CONFIRMARE PLATĂ\n\n"
+                    f"Comandă: {order_id}\nFactură: {email_payload['invoice']}\n"
+                    f"Credite adăugate: USD {amount_usd:.2f}\n"
+                    f"Capacitate: {int(credits_minor) * 100} tokenuri · {int(credits_minor) // 10} mesaje · {int(credits_minor) // 10} minute\n"
+                    f"Debitat: {amount_ron:.2f} RON\n"
+                    f"Sold credite cumpărate: USD {result_balance/100:.2f}\n"
+                    f"Referință: {debit_reference}\n"
+                    f"Cont UMN: {receipt_details['owner']}\n"
+                    f"Instanță: {receipt_details['instance_id']}\n"
+                    "Plată virtuală internă UMN; nu reprezintă o tranzacție bancară reală.\n"
                 )
                 html_body = render_ai_credit_receipt_html(receipt_details)
                 try:
@@ -1627,12 +1627,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 "created_at": decline_order.get("declined_at"),
             }
             plain = (
-                "UMN AI CREDITS · PLATĂ NEFINALIZATĂ\\n\\n"
-                f"Comandă: {order_id}\\nFactură: {details['invoice'] or '—'}\\n"
-                f"Motiv: {reason}\\nSuma solicitată: {charge_minor / 100:.2f} RON\\n"
-                f"Credite solicitate: USD {credits_minor / 100:.2f}\\n"
-                "Nu presupune că plata a fost efectuată. Verifică Billing and Usage înainte de o nouă încercare.\\n"
-                "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\\n"
+                "UMN AI CREDITS · PLATĂ NEFINALIZATĂ\n\n"
+                f"Comandă: {order_id}\nFactură: {details['invoice'] or '—'}\n"
+                f"Motiv: {reason}\nSuma solicitată: {charge_minor / 100:.2f} RON\n"
+                f"Credite solicitate: USD {credits_minor / 100:.2f}\n"
+                "Nu presupune că plata a fost efectuată. Verifică Billing and Usage înainte de o nouă încercare.\n"
+                "Nu trimite niciodată numărul complet al cardului sau CVV-ul prin e-mail.\n"
             )
             html_body = render_ai_credit_decline_html(details)
             try:
@@ -1840,8 +1840,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if cached_answer:
             _ai_cache_remember(cache_scope, local_model, safe, cached_answer["reply"])
             def cached_events():
-                yield "event: status\\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\\n\\n"
-                yield "event: done\\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\\n\\n"
+                yield "event: status\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\n\n"
+                yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\n\n"
             return Response(stream_with_context(cached_events()), content_type="text/event-stream; charset=utf-8",
                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
 
