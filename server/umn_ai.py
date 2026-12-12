@@ -805,10 +805,13 @@ def _ai_usage_summary(account_id, selected_period=None):
 
 
 
+_AI_REGISTRY_LOADER = None
+
+
 def _ai_premium_subscription_for_account(account_id):
     """Read the active Premium entitlement from the Admin-owned UMN Bank database."""
     try:
-        registry = load_registry() if callable(load_registry) else {}
+        registry = _AI_REGISTRY_LOADER() if callable(_AI_REGISTRY_LOADER) else {}
         owner = ""
         for instance in (registry.get("instances", {}) or {}).values():
             if isinstance(instance, dict) and str(instance.get("account_id") or "") == str(account_id):
@@ -823,6 +826,8 @@ def _ai_premium_subscription_for_account(account_id):
         connection = sqlite3.connect(str(path), timeout=3)
         connection.row_factory = sqlite3.Row
         try:
+            if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
+                return None
             row = connection.execute(
                 "SELECT subscription_id,owner,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
                 (owner, int(time.time()))
@@ -1125,7 +1130,8 @@ loadAccounts().catch(e=>document.getElementById('notice').textContent=e.message)
 
 
 def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, load_mailboxes, decrypt_mail_password, atomic_json=None, persist_paths=None, dashboard_authenticated=None, dashboard_csrf_ok=None, load_registry=None, load_finance_ledger=None, send_finance_email=None):
-    global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS
+    global _AI_USAGE_ATOMIC_JSON, _AI_USAGE_PERSIST_PATHS, _AI_REGISTRY_LOADER
+    _AI_REGISTRY_LOADER = load_registry
     _AI_USAGE_ATOMIC_JSON = atomic_json
     _AI_USAGE_PERSIST_PATHS = persist_paths
 
@@ -1516,6 +1522,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         try:
             connection = sqlite3.connect(str(path), timeout=3)
             try:
+                if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
+                    return False
                 row = connection.execute(
                     "SELECT 1 FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? LIMIT 1",
                     (str(owner_login or ""), int(time.time()))
