@@ -20,3 +20,5 @@ Deploy revised AI credit economics, detailed AI/Shop receipts, dynamic 80% Admin
 Deploy fully tested 10x AI credit economics, premium 100+ line AI/Shop email templates, 80% dynamic Admin CPU threads, async prompt-cache warmup; runtime sync and AI CI passed 2026-12-12T12:20Z
 
 Deploy GPU-aware distributed AI worker scheduling and complete-response UMN chat integration 2026-12-12T13:02Z
+
+UMN AI: repair CPU readiness assertion; report detected/active GPU separately; remove Qwen3-0.6B draft model and all speculative decoding; keep Qwen3-4B only; redeploy Admin and sync umn-runtime 2026-12-12T13:18Z
