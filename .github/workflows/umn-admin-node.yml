@@ -339,12 +339,24 @@ jobs:
           GPU_BACKEND="none"
           GPU_NAME=""
           GGML_CUDA=OFF
+          GGML_HIP=OFF
+          GGML_SYCL=OFF
           GGML_VULKAN=OFF
           GPU_LAYERS=0
           if command -v nvidia-smi >/dev/null 2>&1 && command -v nvcc >/dev/null 2>&1; then
             GPU_BACKEND="cuda"
             GPU_NAME="$(nvidia-smi --query-gpu=name --format=csv,noheader | head -n 1 || true)"
             GGML_CUDA=ON
+            GPU_LAYERS=99
+          elif command -v rocminfo >/dev/null 2>&1 && command -v hipcc >/dev/null 2>&1; then
+            GPU_BACKEND="rocm"
+            GPU_NAME="$(rocminfo 2>/dev/null | awk -F: '/Name:.*gfx/{gsub(/^[[:space:]]+/, "", $2); print $2; exit}')"
+            GGML_HIP=ON
+            GPU_LAYERS=99
+          elif command -v sycl-ls >/dev/null 2>&1 && command -v icx >/dev/null 2>&1; then
+            GPU_BACKEND="sycl"
+            GPU_NAME="$(sycl-ls 2>/dev/null | head -n 1)"
+            GGML_SYCL=ON
             GPU_LAYERS=99
           elif command -v vulkaninfo >/dev/null 2>&1 && command -v glslc >/dev/null 2>&1; then
             if vulkaninfo --summary 2>/dev/null | grep -Eq 'deviceType[[:space:]]*=[[:space:]]*PHYSICAL_DEVICE_TYPE_(DISCRETE|INTEGRATED)_GPU'; then
@@ -381,13 +393,13 @@ jobs:
               -DGGML_OPENMP=ON \
               -DGGML_BLAS=ON \
               -DGGML_BLAS_VENDOR=OpenBLAS \
-              -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF \
+              -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" -DGGML_SYCL="$GGML_SYCL" -DGGML_HIP="$GGML_HIP" -DGGML_METAL=OFF \
               -DLLAMA_BUILD_SERVER=ON
             if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
               echo "::warning::llama.cpp build failed; local AI remains disabled while Admin services continue."
               exit 0
             fi
-            printf '%s\\n' "$GPU_BACKEND" > "$BUILD_MARKER"
+            printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           else
             echo "[UMN AI] Reusing cached llama.cpp CPU build from the Admin repository cache; compilation skipped."
           fi
@@ -505,6 +517,15 @@ jobs:
                   if [ "$GPU_BACKEND" != "none" ]; then
                     echo "::warning::GPU startup failed; retrying the Admin worker on its reserved CPU budget."
                     UMN_LLAMA_FORCE_CPU=1
+                    GPU_BACKEND="none"
+                    GPU_LAYERS=0
+                    GPU_NAME=""
+                    export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+                    {
+                      echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
+                      echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
+                      echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+                    } >> "$GITHUB_ENV"
                     if ! start_llama_runtime; then
                       echo "::error::llama.cpp could not start on GPU or CPU."
                       exit 0
@@ -524,6 +545,15 @@ jobs:
                 if [ "$GPU_BACKEND" != "none" ]; then
                   echo "::warning::GPU startup failed; retrying the Admin worker on its reserved CPU budget."
                   UMN_LLAMA_FORCE_CPU=1
+                  GPU_BACKEND="none"
+                  GPU_LAYERS=0
+                  GPU_NAME=""
+                  export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+                  {
+                    echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
+                    echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
+                    echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+                  } >> "$GITHUB_ENV"
                   if ! start_llama_runtime; then
                     echo "::error::llama.cpp could not start on GPU or CPU."
                     exit 0
