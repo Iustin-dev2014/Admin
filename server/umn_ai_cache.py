@@ -13,12 +13,15 @@ from contextlib import contextmanager
 import os
 import re
 import sqlite3
+import threading
 import time
 from pathlib import Path
 from typing import Any
 
 _CACHE_SCHEMA = 1
 _DEFAULT_TTL = 30 * 24 * 60 * 60
+_DB_INIT_LOCK = threading.Lock()
+_DB_INITIALIZED = False
 _SECRET_PATTERNS = [
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]{16,}"), "Bearer [REDACTED]"),
     (re.compile(r"""(?i)["']?(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|cvv|cvc|security[_ ]code)["']?\s*[:=]\s*["']?([^"'\s,;}]+)["']?"""), r"\1=[REDACTED]"),
@@ -58,34 +61,39 @@ def _redact_structure(value: Any) -> Any:
 
 
 def _connect() -> sqlite3.Connection:
+    global _DB_INITIALIZED
     connection = sqlite3.connect(str(_db_path()), timeout=10)
-    connection.execute("PRAGMA journal_mode=WAL")
-    connection.execute("PRAGMA synchronous=NORMAL")
     connection.execute("PRAGMA busy_timeout=10000")
-    connection.executescript("""
-      CREATE TABLE IF NOT EXISTS response_cache (
-        cache_key TEXT PRIMARY KEY, scope_hash TEXT NOT NULL, model TEXT NOT NULL,
-        answer_json TEXT NOT NULL, prompt_json TEXT NOT NULL,
-        created_at REAL NOT NULL, last_access REAL NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
-        prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE INDEX IF NOT EXISTS response_cache_scope_idx ON response_cache(scope_hash, last_access);
-      CREATE TABLE IF NOT EXISTS conversation_memory (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, scope_hash TEXT NOT NULL, model TEXT NOT NULL,
-        role TEXT NOT NULL, content TEXT NOT NULL, created_at REAL NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS conversation_memory_scope_idx ON conversation_memory(scope_hash, id);
-      CREATE TABLE IF NOT EXISTS context_cache (
-        scope_hash TEXT NOT NULL, chat_id TEXT NOT NULL, context_json TEXT NOT NULL,
-        updated_at REAL NOT NULL, PRIMARY KEY(scope_hash, chat_id)
-      );
-      CREATE TABLE IF NOT EXISTS cache_metadata (
-        name TEXT PRIMARY KEY, value TEXT NOT NULL
-      );
-    """)
-    connection.execute("INSERT OR REPLACE INTO cache_metadata(name,value) VALUES('schema',?)", (str(_CACHE_SCHEMA),))
+    if not _DB_INITIALIZED:
+        with _DB_INIT_LOCK:
+            if not _DB_INITIALIZED:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("PRAGMA synchronous=NORMAL")
+                connection.executescript("""
+                  CREATE TABLE IF NOT EXISTS response_cache (
+                    cache_key TEXT PRIMARY KEY, scope_hash TEXT NOT NULL, model TEXT NOT NULL,
+                    answer_json TEXT NOT NULL, prompt_json TEXT NOT NULL,
+                    created_at REAL NOT NULL, last_access REAL NOT NULL, hits INTEGER NOT NULL DEFAULT 0,
+                    prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0
+                  );
+                  CREATE INDEX IF NOT EXISTS response_cache_scope_idx ON response_cache(scope_hash, last_access);
+                  CREATE TABLE IF NOT EXISTS conversation_memory (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, scope_hash TEXT NOT NULL, model TEXT NOT NULL,
+                    role TEXT NOT NULL, content TEXT NOT NULL, created_at REAL NOT NULL
+                  );
+                  CREATE INDEX IF NOT EXISTS conversation_memory_scope_idx ON conversation_memory(scope_hash, id);
+                  CREATE TABLE IF NOT EXISTS context_cache (
+                    scope_hash TEXT NOT NULL, chat_id TEXT NOT NULL, context_json TEXT NOT NULL,
+                    updated_at REAL NOT NULL, PRIMARY KEY(scope_hash, chat_id)
+                  );
+                  CREATE TABLE IF NOT EXISTS cache_metadata (
+                    name TEXT PRIMARY KEY, value TEXT NOT NULL
+                  );
+                """)
+                connection.execute("INSERT OR REPLACE INTO cache_metadata(name,value) VALUES('schema',?)", (str(_CACHE_SCHEMA),))
+                connection.commit()
+                _DB_INITIALIZED = True
     return connection
-
 
 @contextmanager
 def _db():
@@ -94,10 +102,6 @@ def _db():
         yield connection
         connection.commit()
     finally:
-        try:
-            connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
-        except sqlite3.Error:
-            pass
         connection.close()
 
 
