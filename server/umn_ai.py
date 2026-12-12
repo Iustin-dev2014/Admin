@@ -1977,6 +1977,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         context = payload.get("context", {})
         if not isinstance(context, dict):
             context = {}
+        chat_messages = list(safe)
         context_refreshed = bool(context)
         mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
         owner_mailbox = {
