@@ -4209,7 +4209,7 @@
       "order_id": "UMN-AICREDIT-9D9C07A3141C92FA1CF0",
       "owner_login": "Iustin-dev2014",
       "paid_at": 1797086326,
-      "receipt_delivered_at": null,
+      "receipt_delivered_at": 1797086334,
       "status": "PAID"
     },
     "UMN-AICREDIT-A0993E88D350615A2A24": {
