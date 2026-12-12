@@ -9647,9 +9647,10 @@ def debit_runner_finance_card(instance_id, card_id):
         account["balance_minor"] = balance - amount_minor
         account["updated_at"] = utc_now()
         data["transactions"].append({
-            "reference": reference, "owner": owner, "kind": "CARD_SHOP_PAYMENT",
+            "reference": reference, "owner": owner,
+            "kind": ("CARD_AI_CREDITS_PAYMENT" if reference.startswith("UMN-AI-CREDITS-") else "CARD_SHOP_PAYMENT"),
             "amount_minor": -amount_minor, "balance_after_minor": balance - amount_minor,
-            "reason": "UMN Shop card payment", "created_at": utc_now(),
+            "reason": ("UMN AI credits card payment" if reference.startswith("UMN-AI-CREDITS-") else "UMN Shop card payment"), "created_at": utc_now(),
             "instance_id": instance_id, "card_id": card_id
         })
         data["transactions"] = data["transactions"][-10000:]
