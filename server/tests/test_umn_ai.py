@@ -129,7 +129,7 @@ class UmnAiGatewayTests(unittest.TestCase):
         )
         token = umn_ai.secrets.token_urlsafe(48)
         with umn_ai._AI_WORKERS_LOCK:
-            umn_ai._AI_WORKERS.pop("umn-123", None)
+            umn_ai._AI_WORKERS.pop("umn-123:qwen3:4b", None)
         with patch("umn_ai.threading.Thread") as thread:
             response = app.test_client().post(
                 "/api/v1/ai/worker/register/umn-123",
@@ -142,11 +142,12 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertTrue(response.get_json()["registered"])
         self.assertEqual(response.get_json()["lease_seconds"], 45)
         with umn_ai._AI_WORKERS_LOCK:
-            worker = dict(umn_ai._AI_WORKERS["umn-123"])
+            worker = dict(umn_ai._AI_WORKERS["umn-123:qwen3:4b"])
             umn_ai._AI_WORKERS.pop("umn-123", None)
         self.assertEqual(worker["base_url"], "http://100.64.0.10:11435")
         self.assertEqual(worker["worker_token"], token)
         self.assertEqual(worker["cpu_budget_percent"], 50)
+        self.assertEqual(worker["model_cpu_budget_percent"], 25)
         self.assertNotIn(token, str(response.get_json()))
         thread.assert_called_once()
 
