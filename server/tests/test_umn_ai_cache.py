@@ -40,7 +40,7 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
 
     def test_redacts_payment_credentials_and_auth_secrets(self):
         value = umn_ai_cache.redact(
-            "card 4167949393202725 CVV=686 password=hunter2 Bearer abcdefghijklmnopqrstuvwxyz"
+            "card 4167949393202725 CVV 686 password=hunter2 Bearer abcdefghijklmnopqrstuvwxyz"
         )
         self.assertNotIn("4167949393202725", value)
         self.assertNotIn("686", value)
