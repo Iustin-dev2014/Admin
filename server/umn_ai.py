@@ -274,6 +274,8 @@ def _provider_stream(entry, messages, deadline):
             if time.monotonic() > deadline:
                 raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
             if not line or not line.startswith("data:"):
+                if line.startswith(":"):
+                    yield ("heartbeat", {"elapsed_seconds": round(now - started, 1)})
                 continue
             try:
                 packet = json.loads(line[5:].strip())
@@ -464,6 +466,8 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     yield ("progress", name, value)
                 elif kind == "metrics":
                     yield ("metrics", name, value)
+                elif kind == "heartbeat":
+                    yield ("heartbeat", name, value)
                 else:
                     emitted_chunks = True
                     yield ("delta", name, str(value))
@@ -498,6 +502,8 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                 yield ("progress", name, value)
             elif kind == "metrics":
                 yield ("metrics", name, value)
+            elif kind == "heartbeat":
+                yield ("heartbeat", name, value)
             else:
                 yield ("delta", name, value)
         yield ("done", name, None)
@@ -1947,6 +1953,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "metrics":
                             yield "event: metrics\ndata: " + json.dumps({"llama_timings": value or {}}, ensure_ascii=True) + "\n\n"
+                        elif kind == "heartbeat":
+                            yield "event: heartbeat\ndata: " + json.dumps(value or {}, ensure_ascii=True) + "\n\n"
                         elif kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
