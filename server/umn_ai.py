@@ -900,9 +900,12 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
             remaining_premium_tokens = max(0, int(premium["allowance_tokens"]) + int(premium["carry_tokens"]) - int(premium["used_tokens"]))
             remaining_premium_messages = max(0, int(premium["allowance_messages"]) + int(premium["carry_messages"]) - int(premium["used_messages"]))
             remaining_premium_processing = max(0, int(premium["allowance_processing"]) + int(premium["carry_processing"]) - int(premium["used_processing"]))
-            effective["tokens"] = max(int(effective["tokens"]), int(usage["tokens"]) + remaining_premium_tokens)
-            effective["messages"] = max(int(effective["messages"]), int(usage["messages"]) + remaining_premium_messages)
-            effective["processing_seconds"] = max(float(effective["processing_seconds"]), float(usage["processing_seconds"]) + remaining_premium_processing)
+            if remaining_premium_tokens < input_tokens + 1 or remaining_premium_messages < 1 or remaining_premium_processing < 1:
+                premium = None
+            else:
+                effective["tokens"] = max(int(effective["tokens"]), int(usage["tokens"]) + remaining_premium_tokens)
+                effective["messages"] = max(int(effective["messages"]), int(usage["messages"]) + remaining_premium_messages)
+                effective["processing_seconds"] = max(float(effective["processing_seconds"]), float(usage["processing_seconds"]) + remaining_premium_processing)
         if int(usage["messages"]) + 1 > int(effective["messages"]):
             return None, "Ai atins limita lunară de mesaje și creditele disponibile."
         token_available = int(effective["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
@@ -911,17 +914,17 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         remaining_seconds = float(effective["processing_seconds"]) - float(usage["processing_seconds"]) - float(usage.get("reserved_processing_seconds", 0))
         if remaining_seconds <= 0:
             return None, "Ai atins limita lunară de procesare și creditele disponibile."
-        reserved_output_tokens = min(1400, token_available)
-        reserved_processing_seconds = min(600.0, remaining_seconds)
-        projected_cost = _ai_credit_cost_minor(
-            int(usage["messages"]) + 1,
-            int(usage["tokens"]) + int(usage.get("reserved_tokens", 0)) + input_tokens + reserved_output_tokens,
-            float(usage["processing_seconds"]) + float(usage.get("reserved_processing_seconds", 0)) + reserved_processing_seconds,
-            free_limits,
-        )
+        reserved_output_tokens = min(1400, token_available,
+                                     max(1, remaining_premium_tokens - input_tokens) if premium else 1400)
+        reserved_processing_seconds = min(600.0, remaining_seconds,
+                                          float(remaining_premium_processing) if premium else 600.0)
+        billable_messages = max(0, int(usage["messages"]) - int(usage.get("premium_covered_messages", 0))) + 1
+        billable_tokens = max(0, int(usage["tokens"]) + int(usage.get("reserved_tokens", 0)) - int(usage.get("premium_covered_tokens", 0))) + input_tokens + reserved_output_tokens
+        billable_processing = max(0.0, float(usage["processing_seconds"]) + float(usage.get("reserved_processing_seconds", 0)) - float(usage.get("premium_covered_processing_seconds", 0))) + reserved_processing_seconds
+        projected_cost = _ai_credit_cost_minor(billable_messages,billable_tokens,billable_processing,free_limits)
         spent = int(usage.get("paid_credit_spent_minor", 0))
-        reserved_credit = max(0, projected_cost - spent - reserved_credit_total)
-        if projected_cost - spent > paid_balance:
+        reserved_credit = 0 if premium else max(0, projected_cost - spent - reserved_credit_total)
+        if not premium and projected_cost - spent > paid_balance:
             return None, "Creditele AI disponibile nu acoperă această solicitare. Cumpără credite suplimentare."
         premium_reserved_processing = int(reserved_processing_seconds + 0.999)
         if premium and not _ai_premium_reserve_usage(
