@@ -6,3 +6,5 @@ AI quota, five optimizer readiness checks, local multi-runner inference and regr
 Reload Admin state bridge retry handling and post-install optimizer readiness report 2026-12-10T18:10Z
 
 UMN Shop database restore isolation, SQLite commit/WAL persistence fix, and secure legacy Owner checkout session recovery; deploy validated Admin main + umn-runtime 2026-12-12T09:54Z
+
+UMN Shop Vault binary SQLite snapshot/restore fix and schema-init persistence correction; redeploy Admin 2026-12-12T10:04Z
