@@ -22,9 +22,9 @@
               "tokens": 105092
             },
             "2026-12-12": {
-              "messages": 66,
+              "messages": 67,
               "processing_seconds": 1421.7,
-              "tokens": 48074
+              "tokens": 49894
             }
           },
           "events": [
@@ -3736,18 +3736,31 @@
               "reserved_tokens": 0,
               "runner": "DASHBIRD Admin",
               "status": "completed"
+            },
+            {
+              "at": "2026-12-12T16:04:09Z",
+              "id": "5d6723bc30d6efbe295aeee8",
+              "input_tokens": 1820,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 33,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 156310,
-          "messages": 105,
+          "input_tokens": 158130,
+          "messages": 106,
           "output_tokens": 2886,
           "paid_credit_spent_minor": 1592,
           "processing_seconds": 5075.0,
           "ram_peak_mb": 142.7,
-          "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 159196
+          "reserved_credits_minor": 33,
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 161016
         }
       }
     }
