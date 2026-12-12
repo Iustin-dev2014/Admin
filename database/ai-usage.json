@@ -2,7 +2,7 @@
   "accounts": {
     "344413631": {
       "limits": {
-        "messages": 40,
+        "messages": 50,
         "processing_seconds": 12000,
         "tokens": 200000
       },
@@ -1629,6 +1629,21 @@
         "messages": 100,
         "processing_seconds": 12000,
         "tokens": 1100000
+      }
+    },
+    {
+      "account_id": "344413631",
+      "actor": "DASHBIRD Master Admin",
+      "after": {
+        "messages": 50,
+        "processing_seconds": 12000,
+        "tokens": 200000
+      },
+      "at": "2026-12-12T10:11:22Z",
+      "before": {
+        "messages": 40,
+        "processing_seconds": 12000,
+        "tokens": 200000
       }
     }
   ],
