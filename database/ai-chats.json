@@ -37,10 +37,18 @@
         {
           "content": "ok! mersi",
           "role": "assistant"
+        },
+        {
+          "content": "tu esti gemma?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt Gemma 4, un model lingvistic mare antrenat de Google DeepMind.",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:39:34Z"
+      "updated_at": "2026-12-12T14:39:58Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
