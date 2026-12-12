@@ -6,7 +6,7 @@
         "processing_seconds": 12000,
         "tokens": 200000
       },
-      "paid_credits_minor": 0,
+      "paid_credits_minor": 100,
       "periods": {
         "2026-12": {
           "cpu_seconds": 169.41,
@@ -2474,6 +2474,17 @@
       }
     }
   ],
+  "credit_ledger": [
+    {
+      "account_id": "344413631",
+      "charge_minor": 500,
+      "created_at": 1797076221,
+      "credits_minor": 100,
+      "invoice": "UMN-AIINV-FA4234374E90810DFD",
+      "kind": "AI_CREDIT_PURCHASE",
+      "order_id": "UMN-AICREDIT-43C9D0FDAB3219B11F20"
+    }
+  ],
   "credit_orders": {
     "UMN-AICREDIT-008DED17D1281E42C703": {
       "account_id": "344413631",
@@ -2585,12 +2596,15 @@
     },
     "UMN-AICREDIT-43C9D0FDAB3219B11F20": {
       "account_id": "344413631",
+      "card_id": "UMN-CARD-4EF1E27A9E6975AA6B",
       "charge_currency": "RON",
       "charge_minor": 500,
       "checkout_token_hash": "5cf908dd7f7e85cbab7c6d42a6f6e642f576b08d0a11abee169f6f6086775563",
       "created_at": 1797073649,
       "credits_minor": 100,
       "currency": "USD",
+      "debit_reference": "UMN-AI-CREDITS-UMN-AICREDIT-43C9D0FDAB3219B11F20",
+      "delivery_recovered": true,
       "expires": 1797074549,
       "handoff_consumed": true,
       "instance_id": "umn-1473573546",
@@ -2598,8 +2612,9 @@
       "invoice": "UMN-AIINV-FA4234374E90810DFD",
       "order_id": "UMN-AICREDIT-43C9D0FDAB3219B11F20",
       "owner_login": "Iustin-dev2014",
+      "paid_at": 1797076221,
       "receipt_delivered_at": null,
-      "status": "PENDING"
+      "status": "PAID"
     },
     "UMN-AICREDIT-4C7DDD949DB7CC33010E": {
       "account_id": "344413631",
