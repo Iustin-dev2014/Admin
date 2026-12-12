@@ -33,6 +33,15 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("actions/runs/${run_id}/cancel", WORKFLOW)
         self.assertIn("format('umn-admin-node-{0}', github.run_id)", WORKFLOW)
 
+    def test_admin_workflow_scans_for_gpu_and_keeps_cpu_fallback(self):
+        self.assertIn("command -v nvidia-smi", WORKFLOW)
+        self.assertIn("command -v nvcc", WORKFLOW)
+        self.assertIn("command -v vulkaninfo", WORKFLOW)
+        self.assertIn("GPU_LAYERS=99", WORKFLOW)
+        self.assertIn("UMN_LLAMA_FORCE_CPU=1", WORKFLOW)
+        self.assertIn('-DGGML_CUDA="$GGML_CUDA"', WORKFLOW)
+        self.assertIn('-DGGML_VULKAN="$GGML_VULKAN"', WORKFLOW)
+
     def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "performance.json"
@@ -47,16 +56,21 @@ class AIPerformanceReportTests(unittest.TestCase):
                  patch.object(MODULE, "cpu_report", return_value={"logical_cpus": 4, "cpu_flags": []}), \
                  patch.object(MODULE, "_binary_info", return_value=("/usr/local/bin/llama-server", "llama.cpp test build")), \
                  patch.object(MODULE, "_linked_libraries", return_value="libopenblas.so libgomp.so"), \
-                 patch.object(MODULE.requests, "get", return_value=fake_response):
+                 patch.object(MODULE.requests, "get", return_value=fake_response), \
+                 patch.dict(MODULE.os.environ, {"UMN_LLAMA_GPU_BACKEND": "none",
+                                                "UMN_LLAMA_GPU_LAYERS": "0",
+                                                "UMN_LLAMA_GPU_NAME": ""}, clear=False):
                 MODULE.prepare_request("qwen3:4b")
             report = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(report["benchmark"]["elapsed_seconds"], 4.2)
             self.assertEqual(report["primary_runtime"], "llama.cpp")
             self.assertEqual(report["per_request_optimization"]["cpu_budget_percent"], 80)
             self.assertEqual(report["per_request_optimization"]["cpu_threads_target"], 4)
-            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 0)
+            self.assertEqual(report["per_request_optimization"]["remote_runner_cpu_percent"], 50)
             self.assertEqual(set(report["per_request_optimization"]["components"]),
-                             {"CPU-only execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
+                             {"GPU acceleration", "CPU execution", "Native CPU optimizations", "OpenMP", "OpenBLAS", "llama-server"})
+            self.assertEqual(report["per_request_optimization"]["components"]["GPU acceleration"]["status"], "not detected")
+            self.assertEqual(report["per_request_optimization"]["components"]["CPU execution"]["status"], "enabled")
             self.assertEqual(report["per_request_optimization"]["components"]["llama-server"]["status"], "ready")
             self.assertEqual(report["per_request_optimization"]["components"]["OpenBLAS"]["status"], "linked")
 
