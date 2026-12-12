@@ -104,6 +104,22 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         self.assertIn('if vault_restore_ok:', SOURCE)
         self.assertIn('restore_finance_shop_database()', SOURCE)
 
+    def test_admin_vault_supports_binary_sqlite_snapshots_and_legacy_utf8_records(self):
+        self.assertIn('content = base64.b64encode(raw).decode("ascii")', SOURCE)
+        self.assertIn('encoding = "base64"', SOURCE)
+        self.assertIn('raw = base64.b64decode(record["content"], validate=True)', SOURCE)
+        self.assertIn('encoding = str(record.get("encoding") or "utf-8")', SOURCE)
+        self.assertIn('Admin Vault snapshot uses an unsupported encoding', SOURCE)
+
+    def test_shop_database_open_does_not_trigger_vault_persistence(self):
+        db_fn = next(
+            node for node in ast.parse(FINANCIAL_SOURCE).body
+            if isinstance(node, ast.FunctionDef) and node.name == "db"
+        )
+        body = ast.get_source_segment(FINANCIAL_SOURCE, db_fn)
+        self.assertIn("c.commit();return c", body)
+        self.assertNotIn("commit(c);return c", body)
+
     def test_finance_sqlite_commit_is_real_and_checkpoints_wal_before_vault_sync(self):
         tree = ast.parse(FINANCIAL_SOURCE)
         commit_fn = next(
