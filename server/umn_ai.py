@@ -824,7 +824,7 @@ def _ai_premium_subscription_for_account(account_id):
         connection.row_factory = sqlite3.Row
         try:
             row = connection.execute(
-                "SELECT subscription_id,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
+                "SELECT subscription_id,owner,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
                 (owner, int(time.time()))
             ).fetchone()
             return dict(row) if row else None
@@ -835,24 +835,55 @@ def _ai_premium_subscription_for_account(account_id):
         return None
 
 
-def _ai_premium_record_usage(account_id, tokens, messages, processing_seconds):
+def _ai_premium_reserve_usage(premium, tokens, messages, processing_seconds):
+    if not premium:
+        return True
     try:
-        premium = _ai_premium_subscription_for_account(account_id)
-        if not premium:
-            return
+        path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
+        connection = sqlite3.connect(str(path), timeout=5)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            cursor = connection.execute(
+                """UPDATE subscriptions
+                   SET used_tokens=used_tokens+?,used_messages=used_messages+?,
+                       used_processing=used_processing+?,updated_at=?
+                   WHERE subscription_id=? AND status='ACTIVE' AND period_end>?
+                     AND allowance_tokens+carry_tokens-used_tokens>=?
+                     AND allowance_messages+carry_messages-used_messages>=?
+                     AND allowance_processing+carry_processing-used_processing>=?""",
+                (max(0,int(tokens)),max(0,int(messages)),max(0,int(processing_seconds)),
+                 int(time.time()),premium["subscription_id"],int(time.time()),
+                 max(0,int(tokens)),max(0,int(messages)),max(0,int(processing_seconds)))
+            )
+            connection.commit()
+            return cursor.rowcount == 1
+        finally:
+            connection.close()
+    except Exception:
+        _LOGGER.exception("UMN Premium AI quota reservation failed closed.")
+        return False
+
+
+def _ai_premium_adjust_usage(subscription_id, token_delta, processing_delta):
+    if not subscription_id:
+        return
+    try:
         path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
         connection = sqlite3.connect(str(path), timeout=5)
         try:
             connection.execute("BEGIN IMMEDIATE")
             connection.execute(
-                "UPDATE subscriptions SET used_tokens=used_tokens+?,used_messages=used_messages+?,used_processing=used_processing+?,updated_at=? WHERE subscription_id=? AND status='ACTIVE' AND period_end>?",
-                (max(0, int(tokens)), max(0, int(messages)), max(0, int(processing_seconds)), int(time.time()), premium["subscription_id"], int(time.time()))
+                """UPDATE subscriptions SET
+                   used_tokens=MAX(0,used_tokens+?),used_processing=MAX(0,used_processing+?),updated_at=?
+                   WHERE subscription_id=? AND status IN ('ACTIVE','PROCESSING','PAST_DUE')""",
+                (int(token_delta),int(processing_delta),int(time.time()),subscription_id)
             )
             connection.commit()
         finally:
             connection.close()
     except Exception:
-        _LOGGER.exception("UMN Premium AI allowance usage could not be persisted.")
+        _LOGGER.exception("UMN Premium AI quota reconciliation failed.")
+
 
 
 def _ai_usage_begin(account_id, messages, mode, provider_slot):
@@ -866,9 +897,12 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         effective = _ai_effective_limits(free_limits, max(0, paid_balance - reserved_credit_total))
         premium = _ai_premium_subscription_for_account(account_id)
         if premium:
-            effective["tokens"] = max(int(effective["tokens"]), int(premium["allowance_tokens"]) + int(premium["carry_tokens"]))
-            effective["messages"] = max(int(effective["messages"]), int(premium["allowance_messages"]) + int(premium["carry_messages"]))
-            effective["processing_seconds"] = max(float(effective["processing_seconds"]), int(premium["allowance_processing"]) + int(premium["carry_processing"]))
+            remaining_premium_tokens = max(0, int(premium["allowance_tokens"]) + int(premium["carry_tokens"]) - int(premium["used_tokens"]))
+            remaining_premium_messages = max(0, int(premium["allowance_messages"]) + int(premium["carry_messages"]) - int(premium["used_messages"]))
+            remaining_premium_processing = max(0, int(premium["allowance_processing"]) + int(premium["carry_processing"]) - int(premium["used_processing"]))
+            effective["tokens"] = max(int(effective["tokens"]), int(usage["tokens"]) + remaining_premium_tokens)
+            effective["messages"] = max(int(effective["messages"]), int(usage["messages"]) + remaining_premium_messages)
+            effective["processing_seconds"] = max(float(effective["processing_seconds"]), float(usage["processing_seconds"]) + remaining_premium_processing)
         if int(usage["messages"]) + 1 > int(effective["messages"]):
             return None, "Ai atins limita lunară de mesaje și creditele disponibile."
         token_available = int(effective["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
@@ -889,6 +923,11 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         reserved_credit = max(0, projected_cost - spent - reserved_credit_total)
         if projected_cost - spent > paid_balance:
             return None, "Creditele AI disponibile nu acoperă această solicitare. Cumpără credite suplimentare."
+        premium_reserved_processing = int(reserved_processing_seconds + 0.999)
+        if premium and not _ai_premium_reserve_usage(
+            premium, input_tokens + reserved_output_tokens, 1, premium_reserved_processing
+        ):
+            return None, "Ai epuizat cota UMN Premium disponibilă pentru această perioadă."
         now = time.time()
         event_id = secrets.token_hex(12)
         usage["messages"] += 1
@@ -916,6 +955,9 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
             "reserved_processing_seconds": reserved_processing_seconds, "reserved_credits_minor": reserved_credit,
             "started": time.monotonic(), "cpu_started": time.process_time(),
             "remaining_seconds": reserved_processing_seconds, "day": day, "mode": str(mode),
+            "premium_subscription_id": premium.get("subscription_id") if premium else None,
+            "premium_reserved_tokens": input_tokens + reserved_output_tokens if premium else 0,
+            "premium_reserved_processing": premium_reserved_processing if premium else 0,
         }
         return context, None
 
@@ -932,7 +974,13 @@ def _ai_usage_finish(context, output_text, provider, success, error=None, diagno
     output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
     output_tokens = min(output_tokens, int(context.get("output_budget", output_tokens)))
     duration = max(0.0, time.monotonic() - context["started"])
-    _ai_premium_record_usage(context["account_id"], int(context.get("input_tokens", 0)) + output_tokens, 1, int(duration))
+    if context.get("premium_subscription_id"):
+        actual_processing = int(duration + 0.999)
+        _ai_premium_adjust_usage(
+            context["premium_subscription_id"],
+            output_tokens - int(context.get("reserved_output_tokens", 0)),
+            actual_processing - int(context.get("premium_reserved_processing", 0))
+        )
     cpu_seconds = max(0.0, time.process_time() - context["cpu_started"])
     try:
         import resource
