@@ -123,10 +123,18 @@
         {
           "content": "Cu ce te pot ajuta \u00een continuare la server sau panou?",
           "role": "assistant"
+        },
+        {
+          "content": "llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll",
+          "role": "user"
+        },
+        {
+          "content": "Nu am \u00een\u021beles mesajul. Cu ce te pot ajuta legat de serverul de Minecraft sau panoul de administrare?",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T13:03:23Z"
+      "updated_at": "2026-12-12T13:03:44Z"
     }
   }
 }
