@@ -46,6 +46,8 @@ def render_payment_email_html(product: str, success: bool, details: dict) -> str
         ("Cont UMN", details.get("owner")),
         ("Instanță UMN", details.get("instance_id")),
         ("Valoare credit / pachet", details.get("quantity")),
+        ("Capacitate inclusă", details.get("credits")),
+        ("Destinatar", details.get("recipient")),
         ("Durată", details.get("duration")),
         ("Licență", details.get("license_id")),
         ("Valabilitate", details.get("expires")),
