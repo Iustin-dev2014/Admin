@@ -121,13 +121,13 @@ def prepare_request(model: str) -> None:
         "CPU execution": {
             "status": "enabled",
             "cpu_budget_percent": 80,
-            "detail": "The Admin llama-server retains the 80% CPU budget as its guaranteed fallback and mixed CPU/GPU execution path.",
+            "detail": "Admin AI receives 80% total CPU, split into 40% for Qwen3-4B and 40% for Gemma 4 E2B.",
         },
         "Native CPU optimizations": {
             "status": "enabled" if binary else "pending",
             "architecture": report.get("architecture", "unknown"),
             "cpu_flags": [x for x in report.get("cpu_flags", []) if x in {"avx", "avx2", "avx512f", "fma", "f16c", "bmi2", "vnni", "neon", "asimd"}],
-            "detail": "Build uses GGML_NATIVE=ON for the Admin runner CPU feature set.",
+            "detail": "Build uses GGML_NATIVE=ON; both local model services have independent 40% CPU quotas.",
         },
         "OpenMP": {
             "status": "linked" if "libgomp" in linked or "libomp" in linked else ("pending" if not binary else "not detected"),
@@ -146,7 +146,7 @@ def prepare_request(model: str) -> None:
         },
     }
     initialized = sum(1 for value in features.values() if value.get("status") in {"enabled", "linked", "ready"})
-    cpu_threads_target = max(1, (int(report.get("logical_cpus", 1) or 1) * 80 + 99) // 100)
+    cpu_threads_target = max(1, (int(report.get("logical_cpus", 1) or 1) * 40 + 99) // 100)
     try:
         state = json.loads(OUT.read_text(encoding="utf-8"))
         if not isinstance(state, dict):
@@ -156,7 +156,7 @@ def prepare_request(model: str) -> None:
     state.update({
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "primary_runtime": "llama.cpp",
-        "runtime_policy": "Admin llama-server with automatic CUDA/Vulkan GPU detection and an 80% Admin CPU fallback; authenticated Hosting workers receive 50% CPU each and are selected by live capacity/health.",
+        "runtime_policy": "Admin AI uses 80% total CPU split 40%/40% across Qwen3-4B and Gemma 4 E2B; each active Hosting runner uses 50% total split 25%/25%. Requests are routed only to the selected model.",
         "hardware": report,
         "per_request_optimization": {
             "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -166,10 +166,12 @@ def prepare_request(model: str) -> None:
             "component_count": len(features),
             "initialized_count": initialized,
             "cpu_budget_percent": 80,
+            "cpu_budget_per_model_percent": 40,
             "cpu_threads_target": cpu_threads_target,
             "batch_threads_target": cpu_threads_target,
             "remote_runner_cpu_percent": 0,
         "remote_runner_cpu_budget_percent": 50,
+            "remote_runner_cpu_budget_per_model_percent": 25,
             "policy": "Admin retains an 80% CPU fallback. Active authenticated Hosting workers run an independent Qwen3 inference endpoint capped at 50% of each runner CPU and are selected for whole-request scheduling; no experimental RPC tensor sharding is used.",
         },
     })
