@@ -160,10 +160,11 @@ jobs:
           from pathlib import Path
           report=json.loads(Path('runtime/umn-ai-performance.json').read_text(encoding='utf-8'))
           components=report['per_request_optimization']['components']
-          required={'CPU-only execution','Native CPU optimizations','OpenMP','OpenBLAS','llama-server'}
+          required={'GPU acceleration','CPU execution','Native CPU optimizations','OpenMP','OpenBLAS','llama-server'}
           missing=required-set(components)
           assert not missing, 'Missing optimizer checks: '+', '.join(sorted(missing))
-          print('[UMN AI] All five CPU optimization components were checked.')
+          assert components['CPU execution']['status'] == 'enabled'
+          print('[UMN AI] All six adaptive CPU/GPU optimization components were checked.')
           PY
 
 
