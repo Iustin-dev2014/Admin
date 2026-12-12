@@ -4512,7 +4512,7 @@
       "order_id": "UMN-AICREDIT-8E04F4668E431AD09CCB",
       "owner_login": "Iustin-dev2014",
       "paid_at": 1797090201,
-      "receipt_delivered_at": null,
+      "receipt_delivered_at": 1797090208,
       "status": "PAID"
     },
     "UMN-AICREDIT-9D9C07A3141C92FA1CF0": {
