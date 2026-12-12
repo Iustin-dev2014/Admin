@@ -42,6 +42,10 @@ _AI_WORKERS_LOCK = threading.RLock()
 _AI_WORKERS = {}
 _AI_WORKER_TTL_SECONDS = 45
 _AI_WORKER_PORT = 11435
+_LOCAL_AI_MODELS = {
+    "qwen3:4b": {"label": "Qwen3-4B", "admin_port": 11434, "worker_port": 11435},
+    "gemma4:e2b": {"label": "Gemma 4 E2B", "admin_port": 11436, "worker_port": 11436},
+}
 # The prompt names actions only; Admin's capability registry is authoritative for endpoint, role and approval validation.
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin. Răspunde în limba utilizatorului, natural, direct și concis.
 Folosește numai contextul și rezultatele instrumentelor. Nu inventa starea, compatibilitatea, endpointuri sau rezultate. Nu pretinde că ai executat o modificare înainte de confirmarea aplicației.
@@ -143,7 +147,10 @@ def _consume_ai_access_token(instance_id, payload):
     except (TypeError, ValueError):
         return None
     mode = str(payload.get("mode") or "")
-    if record.get("instance_id") != instance_id or record.get("mode") != mode or record.get("provider_slot") != slot:
+    local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+    if (record.get("instance_id") != instance_id or record.get("mode") != mode
+            or record.get("provider_slot") != slot
+            or record.get("local_model", "qwen3:4b" if mode == "local" else "") != local_model):
         return None
     return record
 
@@ -412,15 +419,23 @@ def _ai_worker_snapshot(account_id=None):
         )
 
 
-def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None):
-    """Schedule complete inference requests across authenticated Hosting workers, then Admin."""
-    model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
-    for instance_id, worker in _ai_worker_snapshot(account_id):
+def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
+                      local_model="qwen3:4b"):
+    """Route each complete request only to workers/Admin serving the selected local model."""
+    model = str(local_model or "qwen3:4b")
+    model_config = _LOCAL_AI_MODELS.get(model)
+    if not model_config:
+        yield ("error", "DASHBIRD Admin", "Modelul AI local selectat nu este permis.")
+        return
+    for worker_key, worker in _ai_worker_snapshot(account_id):
+        if worker.get("model") != model:
+            continue
         if time.monotonic() >= deadline - 2:
             break
-        name = "llama.cpp (Hosting worker " + str(instance_id) + ")"
+        instance_id = str(worker.get("instance_id") or worker_key.split(":", 1)[0])
+        name = "llama.cpp (" + model_config["label"] + " · Hosting " + instance_id + ")"
         with _AI_WORKERS_LOCK:
-            current = _AI_WORKERS.get(instance_id)
+            current = _AI_WORKERS.get(worker_key)
             if (not isinstance(current, dict)
                     or current.get("worker_token") != worker.get("worker_token")
                     or int(current.get("active_requests", 0)) >= 1):
@@ -429,9 +444,9 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         try:
             if diagnostics is not None:
                 diagnostics["distributed_worker"] = {
-                    "instance_id": instance_id,
+                    "instance_id": instance_id, "model": model,
                     "gpu_backend": worker.get("gpu_backend", "none"),
-                    "active_requests": int(worker.get("active_requests", 0)),
+                    "active_requests": int(current.get("active_requests", 0)),
                 }
             worker_chunks = []
             for kind, value in _stream_llama_cpp(
@@ -441,33 +456,33 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     yield ("progress", name, value)
                 else:
                     worker_chunks.append(str(value))
-            # Do not expose partial worker output. If a worker drops mid-generation,
-            # the request can safely retry on Admin without mixing two answers.
+            # Buffer worker output so a dropped request never mixes two model responses.
             for chunk in worker_chunks:
                 yield ("delta", name, chunk)
             yield ("done", name, None)
             return
         except Exception as exc:
-            _LOGGER.warning("UMN distributed AI worker %s failed; falling back: %s",
-                            instance_id, str(exc)[:300])
+            _LOGGER.warning("UMN distributed AI worker %s (%s) failed; falling back: %s",
+                            instance_id, model, str(exc)[:300])
             yield ("error", name, str(exc)[:500])
         finally:
             with _AI_WORKERS_LOCK:
-                current = _AI_WORKERS.get(instance_id)
+                current = _AI_WORKERS.get(worker_key)
                 if isinstance(current, dict):
                     current["active_requests"] = max(0, int(current.get("active_requests", 1)) - 1)
                     if time.time() - float(current.get("last_seen", 0)) > _AI_WORKER_TTL_SECONDS:
-                        _AI_WORKERS.pop(instance_id, None)
+                        _AI_WORKERS.pop(worker_key, None)
 
     if not local_enabled:
         yield ("error", "DASHBIRD Admin", "Nu există workeri UMN disponibili, iar motorul local llama.cpp din Admin nu este activ.")
         return
-    name = "llama.cpp (DASHBIRD Admin)"
+    name = "llama.cpp (" + model_config["label"] + " · DASHBIRD Admin)"
+    base_url = "http://127.0.0.1:" + str(model_config["admin_port"])
     try:
         cores = os.cpu_count() or 2
-        threads = max(1, (cores * 80 + 99) // 100)
+        threads = max(1, (cores * 40 + 99) // 100)
         for kind, value in _stream_llama_cpp(
-                "http://127.0.0.1:11434", model, messages, deadline,
+                base_url, model, messages, deadline,
                 num_threads=threads, diagnostics=diagnostics):
             if kind == "progress":
                 yield ("progress", name, value)
@@ -1086,16 +1101,33 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
         workers = _ai_worker_snapshot(account_id)
-        local_ready = False
-        if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true":
-            try:
-                local_ready = requests.get("http://127.0.0.1:11434/health", timeout=(1, 2)).ok or local_ready
-            except requests.RequestException:
-                pass
+        local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        local_models = []
+        for model_id, config in _LOCAL_AI_MODELS.items():
+            admin_ready = False
+            if local_enabled:
+                try:
+                    admin_ready = requests.get(
+                        "http://127.0.0.1:" + str(config["admin_port"]) + "/health",
+                        timeout=(1, 2)).ok
+                except requests.RequestException:
+                    pass
+            worker_ready = any(worker.get("model") == model_id for _, worker in workers)
+            local_models.append({
+                "id": model_id, "label": config["label"],
+                "available": bool(admin_ready or worker_ready),
+                "admin_available": bool(admin_ready),
+                "worker_count": sum(1 for _, worker in workers if worker.get("model") == model_id),
+            })
+        local_ready = any(item["available"] for item in local_models)
+        unique_workers = {worker.get("instance_id") for _, worker in workers}
+        gpu_workers = {worker.get("instance_id") for _, worker in workers
+                       if worker.get("gpu_backend") != "none"}
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
+                       local_models=local_models,
                        local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"),
-                       distributed_worker_count=len(workers),
-                       distributed_worker_gpu_count=sum(1 for _, worker in workers if worker.get("gpu_backend") != "none"),
+                       distributed_worker_count=len(unique_workers),
+                       distributed_worker_gpu_count=len(gpu_workers),
                        distributed_worker_cpu_budget_percent=50)
 
 
@@ -1629,6 +1661,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             provider_slot = 0
         if mode not in {"local", "cloud"} or not 0 <= provider_slot <= 10:
             return jsonify(ok=False, error="AI mode or provider slot is invalid."), 400
+        local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
         if mode == "cloud":
             if os.environ.get("UMN_AI_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Furnizorii cloud sunt dezactivați în Admin."), 503
@@ -1638,18 +1671,19 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         else:
             if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
                 return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
-            # Skip a separate health round-trip on every message. The stream request
-            # itself reports a connection failure immediately if llama-server is down.
+            if local_model not in _LOCAL_AI_MODELS:
+                return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
+            # The signed one-time token binds the selected local model to this request.
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
         expires = time.time() + 180
         with _AI_ACCESS_LOCK:
             _AI_ACCESS_TOKENS[digest] = {
                 "instance_id": instance_id, "mode": mode, "provider_slot": provider_slot,
-                "expires": expires,
+                "local_model": local_model, "expires": expires,
             }
         return jsonify(ok=True, token=token, token_type="Bearer", expires_in=180,
-                       mode=mode, provider_slot=provider_slot)
+                       mode=mode, provider_slot=provider_slot, local_model=local_model)
 
     @app.post("/api/v1/ai/worker/register/<instance_id>")
     def umn_ai_worker_register(instance_id):
@@ -1660,14 +1694,20 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         account_id = owner_mailbox_context(instance_id, remote_ip)
         payload = request.get_json(silent=True) or {}
         state = str(payload.get("state") or "online").lower()
+        model = str(payload.get("model") or "")
+        worker_key = instance_id + ":" + model
         if state == "offline":
             with _AI_WORKERS_LOCK:
-                _AI_WORKERS.pop(instance_id, None)
-            return jsonify(ok=True, removed=True)
+                if model in _LOCAL_AI_MODELS:
+                    _AI_WORKERS.pop(worker_key, None)
+                else:
+                    for key, worker in list(_AI_WORKERS.items()):
+                        if worker.get("instance_id") == instance_id:
+                            _AI_WORKERS.pop(key, None)
+            return jsonify(ok=True, removed=True, model=model or None)
         token = str(payload.get("worker_token") or "")
-        model = str(payload.get("model") or "")
         try:
-            port = int(payload.get("port") or _AI_WORKER_PORT)
+            port = int(payload.get("port") or 0)
             cpu_percent = float(payload.get("cpu_percent") or 0)
             memory_available_mb = int(payload.get("memory_available_mb") or 0)
             cpu_cores = int(payload.get("cpu_cores") or 0)
@@ -1675,7 +1715,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Worker hardware metadata is invalid."), 400
         if not re.fullmatch(r"[A-Za-z0-9_-]{40,160}", token):
             return jsonify(ok=False, error="Worker authentication token is invalid."), 400
-        if model != os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b") or port != _AI_WORKER_PORT:
+        model_config = _LOCAL_AI_MODELS.get(model)
+        if not model_config or port != int(model_config["worker_port"]):
             return jsonify(ok=False, error="Worker model or port is not supported by this Admin runtime."), 409
         if not 0 <= cpu_percent <= 100 or not 1 <= cpu_cores <= 512 or memory_available_mb < 512:
             return jsonify(ok=False, error="Worker capacity report is outside safe limits."), 400
@@ -1685,17 +1726,18 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         base_url = "http://" + str(remote_ip) + ":" + str(port)
         worker = {
             "instance_id": instance_id, "account_id": str(account_id),
-            "base_url": base_url, "worker_token": token,
+            "worker_key": worker_key, "base_url": base_url, "worker_token": token,
             "model": model, "cpu_percent": cpu_percent, "cpu_cores": cpu_cores,
-            "cpu_budget_percent": 50, "memory_available_mb": memory_available_mb,
+            "cpu_budget_percent": 50, "model_cpu_budget_percent": 25,
+            "memory_available_mb": memory_available_mb,
             "gpu_backend": gpu_backend, "gpu_name": str(payload.get("gpu_name") or "")[:120],
             "last_seen": time.time(), "active_requests": 0, "status": "online",
         }
         with _AI_WORKERS_LOCK:
-            previous = _AI_WORKERS.get(instance_id)
+            previous = _AI_WORKERS.get(worker_key)
             if isinstance(previous, dict) and previous.get("worker_token") == token:
                 worker["active_requests"] = int(previous.get("active_requests", 0))
-            _AI_WORKERS[instance_id] = worker
+            _AI_WORKERS[worker_key] = worker
 
         def warm_worker():
             try:
@@ -1725,6 +1767,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode = access["mode"]
         provider_slot = access["provider_slot"]
+        local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+        if mode == "local" and local_model not in _LOCAL_AI_MODELS:
+            return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _providers_for_mode(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         allow_local_fallback = mode in {"local", "cloud"}
@@ -1836,7 +1881,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 local_errors = []
                 try:
                     yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
-                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id):
+                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id, local_model=local_model):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "delta":
@@ -1880,6 +1925,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not access:
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode, provider_slot = access["mode"], access["provider_slot"]
+        local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+        if mode == "local" and local_model not in _LOCAL_AI_MODELS:
+            return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         if not providers and not local_enabled:
@@ -1944,7 +1992,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 failures.append(entry["provider"] + ": " + message)
         local_raw = ""
         local_provider = "unavailable"
-        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, account_id=account_id):
+        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, account_id=account_id, local_model=local_model):
             if kind == "delta":
                 local_raw += str(value or "")
                 local_provider = node
