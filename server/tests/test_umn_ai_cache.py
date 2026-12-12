@@ -34,6 +34,15 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.assertNotEqual(key, other_model_key)
         self.assertIsNone(umn_ai_cache.get_response(other_model_key))
 
+    def test_full_response_cache_keeps_long_complete_answers(self):
+        scope = umn_ai_cache.scope_id("umn-test", "owner-a")
+        messages = [{"role": "user", "content": "Give me the complete long explanation"}]
+        key = umn_ai_cache.make_key(scope, "gemma4:e2b", messages)
+        reply = "complete-answer " * 900
+        umn_ai_cache.put_response(key, scope, "gemma4:e2b", messages,
+                                  {"reply": reply, "action": None})
+        self.assertEqual(umn_ai_cache.get_response(key)["reply"], reply)
+
     def test_full_response_cache_never_stores_actionable_operations(self):
         scope = umn_ai_cache.scope_id("umn-test", "owner-a")
         messages = [{"role": "user", "content": "Start the server"}]
