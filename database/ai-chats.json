@@ -79,10 +79,18 @@
         {
           "content": "Nu pot s\u0103 te juc. Po\u021bi s\u0103 \u00eencepi jocul \u00een Minecraft.",
           "role": "assistant"
+        },
+        {
+          "content": "ajutama",
+          "role": "user"
+        },
+        {
+          "content": "Despre ce ai nevoie?",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T12:59:16Z"
+      "updated_at": "2026-12-12T12:59:33Z"
     }
   }
 }
