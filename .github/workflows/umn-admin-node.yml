@@ -58,13 +58,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.event == "push" and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' |
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq '.workflow_runs[] | select(.event == "push" and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' |
             while read -r run_id; do
               [ -n "${run_id}" ] || continue
               [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
-              echo "[UMN Admin] Cancelling previous run ${run_id}."
+              echo "[UMN Admin] Cancelling previous run ${run_id} so its final persistent-cache checkpoint can finish."
               gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
             done
+
+          # Do not restore an older cache snapshot while the cancelled run is still
+          # executing its always()-guarded SQLite checkpoint and actions/cache/save.
+          for attempt in $(seq 1 90); do
+            active_old="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" \
+              --jq ".workflow_runs[] | select(.event == \\\"push\\\" and .id != ${GITHUB_RUN_ID} and (.status == \\\"in_progress\\\" or .status == \\\"queued\\\" or .status == \\\"pending\\\")) | .id" | wc -l)"
+            if [ "$active_old" -eq 0 ]; then
+              echo "[UMN Admin] Previous run has fully stopped; its final cache save can no longer race this restore."
+              break
+            fi
+            if [ "$attempt" -eq 90 ]; then
+              echo "::error::Previous Admin run did not finish its cache checkpoint within 180 seconds; refusing to restore a stale AI memory cache."
+              exit 1
+            fi
+            sleep 2
+          done
 
   admin-node:
     needs: cancel_previous
