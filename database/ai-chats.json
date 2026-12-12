@@ -61,10 +61,18 @@
         {
           "content": "Pentru a v\u0103 putea spune ce pute\u021bi face, trebuie s\u0103 \u0219tiu ce dori\u021bi s\u0103 face\u021bi. Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Exist\u0103 multe op\u021biuni, cum ar fi gestionarea serverelor Minecraft (start, oprire, comenzi), instalarea de add-ons, gestionarea utilizatorilor, setarea domeniu, sau verificarea st\u0103rii serverului. Ce dori\u021bi s\u0103 face\u021bi specific \u00een acest moment?",
           "role": "assistant"
+        },
+        {
+          "content": "stiu dar ma fer tu in general nu in umn",
+          "role": "user"
+        },
+        {
+          "content": "\u00cemi pare r\u0103u dac\u0103 r\u0103spunsurile anterioare nu au fost satisf\u0103c\u0103toare. Sunt aici pentru a v\u0103 ajuta cu orice problem\u0103 ave\u021bi cu instan\u021bele UMN sau cu administrarea DASHBIRD Admin. V\u0103 rog s\u0103-mi spune\u021bi exact ce dori\u021bi s\u0103 face\u021bi. De exemplu, pute\u021bi solicita: s\u0103 porni\u021bi un server, s\u0103 opri\u021bi un server, s\u0103 executa\u021bi o comand\u0103, sau s\u0103 verifica\u021bi statusul unui server. Ce anume v\u0103 intereseaz\u0103?",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:40:38Z"
+      "updated_at": "2026-12-12T14:41:10Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
