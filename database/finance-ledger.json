@@ -165,6 +165,7 @@
       "amount_minor": 3000,
       "created_at": 1797073079,
       "debit_reference": "UMN-SHOP-UMN-ORDER-C56BA67117A271308862",
+      "delivered_at": 1797073100,
       "expires": 1799665065,
       "features": [],
       "instance_id": "umn-1473573546",
@@ -183,7 +184,7 @@
       "plan": "FULL",
       "receipt_delivered_at": 1797073087,
       "recipient": "iustin@mail.umn.internal",
-      "status": "DELIVERY_PENDING"
+      "status": "FULFILLED"
     }
   },
   "schema_version": 1,
