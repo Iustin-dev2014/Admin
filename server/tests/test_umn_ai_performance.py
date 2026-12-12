@@ -42,6 +42,14 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn('-DGGML_CUDA="$GGML_CUDA"', WORKFLOW)
         self.assertIn('-DGGML_VULKAN="$GGML_VULKAN"', WORKFLOW)
 
+    def test_distributed_scheduler_prefers_gpu_workers_after_load(self):
+        snapshot = AI_SOURCE.split("def _ai_worker_snapshot", 1)[1].split("def _stream_local_pool", 1)[0]
+        self.assertIn('"gpu_backend") or "none"', snapshot)
+        self.assertIn('{"cuda", "rocm", "vulkan", "sycl"}', snapshot)
+        self.assertIn('int(item[1].get("active_requests", 0))', snapshot)
+        self.assertLess(snapshot.index('int(item[1].get("active_requests", 0))'),
+                        snapshot.index('"gpu_backend") or "none"'))
+
     def test_request_readiness_refresh_preserves_benchmark_report(self):
         with tempfile.TemporaryDirectory() as directory:
             output = pathlib.Path(directory) / "performance.json"
