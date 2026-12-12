@@ -113,7 +113,13 @@ class UMNFinanceReauthOriginTests(unittest.TestCase):
         body = ast.get_source_segment(FINANCIAL_SOURCE, commit_fn)
         self.assertIn("c.commit()", body)
         self.assertIn('PRAGMA wal_checkpoint(FULL)', body)
-        self.assertNotIn("commit(c)", body)
+        recursive_calls = [
+            node for node in ast.walk(commit_fn)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "commit"
+        ]
+        self.assertEqual(recursive_calls, [])
 
 
 if __name__ == "__main__":
