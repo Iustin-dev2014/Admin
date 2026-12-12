@@ -119,10 +119,18 @@
         {
           "content": "Pot verifica starea serverului, instala\u021bi sau opri\u021bi serverul, gestiona\u021bi conturile, backup-urile, domeniile, sau alte func\u021bii. Ce dore\u0219ti s\u0103 faci?",
           "role": "assistant"
+        },
+        {
+          "content": "vreau sa verific domeniile",
+          "role": "user"
+        },
+        {
+          "content": "Verificare domeniile: https://iustin.dashboard.umn.internal:8443",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:15:16Z"
+      "updated_at": "2026-12-12T10:16:08Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
