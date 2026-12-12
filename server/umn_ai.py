@@ -1190,6 +1190,65 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
     def umn_ai_billing_page():
         return _ai_billing_page_response()
 
+    def _ai_recover_recorded_credit_deliveries(account_id, instance_id, owner_login):
+        """Idempotently deliver credits for pending orders whose card debit is already durable."""
+        if not owner_login or not callable(load_finance_ledger):
+            return []
+        try:
+            ledger = load_finance_ledger()
+            transactions = ledger.get("transactions", []) if isinstance(ledger, dict) else []
+        except Exception:
+            _LOGGER.exception("UMN AI pending credit delivery recovery could not read Finance ledger.")
+            return []
+        recovered = []
+        now = int(time.time())
+        with _AI_USAGE_LOCK:
+            store = _ai_usage_load()
+            orders = store.setdefault("credit_orders", {})
+            account = store.setdefault("accounts", {}).setdefault(str(account_id), {
+                "limits": dict(_AI_USAGE_DEFAULT_LIMITS), "periods": {}, "paid_credits_minor": 0})
+            for order_id, order in list(orders.items()):
+                if (not isinstance(order, dict) or order.get("status") != "PENDING"
+                        or order.get("account_id") != str(account_id)
+                        or order.get("instance_id") != instance_id
+                        or not hmac.compare_digest(str(order.get("owner_login") or ""), owner_login)):
+                    continue
+                try:
+                    credits_minor = int(order.get("credits_minor"))
+                    charge_minor = int(order.get("charge_minor"))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if (not re.fullmatch(r"UMN-AICREDIT-[A-F0-9]{20}", str(order_id))
+                        or credits_minor not in {100, 200, 500, 1000, 2000}
+                        or charge_minor != credits_minor * 5):
+                    continue
+                debit_reference = "UMN-AI-CREDITS-" + str(order_id)
+                debit = next((item for item in reversed(transactions)
+                              if isinstance(item, dict) and item.get("reference") == debit_reference), None)
+                if not isinstance(debit, dict):
+                    continue
+                card_id = str(debit.get("card_id") or "")
+                if (debit.get("kind") not in {"CARD_AI_CREDITS_PAYMENT", "CARD_SHOP_PAYMENT"}
+                        or debit.get("owner") != owner_login
+                        or debit.get("instance_id") != instance_id
+                        or not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id)
+                        or int(debit.get("amount_minor", 0)) != -charge_minor):
+                    continue
+                account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0))) + credits_minor
+                order.update({"status": "PAID", "paid_at": now, "debit_reference": debit_reference,
+                              "card_id": card_id, "delivery_recovered": True})
+                store.setdefault("credit_ledger", []).append({
+                    "order_id": str(order_id), "invoice": str(order.get("invoice") or ""),
+                    "account_id": str(account_id), "credits_minor": credits_minor,
+                    "charge_minor": charge_minor, "created_at": now, "kind": "AI_CREDIT_PURCHASE",
+                })
+                store["credit_ledger"] = store["credit_ledger"][-2000:]
+                recovered.append({"order_id": str(order_id), "invoice": str(order.get("invoice") or ""),
+                                  "credits_minor": credits_minor})
+            if recovered:
+                _ai_usage_save(store, "UMN AI Billing: recover verified card-paid credit deliveries")
+        return recovered
+
     @app.get("/api/v1/ai/billing/usage")
     def umn_ai_billing_usage():
         identity = _ai_billing_session()
@@ -1199,7 +1258,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         selected = str(request.args.get("period") or "").strip() or None
         if selected and not re.fullmatch(r"20[0-9]{2}-(0[1-9]|1[0-2])", selected):
             return jsonify(ok=False, error="Perioada selectată este invalidă."), 400
-        return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected))
+        owner_login = str(session.get("umn_ai_billing_owner") or "")
+        recovered = _ai_recover_recorded_credit_deliveries(account_id, instance_id, owner_login)
+        return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected),
+                       recovered_deliveries=recovered)
 
     @app.post("/api/v1/ai/billing/checkout")
     def umn_ai_billing_create_checkout():
