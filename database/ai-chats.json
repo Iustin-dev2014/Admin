@@ -65,10 +65,18 @@
         {
           "content": "Salut! Ce po\u021bi s\u0103 faci pentru mine?",
           "role": "assistant"
+        },
+        {
+          "content": "opreste serverul",
+          "role": "user"
+        },
+        {
+          "content": "Confirm\u0103 oprirea serverului.",
+          "role": "assistant"
         }
       ],
       "title": "buna\\",
-      "updated_at": "2026-12-12T13:39:29Z"
+      "updated_at": "2026-12-12T13:42:44Z"
     },
     "9e79ffde3dae460fa1f9271fb4229956": {
       "messages": [
