@@ -53,10 +53,18 @@
         {
           "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
           "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:03:01Z"
+      "updated_at": "2026-12-12T18:03:52Z"
     }
   }
 }
