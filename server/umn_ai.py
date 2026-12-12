@@ -1836,10 +1836,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if safe_context.strip():
             safe.insert(0, {"role": "user", "content": "Context tehnic sigur UMN: " + safe_context})
 
-        persistent_cache_key = _ai_cache_make_key(cache_scope, local_model, safe, context) if mode == "local" else ""
+        persistent_cache_key = _ai_cache_make_key(cache_scope, local_model, cache_key_messages, context) if mode == "local" else ""
         cached_answer = _ai_cache_get_response(persistent_cache_key) if persistent_cache_key else None
         if cached_answer:
-            _ai_cache_remember(cache_scope, local_model, chat_messages, cached_answer["reply"])
+            _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], cached_answer["reply"])
             def cached_events():
                 yield "event: status\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\n\n"
                 yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\n\n"
@@ -2008,6 +2008,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             except Exception:
                 pass
         safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        # Keep the exact-response key independent of optional cross-chat memory so a
+        # repeated identical first message can hit the response cache immediately.
+        cache_key_messages = list(safe)
         # Reuse persistent cross-chat memory only at the start of a new conversation;
         # normal in-chat history is already supplied by the browser and must not be duplicated.
         memory_records = []
@@ -2075,7 +2078,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             elif kind == "done":
                 answer = _apply_action_intent(_parse_answer(local_raw), safe)
                 _ai_usage_finish(usage_context, local_raw, local_provider, True)
-                _ai_cache_remember(cache_scope, local_model, chat_messages, answer.get("reply", ""))
+                _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], answer.get("reply", ""))
                 if answer.get("action") is None:
                     _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                 timings = diagnostics.get("llama_timings", {})
