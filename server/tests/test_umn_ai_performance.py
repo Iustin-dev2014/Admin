@@ -19,11 +19,13 @@ class AIPerformanceReportTests(unittest.TestCase):
         self.assertIn("safe = safe[-2:]", AI_SOURCE)
         self.assertIn("1600 if item[\"role\"] == \"user\" else 450", AI_SOURCE)
         self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:2500]", AI_SOURCE)
-        self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)\n        self.assertIn("threads = max(1, (cores * 80 + 99) // 100)", AI_SOURCE)
+        self.assertIn("safe_context = json.dumps(context, ensure_ascii=False)[:12000]", AI_SOURCE)
+        self.assertIn("threads = max(1, (cores * 80 + 99) // 100)", AI_SOURCE)
 
     def test_admin_startup_does_not_block_on_prompt_warmup(self):
         self.assertIn("umn_ai_performance.py --install --model qwen3:4b", WORKFLOW)
-        self.assertIn("nohup env UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --warmup --model qwen3:4b", WORKFLOW)\n        self.assertNotIn("python scripts/umn_ai_performance.py --install --warmup", WORKFLOW)
+        self.assertIn("nohup env UMN_LLAMA_MODEL=qwen3:4b python scripts/umn_ai_performance.py --warmup --model qwen3:4b", WORKFLOW)
+        self.assertNotIn("python scripts/umn_ai_performance.py --install --warmup", WORKFLOW)
 
     def test_admin_restart_cancels_the_previous_long_lived_run(self):
         self.assertIn("cancel_previous:", WORKFLOW)
