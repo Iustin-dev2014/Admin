@@ -30,6 +30,20 @@
       "title": "Bun\u0103",
       "updated_at": "2026-12-11T11:30:20Z"
     },
+    "a8de60f06f704500a70ffacf1aa9ddb5": {
+      "messages": [
+        {
+          "content": "salut",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103 ziua! Ce pot s\u0103 te ajut\u0103 ast\u0103zi?",
+          "role": "assistant"
+        }
+      ],
+      "title": "salut",
+      "updated_at": "2026-12-12T10:10:34Z"
+    },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
         {
