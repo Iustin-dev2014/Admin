@@ -20,6 +20,7 @@ from typing import Any
 
 _CACHE_SCHEMA = 1
 _DEFAULT_TTL = 30 * 24 * 60 * 60
+_MAX_TEXT_CHARS = 24000
 _DB_INIT_LOCK = threading.Lock()
 _DB_INITIALIZED_PATH = ""
 _SECRET_PATTERNS = [
@@ -36,12 +37,16 @@ _SECRET_PATTERNS = [
 def _db_path() -> Path:
     configured = os.environ.get("UMN_AI_CACHE_DIR", "").strip()
     root = Path(configured) if configured else Path(__file__).resolve().parent.parent / ".umn-ai-memory-cache"
-    root.mkdir(parents=True, exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        os.chmod(root, 0o700)
+    except OSError:
+        pass
     return root / "umn-ai-memory.sqlite3"
 
 
 def redact(value: Any) -> str:
-    text = str(value or "")[:24000]
+    text = str(value or "")[:_MAX_TEXT_CHARS]
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
     return text
@@ -65,6 +70,10 @@ def _connect() -> sqlite3.Connection:
     global _DB_INITIALIZED_PATH
     db_path = str(_db_path())
     connection = sqlite3.connect(db_path, timeout=10)
+    try:
+        os.chmod(db_path, 0o600)
+    except OSError:
+        pass
     connection.execute("PRAGMA busy_timeout=10000")
     if _DB_INITIALIZED_PATH != db_path:
         with _DB_INIT_LOCK:
@@ -150,7 +159,7 @@ def put_response(cache_key: str, scope_hash: str, model: str, messages: list[dic
     if not isinstance(answer, dict) or answer.get("action") is not None:
         return
     reply = redact(answer.get("reply", ""))
-    if not reply.strip() or len(reply) > 6000:
+    if not reply.strip() or len(reply) > _MAX_TEXT_CHARS:
         return
     safe_answer = {"reply": reply, "action": None}
     prompt = [{"role": str(x.get("role") or ""), "content": redact(x.get("content"))}
@@ -182,7 +191,7 @@ def remember_conversation(scope_hash: str, model: str, messages: list[dict], rep
                 rows.append((str(scope_hash), str(model), str(item["role"]), content, now))
     safe_reply = redact(reply)
     if safe_reply.strip():
-        rows.append((str(scope_hash), str(model), "assistant", safe_reply[:6000], now))
+        rows.append((str(scope_hash), str(model), "assistant", safe_reply[:_MAX_TEXT_CHARS], now))
     if not rows:
         return
     with _db() as db:
