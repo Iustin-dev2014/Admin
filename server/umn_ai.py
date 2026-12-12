@@ -1008,10 +1008,17 @@ def _ai_usage_finish(context, output_text, provider, success, error=None, diagno
         usage["processing_seconds"] = round(float(usage.get("processing_seconds", 0)) + duration, 2)
         usage["cpu_seconds"] = round(float(usage.get("cpu_seconds", 0)) + cpu_seconds, 2)
         usage["ram_peak_mb"] = max(float(usage.get("ram_peak_mb", 0)), ram_peak_mb)
+        if context.get("premium_subscription_id"):
+            usage["premium_covered_messages"] = int(usage.get("premium_covered_messages", 0)) + 1
+            usage["premium_covered_tokens"] = int(usage.get("premium_covered_tokens", 0)) + int(context.get("input_tokens", 0)) + output_tokens
+            usage["premium_covered_processing_seconds"] = float(usage.get("premium_covered_processing_seconds", 0)) + duration
         previous_paid_spend = int(usage.get("paid_credit_spent_minor", 0))
+        billable_messages = max(0, int(usage.get("messages", 0)) - int(usage.get("premium_covered_messages", 0)))
+        billable_tokens = max(0, int(usage.get("tokens", 0)) - int(usage.get("premium_covered_tokens", 0)))
+        billable_processing = max(0.0, float(usage.get("processing_seconds", 0)) - float(usage.get("premium_covered_processing_seconds", 0)))
         actual_paid_spend = _ai_credit_cost_minor(
-            int(usage.get("messages", 0)), int(usage.get("tokens", 0)),
-            float(usage.get("processing_seconds", 0)), account.get("limits", _AI_USAGE_DEFAULT_LIMITS))
+            billable_messages, billable_tokens, billable_processing,
+            account.get("limits", _AI_USAGE_DEFAULT_LIMITS))
         credit_charge = max(0, actual_paid_spend - previous_paid_spend)
         credit_charge = min(credit_charge, max(0, int(account.get("paid_credits_minor", 0))))
         account["paid_credits_minor"] = max(0, int(account.get("paid_credits_minor", 0)) - credit_charge)
