@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1320,
+      "paid_credits_minor": 1302,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 195.53,
+          "cpu_seconds": 198.14,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -23,7 +23,7 @@
             },
             "2026-12-12": {
               "messages": 45,
-              "processing_seconds": 893.64,
+              "processing_seconds": 951.39,
               "tokens": 8661
             }
           },
@@ -3277,27 +3277,35 @@
             },
             {
               "at": "2026-12-12T14:09:50Z",
+              "cpu_seconds": 2.61,
+              "error": "",
+              "gateway_cpu_seconds": 2.61028445,
               "id": "8122d8cb973ba51ee0839be6",
+              "inference_timings": {},
               "input_tokens": 1793,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "paid_credit_charge_minor": 18,
+              "processing_seconds": 57.75,
+              "provider": "unavailable",
               "provider_slot": 0,
-              "reserved_credits_minor": 32,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 114.8,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Unavailable",
+              "status": "completed"
             }
           ],
           "input_tokens": 117796,
           "messages": 84,
           "output_tokens": 1987,
-          "paid_credit_spent_minor": 1180,
-          "processing_seconds": 4546.94,
+          "paid_credit_spent_minor": 1198,
+          "processing_seconds": 4604.69,
           "ram_peak_mb": 137.5,
-          "reserved_credits_minor": 32,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
           "tokens": 119783
         }
       }
