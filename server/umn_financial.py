@@ -75,7 +75,11 @@ def financial_domain_session_router():
    owner=str(handoff_data.get("owner") or "").strip()
    if not owner:return err("AI credit checkout Owner identity is missing.",403)
    current_owner=str(session.get("username") or "").strip()
-   if current_owner and current_owner!=owner:return err("Comanda de credite aparține altui cont UMN.",403)
+   # The Hosting Owner session may use the legacy literal "owner" alias,
+   # while the signed AI-credit order is bound to the canonical UMN login.
+   # Resolve the alias exactly as who() does before enforcing ownership.
+   if current_owner=="owner":current_owner=str(os.environ.get("UMN_ACCOUNT_LOGIN") or current_owner).strip()
+   if current_owner and not hmac.compare_digest(current_owner,owner):return err("Comanda de credite aparține altui cont UMN.",403)
    session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
    return redirect("https://shop.umn.internal/account/buy/ai-credits/"+token,code=303)
   except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
