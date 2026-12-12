@@ -1838,7 +1838,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         persistent_cache_key = _ai_cache_make_key(cache_scope, local_model, safe, context) if mode == "local" else ""
         cached_answer = _ai_cache_get_response(persistent_cache_key) if persistent_cache_key else None
         if cached_answer:
-            _ai_cache_remember(cache_scope, local_model, safe, cached_answer["reply"])
+            _ai_cache_remember(cache_scope, local_model, clean, cached_answer["reply"])
             def cached_events():
                 yield "event: status\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\n\n"
                 yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\n\n"
@@ -2074,7 +2074,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             elif kind == "done":
                 answer = _apply_action_intent(_parse_answer(local_raw), safe)
                 _ai_usage_finish(usage_context, local_raw, local_provider, True)
-                _ai_cache_remember(cache_scope, local_model, safe, answer.get("reply", ""))
+                _ai_cache_remember(cache_scope, local_model, clean, answer.get("reply", ""))
                 if answer.get("action") is None:
                     _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                 timings = diagnostics.get("llama_timings", {})
