@@ -805,6 +805,56 @@ def _ai_usage_summary(account_id, selected_period=None):
 
 
 
+def _ai_premium_subscription_for_account(account_id):
+    """Read the active Premium entitlement from the Admin-owned UMN Bank database."""
+    try:
+        registry = load_registry() if callable(load_registry) else {}
+        owner = ""
+        for instance in (registry.get("instances", {}) or {}).values():
+            if isinstance(instance, dict) and str(instance.get("account_id") or "") == str(account_id):
+                owner = str(instance.get("account_login") or "").strip()
+                if owner:
+                    break
+        if not owner:
+            return None
+        path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
+        if not path.is_file():
+            return None
+        connection = sqlite3.connect(str(path), timeout=3)
+        connection.row_factory = sqlite3.Row
+        try:
+            row = connection.execute(
+                "SELECT subscription_id,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
+                (owner, int(time.time()))
+            ).fetchone()
+            return dict(row) if row else None
+        finally:
+            connection.close()
+    except Exception:
+        _LOGGER.exception("UMN Premium AI allowance lookup failed closed.")
+        return None
+
+
+def _ai_premium_record_usage(account_id, tokens, messages, processing_seconds):
+    try:
+        premium = _ai_premium_subscription_for_account(account_id)
+        if not premium:
+            return
+        path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
+        connection = sqlite3.connect(str(path), timeout=5)
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "UPDATE subscriptions SET used_tokens=used_tokens+?,used_messages=used_messages+?,used_processing=used_processing+?,updated_at=? WHERE subscription_id=? AND status='ACTIVE' AND period_end>?",
+                (max(0, int(tokens)), max(0, int(messages)), max(0, int(processing_seconds)), int(time.time()), premium["subscription_id"], int(time.time()))
+            )
+            connection.commit()
+        finally:
+            connection.close()
+    except Exception:
+        _LOGGER.exception("UMN Premium AI allowance usage could not be persisted.")
+
+
 def _ai_usage_begin(account_id, messages, mode, provider_slot):
     input_tokens = _ai_usage_estimate_tokens(messages)
     with _AI_USAGE_LOCK:
@@ -814,6 +864,11 @@ def _ai_usage_begin(account_id, messages, mode, provider_slot):
         paid_balance = max(0, int(account.get("paid_credits_minor", 0)))
         reserved_credit_total = max(0, int(usage.get("reserved_credits_minor", 0)))
         effective = _ai_effective_limits(free_limits, max(0, paid_balance - reserved_credit_total))
+        premium = _ai_premium_subscription_for_account(account_id)
+        if premium:
+            effective["tokens"] = max(int(effective["tokens"]), int(premium["allowance_tokens"]) + int(premium["carry_tokens"]))
+            effective["messages"] = max(int(effective["messages"]), int(premium["allowance_messages"]) + int(premium["carry_messages"]))
+            effective["processing_seconds"] = max(float(effective["processing_seconds"]), int(premium["allowance_processing"]) + int(premium["carry_processing"]))
         if int(usage["messages"]) + 1 > int(effective["messages"]):
             return None, "Ai atins limita lunară de mesaje și creditele disponibile."
         token_available = int(effective["tokens"]) - int(usage["tokens"]) - int(usage.get("reserved_tokens", 0)) - input_tokens
@@ -877,6 +932,7 @@ def _ai_usage_finish(context, output_text, provider, success, error=None, diagno
     output_tokens = _ai_usage_estimate_tokens([{"content": output_text}]) if output_text else 0
     output_tokens = min(output_tokens, int(context.get("output_budget", output_tokens)))
     duration = max(0.0, time.monotonic() - context["started"])
+    _ai_premium_record_usage(context["account_id"], int(context.get("input_tokens", 0)) + output_tokens, 1, int(duration))
     cpu_seconds = max(0.0, time.process_time() - context["cpu_started"])
     try:
         import resource
