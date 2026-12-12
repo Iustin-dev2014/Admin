@@ -77,10 +77,18 @@
         {
           "content": "Serverul va fi pornit. A\u0219tepta\u021bi-v\u0103 un moment.",
           "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "server_start",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:05:17Z"
+      "updated_at": "2026-12-12T18:05:42Z"
     }
   }
 }
