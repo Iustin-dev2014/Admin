@@ -1,4 +1,4 @@
 UMN Premium subscriptions deployment trigger
-main commit: 4844bb0e242585cbe108a9f868d8a2d0bb7fb309
-AI quota and billing updates: 51672bfb38f5805f8d6795248091341c79913ea8
-This deployment includes UMN Bank virtual subscription billing, recurring renewals, Premium quota carry-forward, AI credit discounts, virtual refunds, and automatic Website Hosting Full entitlements.
+main finance module commit: b247c10d9ae92dfa5c8b0f3c7e9bdf31bcddc677
+main AI billing commit: 26c6ed3b0d04c8ac8958e1d892d1d8afa5542816
+Includes the Admin-owned UMN Bank and Shop subscription routes, persistent billing tables, recurring billing worker, Premium AI quotas, and automatic Website Hosting Full entitlements.
