@@ -387,6 +387,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
                         "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
                     ) if key in timings
                 }
+                yield ("metrics", dict(diagnostics["llama_timings"]))
             if isinstance(packet.get("error"), dict):
                 raise RuntimeError(_error_text(packet, 502))
             choices = packet.get("choices") or []
@@ -455,17 +456,17 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     "gpu_backend": worker.get("gpu_backend", "none"),
                     "active_requests": int(current.get("active_requests", 0)),
                 }
-            worker_chunks = []
+            emitted_chunks = False
             for kind, value in _stream_llama_cpp(
                     str(worker["base_url"]), model, messages, deadline,
                     diagnostics=diagnostics, api_key=str(worker["worker_token"])):
                 if kind == "progress":
                     yield ("progress", name, value)
+                elif kind == "metrics":
+                    yield ("metrics", name, value)
                 else:
-                    worker_chunks.append(str(value))
-            # Buffer worker output so a dropped request never mixes two model responses.
-            for chunk in worker_chunks:
-                yield ("delta", name, chunk)
+                    emitted_chunks = True
+                    yield ("delta", name, str(value))
             yield ("done", name, None)
             return
         except Exception as exc:
@@ -493,6 +494,8 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                 num_threads=threads, diagnostics=diagnostics):
             if kind == "progress":
                 yield ("progress", name, value)
+            elif kind == "metrics":
+                yield ("metrics", name, value)
             else:
                 yield ("delta", name, value)
         yield ("done", name, None)
@@ -1842,7 +1845,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], cached_answer["reply"])
             def cached_events():
                 yield "event: status\ndata: " + json.dumps({"stage": "cache_hit", "message": "Răspuns recuperat din memoria persistentă UMN."}, ensure_ascii=True) + "\n\n"
-                yield "event: done\ndata: " + json.dumps({"ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response", **cached_answer}, ensure_ascii=True) + "\n\n"
+                reply_tokens = max(1, len(str(cached_answer.get("reply") or "")) // 4)
+                yield "event: done\ndata: " + json.dumps({
+                    "ok": True, "provider": "persistent-cache", "cached": True, "cache_type": "full_response",
+                    "cache_metrics": {"full_response_hit": True, "full_response_cached_tokens": reply_tokens,
+                                      "kv_cached_tokens": 0, "prompt_tokens": 0,
+                                      "context_cache_hit": bool(context),
+                                      "persistent_memory_records_used": 0},
+                    **cached_answer
+                }, ensure_ascii=True) + "\n\n"
             return Response(stream_with_context(cached_events()), content_type="text/event-stream; charset=utf-8",
                             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no", "Connection": "keep-alive"})
 
@@ -1857,6 +1868,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             success = False
             failure_message = ""
             diagnostics = {"request_mode": mode, "provider_slot": provider_slot}
+            generation_started = time.monotonic()
             deadline = time.monotonic() + min(600.0, usage_context["remaining_seconds"])
 
             def stream_source(source, provider_name):
@@ -1874,6 +1886,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     # Local mode buffers the complete answer; the client displays a typing bubble.
                     if mode != "local":
                         yield "event: delta\ndata: " + json.dumps({"text": str(delta)}, ensure_ascii=True) + "\n\n"
+                    else:
+                        elapsed = max(0.001, time.monotonic() - generation_started)
+                        estimated_tokens = max(1, len(raw) // 4)
+                        yield "event: metrics\ndata: " + json.dumps({
+                            "generation_tokens_estimate": estimated_tokens,
+                            "generation_elapsed_seconds": round(elapsed, 3),
+                            "generation_tokens_per_second_estimate": round(estimated_tokens / elapsed, 2),
+                        }, ensure_ascii=True) + "\n\n"
 
             try:
                 for index, entry in enumerate(providers):
@@ -1907,6 +1927,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id, local_model=local_model):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
+                        elif kind == "metrics":
+                            yield "event: metrics\ndata: " + json.dumps({"llama_timings": value or {}}, ensure_ascii=True) + "\n\n"
                         elif kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
@@ -1922,7 +1944,20 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             _ai_cache_remember(cache_scope, local_model or node, safe, answer.get("reply", ""))
                             if mode == "local" and answer.get("action") is None:
                                 _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
-                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, "diagnostics": diagnostics, **answer}, ensure_ascii=True) + "\n\n"
+                            timings = diagnostics.get("llama_timings", {})
+                            progress = diagnostics.get("prompt_progress", {})
+                            prompt_tokens = int(timings.get("prompt_n", 0) or progress.get("total", 0) or 0)
+                            kv_cached_tokens = int(progress.get("cache", 0) or 0)
+                            cache_metrics = {
+                                "full_response_hit": False,
+                                "full_response_cached_tokens": 0,
+                                "kv_cached_tokens": max(0, min(prompt_tokens, kv_cached_tokens)),
+                                "prompt_tokens": prompt_tokens,
+                                "prompt_tokens_processed": int(progress.get("processed", 0) or max(0, prompt_tokens-kv_cached_tokens)),
+                                "context_cache_hit": bool(diagnostics.get("context_cache_hit", False)),
+                                "persistent_memory_records_used": int(diagnostics.get("persistent_memory_records_used", 0) or 0),
+                            }
+                            yield "event: done\ndata: " + json.dumps({"ok": True, "provider": node, "diagnostics": diagnostics, "cache_metrics": cache_metrics, **answer}, ensure_ascii=True) + "\n\n"
                             return
                 except Exception as exc:
                     failure_message = str(exc)[:500]
