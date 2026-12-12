@@ -67,10 +67,18 @@
         {
           "content": "Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Pot s\u0103 te ajut cu \u00eentreb\u0103ri \u0219i cereri legate de serverul t\u0103u.",
           "role": "assistant"
+        },
+        {
+          "content": "instaeaza  modul securitycraft",
+          "role": "user"
+        },
+        {
+          "content": "Confirm\u0103 instalarea modului SecurityCraft prin ap\u0103sarea butonului 'Instaleaz\u0103' \u00een sec\u021biunea Moduri din DASHBIRD Admin.",
+          "role": "assistant"
         }
       ],
       "title": "salut",
-      "updated_at": "2026-12-12T10:12:37Z"
+      "updated_at": "2026-12-12T10:13:07Z"
     },
     "c4787eddae014a6dbcd4630cddfe5c49": {
       "messages": [
