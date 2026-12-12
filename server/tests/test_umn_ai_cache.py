@@ -46,6 +46,10 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.assertNotIn("686", value)
         self.assertNotIn("hunter2", value)
         self.assertNotIn("abcdefghijklmnopqrstuvwxyz", value)
+        json_value = umn_ai_cache.redact('{"password":"p@ss","cvv":"123","api_key":"secret-key"}')
+        self.assertNotIn("p@ss", json_value)
+        self.assertNotIn("123", json_value)
+        self.assertNotIn("secret-key", json_value)
 
     def test_context_and_conversation_memory_are_persisted_per_owner(self):
         scope = umn_ai_cache.scope_id("umn-test", "owner-a")
