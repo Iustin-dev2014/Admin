@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-12T19:22:28+00:00",
+  "received_at": "2026-12-12T19:23:31+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-12T19:22:28.750241+00:00",
+    "captured_at": "2026-12-12T19:23:31.055779+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1070,16 +1070,16 @@
         "size": 39563
       },
       {
-        "modified_at": "2026-12-12T19:21:11.982741+00:00",
+        "modified_at": "2026-12-12T19:23:17.671251+00:00",
         "path": "server-data/logs/debug.log",
-        "sha256": "c64d75f3a7343f86f565b4224f2317e66077a5706edc0006dc39f6d629c43fb4",
-        "size": 735648
+        "sha256": "a96b7d013828addd46899cd4d0c04fdeedc3bc60e3b5042d39b51172ed51ab0f",
+        "size": 736316
       },
       {
-        "modified_at": "2026-12-12T19:21:11.903742+00:00",
+        "modified_at": "2026-12-12T19:23:17.671251+00:00",
         "path": "server-data/logs/latest.log",
-        "sha256": "1ac454f1fa3f1d49ab9b50745d0eb2f2008867bb599d3f4f15711784bdbbb911",
-        "size": 8271
+        "sha256": "884471d9d3f5bd8fbb2d6ce7ea98647dca049f20dd54877bf764cedf53e98df6",
+        "size": 8939
       },
       {
         "modified_at": "2026-12-12T19:02:41.923088+00:00",
@@ -1118,9 +1118,9 @@
         "size": 1280
       },
       {
-        "modified_at": "2026-12-12T19:17:28.843426+00:00",
+        "modified_at": "2026-12-12T19:23:26.835140+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
-        "sha256": "c98a61f1a9ff34992d494486c87a05e08955d96f6452392f348a839d0cb42372",
+        "sha256": "093e098d493ddec61fc2a957dae02144d383aa853013027e3b3bf6bdc5889e21",
         "size": 159744
       },
       {
@@ -1373,16 +1373,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "2d4169d045e73f16b34ec0025082c13153374fc7",
+    "server_repository_commit": "f62f9fd5629694da129ec57d8a8e0ae35277beab",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-12T19:22:28.103851+00:00",
+        "modified_at": "2026-12-12T19:23:30.789696+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "a9be2b7d71ce908dbe7daed47308281a76035976ef6e337f11b667da21ff6a7e",
+        "sha256": "abb2e1f464ff24a1ce0b45ed53e4f4776f04ee524fca02f143c8fb80bbefad5e",
         "size": 979
       },
       "umn-owner-credential-version": {
@@ -1392,7 +1392,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-12T19:22:28.105984+00:00",
+        "modified_at": "2026-12-12T19:23:30.791337+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1407,5 +1407,5 @@
       "sha": "13d487faa665c176a102c8b93537003359bb1884"
     }
   },
-  "snapshot_sha256": "43b2268290ec62c32a3ba1ad52828d521e2d366fe246760bb8d12fa1c15a5132"
+  "snapshot_sha256": "a32ac326d5134471eefc6e538e79abd09db9aa2db69cfbb57ed40b3726f436b9"
 }
