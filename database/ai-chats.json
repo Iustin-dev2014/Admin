@@ -97,10 +97,18 @@
         {
           "content": "\u2705 Opera\u021biunea a fost executat\u0103.",
           "role": "assistant"
+        },
+        {
+          "content": "Ok! Opre\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:06:03Z"
+      "updated_at": "2026-12-12T18:06:18Z"
     }
   }
 }
