@@ -388,17 +388,44 @@ jobs:
             fi
             BUILD_JOBS="$(nproc)"
             [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
-            cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
-              -DCMAKE_BUILD_TYPE=Release \
-              -DGGML_NATIVE=ON \
-              -DGGML_OPENMP=ON \
-              -DGGML_BLAS=ON \
-              -DGGML_BLAS_VENDOR=OpenBLAS \
-              -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" -DGGML_SYCL="$GGML_SYCL" -DGGML_HIP="$GGML_HIP" -DGGML_METAL=OFF \
-              -DLLAMA_BUILD_SERVER=ON
-            if ! cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server; then
-              echo "::warning::llama.cpp build failed; local AI remains disabled while Admin services continue."
-              exit 0
+            configure_llama() {
+              cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DGGML_NATIVE=ON \
+                -DGGML_OPENMP=ON \
+                -DGGML_BLAS=ON \
+                -DGGML_BLAS_VENDOR=OpenBLAS \
+                -DGGML_CUDA="$GGML_CUDA" -DGGML_VULKAN="$GGML_VULKAN" -DGGML_SYCL="$GGML_SYCL" -DGGML_HIP="$GGML_HIP" -DGGML_METAL=OFF \
+                -DLLAMA_BUILD_SERVER=ON
+            }
+            build_llama() {
+              cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server
+            }
+            if ! configure_llama || ! build_llama; then
+              if [ "$GPU_BACKEND" != "none" ]; then
+                echo "::warning::GPU llama.cpp build failed; rebuilding the Admin engine for CPU."
+                GPU_BACKEND="none"
+                GPU_NAME=""
+                GGML_CUDA=OFF
+                GGML_HIP=OFF
+                GGML_SYCL=OFF
+                GGML_VULKAN=OFF
+                GPU_LAYERS=0
+                export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+                {
+                  echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
+                  echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
+                  echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+                } >> "$GITHUB_ENV"
+                rm -rf .umn-llama.cpp/build
+                if ! configure_llama || ! build_llama; then
+                  echo "::warning::CPU llama.cpp build also failed; Admin services remain available without local AI."
+                  exit 0
+                fi
+              else
+                echo "::warning::CPU llama.cpp build failed; Admin services remain available without local AI."
+                exit 0
+              fi
             fi
             printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           else
