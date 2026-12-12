@@ -43,6 +43,20 @@ def redact(value: Any) -> str:
     return text
 
 
+def _redact_structure(value: Any) -> Any:
+    sensitive = re.compile(r"(?i)^(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|cvv|cvc|security[_ ]code|cookie)$")
+    if isinstance(value, dict):
+        return {str(key): ("[REDACTED]" if sensitive.fullmatch(str(key)) else _redact_structure(item))
+                for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_structure(item) for item in value[:500]]
+    if isinstance(value, str):
+        return redact(value)
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    return redact(value)
+
+
 def _connect() -> sqlite3.Connection:
     connection = sqlite3.connect(str(_db_path()), timeout=10)
     connection.execute("PRAGMA journal_mode=WAL")
@@ -98,7 +112,7 @@ def make_key(scope_hash: str, model: str, messages: list[dict], context: dict | 
         "model": str(model),
         "messages": [{"role": str(x.get("role") or ""), "content": redact(x.get("content"))}
                      for x in (messages or []) if isinstance(x, dict)],
-        "context": redact(json.dumps(context or {}, ensure_ascii=False, sort_keys=True)),
+        "context": _redact_structure(context or {}),
     }
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -175,7 +189,7 @@ def remember_conversation(scope_hash: str, model: str, messages: list[dict], rep
 def set_context(scope_hash: str, chat_id: str, context: dict) -> None:
     if not isinstance(context, dict) or not chat_id:
         return
-    safe = redact(json.dumps(context, ensure_ascii=False, sort_keys=True))[:20000]
+    safe = json.dumps(_redact_structure(context), ensure_ascii=False, sort_keys=True)[:20000]
     with _db() as db:
         db.execute("""INSERT INTO context_cache(scope_hash,chat_id,context_json,updated_at) VALUES(?,?,?,?)
           ON CONFLICT(scope_hash,chat_id) DO UPDATE SET context_json=excluded.context_json,updated_at=excluded.updated_at""",
