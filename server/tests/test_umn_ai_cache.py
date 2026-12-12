@@ -115,6 +115,20 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         get_context.assert_called_once_with(umn_ai_cache.scope_id("umn-123", "owner-a"), "chat-123456789012")
         set_context.assert_not_called()
 
+    def test_recent_memory_is_retrieved_per_owner_and_model(self):
+        scope = umn_ai_cache.scope_id("umn-test", "owner-a")
+        other_scope = umn_ai_cache.scope_id("umn-test", "owner-b")
+        umn_ai_cache.remember_conversation(scope, "qwen3:4b",
+            [{"role": "user", "content": "My preferred server is Forge."}],
+            "I will remember the Forge server preference.")
+        umn_ai_cache.remember_conversation(other_scope, "qwen3:4b",
+            [{"role": "user", "content": "Private other account data."}], "Private response.")
+        memory = umn_ai_cache.get_recent_memory(scope, "qwen3:4b", limit=6)
+        self.assertEqual(len(memory), 2)
+        self.assertIn("Forge", memory[0]["content"])
+        self.assertNotIn("Private", " ".join(item["content"] for item in memory))
+        self.assertEqual(umn_ai_cache.get_recent_memory(scope, "gemma4:e2b"), [])
+
     def test_owner_scopes_are_separate(self):
         self.assertNotEqual(umn_ai_cache.scope_id("umn-test", "owner-a"),
                             umn_ai_cache.scope_id("umn-test", "owner-b"))
