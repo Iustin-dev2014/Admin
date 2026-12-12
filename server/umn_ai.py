@@ -13,6 +13,7 @@ import secrets
 import subprocess
 import sys
 import smtplib
+import sqlite3
 import ssl
 from email.message import EmailMessage
 from pathlib import Path
@@ -1387,6 +1388,24 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         return jsonify(ok=True, usage=_ai_usage_summary(account_id, selected),
                        recovered_deliveries=recovered)
 
+    def _ai_premium_discount_active(owner_login):
+        path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
+        if not path.is_file():
+            return False
+        try:
+            connection = sqlite3.connect(str(path), timeout=3)
+            try:
+                row = connection.execute(
+                    "SELECT 1 FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? LIMIT 1",
+                    (str(owner_login or ""), int(time.time()))
+                ).fetchone()
+                return bool(row)
+            finally:
+                connection.close()
+        except (sqlite3.Error, OSError):
+            _LOGGER.exception("UMN Premium discount lookup failed closed.")
+            return False
+
     @app.post("/api/v1/ai/billing/checkout")
     def umn_ai_billing_create_checkout():
         identity = _ai_billing_session()
@@ -1408,10 +1427,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         invoice = "UMN-AIINV-" + secrets.token_hex(9).upper()
         token = secrets.token_urlsafe(36)
         now = int(time.time())
+        discount_percent = 40 if _ai_premium_discount_active(owner_login) else 0
+        charge_minor = (credits_minor * 5 * (100 - discount_percent) + 50) // 100
         order = {
             "order_id": order_id, "invoice": invoice, "account_id": account_id,
             "instance_id": instance_id, "owner_login": owner_login,
-            "credits_minor": credits_minor, "charge_minor": credits_minor * 5,
+            "credits_minor": credits_minor, "charge_minor": charge_minor,
+            "discount_percent": discount_percent,
             "currency": "USD", "charge_currency": "RON", "internal_usd_to_ron": 5,
             "status": "PENDING", "created_at": now, "expires": now + 900,
             "checkout_token_hash": hashlib.sha256(token.encode("utf-8")).hexdigest(),
@@ -1423,7 +1445,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _ai_usage_save(store, "UMN AI Billing: create credit purchase order " + order_id)
         return jsonify(ok=True, order_id=order_id, invoice=invoice,
                        checkout_url="https://shop.umn.internal/ai-credits/open/" + quote(token, safe=""),
-                       credits_minor=credits_minor, charge_minor=credits_minor * 5,
+                       credits_minor=credits_minor, charge_minor=charge_minor,
+                       discount_percent=discount_percent,
                        currency="USD", charge_currency="RON", expires=now + 900), 201
 
     def _ai_find_credit_order(store, token, instance_id, account_id):
@@ -1490,8 +1513,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Invalid AI credit order identity."), 400
         if debit_reference != "UMN-AI-CREDITS-" + order_id or not re.fullmatch(r"UMN-CARD-[A-F0-9]{18}", card_id):
             return jsonify(ok=False, error="Invalid AI credit debit reference or card identity."), 400
-        if credits_minor not in {100, 200, 500, 1000, 2000} or charge_minor != credits_minor * 5:
-            return jsonify(ok=False, error="AI credit price does not match the fixed UMN conversion."), 400
+        if credits_minor not in {100, 200, 500, 1000, 2000} or charge_minor not in {credits_minor * 5, credits_minor * 3}:
+            return jsonify(ok=False, error="AI credit price does not match an allowed UMN conversion."), 400
         billing = payload.get("billing_address") if isinstance(payload.get("billing_address"), dict) else {}
         billing = {key: str(billing.get(key) or "").strip()[:160] for key in
                    ("name", "street", "city", "region", "postal_code", "country")}
