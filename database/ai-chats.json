@@ -53,6 +53,20 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-12T12:33:03Z"
+    },
+    "f9f6f6c6b4c3477386bf490f0fad316d": {
+      "messages": [
+        {
+          "content": "buna",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        }
+      ],
+      "title": "buna",
+      "updated_at": "2026-12-12T12:57:45Z"
     }
   }
 }
