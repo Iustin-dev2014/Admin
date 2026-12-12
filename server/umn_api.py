@@ -9147,7 +9147,7 @@ def ensure_admin_tls_certificate():
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     subject = x509.Name([
         x509.NameAttribute(NameOID.ORGANIZATION_NAME, "UMN"),
-        x509.NameAttribute(NameOID.COMMON_NAME, "admin.umn.internal"),
+        x509.NameAttribute(NameOID.COMMON_NAME, "api.umn.internal"),
     ])
     # Reserve the Shop and Checkout SANs on Admin now; DNS cutover waits until
     # the complete Shop/Checkout application and encrypted data migration land here.
