@@ -34,4 +34,6 @@ jobs:
       - name: Compile UMN AI modules
         run: python -m py_compile server/umn_ai.py server/umn_finance_email_templates.py scripts/umn_ai_performance.py
       - name: Run UMN AI gateway tests
-        run: |\n          python -m unittest discover -s server/tests -p 'test_umn_ai*.py' -v\n          python -m unittest discover -s server/tests -p 'test_umn_finance_email_templates.py' -v
+        run: |
+          python -m unittest discover -s server/tests -p 'test_umn_ai*.py' -v
+          python -m unittest discover -s server/tests -p 'test_umn_finance_email_templates.py' -v
