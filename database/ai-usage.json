@@ -2564,6 +2564,21 @@
         "processing_seconds": 12000,
         "tokens": 200000
       }
+    },
+    {
+      "account_id": "344413631",
+      "actor": "DASHBIRD Master Admin",
+      "after": {
+        "messages": 0,
+        "processing_seconds": 0,
+        "tokens": 0
+      },
+      "at": "2026-12-12T12:07:06Z",
+      "before": {
+        "messages": 0,
+        "processing_seconds": 0,
+        "tokens": 0
+      }
     }
   ],
   "credit_ledger": [
