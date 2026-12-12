@@ -310,7 +310,9 @@ def block(cid):
  if not u:return err("Login required",401)
  if not csrf():return err("CSRF validation failed",403)
  c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
- if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
+ if r.rowcount:
+  c.execute("UPDATE card_shares SET status='REVOKED' WHERE card_id=? AND owner=?",(cid,u))
+  c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
  commit(c);c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
 @bp.post("/api/bank/cards/<cid>/share")
 def share_card(cid):
@@ -345,7 +347,6 @@ def order():
  if p=="CUSTOM" and not fs:return err("Alege cel puțin o funcție Custom.")
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));commit(c);c.close()
- handoff=issue_domain_handoff(str(session.get("username") or ""), "checkout.api.umn.internal")
  checkout_path="https://shop.umn.internal/checkout/payment/session/"+token
  return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
 @bp.get("/checkout/payment/session/<token>")
@@ -403,7 +404,7 @@ def pay(token):
   fulfillment,fstatus=admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"invoice":s["invoice"],"plan":s["plan"],"months":int(s["months"]),"features":json.loads(s["features"]),"amount_minor":int(s["amount_minor"])},"/fulfill")
   if fstatus>=400:c.rollback();return err("payment_recorded_license_delivery_pending",503)
   lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
-  c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
+  c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),card_owner));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
   c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));commit(c)
   
   shop_return_url="https://shop.umn.internal/shop?payment=success"
