@@ -329,6 +329,19 @@ jobs:
           restore-keys: |
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Initialize and verify persistent UMN AI memory database
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p .umn-ai-memory-cache
+          python - <<'PY'
+          import json, sys
+          sys.path.insert(0, "server")
+          import umn_ai_cache
+          print("[UMN AI Cache] Persistent memory database ready:")
+          print(json.dumps(umn_ai_cache.stats(), indent=2))
+          PY
+
       - name: Build and start central llama.cpp CPU runtime
         id: llama-runtime
         shell: bash
