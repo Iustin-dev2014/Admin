@@ -295,10 +295,22 @@
         {
           "content": "Te rog, spune-mi ce dore\u0219ti s\u0103 faci. De exemplu, pot verifica starea serverului, s\u0103 instalez un mod, s\u0103 rulezi o comand\u0103, sau s\u0103 \u00eemi trimi\u021bi o comand\u0103 de tip `server_command`.",
           "role": "assistant"
+        },
+        {
+          "content": "insteAZA CREATE",
+          "role": "user"
+        },
+        {
+          "content": "instaleaza create",
+          "role": "user"
+        },
+        {
+          "content": "Pentru a instala un server Minecraft, te rog s\u0103 specifici versiunea Minecraft, software-ul de baz\u0103 \u0219i orice \u00eenc\u0103rc\u0103tor (loader) dori s\u0103 folose\u0219ti. De asemenea, \u00eemi spune dac\u0103 ai nevoie de o cantitate de memorie suplimentar\u0103.",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T15:41:16Z"
+      "updated_at": "2026-12-12T15:44:17Z"
     },
     "f9f6f6c6b4c3477386bf490f0fad316d": {
       "messages": [
