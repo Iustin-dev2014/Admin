@@ -305,6 +305,14 @@ jobs:
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Restore persistent UMN AI memory and response cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .umn-ai-memory-cache
+          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Build and start central llama.cpp CPU runtime
         id: llama-runtime
         shell: bash
@@ -1995,3 +2003,26 @@ jobs:
                       raise SystemExit(f"Unexpected tags remain in {repo}.")
           print("Purge job completed. GitHub-hosted internal retention, forks, clones, and external backups are outside repository deletion controls.")
           PY
+      - name: Flush and save persistent UMN AI memory and response cache
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p .umn-ai-memory-cache
+          if [ -f .umn-ai-memory-cache/umn-ai-memory.sqlite3 ]; then
+            python - <<'PY'
+          import sqlite3
+          db=sqlite3.connect(".umn-ai-memory-cache/umn-ai-memory.sqlite3", timeout=10)
+          db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+          db.execute("PRAGMA optimize")
+          db.close()
+          print("[UMN AI Cache] SQLite memory database checkpointed and optimized.")
+          PY
+          fi
+      - name: Persist UMN AI memory cache between Admin workflow runs
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .umn-ai-memory-cache
+          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
