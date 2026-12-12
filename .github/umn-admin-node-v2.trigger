@@ -35,3 +35,5 @@ Restart Admin for live AI stream telemetry, prompt-cache progress, stable persis
 Restart Admin with the final streamed prompt progress, live heartbeat, cache token metrics, and scoped memory fix 2026-12-12T16:14Z
 
 Restart Admin with stable Qwen3 and Gemma systemd service startup (CPUQuota only), live AI stream telemetry and persistent memory cache fixes 2026-12-12T16:16Z
+
+Final safety guard: do not fall back to another inference engine after partial streamed output; keep per-model stream isolation 2026-12-12T16:17Z
