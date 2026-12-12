@@ -12,3 +12,4 @@ UMN Shop Vault binary SQLite snapshot/restore fix and schema-init persistence co
 UMN Shop private Vault binary SQLite support validated; restart Admin on corrected runtime 2026-12-12T10:06Z
 
 UMN Shop public tokenless entry, same-origin Shop and AI-credit checkout, signed Owner reauthentication mapping, native Shop login, and explicitly shared/revocable UMN cards; CI + runtime sync passed 2026-12-12T10:26Z
+Admin restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
