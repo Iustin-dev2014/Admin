@@ -53,40 +53,6 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-12T12:33:03Z"
-    },
-    "d67132710ec4410b8bf6ae0caefe5e81": {
-      "messages": [
-        {
-          "content": "buna",
-          "role": "user"
-        },
-        {
-          "content": "Te rog, spune-mi ce dore\u0219ti s\u0103 faci. De exemplu, pot verifica starea serverului, s\u0103 instalez un mod, s\u0103 rulezi o comand\u0103, sau s\u0103 \u00eemi trimi\u021bi o comand\u0103 de tip `server_command`.",
-          "role": "assistant"
-        },
-        {
-          "content": "insteAZA CREATE",
-          "role": "user"
-        },
-        {
-          "content": "instaleaza create",
-          "role": "user"
-        },
-        {
-          "content": "Pentru a instala un server Minecraft, te rog s\u0103 specifici versiunea Minecraft, software-ul de baz\u0103 \u0219i orice \u00eenc\u0103rc\u0103tor (loader) dori s\u0103 folose\u0219ti. De asemenea, \u00eemi spune dac\u0103 ai nevoie de o cantitate de memorie suplimentar\u0103.",
-          "role": "assistant"
-        },
-        {
-          "content": "vreau modul numit create",
-          "role": "user"
-        },
-        {
-          "content": "Nu am g\u0103sit o comand\u0103 de tip modul numit 'create' \u00een lista tuturor func\u021biilor disponibile. Pot s\u0103 te ajut cu instalarea unui mod specific? Te rog s\u0103 \u00eemi spui care mod vrei s\u0103 instalezi.",
-          "role": "assistant"
-        }
-      ],
-      "title": "buna",
-      "updated_at": "2026-12-12T15:44:47Z"
     }
   }
 }
