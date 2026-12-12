@@ -9,10 +9,18 @@
         {
           "content": "Salut! Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Cu ce te pot ajuta ast\u0103zi?",
           "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi porni serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T17:52:43Z"
+      "updated_at": "2026-12-12T17:53:30Z"
     }
   }
 }
