@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1889,
+      "paid_credits_minor": 1888,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 216.69,
+          "cpu_seconds": 216.85,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -23,8 +23,8 @@
             },
             "2026-12-12": {
               "messages": 68,
-              "processing_seconds": 1558.27,
-              "tokens": 50031
+              "processing_seconds": 1561.8,
+              "tokens": 50059
             }
           },
           "events": [
@@ -3760,28 +3760,70 @@
             },
             {
               "at": "2026-12-12T17:52:37Z",
+              "cpu_seconds": 0.16,
+              "error": "",
+              "gateway_cpu_seconds": 0.15965052899999677,
               "id": "892ac3ec70bffcc6eeb678db",
+              "inference_timings": {
+                "context_cache_hit": false,
+                "distributed_worker": {
+                  "active_requests": 1,
+                  "gpu_backend": "none",
+                  "instance_id": "umn-1473573546",
+                  "model": "gemma4:e2b"
+                },
+                "first_sse_data_seconds": 0.0811,
+                "first_token_seconds": 1.5933,
+                "llama_timings": {
+                  "predicted_ms": 2119.244,
+                  "predicted_n": 34,
+                  "predicted_per_second": 15.57159062382623,
+                  "predicted_per_token_ms": 64.21951515151515,
+                  "prompt_ms": 1323.478,
+                  "prompt_n": 139,
+                  "prompt_per_second": 105.02630191057199,
+                  "prompt_per_token_ms": 9.521424460431655
+                },
+                "output_chunks": 28,
+                "persistent_memory_records_used": 0,
+                "prompt_progress": {
+                  "cache": 650,
+                  "processed": 789,
+                  "time_ms": 1293,
+                  "total": 789
+                },
+                "provider_slot": 0,
+                "request_mode": "local",
+                "request_started_monotonic": 1888.838846276,
+                "total_stream_seconds": 3.524,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 0.0805
+              },
               "input_tokens": 103,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 28,
+              "paid_credit_charge_minor": 1,
+              "processing_seconds": 3.53,
+              "provider": "llama.cpp (Gemma 4 E2B \u00b7 Hosting umn-1473573546)",
               "provider_slot": 0,
-              "reserved_credits_minor": 15,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 130.3,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 158233,
           "messages": 107,
-          "output_tokens": 2920,
-          "paid_credit_spent_minor": 1611,
-          "processing_seconds": 5211.57,
+          "output_tokens": 2948,
+          "paid_credit_spent_minor": 1612,
+          "processing_seconds": 5215.1,
           "ram_peak_mb": 142.7,
-          "reserved_credits_minor": 15,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 161153
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 161181
         }
       }
     }
