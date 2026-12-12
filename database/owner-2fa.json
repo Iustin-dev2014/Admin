@@ -48,18 +48,6 @@
       "passkey_enroll_challenge": "ZOw-PL6MISOiefcNVK68VtEqjgEn5qy_wRWKdl0Ca3scvNdJekDtr2Pk2IdjKveIinKByMNNBJ1L0eEud4aZSQ",
       "passkey_enroll_created_at": 1796657433
     },
-    "30ffcb0bb4de79a3676d5e570c58973b6ecebdd5ebcbc7668256ba261ffa6d30": {
-      "account_id": "344413631",
-      "attempts": 0,
-      "created_at": 1797072929,
-      "email": "iustin@mail.umn.internal",
-      "expires_at": 1797073529,
-      "instance_id": "umn-1473573546",
-      "kind": "finance-password",
-      "origin": "https://iustin.dashboard.umn.internal:8443",
-      "parent_origin": "https://iustin.dashboard.umn.internal:8443",
-      "username": "Iustin-dev2014"
-    },
     "a74dec9204296783ccc484abdd6931bd3c4aa270a303dc67fc447fe38dd60238": {
       "account_id": "344413631",
       "attempts": 0,
