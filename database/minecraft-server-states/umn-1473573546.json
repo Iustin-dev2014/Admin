@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-12T15:42:40+00:00",
+  "received_at": "2026-12-12T15:43:42+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-12T15:42:39.681164+00:00",
+    "captured_at": "2026-12-12T15:43:42.379420+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1109,9 +1109,9 @@
         "size": 1280
       },
       {
-        "modified_at": "2026-12-12T15:23:08.414771+00:00",
+        "modified_at": "2026-12-12T15:42:42.921967+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
-        "sha256": "8b54fab9fa03695e26686cb2039fcd89e99d3189b3b087e691519299beddccee",
+        "sha256": "bc0fb52180a551a694df8db99128dea502d4aaa7f332c844365f224e953823d5",
         "size": 122880
       },
       {
@@ -1364,16 +1364,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "86aad71894b1e746a1706c3512ef2a37a831d990",
+    "server_repository_commit": "d2e37417e4fc5efb8bdff4148cff959f853e804b",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-12T15:42:38.585856+00:00",
+        "modified_at": "2026-12-12T15:43:41.396093+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "873ade249c2ca49fd7855bd96a158f17a7e643a65d40d64349e5a6b6d850e54b",
+        "sha256": "d75e075a39c865bc4b08e9dc0d16bcdf986d5086ee84f044c8c67259f40650de",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1383,7 +1383,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-12T15:42:38.586344+00:00",
+        "modified_at": "2026-12-12T15:43:41.396485+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1398,5 +1398,5 @@
       "sha": "69bbae24c66fd8a29e9e03c4a0e39a99566cd2ee"
     }
   },
-  "snapshot_sha256": "8988d6ca12c9973fce8a7e2018db1dc36bc3980436dd5883e5a052f3516a909b"
+  "snapshot_sha256": "9f2b9d16b2d50d45c4a98bcadd435d86e255bf1e5a9b574f582ca48ca944d4c2"
 }
