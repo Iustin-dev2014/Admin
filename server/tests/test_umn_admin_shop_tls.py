@@ -15,6 +15,7 @@ class UMNAdminShopTlsTests(unittest.TestCase):
         self.assertIn('"checkout.api.umn.internal"', block)
         self.assertIn('"api.umn.internal"', block)
         self.assertIn("x509.SubjectAlternativeName", block)
+        self.assertIn('NameOID.COMMON_NAME, "api.umn.internal"', block)
 
     def test_admin_finance_debit_accepts_ai_credit_idempotency_references(self):
         block = SOURCE.split("def debit_runner_finance_card(", 1)[1].split(
@@ -23,6 +24,10 @@ class UMNAdminShopTlsTests(unittest.TestCase):
         self.assertIn('UMN-(?:SHOP|AI-CREDITS)-', block)
         self.assertIn("CARD_AI_CREDITS_PAYMENT", block)
         self.assertIn("UMN AI credits card payment", block)
+
+    def test_ai_credit_delivery_verifies_ai_specific_debit_kind_and_legacy_pending_debits(self):
+        ai_source = (ROOT / "umn_ai.py").read_text(encoding="utf-8")
+        self.assertIn('debit.get("kind") not in {"CARD_AI_CREDITS_PAYMENT", "CARD_SHOP_PAYMENT"}', ai_source)
 
     def test_shop_blueprint_is_registered_on_admin_and_database_is_vault_persisted(self):
         self.assertIn("import umn_financial as _umn_financial", SOURCE)
