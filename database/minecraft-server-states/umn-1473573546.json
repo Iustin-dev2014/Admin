@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-12T13:24:42+00:00",
+  "received_at": "2026-12-12T13:25:45+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-12T13:24:42.756093+00:00",
+    "captured_at": "2026-12-12T13:25:45.445189+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1040,10 +1040,10 @@
         "size": 41998
       },
       {
-        "modified_at": "2026-12-12T13:20:01.094685+00:00",
+        "modified_at": "2026-12-12T13:25:01.009519+00:00",
         "path": "server-data/logs/debug.log",
-        "sha256": "6545f989437efce61966adf0459e0305ee8b2a94df748b4b21f154d26668654a",
-        "size": 735528
+        "sha256": "996be7d2ddb7fef0bc74f7e00a0de821c14595560bafdd603b53d655cd2bca11",
+        "size": 735790
       },
       {
         "modified_at": "2026-12-12T13:20:01.025684+00:00",
@@ -1178,76 +1178,76 @@
         "size": 2
       },
       {
-        "modified_at": "2026-12-12T13:05:18.087944+00:00",
+        "modified_at": "2026-12-12T13:25:00.989663+00:00",
         "path": "server-data/world/DIM-1/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T13:05:18.088182+00:00",
+        "modified_at": "2026-12-12T13:25:00.989940+00:00",
         "path": "server-data/world/DIM-1/data/raids.dat",
-        "sha256": "c6c005604081f055b9769608f463d0f4056f71d34aa59735683c1ac91b1de57e",
+        "sha256": "340345ffd9b1772ec9d89fe6eee43740ebe48704c8d36ef2b6af7e81a18f1550",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T13:05:18.088689+00:00",
+        "modified_at": "2026-12-12T13:25:00.989114+00:00",
         "path": "server-data/world/DIM1/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T13:05:18.088887+00:00",
+        "modified_at": "2026-12-12T13:25:00.989373+00:00",
         "path": "server-data/world/DIM1/data/raids_end.dat",
-        "sha256": "c6c005604081f055b9769608f463d0f4056f71d34aa59735683c1ac91b1de57e",
+        "sha256": "340345ffd9b1772ec9d89fe6eee43740ebe48704c8d36ef2b6af7e81a18f1550",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T13:05:17.726262+00:00",
+        "modified_at": "2026-12-12T13:25:00.978203+00:00",
         "path": "server-data/world/data/capabilities.dat",
         "sha256": "9dad459b3f201df11aafab8f80ff8b27efcbd7332062fdccb74a9dc734c16b92",
         "size": 48
       },
       {
-        "modified_at": "2026-12-12T13:05:17.727516+00:00",
+        "modified_at": "2026-12-12T13:25:00.979157+00:00",
         "path": "server-data/world/data/raids.dat",
-        "sha256": "c6c005604081f055b9769608f463d0f4056f71d34aa59735683c1ac91b1de57e",
+        "sha256": "340345ffd9b1772ec9d89fe6eee43740ebe48704c8d36ef2b6af7e81a18f1550",
         "size": 90
       },
       {
-        "modified_at": "2026-12-12T13:05:18.086269+00:00",
+        "modified_at": "2026-12-12T13:25:01.013519+00:00",
         "path": "server-data/world/entities/r.-1.-1.mca",
-        "sha256": "f09d8e3955fe0e9e073ffa47da1f59b42f61dd93424544f8a01df6c36ebf1073",
-        "size": 24576
+        "sha256": "275f3b34f553eff53c2c8d65ada3ceb3c2a090523ddb58a7858f0e171e4013cc",
+        "size": 25299
       },
       {
-        "modified_at": "2026-12-12T13:05:18.053269+00:00",
+        "modified_at": "2026-12-12T13:25:01.011519+00:00",
         "path": "server-data/world/entities/r.-1.0.mca",
-        "sha256": "f8a48680d34fd1dc96369f03089a0021845b3b66f0bce441e7b2ae5c1ce5e1d4",
+        "sha256": "728bafd3a9f4f90a1d4deaaf1938691f71e55768c75c08249959b0b1657b4689",
         "size": 53248
       },
       {
-        "modified_at": "2026-12-12T13:05:18.086269+00:00",
+        "modified_at": "2026-12-12T13:25:01.013519+00:00",
         "path": "server-data/world/entities/r.0.-1.mca",
-        "sha256": "10ae54a1aa6a52d91a5865ba6013297bddcc355ebadb26d81a072c9c33822755",
-        "size": 98304
+        "sha256": "b0b7f3f63f83aa2ce9d54d408eee1745540a39827587dbcb067c7d9644b04673",
+        "size": 115488
       },
       {
-        "modified_at": "2026-12-12T13:05:18.132270+00:00",
+        "modified_at": "2026-12-12T13:25:01.013519+00:00",
         "path": "server-data/world/entities/r.0.0.mca",
-        "sha256": "6e405f9688c788503a54f10e3e6d797d543012a593602707743f61fc46ffbbb4",
-        "size": 86016
+        "sha256": "bdf3aaf3803030054ae9a9b0d4d917bea6fb018bde78db987906cb874d5eb880",
+        "size": 90920
+      },
+      {
+        "modified_at": "2026-12-12T13:25:01.021519+00:00",
+        "path": "server-data/world/level.dat",
+        "sha256": "c3f0e9b9d8ac531ae1213bb936d3b1c6272078eef29a9c9b1951967737ee7047",
+        "size": 60572
       },
       {
         "modified_at": "2026-12-12T13:19:55.012566+00:00",
-        "path": "server-data/world/level.dat",
+        "path": "server-data/world/level.dat_old",
         "sha256": "dba2ef96ee3f520d7304eac82b1069b5f3c490319d797b9020e63c0cd88e53a7",
         "size": 60571
-      },
-      {
-        "modified_at": "2026-12-12T13:05:18.127270+00:00",
-        "path": "server-data/world/level.dat_old",
-        "sha256": "83134cfd76a2ceca54acee747f1d807fcea934d0d67f772e58e94a1b9097e1e6",
-        "size": 60570
       },
       {
         "modified_at": "2026-12-12T12:16:52.000291+00:00",
@@ -1343,16 +1343,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "265cee5994b02b7a9f30fdc314153cb8c96c979d",
+    "server_repository_commit": "fbfac5fabd95ff9d4b9cf151b41cb7f18073c35d",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-12T13:24:42.185124+00:00",
+        "modified_at": "2026-12-12T13:25:44.291985+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "36ae532936a11898bf293f298afb4edbd4c4e1d8222567da8f6de2fc1f1b2e71",
+        "sha256": "75f801d9e46d9a5a7a2218372a476965a3e7c64d3e0fa506b125aae9a1c5d37d",
         "size": 979
       },
       "umn-owner-credential-version": {
@@ -1362,7 +1362,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-12T13:24:42.186064+00:00",
+        "modified_at": "2026-12-12T13:25:44.292859+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1377,5 +1377,5 @@
       "sha": "70e45e288f63b5d8937bb7ae9a5a56e1128dab69"
     }
   },
-  "snapshot_sha256": "a735f9edf4ae7efe5278c2c8812cf038e5e57083fdda6b3969aab22c3ff205cf"
+  "snapshot_sha256": "51e70720cb1cd8722cd3305861159574758b5e481010f2d9bf03d8907462209c"
 }
