@@ -395,7 +395,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None):
     name = "llama.cpp (DASHBIRD Admin)"
     try:
         cores = os.cpu_count() or 2
-        threads = max(1, min(4, int(round(cores * 0.8))))
+        threads = max(1, (cores * 80 + 99) // 100)
         model = os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b")
         for kind, value in _stream_llama_cpp(
                 "http://127.0.0.1:11434", model, messages, deadline,
