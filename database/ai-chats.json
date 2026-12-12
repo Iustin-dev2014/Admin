@@ -103,10 +103,14 @@
         {
           "content": "Confirm\u0103 pornirea serverului Forge 1.20.1. Serverul va fi relan\u021bat dup\u0103 ce este preg\u0103tit.",
           "role": "assistant"
+        },
+        {
+          "content": "\u2705 Server starting",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T13:02:07Z"
+      "updated_at": "2026-12-12T13:02:17Z"
     }
   }
 }
