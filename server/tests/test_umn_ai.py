@@ -151,6 +151,74 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertNotIn(token, str(response.get_json()))
         thread.assert_called_once()
 
+    def test_same_runner_can_register_qwen_and_gemma_as_distinct_workers(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        keys = ("umn-dual:qwen3:4b", "umn-dual:gemma4:e2b")
+        with umn_ai._AI_WORKERS_LOCK:
+            for key in keys:
+                umn_ai._AI_WORKERS.pop(key, None)
+        with patch("umn_ai.threading.Thread"):
+            for model, port in (("qwen3:4b", 11435), ("gemma4:e2b", 11436)):
+                response = app.test_client().post(
+                    "/api/v1/ai/worker/register/umn-dual",
+                    json={"worker_token": umn_ai.secrets.token_urlsafe(48),
+                          "model": model, "port": port, "cpu_cores": 4,
+                          "cpu_percent": 12, "memory_available_mb": 8192,
+                          "gpu_backend": "none"},
+                    environ_base={"REMOTE_ADDR": "100.64.0.11"},
+                )
+                self.assertEqual(response.status_code, 200, response.get_json())
+        with umn_ai._AI_WORKERS_LOCK:
+            self.assertIn(keys[0], umn_ai._AI_WORKERS)
+            self.assertIn(keys[1], umn_ai._AI_WORKERS)
+            self.assertEqual(umn_ai._AI_WORKERS[keys[0]]["model_cpu_budget_percent"], 25)
+            self.assertEqual(umn_ai._AI_WORKERS[keys[1]]["model_cpu_budget_percent"], 25)
+            for key in keys:
+                umn_ai._AI_WORKERS.pop(key, None)
+
+    def test_distributed_scheduler_routes_only_to_selected_local_model(self):
+        qwen = {
+            "instance_id": "umn-dual", "account_id": "owner-account",
+            "worker_token": "qwen-token", "base_url": "http://100.64.0.10:11435",
+            "model": "qwen3:4b", "gpu_backend": "none", "active_requests": 0,
+            "last_seen": __import__("time").time(),
+        }
+        gemma = {
+            "instance_id": "umn-dual", "account_id": "owner-account",
+            "worker_token": "gemma-token", "base_url": "http://100.64.0.10:11436",
+            "model": "gemma4:e2b", "gpu_backend": "none", "active_requests": 0,
+            "last_seen": __import__("time").time(),
+        }
+        keys = ("umn-dual:qwen3:4b", "umn-dual:gemma4:e2b")
+        with umn_ai._AI_WORKERS_LOCK:
+            umn_ai._AI_WORKERS[keys[0]] = qwen
+            umn_ai._AI_WORKERS[keys[1]] = gemma
+        try:
+            diagnostics = {}
+            with patch.object(umn_ai, "_stream_llama_cpp",
+                              return_value=iter([("delta", "gemma-answer")])) as infer:
+                events = list(umn_ai._stream_local_pool(
+                    [{"role": "user", "content": "hello"}],
+                    __import__("time").monotonic() + 30, False, diagnostics,
+                    account_id="owner-account", local_model="gemma4:e2b"))
+            self.assertTrue(any(event[0] == "done" for event in events))
+            self.assertEqual(diagnostics["distributed_worker"]["model"], "gemma4:e2b")
+            self.assertEqual(infer.call_args.args[0], "http://100.64.0.10:11436")
+            self.assertEqual(infer.call_args.args[1], "gemma4:e2b")
+        finally:
+            with umn_ai._AI_WORKERS_LOCK:
+                for key in keys:
+                    umn_ai._AI_WORKERS.pop(key, None)
+
     def test_worker_registration_rejects_invalid_authentication_token(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
