@@ -9617,7 +9617,7 @@ def debit_runner_finance_card(instance_id, card_id):
         amount_minor = int(payload.get("amount_minor"))
     except (TypeError, ValueError):
         return jsonify(ok=False, error="invalid_amount"), 400
-    if not re.fullmatch(r"UMN-SHOP-[A-Za-z0-9-]{8,100}", reference) or not 1 <= amount_minor <= 1000000000:
+    if not re.fullmatch(r"UMN-(?:SHOP|AI-CREDITS)-[A-Za-z0-9-]{8,120}", reference) or not 1 <= amount_minor <= 1000000000:
         return jsonify(ok=False, error="invalid_payment"), 400
     with LOCK, FINANCE_LOCK:
         registry = load_registry()
@@ -9654,7 +9654,7 @@ def debit_runner_finance_card(instance_id, card_id):
         })
         data["transactions"] = data["transactions"][-10000:]
         atomic_json(FINANCE_LEDGER_PATH, data)
-        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: debit card Shop payment " + reference)
+        persist_paths([FINANCE_LEDGER_PATH], "UMN Finance: debit card payment " + reference)
     return jsonify(ok=True, debited=True, replayed=False, reference=reference,
                    balance_minor=balance - amount_minor)
 
