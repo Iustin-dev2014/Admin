@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import contextmanager
 import os
 import re
 import sqlite3
@@ -71,6 +72,20 @@ def _connect() -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def _db():
+    connection = _connect()
+    try:
+        yield connection
+        connection.commit()
+    finally:
+        try:
+            connection.execute("PRAGMA wal_checkpoint(PASSIVE)")
+        except sqlite3.Error:
+            pass
+        connection.close()
+
+
 def scope_id(instance_id: str, account_id: str) -> str:
     return hashlib.sha256((str(instance_id) + ":" + str(account_id)).encode("utf-8")).hexdigest()
 
@@ -90,7 +105,7 @@ def make_key(scope_hash: str, model: str, messages: list[dict], context: dict | 
 
 def get_response(cache_key: str, ttl_seconds: int = _DEFAULT_TTL) -> dict | None:
     now = time.time()
-    with _connect() as db:
+    with _db() as db:
         row = db.execute(
             "SELECT answer_json,created_at FROM response_cache WHERE cache_key=?",
             (str(cache_key),)
@@ -122,7 +137,7 @@ def put_response(cache_key: str, scope_hash: str, model: str, messages: list[dic
     prompt_json = json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))
     answer_json = json.dumps(safe_answer, ensure_ascii=False, separators=(",", ":"))
     now = time.time()
-    with _connect() as db:
+    with _db() as db:
         db.execute("""
           INSERT INTO response_cache(cache_key,scope_hash,model,answer_json,prompt_json,created_at,last_access,prompt_tokens,completion_tokens)
           VALUES(?,?,?,?,?,?,?,?,?)
@@ -149,7 +164,7 @@ def remember_conversation(scope_hash: str, model: str, messages: list[dict], rep
         rows.append((str(scope_hash), str(model), "assistant", safe_reply[:6000], now))
     if not rows:
         return
-    with _connect() as db:
+    with _db() as db:
         db.executemany("INSERT INTO conversation_memory(scope_hash,model,role,content,created_at) VALUES(?,?,?,?,?)", rows)
         db.execute("""DELETE FROM conversation_memory WHERE id IN (
           SELECT id FROM conversation_memory WHERE scope_hash=? ORDER BY id DESC LIMIT -1 OFFSET 5000
@@ -160,14 +175,14 @@ def set_context(scope_hash: str, chat_id: str, context: dict) -> None:
     if not isinstance(context, dict) or not chat_id:
         return
     safe = redact(json.dumps(context, ensure_ascii=False, sort_keys=True))[:20000]
-    with _connect() as db:
+    with _db() as db:
         db.execute("""INSERT INTO context_cache(scope_hash,chat_id,context_json,updated_at) VALUES(?,?,?,?)
           ON CONFLICT(scope_hash,chat_id) DO UPDATE SET context_json=excluded.context_json,updated_at=excluded.updated_at""",
           (str(scope_hash), str(chat_id)[:80], safe, time.time()))
 
 
 def get_context(scope_hash: str, chat_id: str, ttl_seconds: int = 86400) -> dict:
-    with _connect() as db:
+    with _db() as db:
         row = db.execute("SELECT context_json,updated_at FROM context_cache WHERE scope_hash=? AND chat_id=?",
                          (str(scope_hash), str(chat_id)[:80])).fetchone()
         if not row or time.time() - float(row[1]) > ttl_seconds:
@@ -180,7 +195,7 @@ def get_context(scope_hash: str, chat_id: str, ttl_seconds: int = 86400) -> dict
 
 
 def stats() -> dict:
-    with _connect() as db:
+    with _db() as db:
         responses = int(db.execute("SELECT COUNT(*) FROM response_cache").fetchone()[0])
         conversations = int(db.execute("SELECT COUNT(*) FROM conversation_memory").fetchone()[0])
         contexts = int(db.execute("SELECT COUNT(*) FROM context_cache").fetchone()[0])
