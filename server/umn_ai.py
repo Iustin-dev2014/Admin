@@ -1976,20 +1976,25 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         context = payload.get("context", {})
         if not isinstance(context, dict):
             context = {}
+        context_refreshed = bool(context)
         mailbox = load_mailboxes().get("mailboxes", {}).get(account_id, {})
-        context["owner_mailbox"] = {
+        owner_mailbox = {
             "active": isinstance(mailbox, dict) and mailbox.get("status") == "active",
             "address": (mailbox.get("selected_email") or mailbox.get("email")) if isinstance(mailbox, dict) else None,
         }
-        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         chat_id = str(payload.get("chat_id") or "")
         cache_scope = _ai_cache_scope_id(instance_id, account_id)
         if re.fullmatch(r"[A-Za-z0-9_-]{12,80}", chat_id):
-            if context:
+            if context_refreshed:
+                context["owner_mailbox"] = owner_mailbox
                 _ai_cache_set_context(cache_scope, chat_id, context)
             else:
-                context = _ai_cache_get_context(cache_scope, chat_id)
-                safe_context = json.dumps(context, ensure_ascii=False)[:12000]
+                cached_context = _ai_cache_get_context(cache_scope, chat_id)
+                context = cached_context if isinstance(cached_context, dict) else {}
+                context["owner_mailbox"] = owner_mailbox
+        else:
+            context["owner_mailbox"] = owner_mailbox
+        safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         admin_docs = []
         root = Path(__file__).resolve().parent.parent
         for doc in (root / "README.md", root / "docs" / "README.md"):
