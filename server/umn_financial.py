@@ -500,8 +500,8 @@ def ai_credit_checkout_pay(token):
   card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan),)).fetchone()
   if not card:
    notify_decline("Cardul nu a fost găsit în contul Owner.");return err("Cardul nu a fost găsit în contul Owner.",402)
-   if not card_share_authorized(c,card,u):
-    notify_decline("Titularul nu a partajat cardul cu acest cont UMN.");return err("Titularul trebuie să partajeze cardul cu acest cont UMN înainte de plată.",403)
+  if not card_share_authorized(c,card,u):
+   notify_decline("Titularul nu a partajat cardul cu acest cont UMN.");return err("Titularul trebuie să partajeze cardul cu acest cont UMN înainte de plată.",403)
   if card["status"]!="ACTIVE":
    notify_decline("Cardul virtual este blocat sau inactiv.");return err("Cardul virtual este blocat sau inactiv.",402)
   if card["exp_month"]!=m or card["exp_year"]!=y:
