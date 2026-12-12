@@ -178,6 +178,25 @@ class UmnAiGatewayTests(unittest.TestCase):
             }
         self.assertNotIn("umn-stale", [key for key, _ in umn_ai._ai_worker_snapshot()])
 
+    def test_distributed_workers_are_isolated_by_owner_account(self):
+        now = umn_ai.time.time()
+        with umn_ai._AI_WORKERS_LOCK:
+            original = dict(umn_ai._AI_WORKERS)
+            umn_ai._AI_WORKERS.clear()
+            umn_ai._AI_WORKERS.update({
+                "umn-account-a": {"account_id": "account-a", "last_seen": now,
+                                  "active_requests": 0, "cpu_percent": 1, "memory_available_mb": 2048},
+                "umn-account-b": {"account_id": "account-b", "last_seen": now,
+                                  "active_requests": 0, "cpu_percent": 1, "memory_available_mb": 2048},
+            })
+        try:
+            self.assertEqual(["umn-account-a"], [key for key, _ in umn_ai._ai_worker_snapshot("account-a")])
+            self.assertEqual(["umn-account-b"], [key for key, _ in umn_ai._ai_worker_snapshot("account-b")])
+        finally:
+            with umn_ai._AI_WORKERS_LOCK:
+                umn_ai._AI_WORKERS.clear()
+                umn_ai._AI_WORKERS.update(original)
+
     def test_local_token_endpoint_issues_short_lived_bearer_token(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
