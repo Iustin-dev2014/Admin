@@ -1,7 +1,9 @@
-# UMN AI provider configuration
+# UMN AI and Distributed AI Center
 
-The optional AI integration is configured only on the Admin repository. Provider
-keys remain exclusively in Admin GitHub Actions secrets and the Admin process.
+The UMN AI gateway is coordinated by Admin. Provider credentials and the
+per-account AI ledger remain exclusively on Admin. Minecraft Hosting is an
+authenticated client and, when its runner is active, may also host an isolated
+llama.cpp inference worker for the same UMN account.
 
 ## Cloud provider secrets
 
@@ -13,102 +15,135 @@ and variables → Actions**:
 - Optional `UMN_AI_PROVIDERS_JSON`: an ordered array of up to ten provider
   entries for failover.
 
-The gateway tries the selected provider first and can fall back to the central
-local model. In Local mode, cloud providers are never attempted. Keys are never
-sent to Minecraft Hosting.
+In Cloud mode, configured providers are tried in the selected order. In Local
+mode, cloud providers are never attempted. Provider keys are never sent to
+Minecraft Hosting or to an inference worker.
 
-## Central local inference: llama.cpp
+## Model and Admin runtime
 
-Admin is the only machine that installs or runs a local inference runtime.
-The primary local runtime is **llama.cpp / llama-server**, built from the
-official `ggml-org/llama.cpp` source repository.
-
-- Model: `Qwen3-4B-Q4_K_M.gguf` from `ggml-org/Qwen3-4B-GGUF`.
+- Runtime: official `ggml-org/llama.cpp` / `llama-server`.
+- Target model: `Qwen3-4B-Q4_K_M.gguf` from `ggml-org/Qwen3-4B-GGUF`.
 - API alias: `qwen3:4b`.
-- Model file: `.umn-ai-models/Qwen3-4B-Q4_K_M.gguf`.
-- API: `http://127.0.0.1:11434`, loopback only.
+- Admin endpoint: `http://127.0.0.1:11434` (loopback only).
 - Health: `GET /health`.
 - Chat: OpenAI-compatible `POST /v1/chat/completions`.
-- Streaming is enabled for user-facing chat.
-- The model is quantized to Q4_K_M (approximately 2.5 GB on disk).
-- The server is CPU-only: `--n-gpu-layers 0`; CUDA, Vulkan, SYCL and Metal
-  backends are disabled in the Admin build.
-- The server is configured for one active inference slot to avoid oversubscribing
-  the small Admin runner.
+- Model weights and the compiled llama.cpp tree are cached between compatible
+  GitHub Actions runs; a cold runner may need to download the model and compile
+  the runtime before it can serve requests.
+- A Qwen3-0.6B Q4_K_M draft model is downloaded when available and checksum
+  verified. Speculative decoding is enabled only when the installed
+  `llama-server` advertises the required flags; otherwise the stable
+  target-only path is used.
 
-The model is downloaded into the Actions cache and reused across Admin sessions.
-The llama.cpp source is built on the active runner so `GGML_NATIVE=ON` can
-optimize for that runner's detected CPU instruction set. The build enables
-OpenMP and OpenBLAS. OpenBLAS can improve supported prompt/batch matrix
-operations; it does not automatically accelerate token-by-token generation.
-The build uses Release mode.
+Admin retains an **80% total CPU capacity budget**. For N logical CPUs, the
+systemd CPU quota is N×80%, and inference/prompt threads are derived from that
+same budget without the old four-thread cap. The runtime enables Release mode,
+`GGML_NATIVE`, OpenMP and OpenBLAS where linked. Prompt caching and cache
+reuse are enabled; the exact shared UMN system prompt is warmed asynchronously.
+The runtime uses an 8192-token context, 2048 batch size, 1024 micro-batch,
+one inference slot, Q8 KV cache, Jinja templates, and reasoning disabled for
+the normal short-form Hosting assistant. Flash Attention and speculative
+decoding are enabled only when the built binary supports them.
 
-## CPU budget and tuning
+## Automatic GPU detection
 
-The llama-server systemd service is capped at **80% of the Admin runner's total
-logical CPU capacity**. For a runner with N logical CPUs, systemd receives
-`CPUQuota=N*80%`. The generation and batch thread counts are selected from the
-same 80% budget, capped at four threads. The service runs at a lower scheduling
-priority (`Nice=5`) so other Admin services retain responsiveness.
+Both the Admin workflow and the Minecraft Hosting worker workflow scan the
+actual runner before building llama.cpp. A compatible detected GPU backend is
+used when its driver and compiler/toolchain are present:
 
-The runtime enables:
-- CPU-native compilation based on detected CPU features.
-- OpenMP.
-- OpenBLAS where linked by the build.
-- CPU-only execution, with zero GPU layers.
-- A bounded context (3072 tokens), batch size (256), and micro-batch size (128).
-- One parallel model slot, Q8 KV cache, Jinja chat templates, and reasoning
-  disabled for the normal short-form Hosting assistant.
-- Loopback-only binding and health/API smoke tests.
+- NVIDIA CUDA: `nvidia-smi` and `nvcc`.
+- AMD ROCm: `rocminfo` and `hipcc`.
+- Intel SYCL: `sycl-ls` and `icx`.
+- Vulkan: `vulkaninfo`, `glslc`, and a physical integrated/discrete GPU.
 
-oneDNN, OpenVINO, Apache TVM and Intel oneAPI are not blindly installed or
-reported as active accelerators. They are separate libraries/toolchains or
-alternative inference backends; installing them alongside llama.cpp does not
-make llama.cpp use them. The performance report distinguishes actual linked
-libraries and active runtime features from unavailable or inapplicable ones.
+The model is offloaded to GPU layers when that backend is successfully built.
+If the GPU build or runtime fails, the node retries on CPU. If no supported GPU
+is detected, it runs CPU-only. GPU presence is not inferred from a generic
+virtual display or a software Vulkan device. The performance report records
+the detected backend and active layer count; it does not claim GPU acceleration
+when the runtime has fallen back to CPU.
 
-## Hosting integration
+## Distributed AI Center
 
-Minecraft Hosting is an authenticated API client only. It does not install
-Ollama, llama.cpp, GGUF models, or any local AI worker. Hosting sends one-use,
-short-lived authenticated streaming requests to the Admin gateway over private
-Tailscale. The Admin gateway alone generates local answers. Hosting now uses `/api/ai/llama/token`. The legacy
-`/api/ai/ollama/token` route remains temporarily available as a backwards-
-compatible alias for older Hosting releases.
+When a Minecraft Hosting session is active, its runner can start a private
+Qwen3 llama.cpp worker on port 11435. The model and runtime are restored from
+the Hosting repository's Actions cache when available. The worker is bound to
+its Tailscale IPv4 address, not a public interface, and requires a randomly
+generated per-run API key. That key is held only in runner memory/runtime files
+and Admin's process memory; it is not written to Git or logged.
 
-The model receives sanitized technical documentation and the current
-instance's non-secret context, not credentials, cookies, tokens, private keys,
-or other users' private data. Mutating operations still require the explicit
-per-action confirmation displayed in Hosting. Role permissions remain enforced
-by the Hosting application.
+The worker sends an authenticated heartbeat to Admin every 15 seconds. Admin
+issues a 45-second in-memory lease, removes workers whose heartbeat expires,
+and only schedules a request to a worker registered under the same UMN
+account. Workers from different accounts are never pooled. A worker is
+considered available only after its local llama-server health check succeeds.
 
-## Distributed CPU capacity and security
+Scheduling behavior:
 
-Hosting runner CPU is **not pooled** into the Admin model. The llama.cpp RPC
-backend can expose remote CPU devices, but the upstream project explicitly
-describes it as proof-of-concept, fragile and insecure, and says never to run it
-in a sensitive environment. UMN contains private Admin, mail, account and
-infrastructure services, so this RPC service is intentionally not built,
-started, or exposed on Tailscale.
+1. Admin sorts the current account's healthy workers by active request count,
+   CPU load, and available memory.
+2. One complete inference request is assigned to an available worker. A worker
+   handles at most one active request at a time and has a **50% total CPU
+   capacity budget** (N logical CPUs → N×50% systemd CPU quota).
+3. Concurrent requests can be spread across different active Hosting runners.
+4. If no worker is healthy or all workers are busy, Admin's local llama.cpp
+   process handles the request using its 80% CPU budget.
+5. If a worker drops during generation, its partial output is discarded and
+   Admin retries the request rather than mixing two partial answers.
+6. If Admin restarts, workers re-register on their next heartbeat. If a runner
+   stops, its lease expires automatically.
 
-Consequently:
-- Admin local inference is capped at 80% of Admin CPU capacity.
-- Hosting runner contribution is 0%; Hosting remains an API client.
-- No separate per-runner models are installed.
-- No unprotected RPC ports are opened.
-- A future distributed-inference design must provide authenticated transport,
-  worker isolation, resource limits, authorization, health checks and security
-  testing before any runner is allowed to contribute compute.
+This is **distributed request scheduling**, not model tensor sharding: one
+message is executed completely by one worker or by Admin. We deliberately do
+not expose llama.cpp RPC or allow a request to be split across untrusted
+runner processes. The upstream RPC backend is experimental and documented as
+fragile/insecure for sensitive environments. This design increases concurrent
+capacity and provides automatic worker failover; it does not make one
+individual model computation mathematically instantaneous or guarantee that
+every runner contributes to every single message.
+
+The assistant's Local mode buffers the final answer and sends it to the UI only
+when generation is complete. While waiting, Hosting displays an animated
+three-dot typing bubble in the assistant's chat stream. Cloud mode retains its
+existing live token display.
+
+## Latency and practical limits
+
+UMN removes avoidable waits: model processes stay warm during their runner
+session, shared prompts are prewarmed, prompt/KV cache reuse is enabled,
+speculative decoding is used when supported, and concurrent requests can be
+distributed. Model inference still requires actual compute; no implementation
+can guarantee zero milliseconds for every prompt. The first cold start on a
+new runner is slower because model weights and the runtime may need to be
+downloaded/built. Later compatible runs can reuse the Actions cache.
+
+## Security and data boundaries
+
+- Worker registration is restricted to the private Tailscale instance tag and
+  the instance's validated Owner/account context.
+- Worker API keys are per-run, sent only over the encrypted Tailscale network,
+  and are not exposed to the browser.
+- Only workers belonging to the requesting UMN account can receive that
+  account's prompt.
+- No worker receives cloud provider API keys, Owner passwords, session
+  cookies, private keys, or another account's conversation history.
+- The model receives sanitized technical documentation and the current
+  instance's non-secret context. Mutating operations still require the
+  explicit per-action confirmation displayed in Hosting; Hosting role
+  permissions remain enforced by the application.
+- Hosting's worker service is stopped at the end of its session. Admin removes
+  stale workers automatically after missed heartbeats.
 
 ## Monitoring and usage limits
 
 The performance report is written to `runtime/umn-ai-performance.json`. It
-records CPU model/features, runtime version, CPU-only policy, OpenMP/OpenBLAS
-link status, llama-server health, benchmark results, and the 80% CPU budget.
-It does not claim that a library accelerates inference unless the active
-llama.cpp binary actually links to it.
+records CPU features, detected GPU backend/device/layer count, runtime version,
+OpenMP/OpenBLAS linkage, llama-server health, and resource budgets. It
+distinguishes the current measured remote-runner CPU usage from the configured
+50% per-runner cap.
 
 Monthly account quotas remain independent:
+
 - 200 AI messages.
 - 200,000 estimated input/output tokens.
 - 100 minutes of AI processing time.
@@ -118,8 +153,10 @@ controls remain unchanged.
 
 ## Local/cloud selection
 
-Minecraft Hosting Need Help continues to expose two explicit modes: local
-llama.cpp on DASHBIRD Admin, or one configured cloud provider slot. The UI
-lists configured provider names only; API credentials never leave Admin. Local
-mode requires the in-page UMN warning acknowledgement. The legacy token route
-name is retained to avoid breaking older Hosting releases.
+Minecraft Hosting Need Help exposes two explicit modes: Local (Distributed AI
+Center first, Admin local fallback) or one configured cloud provider slot.
+Local mode requires the in-page UMN warning acknowledgement. The UI shows the
+number of active workers and how many report a supported GPU, without exposing
+worker IP addresses or API keys. The legacy `/api/ai/ollama/token` route
+remains temporarily available as a backwards-compatible alias for older
+Hosting releases.
