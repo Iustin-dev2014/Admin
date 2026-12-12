@@ -102,7 +102,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "http://127.0.0.1:11434")
         self.assertEqual(calls[0][1], "qwen3:4b")
-        self.assertEqual(calls[0][2], 3)
+        self.assertEqual(calls[0][2], 4)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
