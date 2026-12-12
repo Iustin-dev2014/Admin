@@ -113,10 +113,18 @@
         {
           "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
           "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "r\u0103spuns",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:06:35Z"
+      "updated_at": "2026-12-12T18:06:57Z"
     }
   }
 }
