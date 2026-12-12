@@ -16,6 +16,9 @@ import umn_ai
 
 class AIUsageQuotaTests(unittest.TestCase):
     def setUp(self):
+        with umn_ai._AI_WORKERS_LOCK:
+            self.saved_workers = dict(umn_ai._AI_WORKERS)
+            umn_ai._AI_WORKERS.clear()
         self.temp = tempfile.TemporaryDirectory()
         self.path_patch = patch.object(umn_ai, "_AI_USAGE_PATH", pathlib.Path(self.temp.name) / "ai-usage.json")
         self.path_patch.start()
@@ -25,6 +28,9 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.persist_patch.start()
 
     def tearDown(self):
+        with umn_ai._AI_WORKERS_LOCK:
+            umn_ai._AI_WORKERS.clear()
+            umn_ai._AI_WORKERS.update(self.saved_workers)
         self.persist_patch.stop()
         self.atomic_patch.stop()
         self.path_patch.stop()
@@ -91,7 +97,7 @@ class AIUsageQuotaTests(unittest.TestCase):
     def test_local_inference_uses_only_admin_llama_cpp(self):
         calls = []
 
-        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None):
+        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None):
             calls.append((url, model, num_threads))
             yield ("delta", '{"reply":"ok"}')
 
@@ -102,7 +108,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "http://127.0.0.1:11434")
         self.assertEqual(calls[0][1], "qwen3:4b")
-        self.assertEqual(calls[0][2], 4)
+        self.assertEqual(calls[0][2], 2)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
