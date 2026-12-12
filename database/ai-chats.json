@@ -133,10 +133,18 @@
         {
           "content": "Da, pot opri serverul. Vrei s\u0103 confirma\u021bi aceast\u0103 ac\u021biune?",
           "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Da, pot opri serverul. Vrei s\u0103 confirma\u021bi aceast\u0103 ac\u021biune?",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:07:22Z"
+      "updated_at": "2026-12-12T18:07:41Z"
     }
   }
 }
