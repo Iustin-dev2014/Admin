@@ -33,3 +33,5 @@ Deploy live five-cache runtime metrics in UMN Hosting chat, cross-chat memory re
 Restart Admin for live AI stream telemetry, prompt-cache progress, stable persistent memory keying, and Qwen/Gemma fallback fixes 2026-12-12T16:11Z
 
 Restart Admin with the final streamed prompt progress, live heartbeat, cache token metrics, and scoped memory fix 2026-12-12T16:14Z
+
+Restart Admin with stable Qwen3 and Gemma systemd service startup (CPUQuota only), live AI stream telemetry and persistent memory cache fixes 2026-12-12T16:16Z
