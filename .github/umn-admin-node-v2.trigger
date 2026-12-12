@@ -15,3 +15,4 @@ UMN Shop public tokenless entry, same-origin Shop and AI-credit checkout, signed
 Admin restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
 Deploy UMN AI Credits Finance debit reference validation, idempotent retry handling, and verified api.umn.internal TLS return via port 8443 2026-12-12T11:02Z
 Repair AI Credits delivery verification: accept the Admin's CARD_AI_CREDITS_PAYMENT ledger type (retain verified legacy pending orders), and issue the shared multi-SAN TLS leaf with api.umn.internal as its primary certificate identity; deploy and sync to umn-runtime 2026-12-12T11:14Z
+UMN AI Credits: add automatic idempotent recovery for pending orders with a verified durable card debit; update Billing and Usage recovery notice; regenerate API-primary multi-SAN certificate 2026-12-12T11:17Z
