@@ -33,10 +33,18 @@
         {
           "content": "Serverul a fost pornit cu succes.",
           "role": "assistant"
+        },
+        {
+          "content": "Acum opre\u0219te-l",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T17:54:43Z"
+      "updated_at": "2026-12-12T17:55:05Z"
     }
   }
 }
