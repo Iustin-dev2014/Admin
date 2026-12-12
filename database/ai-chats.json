@@ -77,10 +77,18 @@
         {
           "content": "Ca asistent UMN, pot executa opera\u021biuni legate de managementul instan\u021belor Minecraft, instalarea de moduri sau addon-uri, administrarea mail-urilor \u0219i a configur\u0103rilor de baz\u0103, folosind instrumentele disponibile, inclusiv comenzi precum server_start, server_stop, mod_install, addon_delete, mailbox_create, etc. Sunt limitat la opera\u021biunile definite \u00een context \u0219i instrumente. Ce anume dori\u021bi s\u0103 face\u021bi cu func\u021bionalit\u0103\u021bile UMN?",
           "role": "assistant"
+        },
+        {
+          "content": "ok! dami 50 de lei in banca umn",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot executa tranzac\u021bii financiare precum transferuri de bani. Sunt un asistent pentru managementul serverelor Minecraft \u0219i a configur\u0103rilor UMN/DASHBIRD. Pot te ajuta cu comenzi de server sau gestionare a instan\u021belor.",
+          "role": "assistant"
         }
       ],
       "title": "buna",
-      "updated_at": "2026-12-12T14:41:39Z"
+      "updated_at": "2026-12-12T14:42:00Z"
     },
     "3c77e1a1a8f64a0e8d8aeab0239e6184": {
       "messages": [
