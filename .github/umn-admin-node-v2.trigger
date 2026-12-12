@@ -14,3 +14,4 @@ UMN Shop private Vault binary SQLite support validated; restart Admin on correct
 UMN Shop public tokenless entry, same-origin Shop and AI-credit checkout, signed Owner reauthentication mapping, native Shop login, and explicitly shared/revocable UMN cards; CI + runtime sync passed 2026-12-12T10:26Z
 Admin restart after canonical AI-credit owner identity fix 2026-12-12T10:43Z
 Deploy UMN AI Credits Finance debit reference validation, idempotent retry handling, and verified api.umn.internal TLS return via port 8443 2026-12-12T11:02Z
+Repair AI Credits delivery verification: accept the Admin's CARD_AI_CREDITS_PAYMENT ledger type (retain verified legacy pending orders), and issue the shared multi-SAN TLS leaf with api.umn.internal as its primary certificate identity; deploy and sync to umn-runtime 2026-12-12T11:14Z
