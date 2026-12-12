@@ -447,7 +447,7 @@ const token={{token|tojson}},csrf={{csrf|tojson}};
 let payment={};let storageError='';
 try{const raw=sessionStorage.getItem('umn-ai-checkout-'+token)||'{}';payment=JSON.parse(raw);if(!payment||typeof payment!=='object')payment={};}catch(e){storageError='Browserul nu a putut citi datele temporare ale plății: '+String(e&&e.message||e)}
 try{sessionStorage.removeItem('umn-ai-checkout-'+token)}catch(e){}
-const returnBase='https://api.umn.internal/account/ai/billing-and-usage';
+const returnBase='https://api.umn.internal:8443/account/ai/billing-and-usage';
 const heading=document.getElementById('heading'),stateNode=document.getElementById('state'),returnLink=document.getElementById('return');
 function showResult(kind,message){heading.textContent=kind==='success'?'Plata a fost confirmată':kind==='declined'?'Plata a fost refuzată':'Nu am putut confirma plata';stateNode.className='state '+(kind==='success'?'success':kind==='declined'?'error':'error');stateNode.textContent=message|| (kind==='success'?'Creditele au fost adăugate în cont.':'A apărut o problemă la confirmarea plății.');returnLink.hidden=false;returnLink.href=returnBase+'?payment='+encodeURIComponent(kind)+(message?'&reason='+encodeURIComponent(message):'');}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -518,7 +518,23 @@ def ai_credit_checkout_pay(token):
  finally:c.close()
  debit_reference="UMN-AI-CREDITS-"+order_id
  card_owner=str(card["owner"])
- central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
+ debit_payload={"owner":card_owner,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])}
+ central,status=None,None
+ for debit_attempt in range(2):
+  try:
+   central,status=admin_finance_call("POST",card_owner,debit_payload,"/cards/"+card["card_id"]+"/debit")
+  except Exception:
+   if debit_attempt==0:
+    current_app.logger.warning("UMN AI credit debit response was interrupted; retrying the same idempotency reference %s.",debit_reference,exc_info=True)
+    time.sleep(0.35)
+    continue
+   current_app.logger.exception("UMN AI credit debit could not be confirmed for %s.",order_id)
+   return err("UMN Finance nu a putut confirma debitarea. Verifică Billing and Usage înainte să reîncerci.",503)
+  if status in {500,502,503,504} and debit_attempt==0:
+   current_app.logger.warning("UMN AI credit debit returned HTTP %s (%s); retrying the same idempotency reference %s.",status,str(central.get("error") or "unknown")[:120],debit_reference)
+   time.sleep(0.35)
+   continue
+  break
  if status==402:
   notify_decline("Sold insuficient pe cardul virtual UMN.");return err("Sold insuficient pe cardul virtual UMN.",402)
  if status>=400:return err("UMN Finance nu a putut confirma debitarea. Plata nu a fost finalizată.",503)
@@ -528,7 +544,7 @@ def ai_credit_checkout_pay(token):
  if pstatus>=400:return err("payment_recorded_credit_delivery_pending",503)
  return jsonify(ok=True,status="PAID",order_id=order_id,invoice=invoice,
   credits_minor=int(order["credits_minor"]),purchased_balance_minor=int(purchase.get("purchased_balance_minor",0)),
-  billing_return_url="https://api.umn.internal/account/ai/billing-and-usage?payment=success")
+  billing_return_url="https://api.umn.internal:8443/account/ai/billing-and-usage?payment=success")
 
 BANK=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Banking</title>
 <style>
