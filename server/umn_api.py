@@ -10376,6 +10376,19 @@ def _umn_finance_db_persist():
     persist_paths([path], "UMN Shop/Bank: persist encrypted-card database transaction")
 
 
+def finance_shop_restore_worker():
+    """Retry the independent Shop/Bank restore until the verified database is ready."""
+    while app.config.get("UMN_FINANCE_DB_READY") is not True:
+        time.sleep(30)
+        try:
+            # Retry Vault restoration first. Never fall back to an older public
+            # migration snapshot when a newer private Vault snapshot is unreadable.
+            restore_admin_vault_snapshot()
+            restore_finance_shop_database()
+        except Exception:
+            app.logger.exception("UMN Shop/Bank database restore retry failed; the next cycle will retry.")
+
+
 def restore_finance_shop_database():
     import sqlite3
     path = _umn_finance_shop_db_path()
@@ -10437,14 +10450,25 @@ def main():
     args = parser.parse_args()
     if not ADMIN_IP:
         app.logger.warning("UMN_ADMIN_TAILSCALE_IP is not set; API will bind to the supplied host.")
+    vault_restore_ok = True
     try:
         restore_admin_vault_snapshot()
+    except Exception:
+        vault_restore_ok = False
+        app.logger.exception("Admin Vault restoration failed; finance database migration is paused to protect newer data.")
+    try:
         sync_admin_vault_snapshot()
-        restore_finance_shop_database()
     except Exception:
         app.logger.exception("Admin Vault startup synchronization is unavailable; background retry remains active.")
+    if vault_restore_ok:
+        try:
+            restore_finance_shop_database()
+        except Exception:
+            app.logger.exception("UMN Shop/Bank database startup restore failed; the dedicated restore worker will retry.")
     threading.Thread(target=admin_vault_sync_worker, daemon=True,
                      name="umn-admin-vault-sync").start()
+    threading.Thread(target=finance_shop_restore_worker, daemon=True,
+                     name="umn-finance-shop-db-restore").start()
     threading.Thread(target=umn_system_sender_worker, daemon=True,
                      name="umn-mail-system-sender-bootstrap").start()
     active_reset = restore_reset_jobs()
