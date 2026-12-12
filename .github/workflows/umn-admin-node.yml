@@ -1543,6 +1543,30 @@ jobs:
           sudo systemctl stop tailscaled 2>/dev/null || true
           echo "UMN Admin services stopped; persistent Tailscale device retained (offline)."
 
+
+      - name: Flush and save persistent UMN AI memory and response cache
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p .umn-ai-memory-cache
+          if [ -f .umn-ai-memory-cache/umn-ai-memory.sqlite3 ]; then
+            python - <<'PY'
+          import sqlite3
+          db=sqlite3.connect(".umn-ai-memory-cache/umn-ai-memory.sqlite3", timeout=10)
+          db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+          db.execute("PRAGMA optimize")
+          db.close()
+          print("[UMN AI Cache] SQLite memory database checkpointed and optimized.")
+          PY
+          fi
+      - name: Persist UMN AI memory cache between Admin workflow runs
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .umn-ai-memory-cache
+          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+
   nuclear-purge:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'nuclear_purge' && github.event.sender.type == 'Bot' && github.run_attempt == 1 }}
     runs-on: ubuntu-latest
@@ -2003,26 +2027,3 @@ jobs:
                       raise SystemExit(f"Unexpected tags remain in {repo}.")
           print("Purge job completed. GitHub-hosted internal retention, forks, clones, and external backups are outside repository deletion controls.")
           PY
-      - name: Flush and save persistent UMN AI memory and response cache
-        if: always()
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          mkdir -p .umn-ai-memory-cache
-          if [ -f .umn-ai-memory-cache/umn-ai-memory.sqlite3 ]; then
-            python - <<'PY'
-          import sqlite3
-          db=sqlite3.connect(".umn-ai-memory-cache/umn-ai-memory.sqlite3", timeout=10)
-          db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-          db.execute("PRAGMA optimize")
-          db.close()
-          print("[UMN AI Cache] SQLite memory database checkpointed and optimized.")
-          PY
-          fi
-      - name: Persist UMN AI memory cache between Admin workflow runs
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: .umn-ai-memory-cache
-          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
-
