@@ -101,13 +101,20 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: true
 
       - name: Use supported Python runtime for Admin services
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Restore Python package download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: umn-admin-pip-${{ runner.os }}-py312-v1
+          restore-keys: |
+            umn-admin-pip-${{ runner.os }}-py312-
 
       - name: Validate Tailscale federation discovery variables
         shell: bash
@@ -163,27 +170,9 @@ jobs:
 
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0
 
-      - name: Run UMN AI gateway unit tests
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m py_compile server/umn_ai.py server/umn_api.py server/umn_financial.py server/umn_finance_email_templates.py scripts/umn_ai_performance.py
-          node --check server/ai_billing.js
-          python -m unittest discover -s server/tests -p 'test_*.py' -v
-          python scripts/umn_ai_performance.py --prepare-request --model qwen3:4b
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          report=json.loads(Path('runtime/umn-ai-performance.json').read_text(encoding='utf-8'))
-          components=report['per_request_optimization']['components']
-          required={'GPU acceleration','CPU execution','Native CPU optimizations','OpenMP','OpenBLAS','llama-server'}
-          missing=required-set(components)
-          assert not missing, 'Missing optimizer checks: '+', '.join(sorted(missing))
-          assert components['CPU execution']['status'] == 'enabled'
-          print('[UMN AI] All six adaptive CPU/GPU optimization components were checked.')
-          PY
-
-
+      # Full compile, unit and performance checks run in the dedicated CI workflows
+      # on every relevant code change; repeating them on each service restart only
+      # delays the Admin becoming available.
       - name: Validate optional UMN AI provider credentials
         if: ${{ env.UMN_AI_API_PROVIDER != '' && env.UMN_AI_API_KEY != '' }}
         shell: bash
