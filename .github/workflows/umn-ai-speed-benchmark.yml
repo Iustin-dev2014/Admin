@@ -1,0 +1,187 @@
+name: UMN AI dual-model throughput benchmark (temporary)
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/umn-ai-speed-benchmark.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umn-ai-dual-model-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Admin main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Prepare CPU benchmark environment
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev
+          mkdir -p .umn-ai-models logs runtime
+          echo "[UMN AI Benchmark] CPU architecture: $(uname -m)"
+          lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket):' || true
+          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
+          CORES="$(nproc)"
+          CPU_LIMIT="$((CORES * 40))"
+          THREADS="$(( (CORES * 40 + 99) / 100 ))"
+          [ "$THREADS" -ge 1 ] || THREADS=1
+          {
+            echo "UMN_BENCH_CORES=$CORES"
+            echo "UMN_BENCH_CPU_LIMIT=$CPU_LIMIT"
+            echo "UMN_BENCH_THREADS=$THREADS"
+          } >> "$GITHUB_ENV"
+          echo "[UMN AI Benchmark] Per-model CPU limit=$CPU_LIMIT% of one core per logical CPU (=40% total Admin capacity); thread sweep=1,2,3,4,6,8."
+
+      - name: Build current llama.cpp llama-bench with native CPU optimizations
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp
+          cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=ON \
+            -DGGML_OPENMP=ON \
+            -DGGML_BLAS=ON \
+            -DGGML_BLAS_VENDOR=OpenBLAS \
+            -DLLAMA_BUILD_SERVER=OFF \
+            -DLLAMA_BUILD_TESTS=OFF
+          cmake --build .umn-llama.cpp/build --config Release -j 2 --target llama-bench
+          .umn-llama.cpp/build/bin/llama-bench --version || true
+          .umn-llama.cpp/build/bin/llama-bench --help > logs/llama-bench-help.txt 2>&1 || true
+          head -n 60 logs/llama-bench-help.txt
+
+      - name: Download and verify official Qwen3 and Gemma 4 GGUF models
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          QWEN_FILE=".umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
+          GEMMA_FILE=".umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+          if [ ! -s "$QWEN_FILE" ]; then
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true" \
+              -o "$QWEN_FILE"
+          fi
+          if [ ! -s "$GEMMA_FILE" ]; then
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
+              -o "$GEMMA_FILE"
+          fi
+          test -s "$QWEN_FILE"
+          test -s "$GEMMA_FILE"
+          EXPECTED_GEMMA_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
+          ACTUAL_GEMMA_SHA="$(sha256sum "$GEMMA_FILE" | awk '{print $1}')"
+          if [ "$ACTUAL_GEMMA_SHA" != "$EXPECTED_GEMMA_SHA" ]; then
+            echo "::error::Gemma 4 E2B GGUF SHA256 mismatch."
+            exit 1
+          fi
+          ls -lh "$QWEN_FILE" "$GEMMA_FILE"
+          echo "[UMN AI Benchmark] Gemma 4 E2B GGUF SHA256 verified."
+
+      - name: Benchmark generation throughput under the production 40 percent per-model CPU quota
+        id: throughput
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BENCH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin/llama-bench"
+          run_model_benchmark() {
+            local label="$1"
+            local file="$2"
+            local output="logs/benchmark-$label.csv"
+            echo "[UMN AI Benchmark] Running $label generation benchmark with a 40% total-CPU cap and thread sweep 1,2,3,4,6,8."
+            sudo systemd-run --scope --wait \
+              --property="CPUQuota=$UMN_BENCH_CPU_LIMIT%" \
+              --property=Nice=0 --property=CPUWeight=1000 \
+              --setenv=OMP_NUM_THREADS="$UMN_BENCH_THREADS" \
+              --setenv=OPENBLAS_NUM_THREADS="$UMN_BENCH_THREADS" \
+              "$BENCH" -m "$file" -p 0 -n 128 -t 1,2,3,4,6,8 -r 3 -o csv | tee "$output"
+            test -s "$output"
+          }
+          run_model_benchmark qwen3 "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
+          run_model_benchmark gemma4 "$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+
+      - name: Calculate best generated-token rate and enforce 10 tokens per second for both models
+        id: result
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import csv, json, os, pathlib, time
+          root = pathlib.Path("logs")
+          report = {
+              "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+              "runner": {"logical_cpus": int(os.environ.get("UMN_BENCH_CORES", "0")),
+                         "cpu_quota_percent_of_one_core": int(os.environ.get("UMN_BENCH_CPU_LIMIT", "0")),
+                         "total_cpu_capacity_percent": 40,
+                         "threads_tested": [1, 2, 3, 4, 6, 8],
+                         "test": "llama-bench tg128, prompt=0, repetitions=3"},
+              "models": {},
+          }
+          for label, model_name in (("qwen3", "Qwen3-4B Q4_K_M"), ("gemma4", "Gemma 4 E2B IT Q4_0")):
+              path = root / ("benchmark-" + label + ".csv")
+              with path.open(newline="", encoding="utf-8") as handle:
+                  rows = list(csv.DictReader(handle))
+              generation = []
+              for row in rows:
+                  test = str(row.get("test") or "").strip().lower()
+                  if test.startswith("tg"):
+                      try:
+                          rate = float(row.get("avg_ts") or 0)
+                          threads = int(row.get("n_threads") or 0)
+                      except (TypeError, ValueError):
+                          continue
+                      if rate > 0:
+                          generation.append({"threads": threads, "tokens_per_second": rate,
+                                             "test": test, "stddev_tokens_per_second": float(row.get("stddev_ts") or 0)})
+              if not generation:
+                  raise SystemExit("No tg generation measurements were parsed for " + label + ". CSV header/rows: " + repr(rows[:2]))
+              best = max(generation, key=lambda item: item["tokens_per_second"])
+              report["models"][label] = {
+                  "name": model_name, "measurements": generation,
+                  "best": best, "target_tokens_per_second": 10.0,
+                  "target_met": best["tokens_per_second"] >= 10.0,
+              }
+          report["target_met_for_both_models"] = all(item["target_met"] for item in report["models"].values())
+          report["best_qwen3_tokens_per_second"] = report["models"]["qwen3"]["best"]["tokens_per_second"]
+          report["best_gemma4_tokens_per_second"] = report["models"]["gemma4"]["best"]["tokens_per_second"]
+          report["status"] = "passed" if report["target_met_for_both_models"] else "below_target"
+          pathlib.Path("runtime/umn-ai-dual-model-benchmark.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          summary = pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as output:
+              output.write("## UMN dual-model generation benchmark\n\n")
+              output.write("| Model | Best generated tokens/s | Threads | Target |\n|---|---:|---:|---:|\n")
+              for item in report["models"].values():
+                  output.write("| " + item["name"] + " | " + format(item["best"]["tokens_per_second"], ".2f") +
+                               " | " + str(item["best"]["threads"]) + " | " +
+                               ("PASS" if item["target_met"] else "NOT MET") + " |\n")
+              output.write("\nThe target is 10 generated tokens/s per model. This benchmark uses the production 40% total-CPU allocation for each Admin model service.\n")
+          if not report["target_met_for_both_models"]:
+              raise SystemExit("10 generated tokens/s was not reached on both models; see JSON artifact for the full tuning sweep.")
+          PY
+
+      - name: Upload raw benchmark results and machine-readable report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-ai-dual-model-speed-benchmark
+          path: |
+            logs/benchmark-qwen3.csv
+            logs/benchmark-gemma4.csv
+            runtime/umn-ai-dual-model-benchmark.json
+          retention-days: 30
+          if-no-files-found: warn
