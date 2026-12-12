@@ -21,7 +21,7 @@ from typing import Any
 _CACHE_SCHEMA = 1
 _DEFAULT_TTL = 30 * 24 * 60 * 60
 _DB_INIT_LOCK = threading.Lock()
-_DB_INITIALIZED = False
+_DB_INITIALIZED_PATH = ""
 _SECRET_PATTERNS = [
     (re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]{16,}"), "Bearer [REDACTED]"),
     (re.compile(r"""(?i)["']?(password|passwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|cvv|cvc|security[_ ]code)["']?\s*[:=]\s*["']?([^"'\s,;}]+)["']?"""), r"\1=[REDACTED]"),
@@ -61,14 +61,14 @@ def _redact_structure(value: Any) -> Any:
 
 
 def _connect() -> sqlite3.Connection:
-    global _DB_INITIALIZED
-    connection = sqlite3.connect(str(_db_path()), timeout=10)
+    global _DB_INITIALIZED_PATH
+    db_path = str(_db_path())
+    connection = sqlite3.connect(db_path, timeout=10)
     connection.execute("PRAGMA busy_timeout=10000")
-    if not _DB_INITIALIZED:
+    if _DB_INITIALIZED_PATH != db_path:
         with _DB_INIT_LOCK:
-            if not _DB_INITIALIZED:
+            if _DB_INITIALIZED_PATH != db_path:
                 connection.execute("PRAGMA journal_mode=WAL")
-                connection.execute("PRAGMA synchronous=NORMAL")
                 connection.executescript("""
                   CREATE TABLE IF NOT EXISTS response_cache (
                     cache_key TEXT PRIMARY KEY, scope_hash TEXT NOT NULL, model TEXT NOT NULL,
@@ -92,7 +92,8 @@ def _connect() -> sqlite3.Connection:
                 """)
                 connection.execute("INSERT OR REPLACE INTO cache_metadata(name,value) VALUES('schema',?)", (str(_CACHE_SCHEMA),))
                 connection.commit()
-                _DB_INITIALIZED = True
+                _DB_INITIALIZED_PATH = db_path
+    connection.execute("PRAGMA synchronous=NORMAL")
     return connection
 
 @contextmanager
