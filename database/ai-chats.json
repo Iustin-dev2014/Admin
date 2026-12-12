@@ -189,10 +189,18 @@
         {
           "content": "Serverul Forge 1.20.1 este instalat cu 4GB de memorie. V\u0103 rog s\u0103 confirma\u021bi dac\u0103 dori\u021bi s\u0103 porni\u021bi serverul.",
           "role": "assistant"
+        },
+        {
+          "content": "Vreau sa ii schinbi memoria \u00een 6 gb",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot modifica memoria serverului \u00een acest moment. Pot verifica dac\u0103 exist\u0103 o op\u021biune pentru aceasta \u00een set\u0103rile actuale, sau pute\u021bi \u00eencerca s\u0103 rula\u021bi o comand\u0103 de comand\u0103 pentru a schimba configura\u021bia, de\u0219i acest lucru poate necesita modific\u0103ri mai profunde. V\u0103 pot oferi detalii despre configurarea actual\u0103 dac\u0103 dori\u021bi.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:09:49Z"
+      "updated_at": "2026-12-12T18:10:13Z"
     }
   }
 }
