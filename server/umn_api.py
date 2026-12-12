@@ -5169,7 +5169,16 @@ def save_minecraft_server_state():
                 raise RuntimeError("PostgreSQL Minecraft state write failed: " + (result.stderr or result.stdout)[-1200:])
         else:
             app.logger.warning("UMN_MINECRAFT_DATABASE_URL is not configured; JSON snapshot was saved.")
-        persist_paths([state_path], "UMN: persist Minecraft server state " + instance_id)
+        # Minecraft state is a high-frequency runner heartbeat (often every few seconds).
+        # Commit this exact snapshot to Admin/main, but do not synchronously rebuild
+        # and upload the full Admin-Vault database snapshot on every heartbeat.
+        # The Admin/main commit is the durable source of truth for this record;
+        # Vault remains reserved for administrative database mutations.
+        with PERSIST_LOCK:
+            _persist_paths(
+                [state_path],
+                "UMN: persist Minecraft server state " + instance_id,
+            )
     return jsonify({"ok": True, "instance_id": instance_id, "snapshot_sha256": record["snapshot_sha256"],
                     "received_at": record["received_at"], "postgresql": bool(database_url)})
 
