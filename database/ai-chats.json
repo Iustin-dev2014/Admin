@@ -181,10 +181,18 @@
         {
           "content": "Pentru a instala serverul, am nevoie de informa\u021bii suplimentare. Pot s\u0103 instalez serverul Forge pentru versiunea 1.20.1 cu 4GB de memorie, conform contextului. Confirma\u021bi dac\u0103 dori\u021bi s\u0103 procedez cu instalarea serverului pe Forge cu 4GB de memorie. Dac\u0103 da\u021bi aprobare, voi executa comanda server_install(minecraft,software,loader?,memory?).",
           "role": "assistant"
+        },
+        {
+          "content": "Instaleaz\u0103 forge 1.20.1",
+          "role": "user"
+        },
+        {
+          "content": "Serverul Forge 1.20.1 este instalat cu 4GB de memorie. V\u0103 rog s\u0103 confirma\u021bi dac\u0103 dori\u021bi s\u0103 porni\u021bi serverul.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-12T18:09:04Z"
+      "updated_at": "2026-12-12T18:09:49Z"
     }
   }
 }
