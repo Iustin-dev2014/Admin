@@ -2,6 +2,7 @@
 import hashlib,hmac,json,os,re,secrets,sqlite3,time
 from pathlib import Path
 from datetime import datetime,timezone
+from urllib.parse import urlencode
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template_string,request,session
 import requests
 from requests.adapters import HTTPAdapter
@@ -32,7 +33,8 @@ def db():
  CREATE TABLE IF NOT EXISTS orders(order_id TEXT PRIMARY KEY,owner TEXT NOT NULL,plan TEXT NOT NULL,months INTEGER NOT NULL,features TEXT NOT NULL,amount_minor INTEGER NOT NULL,status TEXT NOT NULL,invoice TEXT UNIQUE NOT NULL,created INTEGER NOT NULL,paid_at INTEGER);
  CREATE TABLE IF NOT EXISTS checkout(token_hash TEXT PRIMARY KEY,order_id TEXT UNIQUE NOT NULL,owner TEXT NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS domain_handoffs(token_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,target_host TEXT NOT NULL,expires INTEGER NOT NULL,consumed INTEGER NOT NULL DEFAULT 0);
- CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
+ CREATE TABLE IF NOT EXISTS licenses(license_id TEXT PRIMARY KEY,owner TEXT NOT NULL,order_id TEXT UNIQUE NOT NULL,plan TEXT NOT NULL,features TEXT NOT NULL,starts INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL);
+ CREATE TABLE IF NOT EXISTS card_shares(card_id TEXT NOT NULL,owner TEXT NOT NULL,grantee TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE',created INTEGER NOT NULL,PRIMARY KEY(card_id,grantee));""");cols={r[1] for r in c.execute("PRAGMA table_info(cards)").fetchall()}
  if "pan_cipher" not in cols:c.execute("ALTER TABLE cards ADD COLUMN pan_cipher TEXT")
  # Schema setup is not a user transaction; do not snapshot the entire Vault on every DB open.
  c.commit();return c
@@ -71,11 +73,15 @@ def financial_domain_session_router():
    if handoff_status>=400:return err(str(handoff_data.get("error") or "AI credit checkout handoff failed."),handoff_status)
    owner=str(handoff_data.get("owner") or "").strip()
    if not owner:return err("AI credit checkout Owner identity is missing.",403)
+   current_owner=str(session.get("username") or "").strip()
+   if current_owner and current_owner!=owner:return err("Comanda de credite aparține altui cont UMN.",403)
    session.clear();session["username"]=owner;session["owner_2fa_verified"]=True;session["umn_finance_owner_handoff_verified"]=owner;session["umn_finance_owner_handoff_expires"]=int(time.time())+900;session["csrf"]=secrets.token_urlsafe(32);session.permanent=True
-   checkout_handoff=issue_domain_handoff(owner,"checkout.api.umn.internal")
-   return redirect("https://checkout.api.umn.internal/account/buy/ai-credits/"+token+"?handoff="+checkout_handoff,code=303)
+   return redirect("https://shop.umn.internal/account/buy/ai-credits/"+token,code=303)
   except Exception as exc:return err("Nu am putut deschide checkout-ul AI: "+str(exc)[:300],502)
  token=request.args.get("handoff","")
+ if token and host=="shop.umn.internal" and request.path=="/shop":
+  clean_args={k:v for k,v in request.args.items() if k!="handoff"}
+  return redirect("/shop"+("?"+urlencode(clean_args) if clean_args else ""),code=303)
  if token:
   owner=consume_domain_handoff(token,host)
   if not owner:return err("Linkul securizat UMN a expirat sau a fost deja folosit. Deschide din nou serviciul din Dashboard.",403)
@@ -119,7 +125,9 @@ def finance_owner_session_guard():
                or bool(re.fullmatch(r"/api/checkout/payment/[A-Za-z0-9_-]{32,64}",path))
                or bool(re.fullmatch(r"/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path))
                or bool(re.fullmatch(r"/api/account/buy/ai-credits/[A-Za-z0-9_-]{32,64}",path)))
- protected=(path=="/bank" or bank_api or path=="/shop/open"
+ card_share_api=bool(re.fullmatch(r"/api/bank/cards/[^/]+/share",path))
+ card_share_api=bool(re.fullmatch(r"/api/bank/cards/[^/]+/share",path))
+ protected=(path=="/bank" or bank_api or card_share_api or card_share_api or path=="/shop/open"
             or path=="/api/shop/orders" or checkout_api)
  if not protected:return None
  owner=str(session.get("username") or "").strip()
@@ -179,6 +187,9 @@ def admin_finance_call(method,owner,payload=None,action=""):
  except Exception:raise RuntimeError("UMN Admin a returnat un răspuns financiar invalid.")
  return data,response.status_code
 def err(s,n=400):return jsonify(ok=False,error=s),n
+def card_share_authorized(c,card,spender):
+ if str(card["owner"])==str(spender):return True
+ return bool(c.execute("SELECT 1 FROM card_shares WHERE card_id=? AND owner=? AND grantee=? AND status='ACTIVE'",(card["card_id"],card["owner"],spender)).fetchone())
 def account(c,u):
  r=c.execute("SELECT * FROM accounts WHERE owner=?",(u,)).fetchone()
  if r:return r
@@ -301,17 +312,27 @@ def block(cid):
  c=db();r=c.execute("UPDATE cards SET status='BLOCKED' WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u))
  if r.rowcount:c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"CARD_BLOCKED",0,"BLOCK-"+cid,"{}",int(time.time())))
  commit(c);c.close();return (jsonify(ok=True,status="BLOCKED") if r.rowcount else err("Card inexistent sau deja blocat.",404))
+@bp.post("/api/bank/cards/<cid>/share")
+def share_card(cid):
+ u=who()
+ if not u:return err("Login required",401)
+ if not csrf():return err("CSRF validation failed",403)
+ d=request.get_json(silent=True) or {};grantee=str(d.get("username") or "").strip();enabled=d.get("enabled",True)
+ if not re.fullmatch(r"[A-Za-z0-9_.@-]{1,128}",grantee) or grantee==u or not isinstance(enabled,bool):return err("Introdu un utilizator UMN valid, diferit de titular.")
+ c=db();card=c.execute("SELECT card_id FROM cards WHERE card_id=? AND owner=? AND status='ACTIVE'",(cid,u)).fetchone()
+ if not card:c.close();return err("Card inexistent sau blocat.",404)
+ if enabled:c.execute("INSERT INTO card_shares(card_id,owner,grantee,status,created) VALUES(?,?,?,'ACTIVE',?) ON CONFLICT(card_id,grantee) DO UPDATE SET status='ACTIVE',created=excluded.created",(cid,u,grantee,int(time.time())))
+ else:c.execute("UPDATE card_shares SET status='REVOKED' WHERE card_id=? AND owner=? AND grantee=?",(cid,u,grantee))
+ commit(c);c.close();return jsonify(ok=True,card_id=cid,grantee=grantee,shared=enabled)
+
 @bp.get("/shop/open")
 def open_shop_domain():
- owner=str(session.get("username") or "").strip()
- if not owner:return redirect("/")
- token=issue_domain_handoff(owner,"shop.umn.internal")
- return redirect("https://shop.umn.internal/shop?handoff="+token,code=302)
+ return redirect("https://shop.umn.internal/shop",code=302)
 
 @bp.get("/shop")
 def shop_page():
  # Product discovery is public; creating an order still requires an Owner session.
- return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()))
+ return render_template_string(SHOP,csrf=session.get("csrf",""),features=list(FEATURES.items()),username=str(session.get("username") or ""))
 @bp.post("/api/shop/orders")
 def order():
  u=who()
@@ -325,7 +346,7 @@ def order():
  amount=(3000 if p=="FULL" else 1000+500*len(fs))*m;oid="UMN-ORDER-"+secrets.token_hex(10).upper();inv="UMN-INV-"+secrets.token_hex(9).upper();token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO orders VALUES(?,?,?,?,?,?,?,?,?,?)",(oid,u,p,m,json.dumps(fs),amount,"PENDING",inv,now,None));c.execute("INSERT INTO checkout VALUES(?,?,?,?,?)",(mac(token),oid,u,now+900,"OPEN"));commit(c);c.close()
  handoff=issue_domain_handoff(str(session.get("username") or ""), "checkout.api.umn.internal")
- checkout_path="https://checkout.api.umn.internal/checkout/payment/session/"+token+"?handoff="+handoff
+ checkout_path="https://shop.umn.internal/checkout/payment/session/"+token
  return jsonify(ok=True,order_id=oid,invoice=inv,amount_minor=amount,currency="RON",checkout_path=checkout_path,expires=now+900),201
 @bp.get("/checkout/payment/session/<token>")
 def checkout(token):
@@ -363,14 +384,16 @@ def pay(token):
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Datele cardului sunt incorecte."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop malformed-card decline notification could not be delivered.")
    return err("Datele cardului sunt incorecte.",402)
-  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone();now=int(time.time())
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan)).fetchone();now=int(time.time())
   if not card or card["status"]!="ACTIVE" or card["exp_month"]!=m or card["exp_year"]!=y or card["cvv_digest"]!=mac(card["card_id"]+":"+cvv) or (y,m)<(datetime.now(timezone.utc).year,datetime.now(timezone.utc).month):
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Card invalid, expirat sau blocat."},"/notify")
    except Exception:current_app.logger.exception("UMN Shop decline notification could not be delivered.")
    return err("Card invalid, expirat sau blocat.",402)
+  if not card_share_authorized(c,card,u):c.rollback();return err("Cardul aparține altui utilizator. Titularul trebuie să îl partajeze cu contul tău UMN înainte de plată.",403)
+  card_owner=str(card["owner"])
   ref="UMN-SHOP-"+s["order_id"]
-  central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"])},"/cards/"+card["card_id"]+"/debit")
+  central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":ref,"amount_minor":int(s["amount_minor"]) },"/cards/"+card["card_id"]+"/debit")
   if status==402:
    c.execute("UPDATE orders SET status='DECLINED' WHERE order_id=?",(s["order_id"],));c.execute("UPDATE checkout SET status='DECLINED' WHERE token_hash=?",(mac(token),));commit(c)
    try:admin_finance_call("POST",u,{"owner":u,"order_id":s["order_id"],"reason":"Sold insuficient."},"/notify")
@@ -382,8 +405,8 @@ def pay(token):
   lid=str(fulfillment["license_id"]);exp=int(fulfillment["expires"])
   c.execute("UPDATE accounts SET balance_minor=? WHERE owner=?",(int(central.get("balance_minor",0)),u));c.execute("INSERT INTO ledger(owner,kind,amount_minor,reference,metadata,created) VALUES(?,?,?,?,?,?)",(u,"SHOP_PAYMENT",-s["amount_minor"],ref,json.dumps({"order_id":s["order_id"],"invoice":s["invoice"],"admin_authority":True}),now))
   c.execute("INSERT INTO licenses VALUES(?,?,?,?,?,?,?,?)",(lid,u,s["order_id"],s["plan"],s["features"],now,exp,"ACTIVE"));c.execute("UPDATE orders SET status='PAID',paid_at=? WHERE order_id=?",(now,s["order_id"]));c.execute("UPDATE checkout SET status='PAID' WHERE token_hash=?",(mac(token),));commit(c)
-  shop_handoff=issue_domain_handoff(str(session.get("username") or ""), "shop.umn.internal")
-  shop_return_url="https://shop.umn.internal/shop?payment=success&handoff="+shop_handoff
+  
+  shop_return_url="https://shop.umn.internal/shop?payment=success"
   return jsonify(ok=True,status="PAID",order_id=s["order_id"],invoice=s["invoice"],license_id=lid,charged_minor=s["amount_minor"],currency="RON",expires=exp,transaction=ref,shop_return_url=shop_return_url)
  except Exception:c.rollback();raise
  finally:c.close()
@@ -473,9 +496,11 @@ def ai_credit_checkout_pay(token):
   notify_decline("Datele cardului sunt incorecte.");return err("Datele cardului sunt incorecte.",402)
  c=db()
  try:
-  card=c.execute("SELECT * FROM cards WHERE owner=? AND pan_digest=?",(u,mac(pan))).fetchone()
+  card=c.execute("SELECT * FROM cards WHERE pan_digest=?",(mac(pan)).fetchone()
   if not card:
    notify_decline("Cardul nu a fost găsit în contul Owner.");return err("Cardul nu a fost găsit în contul Owner.",402)
+   if not card_share_authorized(c,card,u):
+    notify_decline("Titularul nu a partajat cardul cu acest cont UMN.");return err("Titularul trebuie să partajeze cardul cu acest cont UMN înainte de plată.",403)
   if card["status"]!="ACTIVE":
    notify_decline("Cardul virtual este blocat sau inactiv.");return err("Cardul virtual este blocat sau inactiv.",402)
   if card["exp_month"]!=m or card["exp_year"]!=y:
@@ -486,7 +511,8 @@ def ai_credit_checkout_pay(token):
    notify_decline("Cardul virtual a expirat.");return err("Cardul virtual a expirat.",402)
  finally:c.close()
  debit_reference="UMN-AI-CREDITS-"+order_id
- central,status=admin_finance_call("POST",u,{"owner":u,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
+ card_owner=str(card["owner"])
+ central,status=admin_finance_call("POST",card_owner,{"owner":card_owner,"card_id":card["card_id"],"reference":debit_reference,"amount_minor":int(order["charge_minor"])},"/cards/"+card["card_id"]+"/debit")
  if status==402:
   notify_decline("Sold insuficient pe cardul virtual UMN.");return err("Sold insuficient pe cardul virtual UMN.",402)
  if status>=400:return err("UMN Finance nu a putut confirma debitarea. Plata nu a fost finalizată.",503)
@@ -520,19 +546,20 @@ function updatePreview(){const p=document.getElementById('preview');p.style.back
 function showStep(n){wizardStep=n;for(let i=1;i<=5;i++)document.getElementById('step'+i).classList.toggle('hidden',i!==n);document.querySelectorAll('.stepdot').forEach((x,i)=>x.classList.toggle('active',i===n-1));if(n===3)updatePreview();if(n===5){const extras=[...document.querySelectorAll('.extras input:checked')].map(x=>x.parentElement.textContent.trim());cardSummary.textContent='Rețea: '+net.value+' · Titular: '+holder.value+' · Culoare: '+color.value+' · Text: '+(cardtext.value||'UMN VIRTUAL')+' · Extra: '+(extras.join(', ')||'Niciuna')}}
 function nextStep(){if(wizardStep===1&&holder.value.trim().length<2){msg('Introdu numele titularului.');return}showStep(Math.min(5,wizardStep+1))}
 function prevStep(){showStep(Math.max(1,wizardStep-1))}
-async function load(){const setupPanel=document.getElementById('setup'),dashboard=document.getElementById('dash');setupPanel.classList.remove('hidden');dashboard.classList.add('hidden');msg('Se încarcă UMN Banking…');try{const d=await api('/api/bank/overview');if(!d.institution){msg('Bine ai venit! Configurează banca UMN pentru a începe.');return}setupPanel.classList.add('hidden');dashboard.classList.remove('hidden');document.getElementById('bn').textContent=d.institution.name;document.getElementById('bid').textContent=d.institution.bank_id;document.getElementById('acct').textContent=d.account?.account_id||'—';document.getElementById('bal').textContent=d.account?.balance_minor==null?'Indisponibil':(d.account.balance_minor/100).toFixed(2)+' RON';if(d.finance_error)msg(d.finance_error);else msg('Banca UMN este activă.');const cardsRoot=document.getElementById('cards');cardsRoot.replaceChildren();if(!d.cards.length)cardsRoot.textContent='Niciun card emis încă.';for(const card of d.cards){const row=document.createElement('div');row.className='item';const details=document.createElement('span');details.textContent=card.network+' •••• '+card.last4+' · '+String(card.exp_month).padStart(2,'0')+'/'+card.exp_year+' · '+card.status+' · Sold: '+(card.balance_minor==null?'Indisponibil':(card.balance_minor/100).toFixed(2)+' RON')+' ';row.append(details);const reveal=document.createElement('button');reveal.type='button';reveal.textContent='Afișează date';reveal.addEventListener('click',()=>revealCard(card.card_id));row.append(reveal);const blockButton=document.createElement('button');blockButton.type='button';blockButton.className='secondary';blockButton.textContent='Blochează';blockButton.addEventListener('click',()=>blockCard(card.card_id));row.append(blockButton);cardsRoot.append(row)}const ledgerRoot=document.getElementById('ledger');ledgerRoot.replaceChildren();if(!d.transactions.length)ledgerRoot.textContent='Nicio tranzacție.';for(const tx of d.transactions){const row=document.createElement('div');row.className='item';row.textContent=tx.kind+' · '+(tx.amount_minor/100).toFixed(2)+' RON · '+tx.reference;ledgerRoot.append(row)}}catch(e){msg('Nu s-a putut încărca banca: '+e.message+' · Reîncearcă; formularul de înființare rămâne disponibil dacă nu ai creat încă banca.')}}
+async function load(){const setupPanel=document.getElementById('setup'),dashboard=document.getElementById('dash');setupPanel.classList.remove('hidden');dashboard.classList.add('hidden');msg('Se încarcă UMN Banking…');try{const d=await api('/api/bank/overview');if(!d.institution){msg('Bine ai venit! Configurează banca UMN pentru a începe.');return}setupPanel.classList.add('hidden');dashboard.classList.remove('hidden');document.getElementById('bn').textContent=d.institution.name;document.getElementById('bid').textContent=d.institution.bank_id;document.getElementById('acct').textContent=d.account?.account_id||'—';document.getElementById('bal').textContent=d.account?.balance_minor==null?'Indisponibil':(d.account.balance_minor/100).toFixed(2)+' RON';if(d.finance_error)msg(d.finance_error);else msg('Banca UMN este activă.');const cardsRoot=document.getElementById('cards');cardsRoot.replaceChildren();if(!d.cards.length)cardsRoot.textContent='Niciun card emis încă.';for(const card of d.cards){const row=document.createElement('div');row.className='item';const details=document.createElement('span');details.textContent=card.network+' •••• '+card.last4+' · '+String(card.exp_month).padStart(2,'0')+'/'+card.exp_year+' · '+card.status+' · Sold: '+(card.balance_minor==null?'Indisponibil':(card.balance_minor/100).toFixed(2)+' RON')+' ';row.append(details);const reveal=document.createElement('button');reveal.type='button';reveal.textContent='Afișează date';reveal.addEventListener('click',()=>revealCard(card.card_id));row.append(reveal);const shareInput=document.createElement('input');shareInput.placeholder='Username UMN al prietenului';shareInput.maxLength=128;shareInput.style.maxWidth='190px';row.append(shareInput);const shareButton=document.createElement('button');shareButton.type='button';shareButton.textContent='Partajează cardul';shareButton.addEventListener('click',()=>shareCard(card.card_id,shareInput.value));row.append(shareButton);const blockButton=document.createElement('button');blockButton.type='button';blockButton.className='secondary';blockButton.textContent='Blochează';blockButton.addEventListener('click',()=>blockCard(card.card_id));row.append(blockButton);cardsRoot.append(row)}const ledgerRoot=document.getElementById('ledger');ledgerRoot.replaceChildren();if(!d.transactions.length)ledgerRoot.textContent='Nicio tranzacție.';for(const tx of d.transactions){const row=document.createElement('div');row.className='item';row.textContent=tx.kind+' · '+(tx.amount_minor/100).toFixed(2)+' RON · '+tx.reference;ledgerRoot.append(row)}}catch(e){msg('Nu s-a putut încărca banca: '+e.message+' · Reîncearcă; formularul de înființare rămâne disponibil dacă nu ai creat încă banca.')}}
 async function createBank(){try{let d=await api('/api/bank/create',{name:bname.value,legal_name:legal.value,description:desc.value,country:country.value,website:website.value,contact_email:contact.value});msg(d.message);load()}catch(e){msg(e.message)}}
 async function createCard(){try{const extras=[...document.querySelectorAll('.extras input:checked')].map(x=>x.value);let d=await api('/api/bank/cards',{network:net.value,holder:holder.value,design:{color:color.value,text:cardtext.value,extras}});newcard.classList.remove('hidden');newcard.textContent=d.card.network+' · '+d.card.number+' · Numărul complet, expirarea și CVV sunt protejate. Apasă „Afișează date” pentru verificarea UMN Auth.';msg(d.card.notice);showStep(1);load()}catch(e){msg(e.message)}}
 let financeReauthPopup=null,financeReauthDone=null;
 async function startFinanceReauth(done){let popup=window.open('about:blank','umn-finance-reauth','popup,width=520,height=760');if(!popup){msg('Permite ferestrele pop-up pentru UMN Auth.');return}try{popup.document.write('<!doctype html><meta charset="utf-8"><title>UMN Auth</title><body style="font:16px Arial;background:#07111f;color:white;display:grid;place-items:center;min-height:90vh"><p>Se deschide UMN Auth în siguranță…</p></body>');const d=await api('/api/finance/reauth/start',{});if(d.requires_2fa){const u=new URL(d.login_url);if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\/account\/2fa\/login\/[A-Za-z0-9_-]{40,60}$/.test(u.pathname))throw Error('Link UMN Auth invalid.');financeReauthDone=done;financeReauthPopup=popup;popup.location.href=u.href;return}if(d.requires_password){const u=new URL(d.login_url||'');if(u.origin!=='https://auth.api.umn.internal:8443'||!/^\/account\/password\/login\/[A-Za-z0-9_-]{40,80}$/.test(u.pathname))throw Error('Pagina de parolă UMN Auth are o adresă invalidă.');financeReauthDone=done;financeReauthPopup=popup;popup.location.href=u.href;return}throw Error('Metoda de reautentificare nu este disponibilă.')}catch(e){if(!popup.closed)popup.close();msg(e.message)}}
 window.addEventListener('message',async event=>{if(event.origin!=='https://auth.api.umn.internal:8443'||event.source!==financeReauthPopup||!event.data)return;if(event.data.type==='umn-finance-password-submit'){try{const result=await api('/api/finance/reauth/complete',{password:event.data.password});financeReauthPopup&&financeReauthPopup.postMessage({type:'umn-finance-password-result',ok:!!result.reauthenticated},'https://auth.api.umn.internal:8443');if(!result.reauthenticated)throw Error('Parola Owner nu a fost confirmată.');if(financeReauthPopup&&!financeReauthPopup.closed)financeReauthPopup.close();financeReauthPopup=null;const done=financeReauthDone;financeReauthDone=null;if(done)await done({})}catch(e){financeReauthPopup&&financeReauthPopup.postMessage({type:'umn-finance-password-result',ok:false,error:e.message},'https://auth.api.umn.internal:8443');msg(e.message)}return}if(event.data.type!=='umn-hosting-2fa-login')return;try{const d=await api('/api/login/2fa/complete',{assertion:event.data.assertion});if(!d.reauthenticated)throw Error(d.error||'Confirmarea 2FA a eșuat.');if(financeReauthPopup&&!financeReauthPopup.closed)financeReauthPopup.close();financeReauthPopup=null;const done=financeReauthDone;financeReauthDone=null;if(done)await done({});}catch(e){msg(e.message)}});
 async function revealCard(id){await startFinanceReauth(async credentials=>{try{let d=await api('/api/bank/cards/'+encodeURIComponent(id)+'/reveal',credentials);newcard.classList.remove('hidden');newcard.textContent=d.card.network+' · '+d.card.number+' · '+String(d.card.expiry_month).padStart(2,'0')+'/'+d.card.expiry_year+' · CVV '+d.card.cvv;msg('Date afișate după confirmarea identității prin UMN Auth. Nu partaja aceste informații.')}catch(e){msg(e.message)}})}
+async function shareCard(id,username){try{if(!username.trim())throw Error('Introdu username-ul UMN al prietenului.');await api('/api/bank/cards/'+encodeURIComponent(id)+'/share',{username:username.trim(),enabled:true});msg('Card partajat cu '+username.trim()+'. Titularul îl poate revoca oricând.')}catch(e){msg(e.message)}}
 async function blockCard(id){try{await api('/api/bank/cards/'+encodeURIComponent(id)+'/block',{});msg('Card blocat.');load()}catch(e){msg(e.message)}}
 load();
 </script></main></html>"""
 SHOP=r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN Shop</title>
 <style>*{box-sizing:border-box}body{background:#0b1220;color:#e8eefc;font:16px system-ui}.wrap{max-width:900px;margin:35px auto;padding:20px}.panel{background:#151f32;border:1px solid #293852;border-radius:16px;padding:22px;margin:15px 0}.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}.plan{background:#101a2d;border:1px solid #344968;border-radius:14px;padding:18px}.plan h2{margin-top:0}.price{font-size:28px;font-weight:850}label{display:block;margin:10px 0}select,input{padding:10px;border-radius:8px;background:#0b1220;color:white;border:1px solid #43536e}button{background:#3b82f6;color:white;border:0;border-radius:9px;padding:12px 16px;cursor:pointer;font-weight:750}.secondary{background:#293852}.hidden{display:none!important}.summary{line-height:1.9;background:#0b1427;padding:16px;border-radius:12px;margin:12px 0}#out{white-space:pre-wrap;color:#a7f3d0}.shophead{display:flex;align-items:center;justify-content:space-between;gap:12px}.cart-button{font-size:16px}.cart-badge{display:inline-block;background:#fff;color:#152033;border-radius:20px;padding:2px 8px;margin-left:5px}</style>
-<main class="wrap"><div class="shophead"><div><a href="/bank" style="color:#9eafce">← Banking</a><h1>🛍️ UMN Shop</h1></div><button class="cart-button" onclick="openCart()">🛒 Coș <span class="cart-badge" id="cartCount">0</span></button></div><p>Licențe virtuale UMN. Plățile sunt procesate exclusiv prin soldul intern UMN.</p>
+<main class="wrap"><div class="shophead"><div><a href="/bank" style="color:#9eafce">← Banking</a><h1>🛍️ UMN Shop</h1></div><button class="cart-button" onclick="openCart()">🛒 Coș <span class="cart-badge" id="cartCount">0</span></button></div><p>Licențe virtuale UMN. Plățile sunt procesate exclusiv prin soldul intern UMN.</p><p>{% if username %}Cont UMN: <b>{{username}}</b>{% else %}<a href="/login" style="color:#93c5fd">Autentifică-te în UMN pentru a cumpăra</a>{% endif %}</p>
 <section class="panel"><div class="plans"><div class="plan"><h2>FULL</h2><div class="price">30 RON <small>/ 30 zile</small></div><p>Toate funcțiile incluse în pachetul complet UMN.</p><label>Durată<select id="fm"><option value="1">1 lună</option><option value="2">2 luni</option><option value="3">3 luni</option><option value="6">6 luni</option><option value="12">12 luni</option><option value="24">24 luni</option></select></label><button onclick="addToCart('FULL')">Adaugă în coș</button></div>
 <div class="plan"><h2>CUSTOM</h2><div class="price">De la 10 RON <small>/ lună</small></div><p>Alege numai funcțiile de care ai nevoie.</p><label>Durată<select id="cm"><option value="1">1 lună</option><option value="2">2 luni</option><option value="3">3 luni</option><option value="6">6 luni</option><option value="12">12 luni</option><option value="24">24 luni</option></select></label><div id="fs"></div><button onclick="addToCart('CUSTOM')">Adaugă în coș</button></div></div></section>
 <section id="cart" class="panel hidden"><h2>🛒 Coșul meu</h2><div class="summary" id="cartSummary">Coșul este gol.</div><button class="secondary" onclick="closeCart()">Continuă cumpărăturile</button><button id="continueCheckout" onclick="checkout()" disabled>Continue to Checkout →</button></section><p id="out"></p>
