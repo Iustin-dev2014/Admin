@@ -247,48 +247,6 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-11T16:07:14Z"
-    },
-    "f28169c181bc47a8b90cafd401d9ea4c": {
-      "messages": [
-        {
-          "content": "da op la userul iIustin14",
-          "role": "user"
-        },
-        {
-          "content": "Accesul la utilizatorul iIustin14 nu este permis. Vrei s\u0103 creezi un utilizator nou?",
-          "role": "assistant"
-        },
-        {
-          "content": "da vreau",
-          "role": "user"
-        },
-        {
-          "content": "Da, vreau s\u0103 creez un utilizator nou. Te rog s\u0103-mi ofer\u0103 numele de utilizator \u0219i rolul dorit.",
-          "role": "assistant"
-        },
-        {
-          "content": "il va chema iiustin14 si v avea rol de moderator",
-          "role": "user"
-        },
-        {
-          "content": "Utilizatorul iiustin14 a fost creat cu rolul de Moderator. Pentru a confirma, v\u0103 rug\u0103m s\u0103 introduce\u021bi parola generat\u0103 pentru acest utilizator.",
-          "role": "assistant"
-        },
-        {
-          "content": "\u2705 Utilizator creat: iiustin14 \u00b7 rol Moderator. Parola temporar\u0103 este afi\u0219at\u0103 o singur\u0103 dat\u0103 mai jos.",
-          "role": "assistant"
-        },
-        {
-          "content": "acum stegr acets user",
-          "role": "user"
-        },
-        {
-          "content": "Confirm\u0103 \u0219tergerea utilizatorului iiustin14. Aceasta va dezactiva 2FA pentru contul owner. Dore\u021bi s\u0103 continua\u021bi?",
-          "role": "assistant"
-        }
-      ],
-      "title": "da op la userul iIustin14",
-      "updated_at": "2026-12-12T10:24:22Z"
     }
   }
 }
