@@ -14,7 +14,13 @@ def _admin_http_request(method,url,*,payload=None,params=None,timeout=(2,90)):
  return _ADMIN_HTTP_ADAPTER.send(prepared,stream=False,timeout=timeout,verify=True,cert=None,proxies={})
 FEATURES={"visitor_start":"Solicitare pornire Minecraft","visitor_stop":"Solicitare oprire Minecraft","visitor_restart":"Solicitare restart Minecraft","custom_domain":"Domeniu personalizat","headers":"Antete HTTP","nonce_csp":"CSP cu nonce","embeds":"Embed-uri sigure","password_pages":"Pagini protejate"}
 def commit(c):
- commit(c)
+ c.commit()
+ # The database is in WAL mode. Checkpoint committed pages before the Admin
+ # Vault snapshots the main SQLite file, otherwise recent orders/cards could
+ # remain only in the transient -wal sidecar.
+ checkpoint=c.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
+ if checkpoint and int(checkpoint[0]) != 0:
+  raise RuntimeError("UMN Shop database WAL checkpoint is busy; persistent snapshot was not advanced.")
  persist=current_app.config.get("UMN_FINANCE_DB_PERSIST")
  if callable(persist):persist()
 def db():
