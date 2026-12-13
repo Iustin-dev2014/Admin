@@ -55,7 +55,7 @@ def db():
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
  if "billing_json" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  if "quota_reset_at" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN quota_reset_at INTEGER NOT NULL DEFAULT 0")
- quota_migration=c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE') AND (allowance_tokens!=? OR allowance_messages!=? OR allowance_processing!=?)",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING)).rowcount
+ quota_migration=c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE') AND plan IN ('monthly','annual') AND (allowance_tokens!=? OR allowance_messages!=? OR allowance_processing!=?)",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING)).rowcount
  checkout_cols={r[1] for r in c.execute("PRAGMA table_info(subscription_checkouts)").fetchall()}
  if "billing_json" not in checkout_cols:c.execute("ALTER TABLE subscription_checkouts ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  if quota_migration:commit(c)
@@ -357,6 +357,11 @@ PREMIUM_ANNUAL_MINOR=69110
 PREMIUM_TOKENS=1000000
 PREMIUM_MESSAGES=10000
 PREMIUM_PROCESSING=600000
+MAX_MONTHLY_MINOR=PREMIUM_MONTHLY_MINOR*2
+MAX_ANNUAL_MINOR=PREMIUM_ANNUAL_MINOR*2
+MAX_TOKENS=2000000
+MAX_MESSAGES=100000
+MAX_PROCESSING=6000000
 
 def _subscription_public(row):
  if not row:return None
@@ -436,8 +441,10 @@ def subscription_checkout_create():
  if not u:return err("Owner session required.",401)
  if not csrf():return err("CSRF validation failed.",403)
  d=request.get_json(silent=True) or {};plan=str(d.get("plan") or "").lower()
- if plan not in {"monthly","annual"}:return err("Plan Premium invalid.")
- amount=PREMIUM_MONTHLY_MINOR if plan=="monthly" else PREMIUM_ANNUAL_MINOR
+ if plan not in {"monthly","annual","max_monthly","max_annual"}:return err("Plan UMN invalid.")
+ is_max=plan.startswith("max_")
+ is_annual=plan.endswith("annual")
+ amount=(MAX_ANNUAL_MINOR if is_annual else MAX_MONTHLY_MINOR) if is_max else (PREMIUM_ANNUAL_MINOR if is_annual else PREMIUM_MONTHLY_MINOR)
  token=secrets.token_urlsafe(36);now=int(time.time());c=db()
  c.execute("INSERT INTO subscription_checkouts(token_hash,owner,plan,amount_minor,expires,status,created_at) VALUES(?,?,?,?,?,'OPEN',?)",
   (mac(token),u,plan,amount,now+900,now))
@@ -454,7 +461,7 @@ def subscription_checkout_page(token):
  cards=[dict(x) for x in c.execute("SELECT card_id,network,last4,holder,status FROM cards WHERE owner=? AND status='ACTIVE' ORDER BY created DESC",(u,)).fetchall()]
  c.close()
  if not row or row["expires"]<=int(time.time()) or row["status"] not in ("OPEN","AUTHORIZED","DECLINED"):abort(404)
- label="UMN Premium lunar" if row["plan"]=="monthly" else "UMN Premium anual"
+ label=("UMN MAX " if str(row["plan"]).startswith("max_") else "UMN Premium ")+ ("anual" if str(row["plan"]).endswith("annual") else "lunar")
  return render_template_string(PREMIUM_CHECKOUT,csrf=session.get("csrf",""),token=token,plan_label=label,price="%.2f"%(int(row["amount_minor"])/100),cards=cards)
 
 @bp.post("/api/subscriptions/checkout/<token>/pay")
@@ -585,11 +592,11 @@ def subscription_checkout_activate(token):
    except Exception:current_app.logger.exception("UMN Premium decline notification failed.")
    return err("Sold insuficient pe cardul UMN. Abonamentul nu a fost activat.",402)
   if status>=400:return err(str(debit.get("error") or "UMN Bank nu a confirmat plata. Starea tranzacției trebuie verificată înainte de o nouă încercare."),503)
-  now=int(time.time());sid="UMN-PREMIUM-"+hashlib.sha256(token.encode()).hexdigest()[:20].upper();plan=str(checkout["plan"]);period=30*86400 if plan=="monthly" else 365*86400
+  now=int(time.time());sid="UMN-PREMIUM-"+hashlib.sha256(token.encode()).hexdigest()[:20].upper();plan=str(checkout["plan"]);period=365*86400 if plan.endswith("annual") else 30*86400
   c.execute("""INSERT OR IGNORE INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
    carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,billing_json,quota_reset_at,created_at,updated_at)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,0,0,0,ref,json.dumps({k:v for k,v in billing.items() if not k.startswith("card_")},ensure_ascii=False),now+30*86400,now,now))
+   (sid,u,plan,card_id,"ACTIVE",amount,now,now,now+period,now+period,0,0,0,(MAX_TOKENS if plan.startswith("max_") else PREMIUM_TOKENS),(MAX_MESSAGES if plan.startswith("max_") else PREMIUM_MESSAGES),(MAX_PROCESSING if plan.startswith("max_") else PREMIUM_PROCESSING),0,0,0,ref,json.dumps({k:v for k,v in billing.items() if not k.startswith("card_")},ensure_ascii=False),now+30*86400,now,now))
   c.execute("UPDATE subscription_checkouts SET status='PAID' WHERE token_hash=?",(mac(token),));commit(c)
   with _SUBSCRIPTION_STAGED_PAYMENTS_LOCK:_SUBSCRIPTION_STAGED_PAYMENTS.pop(mac(token),None)
   website_entitlement=False
