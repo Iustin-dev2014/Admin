@@ -169,7 +169,7 @@ class AIUsageQuotaTests(unittest.TestCase):
     def test_local_inference_uses_only_admin_llama_cpp(self):
         calls = []
 
-        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None):
+        def fake_stream(url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None, system_prompt=None):
             calls.append((url, model, num_threads))
             yield ("delta", '{"reply":"ok"}')
 
