@@ -182,6 +182,9 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.assertIn("server_status", names)
         self.assertIn("send_email", names)
         self.assertIn("owner_mail_status", names)
+        self.assertEqual(response.get_json()["supported_models"], {
+            "qwen3:4b": True, "gemma4:e2b": True, "qwen35:4b": True,
+        })
 
     def test_secret_chat_only_passes_selected_native_tools_to_model(self):
         captured = {}
