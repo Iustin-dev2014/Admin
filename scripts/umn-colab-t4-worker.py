@@ -282,6 +282,7 @@ def _build_llama_cpp():
         _install_prebuilt_cuda()
         return
     except Exception as prebuilt_error:
+        SERVER = LLAMA_DIR / "build" / "bin" / "llama-server"
         print("[UMN GPU] Prebuilt CUDA engine unavailable; source-build fallback:", str(prebuilt_error)[:500], flush=True)
         _set_progress(20, "Prebuilt engine unavailable", "The pinned binary could not be used; falling back to a source CUDA build.", "running", str(prebuilt_error)[:700])
     if not LLAMA_DIR.is_dir():
