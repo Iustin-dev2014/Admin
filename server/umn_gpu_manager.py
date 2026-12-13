@@ -197,6 +197,10 @@ def _ingress_app() -> Flask:
                 data = _metrics(payload.get("metrics") or {})
             except ValueError:
                 return jsonify(ok=False, error="invalid_telemetry"), 400
+            expected_provider = str(pending.get("provider") or "").lower()
+            detected_runtime = str(data.get("runtime") or "").lower()
+            if expected_provider in {"colab", "kaggle"} and expected_provider not in detected_runtime:
+                return jsonify(ok=False, error="provider_runtime_mismatch_expected_" + expected_provider), 422
             if data.get("gpu_count", 0) < 1 or not data.get("gpu_name"):
                 return jsonify(ok=False, error="no_gpu_detected_select_a_colab_gpu_runtime"), 422
             device_id = "gpu-" + secrets.token_hex(8)
