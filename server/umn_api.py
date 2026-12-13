@@ -6711,7 +6711,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
 <section id="page-gpus" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">TEMPORARY GPU TELEMETRY</div><h1>GPU Manager</h1><p class="sub">Associate a real Google Colab GPU session and inspect live hardware telemetry. Telemetry only: no SSH, remote commands or inference jobs.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button></div></div>
+<div class="pagehead"><div><div class="eyebrow">TEMPORARY GPU TELEMETRY</div><h1>GPU Manager</h1><p class="sub">Associate a real Google Colab GPU session and inspect live hardware telemetry. Telemetry only: no SSH, remote commands or inference jobs.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
 <div class="notice">🔒 Cloudflare Quick Tunnel exposes only the isolated GPU pairing and telemetry endpoint. It never exposes DASHBIRD or the Admin API. The tunnel is temporary; stopping the Colab cell ends heartbeats and the GPU becomes offline after the timeout.</div>
 <div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Google Colab</span></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
@@ -6743,7 +6743,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus')loadGpuManager();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},5000);}}
 async function loadWebsiteLicenses(){
  const root=document.getElementById('websiteLicenseList');if(!root)return;
  try{const r=await fetch('/dashboard/websites/licenses',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load licenses');root.replaceChildren();
@@ -7056,7 +7056,7 @@ async function deleteRootCa(){
  }catch(e){setCaProgress(100,'Root CA deletion failed',e.message,true);toast('Root CA deletion failed: '+e.message,true);}
 }
 
-let gpuPairingCode='',gpuPairingTimer=null,gpuWaitingForPair=false;
+let gpuPairingCode='',gpuPairingTimer=null,gpuRefreshTimer=null,gpuWaitingForPair=false;
 async function gpuRequest(url,payload){
  const r=await fetch(url,{method:payload?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:payload?JSON.stringify({...payload,csrf}):undefined,cache:'no-store'});
  const d=await r.json();if(!r.ok)throw Error(d.error||'GPU Manager request failed');return d;
