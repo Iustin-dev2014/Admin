@@ -450,6 +450,9 @@ def get_colab_gpu_inventory(account_id: str | None = None) -> list[dict[str, Any
             verified = bool(online and item.get("inference_verified") is True and models)
             result.append({
                 "device_id": device_id,
+                "provider": str(item.get("provider") or item.get("runtime") or "GPU provider"),
+                "runtime": str(item.get("runtime") or ""),
+                "gpu_count": int(item.get("gpu_count") or 1),
                 "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
                 "gpu_backend": "cuda" if item.get("gpu_backend") == "cuda" else "none",
                 "models": models,
@@ -475,6 +478,9 @@ def get_colab_gpu_workers(account_id: str | None = None) -> list[dict[str, Any]]
             result.append({
                 "device_id": device_id,
                 "account_id": str(item.get("account_id") or ""),
+                "provider": str(item.get("provider") or item.get("runtime") or "GPU provider"),
+                "runtime": str(item.get("runtime") or ""),
+                "gpu_count": int(item.get("gpu_count") or 1),
                 "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
                 "gpu_backend": "cuda",
                 "models": models,
