@@ -6711,17 +6711,17 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
 <section id="page-gpus" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">GPU INFERENCE WORKERS</div><h1>GPU Manager</h1><p class="sub">Associate a Google Colab Tesla T4, verify real llama.cpp CUDA inference, and monitor model availability and worker health.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
-<div class="notice">🔒 Colab makes outbound authenticated job-pull requests only. llama-server stays bound to 127.0.0.1 inside the notebook; no public Colab inference server or remote shell is exposed. Only the verified Owner account can use this GPU.</div>
-<div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Google Colab</span></div>
+<div class="pagehead"><div><div class="eyebrow">GPU INFERENCE WORKERS</div><h1>GPU Manager</h1><p class="sub">Associate Google Colab or Kaggle GPU runtimes, detect all visible NVIDIA devices (including Kaggle T4 x2), verify llama.cpp CUDA inference, and monitor model availability and worker health.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
+<div class="notice">🔒 Colab and Kaggle make outbound authenticated job-pull requests only. llama-server stays bound to 127.0.0.1 inside the notebook; no public inference server or remote shell is exposed. Only the verified Owner account can use this GPU.</div>
+<div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Colab · Kaggle</span></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
-<label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option></select></label>
+<label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option><option value="kaggle">Kaggle · NVIDIA T4 x2</option></select></label>
 <label>Environment<select id="gpuEnvironment"><option value="python3">Python 3 (supported)</option><option value="r" disabled>R (not supported by Colab runtime)</option><option value="julia" disabled>Julia (not supported by Colab runtime)</option></select></label>
 </div><p class="muted" style="font-size:12px">Connect, copy the generated cell into Google Colab, and run it. Pairing expires after 10 minutes.</p>
 <div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
 <style>@keyframes gpu-pair-spin{to{transform:rotate(360deg)}}</style>
 <div id="gpuPairingWait" class="hidden" style="display:flex;align-items:center;gap:9px;margin-top:10px;color:#7fe4ff"><span aria-hidden="true" style="width:15px;height:15px;border:2px solid #35516e;border-top-color:#7fe4ff;border-radius:50%;animation:gpu-pair-spin .8s linear infinite"></span><strong>Waiting for pairing…</strong></div>
-<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Colab Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a href="https://colab.research.google.com" target="_blank" rel="noopener">Open Google Colab ↗</a></div></div>
+<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Provider-specific Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a href="https://colab.research.google.com" target="_blank" rel="noopener">Open notebook provider ↗</a></div></div>
 <pre id="gpuPairCode" style="white-space:pre;overflow:auto;max-height:420px;padding:14px;background:#07101f;border:1px solid #263957;border-radius:12px;color:#b9f4d8;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace"></pre>
 <div class="actions" style="margin-top:10px"><button onclick="gpuCopiedAndWait()">I copied the code · Wait for pairing</button><button class="ghost" onclick="stopGpuPairing()">Cancel pairing</button></div></div></div>
 <div class="panel" style="margin-top:16px"><div class="panelhead"><h2>Associated GPUs</h2><span id="gpuCount" class="badge">0 devices</span></div><div id="gpuDeviceList" class="runnerlist"><div class="empty">Loading GPU inventory…</div></div></div>
@@ -7117,7 +7117,7 @@ async function startGpuPairing(replaceId=''){
  }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function copyGpuCode(){
- try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('Colab cell copied. Paste it into a Python 3 notebook.');}
+ try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('GPU worker cell copied. Paste it into the selected provider’s Python notebook.');}
  catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
 }
 function gpuCopiedAndWait(){
@@ -7129,7 +7129,7 @@ async function pollGpuPairing(){
  if(!gpuWaitingForPair)return;
  try{
   const d=await gpuRequest('/dashboard/gpus/pairing');
-  if(d.paired){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU paired. Colab is now building CUDA llama.cpp and testing the three models; it becomes selectable only after a real inference test passes.';toast('GPU paired; verifying real AI inference.');await loadGpuManager();return;}
+  if(d.paired){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU paired. The selected provider is preparing CUDA llama.cpp and testing the three models; it becomes selectable only after a real inference test passes.';toast('GPU paired; verifying real AI inference.');await loadGpuManager();return;}
   if(!d.waiting){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
  }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
