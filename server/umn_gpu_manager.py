@@ -480,6 +480,7 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         _load()
         for item in _STATE.get("devices", {}).values():
             item["session_active"] = False
+            item["token_hash"] = ""
         if _STATE.get("devices"):
             _save("DASHBIRD GPU Manager: Admin restarted; prior telemetry sessions marked offline", persist=False)
 
