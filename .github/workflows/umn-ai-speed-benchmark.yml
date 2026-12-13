@@ -74,6 +74,7 @@ jobs:
           set -Eeuo pipefail
           QWEN_FILE=".umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
           GEMMA_FILE=".umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+          QWEN35_FILE=".umn-ai-models/Qwen3.5-4B-Q4_K_M.gguf"
           if [ ! -s "$QWEN_FILE" ]; then
             curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
               "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true" \
@@ -84,8 +85,14 @@ jobs:
               "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
               -o "$GEMMA_FILE"
           fi
+          if [ ! -s "$QWEN35_FILE" ]; then
+            curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
+              "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true" \
+              -o "$QWEN35_FILE"
+          fi
           test -s "$QWEN_FILE"
           test -s "$GEMMA_FILE"
+          test -s "$QWEN35_FILE"
           EXPECTED_GEMMA_SHA="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
           ACTUAL_GEMMA_SHA="$(sha256sum "$GEMMA_FILE" | awk '{print $1}')"
           if [ "$ACTUAL_GEMMA_SHA" != "$EXPECTED_GEMMA_SHA" ]; then
@@ -115,6 +122,60 @@ jobs:
           }
           run_model_benchmark qwen3 "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
           run_model_benchmark gemma4 "$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+
+      - name: Benchmark Qwen3.5 prompt prefill baseline versus tuned batches
+        id: qwen35-prefill
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          BENCH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin/llama-bench"
+          MODEL="$GITHUB_WORKSPACE/.umn-ai-models/Qwen3.5-4B-Q4_K_M.gguf"
+          CPU_LIMIT="$((UMN_BENCH_CORES * 90))"
+          run_prefill() {
+            local label="$1" batch="$2" ubatch="$3"
+            echo "[UMN AI Benchmark] Qwen3.5 prompt prefill $label: batch=$batch ubatch=$ubatch, CPU=$CPU_LIMIT%."
+            sudo systemd-run --scope --property="CPUQuota=$CPU_LIMIT%" \
+              "$BENCH" -m "$MODEL" -p 512 -n 0 -b "$batch" -ub "$ubatch" -t 1,2,3,4 -r 3 -o csv | tee "logs/qwen35-prefill-$label.csv"
+            test -s "logs/qwen35-prefill-$label.csv"
+          }
+          run_prefill baseline 1024 512
+          run_prefill tuned 2048 1024
+          python - <<'PY'
+          import csv, json, pathlib, time
+          def best(path):
+              with pathlib.Path(path).open(newline="", encoding="utf-8") as handle:
+                  rows = list(csv.DictReader(handle))
+              values = []
+              for row in rows:
+                  try:
+                      prompt = int(row.get("n_prompt") or 0)
+                      generated = int(row.get("n_gen") or 0)
+                      rate = float(row.get("avg_ts") or 0)
+                      threads = int(row.get("n_threads") or 0)
+                  except (TypeError, ValueError):
+                      continue
+                  if prompt > 0 and generated == 0 and rate > 0:
+                      values.append({"threads": threads, "prompt_tokens_per_second": rate, "prompt_tokens": prompt})
+              if not values:
+                  raise SystemExit("Could not parse Qwen3.5 prompt-prefill benchmark: " + path)
+              return max(values, key=lambda item: item["prompt_tokens_per_second"])
+          baseline = best("logs/qwen35-prefill-baseline.csv")
+          tuned = best("logs/qwen35-prefill-tuned.csv")
+          speedup = tuned["prompt_tokens_per_second"] / max(0.001, baseline["prompt_tokens_per_second"])
+          report = {"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "model": "Qwen3.5-4B Q4_K_M", "test": "llama-bench pp512, n_gen=0, 90% total CPU quota",
+                    "baseline_batch": {"batch": 1024, "ubatch": 512, **baseline},
+                    "tuned_batch": {"batch": 2048, "ubatch": 1024, **tuned},
+                    "prefill_speedup": speedup, "target_speedup": 2.0, "target_met": speedup >= 2.0}
+          pathlib.Path("runtime/umn-ai-qwen35-prefill-benchmark.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          with pathlib.Path(__import__("os").environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as summary:
+              summary.write("## Qwen3.5 prompt prefill benchmark\n\n")
+              summary.write("| Configuration | Batch / ubatch | Best prompt tok/s | Threads |\n|---|---:|---:|---:|\n")
+              summary.write("| Baseline | 1024 / 512 | " + format(baseline["prompt_tokens_per_second"], ".2f") + " | " + str(baseline["threads"]) + " |\n")
+              summary.write("| Tuned | 2048 / 1024 | " + format(tuned["prompt_tokens_per_second"], ".2f") + " | " + str(tuned["threads"]) + " |\n")
+              summary.write("\n**Prefill speedup: " + format(speedup, ".2f") + "×** (target ≥2.00×).\n")
+          PY
 
       - name: Benchmark persistent full-response cache hits for both models
         id: cache-throughput
@@ -235,5 +296,8 @@ jobs:
             logs/benchmark-gemma4.csv
             runtime/umn-ai-dual-model-benchmark.json
             runtime/umn-ai-cache-throughput.json
+            runtime/umn-ai-qwen35-prefill-benchmark.json
+            logs/qwen35-prefill-baseline.csv
+            logs/qwen35-prefill-tuned.csv
           retention-days: 30
           if-no-files-found: warn
