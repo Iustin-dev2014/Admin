@@ -199,7 +199,7 @@ def _ingress_app() -> Flask:
             device_id = "gpu-" + secrets.token_hex(8)
             token = secrets.token_urlsafe(36)
             record = {
-                **data, "provider": "Google Colab", "environment": "Python 3",
+                **data, "provider": str(pending.get("provider") or ("Kaggle" if "kaggle" in data.get("runtime","").lower() else "Google Colab")), "environment": "Python 3",
                 "account_id": str(pending.get("account_id") or ""),
                 "created_at": _utc(), "last_seen": _utc(),
                 "token_hash": hashlib.sha256(token.encode()).hexdigest(),
@@ -370,7 +370,7 @@ def _stop_tunnel(mark_devices_offline: bool = False) -> None:
             _save("DASHBIRD GPU Manager: telemetry tunnel stopped")
 
 
-def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
+def _start_tunnel(replace_id: str = "", provider: str = "colab") -> tuple[str, str]:
     global _TUNNEL_PROCESS, _INGRESS_SERVER, _INGRESS_THREAD, _TUNNEL_URL, _PAIRING
     binary = shutil.which("cloudflared")
     if not binary:
@@ -379,7 +379,7 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
         if _TUNNEL_PROCESS is not None and _TUNNEL_PROCESS.poll() is None and _TUNNEL_URL:
             code = secrets.token_hex(4).upper()
             _PAIRING.clear()
-            _PAIRING.update({"code_hash": hashlib.sha256(code.encode()).hexdigest(), "expires_at": time.time() + _PAIR_TTL, "replace_id": replace_id, "used": False, "attempts": 0})
+            _PAIRING.update({"code_hash": hashlib.sha256(code.encode()).hexdigest(), "expires_at": time.time() + _PAIR_TTL, "replace_id": replace_id, "provider": provider, "used": False, "attempts": 0})
             return _TUNNEL_URL, code
         _stop_tunnel(mark_devices_offline=True)
         code = secrets.token_hex(4).upper()
@@ -388,6 +388,7 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
             "code_hash": hashlib.sha256(code.encode()).hexdigest(),
             "expires_at": time.time() + _PAIR_TTL,
             "replace_id": replace_id,
+            "provider": provider,
             "used": False,
             "attempts": 0,
         })
@@ -547,7 +548,8 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             return jsonify(ok=False, error="csrf_validation_failed"), 403
-        if payload.get("provider") != "colab" or payload.get("environment") != "python3":
+        provider = str(payload.get("provider") or "").strip().lower()
+        if provider not in {"colab", "kaggle"} or payload.get("environment") != "python3":
             return jsonify(ok=False, error="unsupported_provider_or_environment"), 400
         owner_account = str(owner_account_provider() if callable(owner_account_provider) else "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", owner_account):
@@ -559,14 +561,14 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                 if not isinstance(target, dict) or _online(target):
                     return jsonify(ok=False, error="replacement_target_must_be_offline"), 409
         try:
-            url, code = _start_tunnel(replace_id)
+            url, code = _start_tunnel(replace_id, provider)
             with _LOCK:
                 _PAIRING["account_id"] = owner_account
         except RuntimeError as exc:
             return jsonify(ok=False, error=str(exc)), 503
-        snippet = _colab_snippet(url, code)
+        snippet = _colab_snippet(url, code, provider)
         return jsonify(ok=True, tunnel_url=url, pairing_code=code, code=snippet,
-                       expires_in_seconds=_PAIR_TTL, inference_worker=True,
+                       provider=provider, expires_in_seconds=_PAIR_TTL, inference_worker=True,
                        owner_only=True, public_colab_server=False)
 
     @app.post("/dashboard/gpus/session/stop")
@@ -604,15 +606,16 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                            expires_at=int(_PAIRING.get("expires_at", 0)) if _PAIRING else 0)
 
 
-def _colab_snippet(base_url: str, pairing_code: str) -> str:
-    """Embed the exact worker source in a notebook cell; the Colab side makes outbound calls only."""
+def _colab_snippet(base_url: str, pairing_code: str, provider: str = "colab") -> str:
+    """Embed the exact worker source in a provider-specific notebook cell; all calls remain outbound."""
     worker_path = (_ROOT / "scripts" / "umn-colab-t4-worker.py") if _ROOT else None
     if not worker_path or not worker_path.is_file():
         raise RuntimeError("The Colab T4 inference worker script is missing from this Admin release.")
     source = worker_path.read_bytes()
     encoded = base64.b64encode(source).decode("ascii")
-    return f'''# UMN DASHBIRD · Google Colab Tesla T4 inference worker
-# Requires an active Colab paid runtime with positive Compute Units.
+    provider_name = "Kaggle" if provider == "kaggle" else "Google Colab"
+    return f'''# UMN DASHBIRD · {provider_name} NVIDIA T4 inference worker
+# Select GPU T4 x2 in Kaggle (when available), or a Tesla T4 GPU in Colab.
 # This cell does not expose a public server: llama-server binds only to 127.0.0.1.
 import base64
 
@@ -620,7 +623,7 @@ DASHBIRD_BASE_URL = {json.dumps(base_url)}
 DASHBIRD_PAIRING_CODE = {json.dumps(pairing_code)}
 _UMN_WORKER_SOURCE = base64.b64decode({json.dumps(encoded)})
 
-_umn_namespace = {{"__name__": "umn_colab_t4_worker"}}
+_umn_namespace = {{"__name__": "umn_{provider}_gpu_worker"}}
 exec(compile(_UMN_WORKER_SOURCE, "umn-colab-t4-worker.py", "exec"), _umn_namespace)
 _umn_namespace["run_colab_worker"](DASHBIRD_BASE_URL, DASHBIRD_PAIRING_CODE)
 '''
