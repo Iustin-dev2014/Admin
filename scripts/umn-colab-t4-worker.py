@@ -279,8 +279,10 @@ def _probe_model(model):
         raise RuntimeError(model + " returned no usable inference response.")
     process_memory = _gpu_process_memory()
     after = _gpu_metrics()["memory_used_mb"]
-    if not process_memory or not any(memory > 0 for _, memory in process_memory) or after < max(512, before):
-        raise RuntimeError(model + " answered, but NVIDIA telemetry did not confirm active GPU memory use.")
+    server_pid = SERVER_PROCESS.pid if SERVER_PROCESS else -1
+    if (not any(pid == server_pid and memory > 0 for pid, memory in process_memory)
+            or after < max(512, before)):
+        raise RuntimeError(model + " answered, but nvidia-smi did not confirm GPU memory use by this llama-server process.")
     print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", model,
           "| GPU process memory:", process_memory, flush=True)
     _stop_server()
