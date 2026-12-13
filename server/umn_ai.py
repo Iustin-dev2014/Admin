@@ -2428,6 +2428,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
 
     def _max_run_local(account_id, model, prompt):
         messages = [{"role": "user", "content": str(prompt)[:8000]}]
+        cache_scope = _ai_cache_scope_id(str(os.environ.get("UMN_INSTANCE_ID") or "admin"), account_id)
+        cache_context = {"feature": "max-local-feature", "prompt_version": 1}
+        exact_key = _ai_cache_make_key(cache_scope, model, messages, cache_context)
+        normalized_key = _ai_cache_make_normalized_key(cache_scope, model, messages, cache_context)
+        cached = _ai_cache_get_response(exact_key) or _ai_cache_get_response(normalized_key)
+        if cached and str(cached.get("reply") or "").strip():
+            return str(cached["reply"])
         usage_context, quota_error = _ai_usage_begin(account_id, messages, "local", 0)
         if quota_error:
             raise RuntimeError(quota_error)
@@ -2457,6 +2464,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not reply:
                 raise RuntimeError("Motorul local nu a returnat un rezultat utilizabil.")
             success = True
+            cache_answer = {"reply": reply, "action": None}
+            _ai_cache_put_response(exact_key, cache_scope, model, messages, cache_answer)
+            _ai_cache_put_response(normalized_key, cache_scope, model, messages, cache_answer)
             return reply
         except Exception as exc:
             failure = str(exc)[:500]
