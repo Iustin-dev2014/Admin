@@ -6570,6 +6570,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
 <button data-page="finance" onclick="window.location.href='/dashboard/finance'"><span class="ico">🏦</span><span class="navtxt">UMN Finance</span><span class="badge online">NEW</span></button>
 <button data-page="ai-usage" onclick="window.location.href='/dashboard/ai-usage'"><span class="ico">📊</span><span class="navtxt">AI Usage</span><span class="badge online">AI</span></button>
+<button data-page="gpus" onclick="showPage('gpus')"><span class="ico">▦</span><span class="navtxt">GPU Manager</span><span class="badge online">GPU</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -10900,6 +10901,9 @@ app.config["UMN_FINANCE_DB_READY"] = False
 app.config["UMN_FINANCE_DB_PERSIST"] = _umn_finance_db_persist
 app.register_blueprint(_umn_financial.bp)
 
+
+from umn_gpu_manager import register_gpu_manager_routes as _umn_register_gpu_manager_routes
+_umn_register_gpu_manager_routes(app, ROOT, dashboard_authenticated, dashboard_csrf_ok, persist_paths)
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
