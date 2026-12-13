@@ -63,6 +63,34 @@ def wait_ready(url: str, process: subprocess.Popen, timeout: int = 240) -> None:
     raise RuntimeError("llama-server did not become healthy before timeout")
 
 
+def verify_cuda_process(process: subprocess.Popen, timeout: int = 30) -> None:
+    """Fail closed unless nvidia-smi sees this exact llama-server process using GPU memory."""
+    nvidia_smi = shutil.which("nvidia-smi")
+    if not nvidia_smi:
+        raise RuntimeError("nvidia-smi disappeared; refusing to register a GPU worker.")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline and not STOP.is_set():
+        if process.poll() is not None:
+            raise RuntimeError(f"llama-server exited with code {process.returncode}")
+        try:
+            output = command_output([
+                nvidia_smi, "--query-compute-apps=pid,used_memory",
+                "--format=csv,noheader,nounits"
+            ], timeout=8)
+            for line in output.splitlines():
+                fields = [part.strip() for part in line.split(",", 1)]
+                if len(fields) == 2 and fields[0] == str(process.pid):
+                    if fields[1].isdigit() and int(fields[1]) > 0:
+                        return
+        except Exception:
+            pass
+        time.sleep(2)
+    raise RuntimeError(
+        "llama-server is healthy, but nvidia-smi did not confirm GPU memory use "
+        "by that process; refusing to advertise GPU inference."
+    )
+
+
 def main() -> int:
     model = env("UMN_WORKER_MODEL", "qwen3:4b")
     if model not in MODEL_PORTS:
@@ -100,13 +128,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, stop)
     try:
         wait_ready(local_url, process)
-        # Verify the configured GPU backend from the actual llama.cpp build output.
-        try:
-            build_info = command_output([binary, "--version"], timeout=10).lower()
-        except Exception:
-            build_info = ""
-        if "cuda" not in build_info and env("UMN_LLAMA_CUDA_VERIFIED") != "1":
-            raise RuntimeError("Cannot verify CUDA-enabled llama.cpp build; set UMN_LLAMA_CUDA_VERIFIED=1 only after validating the build.")
+        verify_cuda_process(process)
         payload = {"model": model, "port": port, "worker_token": token,
                    "cpu_percent": 0, "memory_available_mb": _available_memory_mb(),
                    "cpu_cores": os.cpu_count() or 1, "gpu_backend": backend, "gpu_name": gpu_name}
