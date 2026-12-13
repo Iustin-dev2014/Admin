@@ -119,6 +119,18 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.assertEqual(state["current_step"], 2)
         self.assertEqual(len(state["results"]), 2)
 
+    def test_secret_chat_message_uses_selected_local_model_and_max_gate(self):
+        response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+            "model": "gemma4:e2b",
+            "messages": [{"role": "user", "content": "Hello"}],
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["provider"], "gemma4:e2b")
+        denied = self.client.post("/api/v1/ai/max/secret-chat/umn-free/message", json={
+            "model": "qwen3:4b", "messages": [{"role": "user", "content": "Hello"}],
+        })
+        self.assertEqual(denied.status_code, 403)
+
     def test_secret_chat_page_exposes_both_local_models_and_no_um_n_actions(self):
         response = self.client.get("/api/v1/ai/max/secret-chat/umn-max")
         self.assertEqual(response.status_code, 200)

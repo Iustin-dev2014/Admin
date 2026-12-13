@@ -204,7 +204,7 @@ def _run_task(task_id: str):
         results.append(result)
         conn = _connect()
         try:
-            conn.execute("UPDATE max_automations SET results_json=?,current_step=?,status='paused',updated_at=? WHERE task_id=?",
+            conn.execute("UPDATE max_automations SET results_json=?,current_step=?,status='running',updated_at=? WHERE task_id=?",
                          (json.dumps(results, ensure_ascii=False), index + 1, int(time.time()), task_id))
             conn.commit()
         finally:
@@ -216,6 +216,23 @@ def _run_task(task_id: str):
         conn.commit()
     finally:
         conn.close()
+
+
+def _recover_pending_tasks():
+    conn = _connect()
+    try:
+        conn.execute("UPDATE max_automations SET status='queued',updated_at=? WHERE status='running'",
+                     (int(time.time()),))
+        pending = [str(row[0]) for row in conn.execute(
+            "SELECT task_id FROM max_automations WHERE status='queued' ORDER BY created_at"
+        ).fetchall()]
+        conn.commit()
+    finally:
+        conn.close()
+    if pending:
+        _ensure_workers()
+        for task_id in pending:
+            _TASK_QUEUE.put(task_id)
 
 
 def register_max_features(app, require_tag, owner_mailbox_context, instance_id_re, max_entitlement, run_local):
@@ -463,3 +480,5 @@ document.getElementById('send').addEventListener('click',send);promptBox.addEven
 </script></html>"""
         return Response(page, content_type="text/html; charset=utf-8",
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    _recover_pending_tasks()
