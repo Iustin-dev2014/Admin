@@ -275,6 +275,7 @@ def _provider_stream(entry, messages, deadline):
                 data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
             raise RuntimeError(_error_text(data, upstream.status_code, api_key))
         upstream.encoding = "utf-8"
+        tool_call_parts = {}
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 return
@@ -315,7 +316,7 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None, system_prompt=None):
+def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None, system_prompt=None, tools=None):
     """Stream llama.cpp deltas and expose prompt/transport timings without buffering."""
     diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
     started = time.monotonic()
@@ -329,11 +330,18 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "stream": True,
         "temperature": 0.2,
         "max_tokens": 700,
-        "response_format": {"type": "json_object"},
         "return_progress": True,
         "timings_per_token": True,
         "cache_prompt": True,
     }
+    if isinstance(tools, list) and tools:
+        # llama-server uses the model Jinja tool-use template (native or generic fallback).
+        # JSON response_format must not mask tool_calls.
+        body["tools"] = tools[:12]
+        body["tool_choice"] = "auto"
+        body["parallel_tool_calls"] = False
+    else:
+        body["response_format"] = {"type": "json_object"}
     if str(model).lower() == "gemma4:e2b":
         # Official Gemma 4 sampling defaults; Qwen keeps its low-temperature profile.
         body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
@@ -374,6 +382,27 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
             value = line[5:].strip()
             if value == "[DONE]":
                 diagnostics["total_stream_seconds"] = round(time.monotonic() - started, 4)
+                if tool_call_parts:
+                    parsed_calls = []
+                    for index in sorted(tool_call_parts):
+                        part = tool_call_parts[index]
+                        function = part.get("function", {})
+                        raw_arguments = function.get("arguments", "{}")
+                        try:
+                            arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
+                        except Exception:
+                            arguments = {}
+                        if not isinstance(arguments, dict):
+                            arguments = {}
+                        name = str(function.get("name") or "")
+                        if name:
+                            parsed_calls.append({
+                                "id": str(part.get("id") or ("umn-tool-" + str(index))),
+                                "type": "function",
+                                "function": {"name": name, "arguments": arguments},
+                            })
+                    if parsed_calls:
+                        yield ("tool_calls", parsed_calls[:4])
                 break
             try:
                 packet = json.loads(value)
@@ -400,7 +429,26 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
             if isinstance(packet.get("error"), dict):
                 raise RuntimeError(_error_text(packet, 502))
             choices = packet.get("choices") or []
-            delta = (choices[0].get("delta") or {}).get("content") if choices else ""
+            delta_object = (choices[0].get("delta") or {}) if choices else {}
+            for call in delta_object.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                try:
+                    index = int(call.get("index", 0))
+                except (TypeError, ValueError):
+                    index = 0
+                part = tool_call_parts.setdefault(index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                if call.get("id"):
+                    part["id"] = str(call.get("id"))[:120]
+                function = call.get("function") or {}
+                if function.get("name"):
+                    part["function"]["name"] += str(function.get("name"))
+                arguments = function.get("arguments")
+                if isinstance(arguments, str):
+                    part["function"]["arguments"] += arguments
+                elif isinstance(arguments, dict):
+                    part["function"]["arguments"] = json.dumps(arguments, ensure_ascii=False)
+            delta = delta_object.get("content") or ""
             if delta:
                 if "first_token_seconds" not in diagnostics:
                     diagnostics["first_token_seconds"] = round(time.monotonic() - started, 4)
@@ -437,7 +485,7 @@ def _ai_worker_snapshot(account_id=None):
 
 
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
-                      local_model="qwen3:4b", system_prompt=None):
+                      local_model="qwen3:4b", system_prompt=None, tools=None):
     """Route each complete request only to workers/Admin serving the selected local model."""
     model = str(local_model or "qwen3:4b")
     model_config = _LOCAL_AI_MODELS.get(model)
@@ -468,13 +516,16 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                 }
             for kind, value in _stream_llama_cpp(
                     str(worker["base_url"]), model, messages, deadline,
-                    diagnostics=diagnostics, api_key=str(worker["worker_token"]), system_prompt=system_prompt):
+                    diagnostics=diagnostics, api_key=str(worker["worker_token"]), system_prompt=system_prompt,
+                    tools=tools):
                 if kind == "progress":
                     yield ("progress", name, value)
                 elif kind == "metrics":
                     yield ("metrics", name, value)
                 elif kind == "heartbeat":
                     yield ("heartbeat", name, value)
+                elif kind == "tool_calls":
+                    yield ("tool_calls", name, value)
                 else:
                     emitted_chunks = True
                     yield ("delta", name, str(value))
@@ -504,13 +555,15 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         threads = max(1, (cores * 40 + 99) // 100)
         for kind, value in _stream_llama_cpp(
                 base_url, model, messages, deadline,
-                num_threads=threads, diagnostics=diagnostics, system_prompt=system_prompt):
+                num_threads=threads, diagnostics=diagnostics, system_prompt=system_prompt, tools=tools):
             if kind == "progress":
                 yield ("progress", name, value)
             elif kind == "metrics":
                 yield ("metrics", name, value)
             elif kind == "heartbeat":
                 yield ("heartbeat", name, value)
+            elif kind == "tool_calls":
+                yield ("tool_calls", name, value)
             else:
                 yield ("delta", name, value)
         yield ("done", name, None)
