@@ -293,6 +293,20 @@
       ],
       "title": "Bun\u0103",
       "updated_at": "2026-12-12T19:22:44Z"
+    },
+    "ff2c070551b548a58aa82a5153fe6b47": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Cu ce te pot ajuta ast\u0103zi legat de serverul t\u0103u de Minecraft sau panoul de administrare?",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-13T08:10:23Z"
     }
   }
 }
