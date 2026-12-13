@@ -1439,16 +1439,23 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         gpu_workers = {worker.get("instance_id") for _, worker in workers
                        if str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
                        and str(worker.get("gpu_name") or "").strip()}
-        compute_devices = []
+        compute_device_map = {}
         for _, worker in workers:
             backend = str(worker.get("gpu_backend") or "none").lower()
             gpu_name = str(worker.get("gpu_name") or "").strip()
             if backend in {"cuda", "rocm", "vulkan", "sycl"} and gpu_name:
                 device_id = str(worker.get("instance_id") or "")
-                if device_id and not any(item["id"] == device_id for item in compute_devices):
-                    compute_devices.append({"id": device_id, "label": gpu_name,
-                                            "backend": backend, "model": worker.get("model"),
-                                            "online": True})
+                if not device_id:
+                    continue
+                device = compute_device_map.setdefault(device_id, {
+                    "id": device_id, "label": gpu_name, "backend": backend,
+                    "models": [], "online": True,
+                })
+                model_id = str(worker.get("model") or "")
+                if model_id and model_id not in device["models"]:
+                    device["models"].append(model_id)
+                device["model"] = device["models"][0] if device["models"] else ""
+        compute_devices = list(compute_device_map.values())
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_models=local_models,
                        local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"),
