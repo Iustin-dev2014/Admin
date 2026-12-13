@@ -114,6 +114,21 @@ def _metrics(payload: Any) -> dict[str, Any]:
     out["models_supported"] = [str(model) for model in models[:3]
                                if isinstance(model, str) and model in _ALLOWED_MODELS] if isinstance(models, list) else []
     out["inference_verified"] = payload.get("inference_verified") is True
+    raw_tests = payload.get("model_test_results", [])
+    out["model_test_results"] = []
+    if isinstance(raw_tests, list):
+        for item in raw_tests[:3]:
+            if not isinstance(item, dict) or item.get("model") not in _ALLOWED_MODELS:
+                continue
+            out["model_test_results"].append({
+                "model": item["model"],
+                "status": _json_safe(item.get("status"), 16),
+                "elapsed_seconds": round(max(0.0, min(3600.0, float(item.get("elapsed_seconds", 0) or 0))), 2),
+                "response": _json_safe(item.get("response"), 120),
+                "gpu_process_memory_mb": int(max(0, min(2000000, float(item.get("gpu_process_memory_mb", 0) or 0)))),
+                "error": _json_safe(item.get("error"), 700),
+                "tested_at": _json_safe(item.get("tested_at"), 40),
+            })
     out["worker_state"] = _json_safe(payload.get("worker_state") or "verifying", 24)
     out["active_model"] = _json_safe(payload.get("active_model"), 40)
     out["gpu_backend"] = "cuda" if str(payload.get("gpu_backend") or "").lower() == "cuda" else "none"
