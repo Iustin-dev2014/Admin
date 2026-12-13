@@ -592,7 +592,7 @@ def subscription_checkout_activate(token):
    except Exception:current_app.logger.exception("UMN Premium decline notification failed.")
    return err("Sold insuficient pe cardul UMN. Abonamentul nu a fost activat.",402)
   if status>=400:return err(str(debit.get("error") or "UMN Bank nu a confirmat plata. Starea tranzacției trebuie verificată înainte de o nouă încercare."),503)
-  now=int(time.time());sid="UMN-PREMIUM-"+hashlib.sha256(token.encode()).hexdigest()[:20].upper();plan=str(checkout["plan"]);period=365*86400 if plan.endswith("annual") else 30*86400
+  now=int(time.time());sid=("UMN-MAX-" if plan.startswith("max_") else "UMN-PREMIUM-")+hashlib.sha256(token.encode()).hexdigest()[:20].upper();plan=str(checkout["plan"]);period=365*86400 if plan.endswith("annual") else 30*86400
   c.execute("""INSERT OR IGNORE INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
    carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,billing_json,quota_reset_at,created_at,updated_at)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -673,7 +673,7 @@ def subscription_pay_in_advance():
   now=int(time.time());amount=((MAX_MONTHLY_MINOR if str(row["plan"]).startswith("max_") else PREMIUM_MONTHLY_MINOR) if str(row["plan"]).endswith("monthly") else (MAX_ANNUAL_MINOR*125//100 if str(row["plan"]).startswith("max_") else 86388));ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
   result,status=admin_finance_call("POST",u,{"owner":u,"card_id":row["card_id"],"reference":ref,"amount_minor":amount},"/cards/"+row["card_id"]+"/debit")
   if status>=400:c.rollback();return err(str(result.get("error") or "Plata în avans a eșuat."),status)
-  period=30*86400 if row["plan"]=="monthly" else 365*86400
+  period=30*86400 if str(row["plan"]).endswith("monthly") else 365*86400
   prepaid_start=max(now,int(row["period_end"]))
   next_at=prepaid_start+period
   if str(row["plan"]).endswith("annual"):
@@ -744,7 +744,7 @@ def _renew_premium_once():
     admin_finance_call("POST",row["owner"],{"owner":row["owner"],"order_id":notice_id,"invoice":row["subscription_id"],"plan":"UMN Premium","months":1,"features":["Premium renewal"],"amount_minor":renewal_amount,"reason":str(result.get("error") or "Reînnoirea UMN Premium a fost refuzată.")},"/notify")
    except Exception:current_app.logger.exception("UMN Premium renewal failure notice could not be delivered.")
   else:
-   period=30*86400 if row["plan"]=="monthly" else 365*86400
+   period=30*86400 if str(row["plan"]).endswith("monthly") else 365*86400
    carry_t=max(0,int(row["allowance_tokens"])+int(row["carry_tokens"])-int(row["used_tokens"]))
    carry_m=max(0,int(row["allowance_messages"])+int(row["carry_messages"])-int(row["used_messages"]))
    carry_p=max(0,int(row["allowance_processing"])+int(row["carry_processing"])-int(row["used_processing"]))
