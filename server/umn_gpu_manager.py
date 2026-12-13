@@ -70,7 +70,7 @@ def _save(reason: str, persist: bool = True) -> None:
 def _online(device: dict[str, Any]) -> bool:
     try:
         seen = datetime.fromisoformat(str(device.get("last_seen", "")).replace("Z", "+00:00"))
-        return (datetime.now(timezone.utc) - seen).total_seconds() <= _MAX_HEARTBEAT_AGE
+        return bool(device.get("session_active", True)) and (datetime.now(timezone.utc) - seen).total_seconds() <= _MAX_HEARTBEAT_AGE
     except Exception:
         return False
 
@@ -131,9 +131,14 @@ def _ingress_app() -> Flask:
             pending = _PAIRING
             if not pending or pending.get("expires_at", 0) < time.time():
                 return jsonify(ok=False, error="pairing_code_expired"), 410
-            if pending.get("used") or not hmac.compare_digest(
+            if pending.get("used"):
+                return jsonify(ok=False, error="pairing_code_invalid_or_used"), 403
+            if not hmac.compare_digest(
                 str(pending.get("code_hash", "")), hashlib.sha256(code.encode()).hexdigest()
             ):
+                pending["attempts"] = int(pending.get("attempts", 0)) + 1
+                if pending["attempts"] >= 8:
+                    pending["expires_at"] = 0
                 return jsonify(ok=False, error="pairing_code_invalid_or_used"), 403
             data = _metrics(payload.get("metrics") or {})
             device_id = "gpu-" + secrets.token_hex(8)
@@ -186,7 +191,7 @@ def _ingress_app() -> Flask:
     return ingress
 
 
-def _stop_tunnel() -> None:
+def _stop_tunnel(mark_devices_offline: bool = False) -> None:
     global _TUNNEL_PROCESS, _INGRESS_SERVER, _INGRESS_THREAD, _TUNNEL_URL, _PAIRING
     proc = _TUNNEL_PROCESS
     _TUNNEL_PROCESS = None
@@ -209,6 +214,14 @@ def _stop_tunnel() -> None:
     _INGRESS_THREAD = None
     _TUNNEL_URL = ""
     _PAIRING = {}
+    if mark_devices_offline:
+        changed = False
+        for item in _STATE.get("devices", {}).values():
+            if item.get("session_active"):
+                item["session_active"] = False
+                changed = True
+        if changed:
+            _save("DASHBIRD GPU Manager: telemetry tunnel stopped")
 
 
 def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
@@ -218,8 +231,11 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
         raise RuntimeError("cloudflared is not installed on the Admin runner. Install the official Cloudflare cloudflared package and restart Admin.")
     with _LOCK:
         if _TUNNEL_PROCESS is not None and _TUNNEL_PROCESS.poll() is None and _TUNNEL_URL:
-            raise RuntimeError("A GPU pairing tunnel is already active. Finish or stop the current pairing session first.")
-        _stop_tunnel()
+            code = secrets.token_hex(4).upper()
+            _PAIRING.clear()
+            _PAIRING.update({"code_hash": hashlib.sha256(code.encode()).hexdigest(), "expires_at": time.time() + _PAIR_TTL, "replace_id": replace_id, "used": False, "attempts": 0})
+            return _TUNNEL_URL, code
+        _stop_tunnel(mark_devices_offline=True)
         code = secrets.token_hex(4).upper()
         _PAIRING.clear()
         _PAIRING.update({
@@ -227,6 +243,7 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
             "expires_at": time.time() + _PAIR_TTL,
             "replace_id": replace_id,
             "used": False,
+            "attempts": 0,
         })
         _INGRESS_SERVER = make_server("127.0.0.1", 0, _ingress_app(), threaded=True)
         port = _INGRESS_SERVER.server_port
@@ -277,6 +294,10 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
     _PERSIST = persist_paths
     with _LOCK:
         _load()
+        for item in _STATE.get("devices", {}).values():
+            item["session_active"] = False
+        if _STATE.get("devices"):
+            _save("DASHBIRD GPU Manager: Admin restarted; prior telemetry sessions marked offline", persist=False)
 
     @app.get("/dashboard/gpus/data")
     def dashboard_gpus_data():
@@ -317,7 +338,7 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             return jsonify(ok=False, error="csrf_validation_failed"), 403
-        _stop_tunnel()
+        _stop_tunnel(mark_devices_offline=True)
         return jsonify(ok=True, stopped=True)
 
     @app.post("/dashboard/gpus/delete")
