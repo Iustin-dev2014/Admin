@@ -7,6 +7,7 @@ session tunnel. One model is loaded at a time to fit a 16 GB Tesla T4.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -24,15 +25,19 @@ MODEL_CONFIGS = {
     "qwen3:4b": {
         "file": "Qwen3-4B-Q4_K_M.gguf",
         "url": "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true",
+        "sha256": "ab27b9bfa375a178d6cba48f3ad892b94b7739659dcc7aae8058ce0ffed6b328",
     },
     "gemma4:e2b": {
         "file": "gemma-4-E2B-it-Q4_0.gguf",
         "url": "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true",
+        "sha256": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
     },
     "qwen35:4b": {
         "file": "Qwen3.5-4B-Q4_K_M.gguf",
         "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true",
+        "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
         "mmproj": "mmproj-Qwen3.5-4B-BF16.gguf",
+        "mmproj_sha256": "aebc8a348f0be53d0eb7efc28fd2a42aa224c800a6c83fc9d42d5b96c7fa47c0",
         "mmproj_url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mmproj-Qwen3.5-4B-BF16.gguf?download=true",
     },
 }
@@ -143,10 +148,20 @@ def _heartbeat_loop(models, state_getter):
             print("[DASHBIRD] Heartbeat error:", str(exc)[:180], flush=True)
 
 
-def _download(url, destination):
+def _sha256(path):
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as source:
+        for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _download(url, destination, expected_sha256):
     destination = Path(destination)
     if destination.is_file() and destination.stat().st_size > 100_000_000:
-        return destination
+        if _sha256(destination) == expected_sha256:
+            return destination
+        destination.unlink()
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix(destination.suffix + ".part")
     print("[UMN GPU] Downloading", destination.name, flush=True)
@@ -156,6 +171,9 @@ def _download(url, destination):
             for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
                 if chunk:
                     output.write(chunk)
+    if _sha256(temporary) != expected_sha256:
+        temporary.unlink(missing_ok=True)
+        raise RuntimeError("SHA-256 verification failed for " + destination.name)
     temporary.replace(destination)
     return destination
 
@@ -185,10 +203,10 @@ def _model_files(model):
     config = MODEL_CONFIGS.get(model)
     if not config:
         raise RuntimeError("Modelul solicitat nu este permis pe workerul Colab.")
-    model_path = _download(config["url"], MODEL_DIR / config["file"])
+    model_path = _download(config["url"], MODEL_DIR / config["file"], config["sha256"])
     mmproj_path = None
     if config.get("mmproj"):
-        mmproj_path = _download(config["mmproj_url"], MODEL_DIR / config["mmproj"])
+        mmproj_path = _download(config["mmproj_url"], MODEL_DIR / config["mmproj"], config["mmproj_sha256"])
     return model_path, mmproj_path
 
 
