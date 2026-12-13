@@ -43,3 +43,4 @@ Deploy final MAX Memory Vault recall, sixth normalized response cache and passin
 Restart Admin to load MAX central entitlement validator (UMN-MAX IDs, max_monthly/max_annual, 2M tokens/100K messages/100K minutes), enable Billing & Usage and expose MAX Studio 2026-12-13T11:58Z
 Restart Admin to load native Secret Chat tool calling, the 52-action UMN capability registry, Qwen3.5 prefill tuning, and prompt timing diagnostics; preserve encrypted MAX Vault/cache state. 2026-12-13T13:22Z
 Final Admin restart: load the bounded Secret Chat native-tool context (maximum 6 selected tools, compact history, 10k prompt cap), 52-tool registry and tool-call streaming; preserve MAX Vault and AI cache. 2026-12-13T13:34Z
+Deploy final runtime-verified llama.cpp /props compatibility gating for Qwen3, Gemma4 and Qwen3.5; load the 52-action Secret Chat registry and bounded six-tool prompt path. Preserve MAX Vault, caches and user data. 2026-12-13T13:40Z
