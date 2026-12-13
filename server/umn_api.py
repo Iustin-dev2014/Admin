@@ -5999,7 +5999,7 @@ def revoke_runner_premium_website_entitlement(instance_id):
         authorized_owner = str(instance.get("account_login") or "").strip()
         if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
             abort(403)
-        if not re.fullmatch(r"UMN-PREMIUM-[A-F0-9]{20}", subscription_id):
+        if not re.fullmatch(r"UMN-(?:PREMIUM|MAX)-[A-F0-9]{20}", subscription_id):
             return jsonify(ok=False, error="invalid_subscription_id"), 400
         try:
             revoke_subscription(_umn_finance_shop_db_path(), owner, subscription_id)
