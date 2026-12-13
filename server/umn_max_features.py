@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 
 from flask import Response, jsonify, request
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 
 def _db_path() -> Path:
@@ -69,12 +68,14 @@ def _vault_key() -> bytes:
 
 
 def _encrypt(account_id: str, value: str):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     nonce = secrets.token_bytes(12)
     aad = ("UMN-MAX-VAULT:" + str(account_id)).encode("utf-8")
     return nonce, AESGCM(_vault_key()).encrypt(nonce, value.encode("utf-8"), aad)
 
 
 def _decrypt(account_id: str, nonce: bytes, ciphertext: bytes) -> str:
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
     aad = ("UMN-MAX-VAULT:" + str(account_id)).encode("utf-8")
     return AESGCM(_vault_key()).decrypt(bytes(nonce), bytes(ciphertext), aad).decode("utf-8")
 
