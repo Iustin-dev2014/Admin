@@ -1,0 +1,431 @@
+"""UMN MAX-only feature services: priority scheduling, encrypted memory vault,
+checkpointed background text automations, and a standalone local-model chat UI.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import queue
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+from flask import Response, jsonify, request
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+
+def _db_path() -> Path:
+    raw = os.environ.get("UMN_MAX_FEATURES_DB", "").strip()
+    path = Path(raw) if raw else Path(__file__).resolve().parent.parent / "database" / "umn-max-features.sqlite3"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _connect():
+    conn = sqlite3.connect(str(_db_path()), timeout=15)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=15000")
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.executescript("""
+      CREATE TABLE IF NOT EXISTS max_vault (
+        id TEXT PRIMARY KEY, account_id TEXT NOT NULL, label TEXT NOT NULL,
+        nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS max_vault_owner_idx ON max_vault(account_id,updated_at);
+      CREATE TABLE IF NOT EXISTS max_automations (
+        task_id TEXT PRIMARY KEY, instance_id TEXT NOT NULL, account_id TEXT NOT NULL,
+        model TEXT NOT NULL, title TEXT NOT NULL, steps_json TEXT NOT NULL,
+        results_json TEXT NOT NULL, status TEXT NOT NULL, current_step INTEGER NOT NULL DEFAULT 0,
+        error TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS max_automation_owner_idx ON max_automations(account_id,updated_at);
+    """)
+    return conn
+
+
+def _vault_key() -> bytes:
+    configured = os.environ.get("UMN_MAX_VAULT_KEY", "").strip()
+    if configured:
+        return hashlib.sha256(configured.encode("utf-8")).digest()
+    path = _db_path().with_name(".umn-max-vault.key")
+    try:
+        key = path.read_bytes()
+        if len(key) == 32:
+            return key
+    except OSError:
+        pass
+    key = secrets.token_bytes(32)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(key)
+        stream.flush()
+        os.fsync(stream.fileno())
+    return key
+
+
+def _encrypt(account_id: str, value: str):
+    nonce = secrets.token_bytes(12)
+    aad = ("UMN-MAX-VAULT:" + str(account_id)).encode("utf-8")
+    return nonce, AESGCM(_vault_key()).encrypt(nonce, value.encode("utf-8"), aad)
+
+
+def _decrypt(account_id: str, nonce: bytes, ciphertext: bytes) -> str:
+    aad = ("UMN-MAX-VAULT:" + str(account_id)).encode("utf-8")
+    return AESGCM(_vault_key()).decrypt(bytes(nonce), bytes(ciphertext), aad).decode("utf-8")
+
+
+class PriorityScheduler:
+    """FIFO within tier; MAX requests always precede standard requests."""
+    def __init__(self, capacity: int = 2):
+        self.capacity = max(1, int(capacity))
+        self._condition = threading.Condition()
+        self._waiting = []
+        self._active = 0
+        self._sequence = 0
+
+    def acquire(self, is_max: bool, timeout: float = 600.0) -> bool:
+        deadline = time.monotonic() + max(0.1, float(timeout))
+        with self._condition:
+            self._sequence += 1
+            ticket = (0 if is_max else 1, self._sequence)
+            self._waiting.append(ticket)
+            while True:
+                self._waiting.sort()
+                if self._waiting and self._waiting[0] == ticket and self._active < self.capacity:
+                    self._waiting.pop(0)
+                    self._active += 1
+                    return True
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    self._waiting.remove(ticket)
+                    self._condition.notify_all()
+                    return False
+                self._condition.wait(min(remaining, 1.0))
+
+    def release(self):
+        with self._condition:
+            self._active = max(0, self._active - 1)
+            self._condition.notify_all()
+
+
+_PRIORITY = PriorityScheduler(capacity=max(1, int(os.environ.get("UMN_AI_MAX_CONCURRENCY", "2") or 2)))
+_MAX_ENTITLEMENT = None
+_RUN_LOCAL = None
+_TASK_QUEUE = queue.Queue()
+_TASK_THREADS_STARTED = False
+_TASK_LOCK = threading.Lock()
+
+
+def prioritized_stream(source, is_max: bool, timeout: float = 600.0):
+    if not _PRIORITY.acquire(is_max, timeout):
+        yield ("error", "MAX Priority Engine", "Cererea a expirat în coada de procesare UMN.")
+        return
+    try:
+        yield from source
+    finally:
+        _PRIORITY.release()
+
+
+def _is_max(account_id: str) -> bool:
+    try:
+        return bool(callable(_MAX_ENTITLEMENT) and _MAX_ENTITLEMENT(str(account_id)))
+    except Exception:
+        return False
+
+
+def _task_worker():
+    while True:
+        task_id = _TASK_QUEUE.get()
+        try:
+            _run_task(task_id)
+        except Exception:
+            pass
+        finally:
+            _TASK_QUEUE.task_done()
+
+
+def _ensure_workers():
+    global _TASK_THREADS_STARTED
+    with _TASK_LOCK:
+        if _TASK_THREADS_STARTED:
+            return
+        for index in range(2):
+            threading.Thread(target=_task_worker, daemon=True, name="umn-max-automation-" + str(index + 1)).start()
+        _TASK_THREADS_STARTED = True
+
+
+def _run_task(task_id: str):
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT * FROM max_automations WHERE task_id=?", (task_id,)).fetchone()
+        if not row or row["status"] in {"completed", "cancelled"}:
+            return
+        account_id, model = str(row["account_id"]), str(row["model"])
+        steps = json.loads(row["steps_json"])
+        results = json.loads(row["results_json"])
+        conn.execute("UPDATE max_automations SET status='running',error='',updated_at=? WHERE task_id=?",
+                     (int(time.time()), task_id))
+        conn.commit()
+    finally:
+        conn.close()
+    if not callable(_RUN_LOCAL):
+        raise RuntimeError("Motorul local pentru MAX Automation Core nu este disponibil.")
+    for index in range(len(results), len(steps)):
+        conn = _connect()
+        try:
+            current = conn.execute("SELECT status FROM max_automations WHERE task_id=?", (task_id,)).fetchone()
+            if not current or current["status"] == "cancelled":
+                return
+        finally:
+            conn.close()
+        previous = "\n\n".join("Pas " + str(i + 1) + ":\n" + str(value) for i, value in enumerate(results[-4:]))
+        prompt = (
+            "Execută următorul pas al unei automatizări UMN. Răspunde cu rezultatul pasului, fără să pretinzi "
+            "că ai efectuat acțiuni externe. Pas: " + str(steps[index])[:3000] +
+            ("\n\nRezultatele pașilor anteriori:\n" + previous if previous else "")
+        )
+        try:
+            result = str(_RUN_LOCAL(account_id, model, prompt))[:12000]
+        except Exception as exc:
+            conn = _connect()
+            try:
+                conn.execute("UPDATE max_automations SET status='paused',error=?,updated_at=? WHERE task_id=?",
+                             (str(exc)[:500], int(time.time()), task_id))
+                conn.commit()
+            finally:
+                conn.close()
+            return
+        results.append(result)
+        conn = _connect()
+        try:
+            conn.execute("UPDATE max_automations SET results_json=?,current_step=?,status='paused',updated_at=? WHERE task_id=?",
+                         (json.dumps(results, ensure_ascii=False), index + 1, int(time.time()), task_id))
+            conn.commit()
+        finally:
+            conn.close()
+    conn = _connect()
+    try:
+        conn.execute("UPDATE max_automations SET status='completed',error='',updated_at=? WHERE task_id=?",
+                     (int(time.time()), task_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def register_max_features(app, require_tag, owner_mailbox_context, instance_id_re, max_entitlement, run_local):
+    global _MAX_ENTITLEMENT, _RUN_LOCAL
+    _MAX_ENTITLEMENT, _RUN_LOCAL = max_entitlement, run_local
+
+    def owner_for(instance_id):
+        if not instance_id_re.fullmatch(str(instance_id)):
+            return None, (jsonify(ok=False, error="Identitate UMN invalidă."), 400)
+        remote_ip = require_tag("tag:umn-instance")
+        account_id = owner_mailbox_context(instance_id, remote_ip)
+        if not account_id:
+            return None, (jsonify(ok=False, error="Contul UMN nu a putut fi verificat."), 403)
+        if not _is_max(account_id):
+            return None, (jsonify(ok=False, error="Această funcție este disponibilă numai cu abonamentul UMN MAX."), 403)
+        return str(account_id), None
+
+    @app.get("/api/v1/ai/max/features/<instance_id>")
+    def max_features_status(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            vault_count = int(conn.execute("SELECT COUNT(*) FROM max_vault WHERE account_id=?", (account_id,)).fetchone()[0])
+            tasks = int(conn.execute("SELECT COUNT(*) FROM max_automations WHERE account_id=?", (account_id,)).fetchone()[0])
+        finally:
+            conn.close()
+        return jsonify(ok=True, priority_engine=True, encrypted_memory_vault=True,
+                       automation_core=True, secret_chat_mode=True,
+                       vault_entries=vault_count, automation_tasks=tasks,
+                       local_models=[{"id": "qwen3:4b", "label": "Qwen3-4B"},
+                                     {"id": "gemma4:e2b", "label": "Gemma 4 E2B"}])
+
+    @app.get("/api/v1/ai/max/vault/<instance_id>")
+    def max_vault_list(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT id,label,created_at,updated_at FROM max_vault WHERE account_id=? ORDER BY updated_at DESC LIMIT 200",
+                                (account_id,)).fetchall()
+        finally:
+            conn.close()
+        return jsonify(ok=True, entries=[dict(row) for row in rows])
+
+    @app.post("/api/v1/ai/max/vault/<instance_id>")
+    def max_vault_put(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        payload = request.get_json(silent=True) or {}
+        label, content = str(payload.get("label") or "").strip(), payload.get("content")
+        if not label or len(label) > 100 or not isinstance(content, str) or not content.strip() or len(content) > 20000:
+            return jsonify(ok=False, error="Eticheta și conținutul sunt obligatorii (maximum 20.000 caractere)."), 400
+        entry_id = str(payload.get("id") or secrets.token_urlsafe(18))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{12,80}", entry_id):
+            return jsonify(ok=False, error="ID memorie invalid."), 400
+        nonce, ciphertext = _encrypt(account_id, content)
+        now = int(time.time())
+        conn = _connect()
+        try:
+            existing = conn.execute("SELECT id FROM max_vault WHERE id=? AND account_id=?", (entry_id, account_id)).fetchone()
+            if existing:
+                conn.execute("UPDATE max_vault SET label=?,nonce=?,ciphertext=?,updated_at=? WHERE id=? AND account_id=?",
+                             (label, nonce, ciphertext, now, entry_id, account_id))
+            else:
+                conn.execute("INSERT INTO max_vault(id,account_id,label,nonce,ciphertext,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                             (entry_id, account_id, label, nonce, ciphertext, now, now))
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify(ok=True, id=entry_id, encrypted=True)
+
+    @app.get("/api/v1/ai/max/vault/<instance_id>/<entry_id>")
+    def max_vault_get(instance_id, entry_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM max_vault WHERE id=? AND account_id=?", (entry_id, account_id)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return jsonify(ok=False, error="Memoria nu există."), 404
+        try:
+            content = _decrypt(account_id, row["nonce"], row["ciphertext"])
+        except Exception:
+            return jsonify(ok=False, error="Memoria nu poate fi decriptată cu cheia curentă."), 503
+        return jsonify(ok=True, id=entry_id, label=row["label"], content=content)
+
+    @app.delete("/api/v1/ai/max/vault/<instance_id>/<entry_id>")
+    def max_vault_delete(instance_id, entry_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            cursor = conn.execute("DELETE FROM max_vault WHERE id=? AND account_id=?", (entry_id, account_id))
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify(ok=True, deleted=cursor.rowcount == 1)
+
+    @app.post("/api/v1/ai/max/automation/<instance_id>")
+    def max_automation_create(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        payload = request.get_json(silent=True) or {}
+        steps = payload.get("steps")
+        model = str(payload.get("model") or "qwen3:4b")
+        title = str(payload.get("title") or "Automatizare MAX").strip()[:100]
+        if model not in {"qwen3:4b", "gemma4:e2b"}:
+            return jsonify(ok=False, error="Model local invalid."), 400
+        if not isinstance(steps, list) or not 1 <= len(steps) <= 12 or any(not isinstance(x, str) or not x.strip() or len(x) > 3000 for x in steps):
+            return jsonify(ok=False, error="Automatizarea trebuie să conțină între 1 și 12 pași textuali validați."), 400
+        task_id, now = secrets.token_urlsafe(18), int(time.time())
+        conn = _connect()
+        try:
+            conn.execute("INSERT INTO max_automations(task_id,instance_id,account_id,model,title,steps_json,results_json,status,current_step,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'queued',0,?,?)",
+                         (task_id, instance_id, account_id, model, title, json.dumps(steps, ensure_ascii=False),
+                          "[]", now, now))
+            conn.commit()
+        finally:
+            conn.close()
+        _ensure_workers()
+        _TASK_QUEUE.put(task_id)
+        return jsonify(ok=True, task_id=task_id, status="queued"), 202
+
+    @app.get("/api/v1/ai/max/automation/<instance_id>/<task_id>")
+    def max_automation_get(instance_id, task_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT * FROM max_automations WHERE task_id=? AND account_id=? AND instance_id=?",
+                               (task_id, account_id, instance_id)).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            return jsonify(ok=False, error="Automatizarea nu există."), 404
+        return jsonify(ok=True, task={"id": row["task_id"], "title": row["title"], "status": row["status"],
+                                      "current_step": row["current_step"], "total_steps": len(json.loads(row["steps_json"])),
+                                      "results": json.loads(row["results_json"]), "error": row["error"]})
+
+    @app.post("/api/v1/ai/max/automation/<instance_id>/<task_id>/resume")
+    def max_automation_resume(instance_id, task_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            row = conn.execute("SELECT status FROM max_automations WHERE task_id=? AND account_id=? AND instance_id=?",
+                               (task_id, account_id, instance_id)).fetchone()
+            if not row:
+                return jsonify(ok=False, error="Automatizarea nu există."), 404
+            if row["status"] not in {"paused", "failed"}:
+                return jsonify(ok=False, error="Numai automatizările întrerupte pot fi reluate."), 409
+            conn.execute("UPDATE max_automations SET status='queued',updated_at=? WHERE task_id=?",
+                         (int(time.time()), task_id))
+            conn.commit()
+        finally:
+            conn.close()
+        _ensure_workers()
+        _TASK_QUEUE.put(task_id)
+        return jsonify(ok=True, status="queued")
+
+    @app.post("/api/v1/ai/max/automation/<instance_id>/<task_id>/cancel")
+    def max_automation_cancel(instance_id, task_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            cursor = conn.execute("UPDATE max_automations SET status='cancelled',updated_at=? WHERE task_id=? AND account_id=? AND instance_id=? AND status IN ('queued','running','paused','failed')",
+                                  (int(time.time()), task_id, account_id, instance_id))
+            conn.commit()
+        finally:
+            conn.close()
+        return jsonify(ok=True, cancelled=cursor.rowcount == 1)
+
+    @app.get("/api/v1/ai/max/secret-chat/<instance_id>")
+    def max_secret_chat_page(instance_id):
+        _, error = owner_for(instance_id)
+        if error:
+            return error
+        page = r"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UMN MAX · Secret Chat</title><style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#eef3ff;font:16px system-ui}
+main{max-width:900px;margin:auto;padding:20px}header,.composer,.bubble{background:#17243a;border:1px solid #344968;border-radius:16px;padding:14px;margin:12px 0}
+header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+select,textarea,button{font:inherit;border-radius:10px;padding:11px;border:1px solid #405474;background:#0d192d;color:#fff}
+textarea{width:100%;min-height:76px;resize:vertical}button{background:#587dff;border:0;font-weight:700;cursor:pointer}
+#messages{min-height:55vh}.bubble{max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.user{margin-left:auto;background:#24395a}.assistant{margin-right:auto}
+#status{color:#a7b9d5;min-height:22px}.dots:after{content:'•••';animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.2}}
+</style><main><header><div><strong>UMN MAX · Secret Chat</strong><div>Conversație naturală, fără instrucțiunile speciale ale asistentului UMN.</div></div>
+<label>Model local <select id="model"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label></header>
+<div id="messages"></div><div class="composer"><textarea id="prompt" placeholder="Scrie orice vrei să discuți…"></textarea><button id="send">Trimite</button><div id="status"></div></div></main>
+<script>
+const instanceId=location.pathname.split('/').pop(),messages=[],chatId=(crypto.randomUUID?crypto.randomUUID().replaceAll('-',''):Date.now().toString(36)+'secretchatid').slice(0,32);
+const box=document.getElementById('messages'),status=document.getElementById('status'),promptBox=document.getElementById('prompt');
+function bubble(role,text){const node=document.createElement('div');node.className='bubble '+role;node.textContent=text;box.append(node);node.scrollIntoView({block:'end'});return node}
+async function send(){const text=promptBox.value.trim();if(!text)return;promptBox.value='';messages.push({role:'user',content:text});bubble('user',text);const waiting=bubble('assistant','');waiting.classList.add('dots');document.getElementById('send').disabled=true;status.textContent='Motorul local procesează răspunsul complet…';
+try{const model=document.getElementById('model').value;const auth=await fetch('/api/ai/llama/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instance_id:instanceId,mode:'local',provider_slot:0,local_model:model})});const a=await auth.json();if(!auth.ok)throw Error(a.error||'Autorizare eșuată');const response=await fetch('/api/v1/ai/chat/'+encodeURIComponent(instanceId),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+a.token},body:JSON.stringify({mode:'local',provider_slot:0,local_model:model,persona:'secret',chat_id:chatId,messages})});const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Motor indisponibil');const reply=String(data.reply||'');waiting.classList.remove('dots');waiting.textContent=reply;messages.push({role:'assistant',content:reply});status.textContent=data.cached?'Răspuns din cache':'Răspuns complet · '+(data.provider||'AI local');}
+catch(e){waiting.classList.remove('dots');waiting.textContent='Nu am putut genera răspunsul: '+e.message;status.textContent='Verifică disponibilitatea motorului local.'}
+finally{document.getElementById('send').disabled=false;promptBox.focus()}}
+document.getElementById('send').addEventListener('click',send);promptBox.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}})
+</script></html>"""
+        return Response(page, content_type="text/html; charset=utf-8",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
