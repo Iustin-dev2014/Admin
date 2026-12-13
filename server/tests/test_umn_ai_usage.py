@@ -1,5 +1,7 @@
+import os
 import pathlib
 import re
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -26,11 +28,17 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.atomic_patch.start()
         self.persist_patch = patch.object(umn_ai, "_AI_USAGE_PERSIST_PATHS", None)
         self.persist_patch.start()
+        self.registry_patch = patch.object(umn_ai, "_AI_REGISTRY_LOADER", None)
+        self.registry_patch.start()
+        self.bank_env_patch = patch.dict(os.environ, {}, clear=False)
+        self.bank_env_patch.start()
 
     def tearDown(self):
         with umn_ai._AI_WORKERS_LOCK:
             umn_ai._AI_WORKERS.clear()
             umn_ai._AI_WORKERS.update(self.saved_workers)
+        self.bank_env_patch.stop()
+        self.registry_patch.stop()
         self.persist_patch.stop()
         self.atomic_patch.stop()
         self.path_patch.stop()
@@ -41,6 +49,46 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(summary["limits"]["messages"], 200)
         self.assertEqual(summary["limits"]["tokens"], 200000)
         self.assertEqual(summary["limits"]["processing_seconds"], 12000)
+
+    def test_active_premium_entitlement_is_included_in_usage_display_and_enforcement(self):
+        bank_root = pathlib.Path(self.temp.name) / "finance-shop"
+        bank_root.mkdir()
+        bank_path = bank_root / "bank.sqlite3"
+        connection = sqlite3.connect(str(bank_path))
+        connection.execute("CREATE TABLE subscriptions(subscription_id TEXT PRIMARY KEY, owner TEXT, plan TEXT, status TEXT, period_end INTEGER, created_at INTEGER, allowance_tokens INTEGER, allowance_messages INTEGER, allowance_processing INTEGER, carry_tokens INTEGER, carry_messages INTEGER, carry_processing INTEGER, used_tokens INTEGER, used_messages INTEGER, used_processing INTEGER, updated_at INTEGER)")
+        connection.execute("INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("UMN-PREMIUM-TEST", "owner", "annual", "ACTIVE", int(time.time()) + 86400,
+             int(time.time()), 1000000, 10000, 600000, 0, 0, 0, 0, 0, 0, int(time.time())))
+        connection.commit()
+        connection.close()
+        os.environ["UMN_BANK_DATA"] = str(bank_root)
+        umn_ai._AI_REGISTRY_LOADER = lambda: {"instances": {
+            "umn-test-1": {"account_id": "premium-account", "account_login": "owner"}
+        }}
+
+        store = umn_ai._ai_usage_load()
+        account, _, usage = umn_ai._ai_usage_account(store, "premium-account")
+        account["limits"] = {"messages": 1, "tokens": 1, "processing_seconds": 1}
+        usage["messages"] = 3
+        usage["tokens"] = 25
+        usage["processing_seconds"] = 20
+        umn_ai._ai_usage_save(store)
+
+        summary = umn_ai._ai_usage_summary("premium-account")
+        self.assertTrue(summary["premium"]["active"])
+        self.assertEqual(summary["premium"]["plan"], "annual")
+        self.assertEqual(summary["premium"]["remaining"], {"tokens": 1000000, "messages": 10000, "processing_seconds": 600000})
+        self.assertEqual(summary["limits"]["messages"], 10003)
+        self.assertEqual(summary["limits"]["tokens"], 1000025)
+        self.assertEqual(summary["limits"]["processing_seconds"], 600020)
+        self.assertEqual(summary["remaining"]["messages"], 10000)
+        self.assertEqual(summary["remaining"]["tokens"], 1000000)
+        self.assertEqual(summary["remaining"]["processing_seconds"], 600000)
+
+        context, error = umn_ai._ai_usage_begin(
+            "premium-account", [{"role": "user", "content": "Salut"}], "local", 0)
+        self.assertIsNone(error)
+        self.assertEqual(context["premium_subscription_id"], "UMN-PREMIUM-TEST")
 
     def test_default_free_bundle_equivalent_tracks_new_paid_credit_rate(self):
         store = umn_ai._ai_usage_load()
