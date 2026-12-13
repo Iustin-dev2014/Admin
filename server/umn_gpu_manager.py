@@ -57,13 +57,13 @@ def _load() -> dict[str, Any]:
     return data
 
 
-def _save(reason: str) -> None:
+def _save(reason: str, persist: bool = True) -> None:
     path = _ROOT / "database" / "gpu-manager.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(_STATE, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, path)
-    if callable(_PERSIST):
+    if persist and callable(_PERSIST):
         _PERSIST([path], reason)
 
 
@@ -180,7 +180,7 @@ def _ingress_app() -> Flask:
             item.update(data)
             item["last_seen"] = _utc()
             item["session_active"] = True
-            _save("DASHBIRD GPU Manager: telemetry heartbeat " + device_id)
+            _save("DASHBIRD GPU Manager: telemetry heartbeat " + device_id, persist=False)
         return jsonify(ok=True, device_id=device_id, received_at=_utc())
 
     return ingress
