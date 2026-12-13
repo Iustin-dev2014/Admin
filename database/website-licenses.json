@@ -116,8 +116,8 @@
       "activations": [
         "umn-1473573546"
       ],
-      "created_at": 1797160406,
-      "expires_at": 1797160425,
+      "created_at": 1797163529,
+      "expires_at": 1828698587,
       "features": [
         "custom_title",
         "custom_description",
@@ -172,12 +172,12 @@
       ],
       "instance_id": "umn-1473573546",
       "kind": "full",
-      "license_id": "UMN-PREMIUM-B746FC4A238F272C6535CB1B",
+      "license_id": "UMN-PREMIUM-D417D8AA9E69B23CC72B81D7",
       "max_activations": 1,
       "recipient": "",
       "source": "umn-premium",
-      "status": "revoked",
-      "subscription_id": "UMN-PREMIUM-3AD033533563A18868EF"
+      "status": "active",
+      "subscription_id": "UMN-MAX-09A7859EA05FF28DE894"
     },
     "66b0bd872eafed3bfbd91ad99f2c9f38ac231e6f0a65d1889ae1049cfd2f2ea3": {
       "account_id": "344413631",
