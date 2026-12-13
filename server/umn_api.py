@@ -43,6 +43,7 @@ from cryptography import x509
 from umn_v2_updates import build_release, version_tuple, public_key_pem
 from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
+from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -6000,6 +6001,14 @@ def revoke_runner_premium_website_entitlement(instance_id):
             abort(403)
         if not re.fullmatch(r"UMN-PREMIUM-[A-F0-9]{20}", subscription_id):
             return jsonify(ok=False, error="invalid_subscription_id"), 400
+        try:
+            revoke_subscription(_umn_finance_shop_db_path(), owner, subscription_id)
+        except FileNotFoundError:
+            app.logger.exception("UMN Premium central Bank database is missing during cancellation.")
+            return jsonify(ok=False, error="premium_bank_database_unavailable"), 503
+        except Exception:
+            app.logger.exception("UMN Premium central entitlement could not be revoked.")
+            return jsonify(ok=False, error="premium_entitlement_revoke_failed"), 503
         store = load_website_licenses()
         digest = hashlib.sha256(("UMN-PREMIUM-ENTITLEMENT:" + owner).encode("utf-8")).hexdigest()
         claims = store["licenses"].get(digest)
@@ -6028,6 +6037,17 @@ def sync_runner_premium_website_entitlement(instance_id):
         authorized_owner = str(instance.get("account_login") or "").strip()
         if not authorized_owner or not owner or not hmac.compare_digest(owner, authorized_owner):
             abort(403)
+        snapshot = payload.get("subscription")
+        if snapshot is not None:
+            try:
+                sync_subscription_snapshot(_umn_finance_shop_db_path(), owner, snapshot)
+            except PermissionError:
+                return jsonify(ok=False, error="subscription_owner_mismatch"), 403
+            except (TypeError, ValueError) as exc:
+                return jsonify(ok=False, error=str(exc) or "invalid_subscription_snapshot"), 400
+            except Exception:
+                app.logger.exception("UMN Premium subscription snapshot could not be synchronized to Admin Bank.")
+                return jsonify(ok=False, error="premium_subscription_sync_failed"), 503
         bank_path = _umn_finance_shop_db_path()
         subscription = None
         if bank_path.is_file():
