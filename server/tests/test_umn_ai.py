@@ -391,5 +391,87 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertIsNone(result["action"])
 
 
+    def test_selected_colab_t4_executes_inference_through_dashbird_job_pull(self):
+        device = {
+            "device_id": "gpu-colab-test",
+            "gpu_name": "Tesla T4",
+            "models": ["qwen3:4b"],
+            "worker_state": "ready",
+        }
+        diagnostics = {}
+        with patch("umn_ai.get_colab_gpu_workers", return_value=[device]), \
+             patch("umn_ai.submit_colab_inference", return_value={
+                 "choices": [{"message": {"content": "Colab T4 answer"}}],
+                 "timings": {"predicted_per_second": 31.2},
+             }) as submit:
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "hello"}],
+                umn_ai.time.monotonic() + 30,
+                False,
+                diagnostics,
+                account_id="owner-account",
+                local_model="qwen3:4b",
+                compute_target="gpu",
+                compute_device_id="gpu-colab-test",
+                allow_colab_gpu=True,
+            ))
+        self.assertIn(("delta", "Colab T4 answer"), events)
+        self.assertTrue(any(event[0] == "done" for event in events))
+        self.assertEqual(diagnostics["distributed_worker"]["device_id"], "gpu-colab-test")
+        self.assertEqual(submit.call_args.args[0], "gpu-colab-test")
+        self.assertEqual(submit.call_args.args[1], "owner-account")
+        self.assertEqual(submit.call_args.args[2], "qwen3:4b")
+
+    def test_explicit_colab_gpu_failure_does_not_fall_back_to_cpu(self):
+        device = {
+            "device_id": "gpu-colab-test",
+            "gpu_name": "Tesla T4",
+            "models": ["qwen3:4b"],
+            "worker_state": "ready",
+        }
+        with patch("umn_ai.get_colab_gpu_workers", return_value=[device]), \
+             patch("umn_ai.submit_colab_inference", side_effect=RuntimeError("worker offline")), \
+             patch("umn_ai._stream_llama_cpp") as cpu_or_network_fallback:
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "hello"}],
+                umn_ai.time.monotonic() + 30,
+                True,
+                {},
+                account_id="owner-account",
+                local_model="qwen3:4b",
+                compute_target="gpu",
+                compute_device_id="gpu-colab-test",
+                allow_colab_gpu=True,
+            ))
+        self.assertTrue(any(event[0] == "error" for event in events))
+        cpu_or_network_fallback.assert_not_called()
+
+
+    def test_colab_worker_enables_local_model_token_without_admin_cpu_runtime(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "false"}), \
+             patch("umn_ai.get_colab_gpu_workers", return_value=[{
+                 "device_id": "gpu-colab-test", "models": ["qwen3:4b"],
+                 "gpu_name": "Tesla T4",
+             }]):
+            response = app.test_client().post(
+                "/api/ai/llama/token",
+                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen3:4b",
+                      "allow_colab_gpu": True},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["local_model"], "qwen3:4b")
+
+
 if __name__ == "__main__":
     unittest.main()

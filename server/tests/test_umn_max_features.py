@@ -28,7 +28,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.env.start()
         MODULE._TASK_THREADS_STARTED = True
         MODULE._MAX_ENTITLEMENT = lambda account_id: account_id == "max-account"
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="": "Result: " + (prompt[:80] if isinstance(prompt, str) else str(prompt)[:80])
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="", allow_colab_gpu=False: "Result: " + (prompt[:80] if isinstance(prompt, str) else str(prompt)[:80])
         self.app = Flask(__name__)
         self.app.secret_key = "max-feature-tests"
         MODULE.register_max_features(
@@ -149,7 +149,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         captured = {}
         original = MODULE._RUN_LOCAL
         def fake_runner(account_id, model, prompt, tools=None, return_details=False,
-                        compute_target="auto", compute_device_id=""):
+                        compute_target="auto", compute_device_id="", allow_colab_gpu=False):
             captured["target"] = compute_target
             captured["device"] = compute_device_id
             return {"reply": "GPU test response", "provider": model, "diagnostics": {},
@@ -183,7 +183,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         })
         self.assertEqual(saved.status_code, 200)
         original_runner = MODULE._RUN_LOCAL
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="": prompt
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="", allow_colab_gpu=False: prompt
         try:
             response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
                 "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
@@ -208,7 +208,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
 
     def test_secret_chat_only_passes_selected_native_tools_to_model(self):
         captured = {}
-        def fake_runner(account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id=""):
+        def fake_runner(account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="", allow_colab_gpu=False):
             captured["tools"] = tools
             return {"reply": "", "provider": model, "diagnostics": {}, "cached": False,
                     "tool_calls": [{"id": "call-server-status", "type": "function",

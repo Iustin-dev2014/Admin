@@ -16,6 +16,8 @@ class GpuTelemetryTests(unittest.TestCase):
         gpu._PERSIST = None
         gpu._STATE = {"schema_version": 1, "devices": {}}
         gpu._PAIRING.clear()
+        gpu._JOBS.clear()
+        gpu._JOB_QUEUES.clear()
         code = "A1B2C3D4"
         gpu._PAIRING.update({
             "code_hash": hashlib.sha256(code.encode()).hexdigest(),
@@ -112,14 +114,93 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(data["utilization_gpu_percent"], 0)
         self.assertEqual(data["temperature_c"], 0)
 
-    def test_colab_snippet_is_telemetry_only(self):
+    def test_colab_snippet_embeds_private_inference_worker(self):
+        worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
+        worker_path.parent.mkdir(parents=True, exist_ok=True)
+        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
         code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
-        self.assertIn('"/pair"', code)
-        self.assertIn('"/heartbeat"', code)
-        self.assertIn('"/stop"', code)
-        self.assertIn("finally:", code)
-        self.assertNotIn("/jobs", code)
-        self.assertNotIn("tailscale", code.lower())
+        self.assertIn("DASHBIRD_BASE_URL", code)
+        self.assertIn("run_colab_worker", code)
+        self.assertIn("base64.b64decode", code)
+        self.assertIn("127.0.0.1", code)
+
+    def test_colab_gpu_is_listed_only_after_model_inference_verification(self):
+        gpu._STATE["devices"]["gpu-test"] = {
+            "account_id": "owner-account", "gpu_name": "Tesla T4",
+            "last_seen": gpu._utc(), "session_active": True,
+            "inference_verified": False, "models_supported": ["qwen3:4b"],
+        }
+        self.assertEqual(gpu.get_colab_gpu_workers("owner-account"), [])
+        gpu._STATE["devices"]["gpu-test"]["inference_verified"] = True
+        workers = gpu.get_colab_gpu_workers("owner-account")
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(workers[0]["device_id"], "gpu-test")
+        self.assertEqual(workers[0]["models"], ["qwen3:4b"])
+        self.assertEqual(gpu.get_colab_gpu_workers("another-owner"), [])
+
+
+    def test_colab_worker_pulls_and_returns_authenticated_inference_job(self):
+        gpu._PAIRING["account_id"] = "owner-account"
+        paired = self.client.post("/pair", json={
+            "pairing_code": self.code,
+            "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4", "gpu_backend": "cuda"},
+        })
+        self.assertEqual(paired.status_code, 200)
+        token = paired.get_json()["session_token"]
+        device_id = paired.get_json()["device_id"]
+        beat = self.client.post(
+            "/heartbeat",
+            headers={"Authorization": "Bearer " + token},
+            json={"metrics": {
+                "gpu_count": 1, "gpu_name": "Tesla T4", "gpu_backend": "cuda",
+                "models_supported": ["qwen3:4b"], "inference_verified": True,
+                "worker_state": "ready",
+            }},
+        )
+        self.assertEqual(beat.status_code, 200)
+
+        import threading
+        result_holder = {}
+        def submit():
+            result_holder["result"] = gpu.submit_colab_inference(
+                device_id, "owner-account", "qwen3:4b",
+                {"model": "qwen3:4b", "messages": []}, timeout=10,
+            )
+        thread = threading.Thread(target=submit)
+        thread.start()
+        job_response = self.client.post(
+            "/job/next",
+            headers={"Authorization": "Bearer " + token},
+            json={"wait_seconds": 2},
+        )
+        self.assertEqual(job_response.status_code, 200, job_response.get_json())
+        job = job_response.get_json()["job"]
+        self.assertEqual(job["payload"]["model"], "qwen3:4b")
+        completed = self.client.post(
+            "/job/result",
+            headers={"Authorization": "Bearer " + token},
+            json={"job_id": job["job_id"], "result": {
+                "choices": [{"message": {"content": "verified"}}],
+            }},
+        )
+        self.assertEqual(completed.status_code, 200, completed.get_json())
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result_holder["result"]["choices"][0]["message"]["content"], "verified")
+
+
+    def test_inventory_keeps_offline_colab_gpu_visible_for_owner_status(self):
+        gpu._STATE["devices"]["gpu-offline"] = {
+            "account_id": "owner-account", "gpu_name": "Tesla T4",
+            "last_seen": gpu._utc(), "session_active": False,
+            "inference_verified": True, "models_supported": ["gemma4:e2b"],
+            "worker_state": "ready", "gpu_backend": "cuda",
+        }
+        inventory = gpu.get_colab_gpu_inventory("owner-account")
+        self.assertEqual(len(inventory), 1)
+        self.assertFalse(inventory[0]["online"])
+        self.assertFalse(inventory[0]["inference_ready"])
+        self.assertEqual(inventory[0]["models"], ["gemma4:e2b"])
 
 
 if __name__ == "__main__":

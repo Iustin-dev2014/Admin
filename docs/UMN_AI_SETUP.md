@@ -160,3 +160,40 @@ number of active workers and how many report a supported GPU, without exposing
 worker IP addresses or API keys. The legacy `/api/ai/ollama/token` route
 remains temporarily available as a backwards-compatible alias for older
 Hosting releases.
+
+
+## DASHBIRD Colab Tesla T4 worker
+
+DASHBIRD GPU Manager can pair an owner-controlled Google Colab Tesla T4 as a
+private pull worker. See [COLAB-T4-INFERENCE-WORKER.md](COLAB-T4-INFERENCE-WORKER.md)
+for setup and operational details.
+
+Unlike the earlier telemetry-only integration, the worker now builds CUDA
+llama.cpp inside Colab, downloads and individually tests Qwen3-4B, Gemma 4 E2B,
+and Qwen3.5-4B Vision, then reports only successfully tested model aliases.
+It loads one model at a time and switches models between requests.
+
+Colab makes outbound authenticated job-pull requests to DASHBIRD. The model
+server remains bound to loopback inside Colab; no public Colab inference API,
+SSH endpoint, or remote shell is exposed. Pairing is bound to the single
+verified Owner account on the Admin control plane. Need Help and MAX Secret
+Chat receive the verified device/model inventory from Admin and refresh it
+every ten seconds.
+
+A Colab GPU is not selectable merely because pairing or telemetry succeeded.
+Admin requires a real inference response and a positive NVIDIA process-memory
+report for the llama-server process before marking a model supported.
+Explicit GPU requests never silently fall back to CPU; Auto may use the
+existing UMN worker/Admin CPU route if the Colab worker is unavailable.
+
+The Python implementation uses standard notebook-compatible Python and
+system tools, not a Colab Pro-only SDK. The distributed worker still requires
+an eligible paid Colab runtime with positive Compute Units. Runtime lifetime,
+GPU assignment and performance are variable and not guaranteed. The worker
+is restricted to the verified Owner; it must not be offered as a compute
+service to other users.
+
+The Qwen3.5 model weights include the official vision projector, but the
+current UMN chat request schema accepts text-only message content. Image
+upload/forwarding through Need Help and Secret Chat remains a separate
+integration task.

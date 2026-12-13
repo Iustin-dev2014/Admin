@@ -18,6 +18,7 @@ import ssl
 from email.message import EmailMessage
 from pathlib import Path
 import re
+from umn_gpu_manager import get_colab_gpu_inventory, get_colab_gpu_workers, submit_colab_inference
 from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as _ai_cache_get_response,
                         make_key as _ai_cache_make_key, make_normalized_key as _ai_cache_make_normalized_key,
                         put_response as _ai_cache_put_response,
@@ -537,9 +538,86 @@ def _max_tool_support(model, account_id=None):
     return _llama_tool_template_supported("http://127.0.0.1:" + str(config["admin_port"]))
 
 
+def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=None,
+                             account_id=None, system_prompt=None, tools=None):
+    """Execute one complete request on the owner-paired Colab worker using an outbound job pull."""
+    started = time.monotonic()
+    device_id = str(device.get("device_id") or "")
+    gpu_name = str(device.get("gpu_name") or "NVIDIA GPU")
+    name = "llama.cpp (" + _LOCAL_AI_MODELS[model]["label"] + " · " + gpu_name + ")"
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": str(system_prompt or _SYSTEM_PROMPT)}] + messages,
+        "stream": False,
+        "temperature": 0.2,
+        "max_tokens": 700,
+        "cache_prompt": True,
+    }
+    if isinstance(tools, list) and tools:
+        body["tools"] = tools[:6]
+        body["tool_choice"] = "auto"
+        body["parallel_tool_calls"] = False
+    else:
+        body["response_format"] = {"type": "json_object"}
+    if model == "gemma4:e2b":
+        body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
+    try:
+        if diagnostics is not None:
+            diagnostics["transport"] = "DASHBIRD Colab outbound job pull"
+            diagnostics["distributed_worker"] = {
+                "device_id": device_id, "model": model, "gpu_backend": "cuda",
+                "gpu_name": gpu_name, "worker_state": device.get("worker_state", "ready"),
+            }
+        result = submit_colab_inference(
+            device_id, str(account_id or ""), model, body,
+            timeout=max(10, min(300, deadline - time.monotonic())),
+        )
+        choices = result.get("choices") or []
+        message = (choices[0].get("message") or {}) if choices else {}
+        timings = result.get("timings") or {}
+        if diagnostics is not None:
+            diagnostics["llama_timings"] = {
+                key: timings.get(key) for key in (
+                    "prompt_n", "prompt_ms", "prompt_per_token_ms", "prompt_per_second",
+                    "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
+                ) if key in timings
+            }
+            diagnostics["total_stream_seconds"] = round(time.monotonic() - started, 4)
+        calls = message.get("tool_calls") or []
+        if calls:
+            parsed_calls = []
+            for index, call in enumerate(calls[:4]):
+                function = call.get("function") or {}
+                raw_args = function.get("arguments", "{}")
+                try:
+                    arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except Exception:
+                    arguments = {}
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                tool_name = str(function.get("name") or "")
+                if tool_name:
+                    parsed_calls.append({
+                        "id": str(call.get("id") or ("umn-tool-" + str(index))),
+                        "type": "function",
+                        "function": {"name": tool_name, "arguments": arguments},
+                    })
+            if parsed_calls:
+                yield ("tool_calls", parsed_calls)
+        content = message.get("content") or ""
+        if content:
+            yield ("delta", str(content))
+        if diagnostics is not None and timings:
+            yield ("metrics", dict(diagnostics["llama_timings"]))
+        yield ("done", name, None)
+    except Exception as exc:
+        _LOGGER.warning("UMN Colab GPU %s (%s) failed: %s", device_id, model, str(exc)[:300])
+        yield ("error", name, str(exc)[:500])
+
+
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
                       local_model="qwen3:4b", system_prompt=None, tools=None,
-                      compute_target="auto", compute_device_id=""):
+                      compute_target="auto", compute_device_id="", allow_colab_gpu=False):
     """Route each complete request only to workers/Admin serving the selected local model."""
     model = str(local_model or "qwen3:4b")
     model_config = _LOCAL_AI_MODELS.get(model)
@@ -552,6 +630,35 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         yield ("error", "DASHBIRD Admin", "Ținta de calcul selectată nu este validă.")
         return
     workers = _ai_worker_snapshot(account_id)
+    try:
+        colab_gpu_workers = ([device for device in get_colab_gpu_workers(account_id)
+                              if model in device.get("models", [])] if allow_colab_gpu else [])
+    except Exception:
+        colab_gpu_workers = []
+    selected_colab = next((device for device in colab_gpu_workers
+                           if str(device.get("device_id") or "") == compute_device_id), None)
+    last_user_text = next((str(item.get("content") or "") for item in reversed(messages)
+                           if isinstance(item, dict) and item.get("role") == "user"), "")
+    auto_prefers_gpu = (
+        model == "qwen35:4b" or len(last_user_text) >= 500 or len(messages) >= 5
+        or bool(re.search(r"\b(cod|debug|analiz|compar|explic|pas cu pas|reason|image|imagine|vision|traceback|error)\w*", last_user_text.lower()))
+    )
+    if compute_target == "gpu" and selected_colab:
+        yield from _stream_colab_pull_worker(
+            selected_colab, model, messages, deadline, diagnostics,
+            account_id=account_id, system_prompt=system_prompt, tools=tools)
+        return
+    if compute_target == "auto" and colab_gpu_workers and (auto_prefers_gpu or (not local_enabled and not workers)):
+        for device in colab_gpu_workers:
+            events = list(_stream_colab_pull_worker(
+                device, model, messages, deadline, diagnostics,
+                account_id=account_id, system_prompt=system_prompt, tools=tools))
+            if any(event[0] == "done" for event in events):
+                for event in events:
+                    yield event
+                return
+            if time.monotonic() >= deadline - 2:
+                break
     gpu_workers = [(key, worker) for key, worker in workers
                    if worker.get("model") == model
                    and str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
@@ -560,7 +667,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         gpu_workers = [(key, worker) for key, worker in gpu_workers
                        if str(worker.get("instance_id") or "") == compute_device_id]
         if not gpu_workers:
-            yield ("error", "DASHBIRD Admin", "GPU-ul selectat nu este online sau nu are worker de inferență autorizat pentru modelul ales. Sesiunile de telemetrie nu pot executa inferență.")
+            yield ("error", "DASHBIRD Admin", "GPU-ul selectat nu este online sau nu are worker de inferență autorizat pentru modelul ales.")
             return
         candidates = gpu_workers
     elif compute_target == "cpu":
@@ -1412,6 +1519,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
         workers = _ai_worker_snapshot(account_id)
+        try:
+            colab_gpu_workers = get_colab_gpu_workers(account_id)
+            colab_gpu_inventory = get_colab_gpu_inventory(account_id)
+        except Exception:
+            colab_gpu_workers = []
+            colab_gpu_inventory = []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         local_models = []
         for model_id, config in _LOCAL_AI_MODELS.items():
@@ -1423,12 +1536,15 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         timeout=(1, 2)).ok
                 except requests.RequestException:
                     pass
-            worker_ready = any(worker.get("model") == model_id for _, worker in workers)
+            worker_ready = (any(worker.get("model") == model_id for _, worker in workers)
+                            or any(model_id in device.get("models", []) for device in colab_gpu_workers))
             local_models.append({
                 "id": model_id, "label": config["label"],
                 "available": bool(admin_ready or worker_ready),
                 "admin_available": bool(admin_ready),
-                "worker_count": sum(1 for _, worker in workers if worker.get("model") == model_id),
+                "worker_count": (sum(1 for _, worker in workers if worker.get("model") == model_id)
+                                + sum(1 for device in colab_gpu_workers if model_id in device.get("models", []))),
+                "colab_worker_count": sum(1 for device in colab_gpu_workers if model_id in device.get("models", [])),
                 "requires_premium": bool(config.get("requires_premium")),
                 "availability_label": ("Disponibil parțial" if config.get("requires_premium") else
                                        ("Disponibil" if (admin_ready or worker_ready) else "Indisponibil")),
@@ -1436,9 +1552,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             })
         local_ready = any(item["available"] for item in local_models)
         unique_workers = {worker.get("instance_id") for _, worker in workers}
+        unique_workers.update(device.get("device_id") for device in colab_gpu_workers)
         gpu_workers = {worker.get("instance_id") for _, worker in workers
                        if str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
                        and str(worker.get("gpu_name") or "").strip()}
+        gpu_workers.update(device.get("device_id") for device in colab_gpu_workers)
         compute_device_map = {}
         for _, worker in workers:
             backend = str(worker.get("gpu_backend") or "none").lower()
@@ -1455,6 +1573,22 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if model_id and model_id not in device["models"]:
                     device["models"].append(model_id)
                 device["model"] = device["models"][0] if device["models"] else ""
+        for device in colab_gpu_inventory:
+            device_id = str(device.get("device_id") or "")
+            if not device_id:
+                continue
+            models = list(device.get("models") or [])
+            compute_device_map[device_id] = {
+                "id": device_id,
+                "label": str(device.get("gpu_name") or "Tesla T4") + " · Colab",
+                "backend": str(device.get("gpu_backend") or "cuda"),
+                "models": models,
+                "model": models[0] if models else "",
+                "online": bool(device.get("online")),
+                "inference_ready": bool(device.get("inference_ready")),
+                "source": "dashbird-colab",
+                "worker_state": device.get("worker_state", "offline"),
+            }
         compute_devices = list(compute_device_map.values())
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_models=local_models,
@@ -2028,10 +2162,21 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not selected:
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
-            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
-                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
             if local_model not in _LOCAL_AI_MODELS:
                 return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
+            allow_colab_gpu = payload.get("allow_colab_gpu") is True
+            try:
+                colab_available = (allow_colab_gpu and any(
+                    local_model in device.get("models", [])
+                    for device in get_colab_gpu_workers(account_id)))
+            except Exception:
+                colab_available = False
+            worker_available = (any(worker.get("model") == local_model
+                                    for _, worker in _ai_worker_snapshot(account_id))
+                                or colab_available)
+            admin_local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+            if not (admin_local_enabled or worker_available):
+                return jsonify(ok=False, error="Nu există un motor local activ sau un worker verificat pentru modelul selectat."), 503
             if _LOCAL_AI_MODELS[local_model].get("requires_premium"):
                 entitlement = _ai_premium_subscription_for_account(account_id)
                 if not entitlement:
@@ -2140,8 +2285,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _providers_for_mode(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        allow_colab_gpu = payload.get("allow_colab_gpu") is True
+        try:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id) or
+                                               (allow_colab_gpu and get_colab_gpu_workers(account_id)))
+        except Exception:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id))
         allow_local_fallback = mode in {"local", "cloud"}
-        if not providers and not (local_enabled and allow_local_fallback):
+        if not providers and not ((local_enabled or distributed_local_available) and allow_local_fallback):
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
@@ -2312,7 +2463,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     priority_entitlement = _ai_premium_subscription_for_account(account_id)
                     for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id,
                         local_model=local_model, compute_target=compute_target,
-                        compute_device_id=compute_device_id), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
+                        compute_device_id=compute_device_id, allow_colab_gpu=allow_colab_gpu), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "metrics":
@@ -2386,7 +2537,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        if not providers and not local_enabled:
+        allow_colab_gpu = payload.get("allow_colab_gpu") is True
+        try:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id) or
+                                               (allow_colab_gpu and get_colab_gpu_workers(account_id)))
+        except Exception:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id))
+        if not providers and not (local_enabled or distributed_local_available):
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
@@ -2511,6 +2668,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                                                     diagnostics=diagnostics, account_id=account_id,
                                                     local_model=local_model, compute_target=compute_target,
                                                     compute_device_id=compute_device_id,
+                                                    allow_colab_gpu=allow_colab_gpu,
                                                     system_prompt=("Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid: {\"reply\":\"răspuns\",\"action\":null}." if persona == "secret" else None)), is_max=bool(entitlement and str(entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
             if kind == "delta":
                 local_raw += str(value or "")
@@ -2607,7 +2765,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
 
     def _max_run_local(account_id, model, prompt, tools=None, return_details=False,
-                         compute_target="auto", compute_device_id=""):
+                         compute_target="auto", compute_device_id="", allow_colab_gpu=False):
         messages = prompt if isinstance(prompt, list) else [{"role": "user", "content": str(prompt)[:8000]}]
         cache_scope = _ai_cache_scope_id(str(os.environ.get("UMN_INSTANCE_ID") or "admin"), account_id)
         cache_context = {"feature": "max-local-feature", "prompt_version": 2}
@@ -2640,6 +2798,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 messages, deadline, os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
                 diagnostics=diagnostics, account_id=account_id, local_model=model,
                 compute_target=compute_target, compute_device_id=compute_device_id,
+                allow_colab_gpu=allow_colab_gpu,
                 system_prompt=system_prompt, tools=tools)
             for kind, node, value in _max_prioritized_stream(source, is_max=True,
                                                               timeout=max(1.0, deadline-time.monotonic())):
