@@ -6,6 +6,7 @@ dashboard, accepts remote commands, or schedules GPU work.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -35,6 +36,10 @@ _ROOT: Path | None = None
 _PERSIST = None
 _MAX_HEARTBEAT_AGE = 75
 _PAIR_TTL = 600
+_JOB_LOCK = threading.RLock()
+_JOBS: dict[str, dict[str, Any]] = {}
+_JOB_QUEUES: dict[str, queue.Queue] = {}
+_ALLOWED_MODELS = {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}
 
 
 def _utc() -> str:
@@ -80,6 +85,10 @@ def _public_device(device_id: str, item: dict[str, Any]) -> dict[str, Any]:
     out["device_id"] = device_id
     out["online"] = _online(item)
     out["status"] = "online" if out["online"] else "offline"
+    out["inference_ready"] = bool(out["online"] and item.get("inference_verified") is True
+                                  and item.get("models_supported"))
+    out["inference_status"] = ("operational" if out["inference_ready"] else
+                               ("verifying" if out["online"] else "offline"))
     return out
 
 
@@ -98,6 +107,13 @@ def _metrics(payload: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, limit in allowed_strings.items():
         out[key] = _json_safe(payload.get(key), limit)
+    models = payload.get("models_supported", [])
+    out["models_supported"] = [str(model) for model in models[:3]
+                               if isinstance(model, str) and model in _ALLOWED_MODELS] if isinstance(models, list) else []
+    out["inference_verified"] = payload.get("inference_verified") is True
+    out["worker_state"] = _json_safe(payload.get("worker_state") or "verifying", 24)
+    out["active_model"] = _json_safe(payload.get("active_model"), 40)
+    out["gpu_backend"] = "cuda" if str(payload.get("gpu_backend") or "").lower() == "cuda" else "none"
     for key, low, high in (
         ("gpu_count", 0, 16), ("memory_total_mb", 0, 2_000_000),
         ("memory_used_mb", 0, 2_000_000), ("utilization_gpu_percent", 0, 100),
@@ -115,7 +131,7 @@ def _metrics(payload: Any) -> dict[str, Any]:
 
 def _ingress_app() -> Flask:
     ingress = Flask("umn_gpu_telemetry_ingress")
-    ingress.config["MAX_CONTENT_LENGTH"] = 16 * 1024
+    ingress.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
 
     @ingress.after_request
     def security_headers(response):
@@ -159,9 +175,12 @@ def _ingress_app() -> Flask:
             token = secrets.token_urlsafe(36)
             record = {
                 **data, "provider": "Google Colab", "environment": "Python 3",
+                "account_id": str(pending.get("account_id") or ""),
                 "created_at": _utc(), "last_seen": _utc(),
                 "token_hash": hashlib.sha256(token.encode()).hexdigest(),
-                "session_active": True,
+                "session_active": True, "inference_verified": False,
+                "models_supported": [], "worker_state": "verifying",
+                "gpu_backend": "cuda",
             }
             replace_id = str(pending.get("replace_id") or "")
             devices = _STATE.setdefault("devices", {})
@@ -232,6 +251,62 @@ def _ingress_app() -> Flask:
             item["session_active"] = True
             _save("DASHBIRD GPU Manager: telemetry heartbeat " + device_id, persist=False)
         return jsonify(ok=True, device_id=device_id, received_at=_utc())
+
+    def _session_device():
+        auth = str(request.headers.get("Authorization") or "")
+        if not auth.startswith("Bearer "):
+            return None
+        token_hash = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
+        with _LOCK:
+            return next(((device_id, item) for device_id, item in _STATE.get("devices", {}).items()
+                         if item.get("token_hash") and hmac.compare_digest(
+                             str(item.get("token_hash", "")), token_hash)), None)
+
+    @ingress.post("/job/next")
+    def job_next():
+        match = _session_device()
+        if not match:
+            return jsonify(ok=False, error="session_revoked"), 401
+        device_id, item = match
+        if not _online(item) or item.get("inference_verified") is not True:
+            return jsonify(ok=False, error="gpu_not_inference_ready"), 409
+        payload = request.get_json(silent=True) or {}
+        try:
+            wait_seconds = max(0, min(15, int(payload.get("wait_seconds", 12))))
+        except (TypeError, ValueError):
+            wait_seconds = 12
+        with _JOB_LOCK:
+            jobs = _JOB_QUEUES.setdefault(device_id, queue.Queue(maxsize=8))
+        try:
+            job = jobs.get(timeout=wait_seconds)
+        except queue.Empty:
+            return jsonify(ok=True, job=None)
+        return jsonify(ok=True, job={"job_id": job["job_id"], "payload": job["payload"]})
+
+    @ingress.post("/job/result")
+    def job_result():
+        match = _session_device()
+        if not match:
+            return jsonify(ok=False, error="session_revoked"), 401
+        device_id, _ = match
+        payload = request.get_json(silent=True) or {}
+        job_id = str(payload.get("job_id") or "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}", job_id):
+            return jsonify(ok=False, error="invalid_job_id"), 400
+        result = payload.get("result")
+        error = str(payload.get("error") or "")[:1200]
+        if result is not None and not isinstance(result, dict):
+            return jsonify(ok=False, error="invalid_job_result"), 400
+        with _JOB_LOCK:
+            job = _JOBS.get(job_id)
+            if not isinstance(job, dict) or job.get("device_id") != device_id:
+                return jsonify(ok=False, error="job_not_found"), 404
+            if job.get("event").is_set():
+                return jsonify(ok=False, error="job_already_completed"), 409
+            job["result"] = result
+            job["error"] = error
+            job["event"].set()
+        return jsonify(ok=True, accepted=True, job_id=job_id)
 
     return ingress
 
@@ -333,7 +408,70 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
         return _TUNNEL_URL, code
 
 
-def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashboard_csrf_ok, persist_paths):
+def get_colab_gpu_workers(account_id: str | None = None) -> list[dict[str, Any]]:
+    """Return only fresh Colab GPUs that passed real CUDA inference verification."""
+    with _LOCK:
+        result = []
+        for device_id, item in _STATE.get("devices", {}).items():
+            if not _online(item) or item.get("inference_verified") is not True:
+                continue
+            if account_id is not None and str(item.get("account_id") or "") != str(account_id):
+                continue
+            models = [model for model in item.get("models_supported", []) if model in _ALLOWED_MODELS]
+            if not models:
+                continue
+            result.append({
+                "device_id": device_id,
+                "account_id": str(item.get("account_id") or ""),
+                "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
+                "gpu_backend": "cuda",
+                "models": models,
+                "online": True,
+                "worker_state": str(item.get("worker_state") or "ready"),
+                "last_seen": item.get("last_seen"),
+            })
+        return result
+
+
+def submit_colab_inference(device_id: str, account_id: str, model: str,
+                           payload: dict[str, Any], timeout: float = 240) -> dict[str, Any]:
+    """Queue one private inference request for the Colab worker to pull and execute."""
+    if model not in _ALLOWED_MODELS or not isinstance(payload, dict):
+        raise RuntimeError("Invalid Colab inference request.")
+    with _LOCK:
+        device = _STATE.get("devices", {}).get(device_id)
+        if (not isinstance(device, dict) or not _online(device)
+                or device.get("inference_verified") is not True
+                or str(device.get("account_id") or "") != str(account_id)
+                or model not in device.get("models_supported", [])):
+            raise RuntimeError("The selected Colab GPU is offline or not verified for this model.")
+    job_id = secrets.token_urlsafe(24)
+    job = {"job_id": job_id, "device_id": device_id, "payload": dict(payload),
+           "event": threading.Event(), "result": None, "error": ""}
+    with _JOB_LOCK:
+        jobs = _JOB_QUEUES.setdefault(device_id, queue.Queue(maxsize=8))
+        _JOBS[job_id] = job
+        try:
+            jobs.put(job, timeout=2)
+        except queue.Full:
+            _JOBS.pop(job_id, None)
+            raise RuntimeError("The selected Colab GPU job queue is full.")
+    try:
+        if not job["event"].wait(max(1, min(float(timeout), 300))):
+            raise TimeoutError("The Colab GPU did not return an inference result before timeout.")
+        if job.get("error"):
+            raise RuntimeError(job["error"])
+        result = job.get("result")
+        if not isinstance(result, dict) or not result.get("choices"):
+            raise RuntimeError("The Colab GPU returned an invalid inference response.")
+        return result
+    finally:
+        with _JOB_LOCK:
+            _JOBS.pop(job_id, None)
+
+
+def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashboard_csrf_ok,
+                                persist_paths, owner_account_provider=None):
     global _ROOT, _PERSIST
     _ROOT = Path(root)
     _PERSIST = persist_paths
@@ -362,6 +500,9 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
             return jsonify(ok=False, error="csrf_validation_failed"), 403
         if payload.get("provider") != "colab" or payload.get("environment") != "python3":
             return jsonify(ok=False, error="unsupported_provider_or_environment"), 400
+        owner_account = str(owner_account_provider() if callable(owner_account_provider) else "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", owner_account):
+            return jsonify(ok=False, error="A single verified Owner account is required for private Colab GPU pairing."), 403
         replace_id = str(payload.get("replace_id") or "")
         if replace_id:
             with _LOCK:
@@ -370,11 +511,14 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                     return jsonify(ok=False, error="replacement_target_must_be_offline"), 409
         try:
             url, code = _start_tunnel(replace_id)
+            with _LOCK:
+                _PAIRING["account_id"] = owner_account
         except RuntimeError as exc:
             return jsonify(ok=False, error=str(exc)), 503
         snippet = _colab_snippet(url, code)
         return jsonify(ok=True, tunnel_url=url, pairing_code=code, code=snippet,
-                       expires_in_seconds=_PAIR_TTL, telemetry_only=True)
+                       expires_in_seconds=_PAIR_TTL, inference_worker=True,
+                       owner_only=True, public_colab_server=False)
 
     @app.post("/dashboard/gpus/session/stop")
     def dashboard_gpus_stop():
@@ -412,110 +556,22 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
 
 
 def _colab_snippet(base_url: str, pairing_code: str) -> str:
-    # No shell tunnel, SSH server, remote-control endpoint, or job-polling loop.
-    return f'''# UMN DASHBIRD · Google Colab GPU telemetry (Python 3)
-# This notebook only reports hardware telemetry while this cell is running.
-# It does NOT expose SSH, accept commands, or execute remote jobs.
-import json, platform, subprocess, time
-import requests
+    """Embed the exact worker source in a notebook cell; the Colab side makes outbound calls only."""
+    worker_path = (_ROOT / "scripts" / "umn-colab-t4-worker.py") if _ROOT else None
+    if not worker_path or not worker_path.is_file():
+        raise RuntimeError("The Colab T4 inference worker script is missing from this Admin release.")
+    source = worker_path.read_bytes()
+    encoded = base64.b64encode(source).decode("ascii")
+    return f'''# UMN DASHBIRD · Google Colab Tesla T4 inference worker
+# Requires an active Colab paid runtime with positive Compute Units.
+# This cell does not expose a public server: llama-server binds only to 127.0.0.1.
+import base64
 
-DASHBIRD_GPU_TELEMETRY_URL = {json.dumps(base_url)}
-DASHBIRD_GPU_PAIRING_CODE = {json.dumps(pairing_code)}
-DASHBIRD_GPU_SESSION_TOKEN = None
+DASHBIRD_BASE_URL = {json.dumps(base_url)}
+DASHBIRD_PAIRING_CODE = {json.dumps(pairing_code)}
+_UMN_WORKER_SOURCE = base64.b64decode({json.dumps(encoded)})
 
-def _cmd(args):
-    try:
-        return subprocess.check_output(args, stderr=subprocess.DEVNULL, text=True, timeout=5).strip()
-    except Exception:
-        return ""
-
-def _gpu_metrics():
-    data = {{
-        "python_version": platform.python_version(),
-        "platform": platform.platform(),
-        "runtime": "Google Colab",
-        "gpu_count": 0, "gpu_name": "", "gpu_uuid": "",
-        "driver_version": "", "cuda_version": "",
-        "memory_total_mb": 0, "memory_used_mb": 0,
-        "utilization_gpu_percent": 0, "utilization_memory_percent": 0,
-        "temperature_c": 0, "compute_capability": "", "torch_version": ""
-    }}
-    try:
-        import torch
-        data["torch_version"] = str(torch.__version__)
-        data["cuda_version"] = str(torch.version.cuda or "")
-        if torch.cuda.is_available():
-            data["gpu_count"] = torch.cuda.device_count()
-            data["gpu_name"] = torch.cuda.get_device_name(0)
-            try:
-                data["compute_capability"] = ".".join(map(str, torch.cuda.get_device_capability(0)))
-            except Exception:
-                pass
-    except Exception:
-        pass
-    query = _cmd(["nvidia-smi", "--query-gpu=name,uuid,driver_version,memory.total,memory.used,utilization.gpu,utilization.memory,temperature.gpu", "--format=csv,noheader,nounits"])
-    if query:
-        first = query.splitlines()[0].split(",")
-        if len(first) >= 8:
-            data.update({{
-                "gpu_name": first[0].strip(), "gpu_uuid": first[1].strip(),
-                "driver_version": first[2].strip()
-            }})
-            try:
-                data["memory_total_mb"] = int(float(first[3].strip()))
-                data["memory_used_mb"] = int(float(first[4].strip()))
-                data["utilization_gpu_percent"] = float(first[5].strip())
-                data["utilization_memory_percent"] = float(first[6].strip())
-                data["temperature_c"] = float(first[7].strip())
-                data["gpu_count"] = max(1, data["gpu_count"])
-            except Exception:
-                pass
-    return data
-
-_pair = requests.post(
-    DASHBIRD_GPU_TELEMETRY_URL + "/pair",
-    json={{"pairing_code": DASHBIRD_GPU_PAIRING_CODE, "metrics": _gpu_metrics()}},
-    timeout=15
-)
-_pair.raise_for_status()
-DASHBIRD_GPU_SESSION_TOKEN = _pair.json()["session_token"]
-print("GPU associated with DASHBIRD. Device:", _pair.json()["device_id"])
-print("Telemetry-only session active. Stop this cell to end reporting.")
-
-try:
-    while True:
-        try:
-            _response = requests.post(
-                DASHBIRD_GPU_TELEMETRY_URL + "/heartbeat",
-                headers={{"Authorization": "Bearer " + DASHBIRD_GPU_SESSION_TOKEN}},
-                json={{"metrics": _gpu_metrics()}},
-                timeout=15
-            )
-            if _response.status_code == 401:
-                raise RuntimeError("DASHBIRD session was revoked.")
-            _response.raise_for_status()
-            _m = _response.json()
-            print("GPU telemetry updated:", time.strftime("%H:%M:%S"), "|", _gpu_metrics().get("gpu_name") or "No NVIDIA GPU detected")
-        except KeyboardInterrupt:
-            raise
-        except Exception as _exc:
-            print("Telemetry connection lost:", str(_exc)[:180])
-            break
-        time.sleep(20)
-except KeyboardInterrupt:
-    print("Colab cell interruption received; notifying DASHBIRD…")
-finally:
-    try:
-        _shutdown = requests.post(
-            DASHBIRD_GPU_TELEMETRY_URL + "/stop",
-            headers={{"Authorization": "Bearer " + DASHBIRD_GPU_SESSION_TOKEN}},
-            json={{"reason": "cell_interrupted"}}, timeout=6
-        )
-        if _shutdown.ok and _shutdown.json().get("stopped") is True:
-            print("DASHBIRD shutdown confirmed:", _shutdown.json().get("device_id"))
-        else:
-            print("DASHBIRD shutdown was not confirmed:", _shutdown.status_code)
-    except Exception as _shutdown_error:
-        print("DASHBIRD could not confirm shutdown; heartbeat timeout will mark the GPU offline:", str(_shutdown_error)[:160])
-    print("Telemetry reporting stopped.")
+_umn_namespace = {{"__name__": "umn_colab_t4_worker"}}
+exec(compile(_UMN_WORKER_SOURCE, "umn-colab-t4-worker.py", "exec"), _umn_namespace)
+_umn_namespace["run_colab_worker"](DASHBIRD_BASE_URL, DASHBIRD_PAIRING_CODE)
 '''
