@@ -637,12 +637,18 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         colab_gpu_workers = []
     selected_colab = next((device for device in colab_gpu_workers
                            if str(device.get("device_id") or "") == compute_device_id), None)
+    last_user_text = next((str(item.get("content") or "") for item in reversed(messages)
+                           if isinstance(item, dict) and item.get("role") == "user"), "")
+    auto_prefers_gpu = (
+        model == "qwen35:4b" or len(last_user_text) >= 500 or len(messages) >= 5
+        or bool(re.search(r"\\b(cod|debug|analiz|compar|explic|pas cu pas|reason|image|imagine|vision|traceback|error)\\w*", last_user_text.lower()))
+    )
     if compute_target == "gpu" and selected_colab:
         yield from _stream_colab_pull_worker(
             selected_colab, model, messages, deadline, diagnostics,
             account_id=account_id, system_prompt=system_prompt, tools=tools)
         return
-    if compute_target == "auto" and colab_gpu_workers:
+    if compute_target == "auto" and auto_prefers_gpu and colab_gpu_workers:
         for device in colab_gpu_workers:
             events = list(_stream_colab_pull_worker(
                 device, model, messages, deadline, diagnostics,
