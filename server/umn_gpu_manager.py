@@ -131,6 +131,8 @@ def _ingress_app() -> Flask:
     @ingress.post("/pair")
     def pair():
         payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(ok=False, error="invalid_pairing_payload"), 400
         code = str(payload.get("pairing_code") or "")
         if not re.fullmatch(r"[A-F0-9]{8}", code):
             return jsonify(ok=False, error="invalid_pairing_code"), 400
@@ -147,7 +149,10 @@ def _ingress_app() -> Flask:
                 if pending["attempts"] >= 8:
                     pending["expires_at"] = 0
                 return jsonify(ok=False, error="pairing_code_invalid_or_used"), 403
-            data = _metrics(payload.get("metrics") or {})
+            try:
+                data = _metrics(payload.get("metrics") or {})
+            except ValueError:
+                return jsonify(ok=False, error="invalid_telemetry"), 400
             if data.get("gpu_count", 0) < 1 or not data.get("gpu_name"):
                 return jsonify(ok=False, error="no_gpu_detected_select_a_colab_gpu_runtime"), 422
             device_id = "gpu-" + secrets.token_hex(8)
@@ -178,6 +183,8 @@ def _ingress_app() -> Flask:
         token = auth[7:].strip()
         token_hash = hashlib.sha256(token.encode()).hexdigest()
         payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            return jsonify(ok=False, error="invalid_telemetry"), 400
         try:
             data = _metrics(payload.get("metrics") or {})
         except ValueError:
