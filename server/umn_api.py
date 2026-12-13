@@ -7055,6 +7055,77 @@ async function deleteRootCa(){
   await loadCertificates();
  }catch(e){setCaProgress(100,'Root CA deletion failed',e.message,true);toast('Root CA deletion failed: '+e.message,true);}
 }
+
+let gpuPairingCode='',gpuPairingTimer=null,gpuWaitingForPair=false;
+async function gpuRequest(url,payload){
+ const r=await fetch(url,{method:payload?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:payload?JSON.stringify({...payload,csrf}):undefined,cache:'no-store'});
+ const d=await r.json();if(!r.ok)throw Error(d.error||'GPU Manager request failed');return d;
+}
+function gpuEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function loadGpuManager(){
+ const root=document.getElementById('gpuDeviceList');if(!root)return;
+ try{
+  const d=await gpuRequest('/dashboard/gpus/data');
+  document.getElementById('gpuCount').textContent=(d.devices||[]).length+' device(s)';
+  root.replaceChildren();
+  if(!(d.devices||[]).length)root.innerHTML='<div class="empty">No GPUs associated yet. Connect a Colab session to begin.</div>';
+  (d.devices||[]).forEach(g=>{
+   const card=document.createElement('article');card.className='runner';
+   const online=!!g.online;
+   const title=document.createElement('div');title.className='runnerhead';
+   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
+   const info=document.createElement('div');info.className='runnerinfo';
+   const metrics=[['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
+   info.innerHTML=metrics.map(x=>'<span><b>'+gpuEsc(x[0])+':</b> '+gpuEsc(x[1])+'</span>').join('');
+   const actions=document.createElement('div');actions.className='runneractions';
+   const replace=document.createElement('button');replace.className='warn';replace.textContent='Replace GPU';replace.disabled=online;replace.onclick=()=>replaceGpu(g.device_id);
+   const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=()=>deleteGpu(g.device_id);
+   actions.append(replace,del);card.append(title,info,actions);root.append(card);
+  });
+  if(gpuWaitingForPair)await pollGpuPairing();
+ }catch(e){root.innerHTML='<div class="empty">'+gpuEsc(e.message)+'</div>';}
+}
+async function startGpuPairing(replaceId=''){
+ try{
+  const d=await gpuRequest('/dashboard/gpus/session/start',{provider:document.getElementById('gpuProvider').value,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
+  gpuPairingCode=d.code;document.getElementById('gpuPairCode').textContent=d.code;
+  document.getElementById('gpuCodeWrap').classList.remove('hidden');
+  document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
+  gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);
+  toast('Temporary GPU telemetry tunnel created.');
+ }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
+}
+async function copyGpuCode(){
+ try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('Colab cell copied. Paste it into a Python 3 notebook.');}
+ catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
+}
+function gpuCopiedAndWait(){
+ gpuWaitingForPair=true;document.getElementById('gpuPairingStatus').textContent='Waiting for the Colab notebook to send its one-time pairing signal…';
+ if(gpuPairingTimer)clearInterval(gpuPairingTimer);
+ gpuPairingTimer=setInterval(pollGpuPairing,2500);pollGpuPairing();
+}
+async function pollGpuPairing(){
+ if(!gpuWaitingForPair)return;
+ try{
+  const d=await gpuRequest('/dashboard/gpus/pairing');
+  if(d.paired){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU successfully associated. Live telemetry is arriving from Colab.';toast('GPU associated successfully.');await loadGpuManager();return;}
+  if(!d.waiting){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
+ }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
+}
+async function stopGpuPairing(){
+ try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
+ catch(e){toast(e.message,true);}
+}
+async function replaceGpu(deviceId){
+ if(!confirm('Replace this OFFLINE GPU after a new Colab GPU pairs successfully? The old entry will be removed only when the replacement pairs.'))return;
+ await startGpuPairing(deviceId);
+}
+async function deleteGpu(deviceId){
+ if(!confirm('Delete GPU '+deviceId+' from DASHBIRD? Its session token will be revoked.'))return;
+ try{await gpuRequest('/dashboard/gpus/delete',{device_id:deviceId});toast('GPU entry deleted.');await loadGpuManager();}
+ catch(e){toast(e.message,true);}
+}
+
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
 
