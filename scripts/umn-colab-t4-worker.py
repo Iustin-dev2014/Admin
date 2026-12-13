@@ -262,10 +262,32 @@ def _install_prebuilt_cuda():
         raise RuntimeError("Prebuilt CUDA archive did not contain llama-server.")
     SERVER = candidates[0]
     SERVER.chmod(SERVER.stat().st_mode | 0o111)
+    # Colab keeps NVIDIA driver and CUDA runtime libraries outside the
+    # extracted archive. Preserve existing paths and add their common locations.
     library_dirs = [str(path) for path in PREBUILT_DIR.rglob("*") if path.is_dir() and any(path.glob("*.so*"))]
+    library_dirs.extend([
+        "/usr/lib64-nvidia",
+        "/usr/local/cuda/lib64",
+        "/usr/local/cuda/targets/x86_64-linux/lib",
+        "/usr/lib/x86_64-linux-gnu",
+    ])
     existing = os.environ.get("LD_LIBRARY_PATH", "")
-    os.environ["LD_LIBRARY_PATH"] = ":".join(library_dirs + ([existing] if existing else []))
-    version = _run([str(SERVER), "--version"], timeout=20).strip().splitlines()[0]
+    library_dirs = [path for path in library_dirs if os.path.isdir(path)]
+    os.environ["LD_LIBRARY_PATH"] = ":".join(dict.fromkeys(library_dirs + ([existing] if existing else [])))
+    try:
+        version_output = _run([str(SERVER), "--version"], timeout=20)
+    except subprocess.CalledProcessError as exc:
+        # Preserve the loader's actual stderr/stdout: exit 127 alone hides the
+        # missing .so or incompatible ELF/GLIBC requirement that caused it.
+        loader_report = _cmd(["ldd", str(SERVER)])
+        output = str(exc.stdout or exc.stderr or "").strip()
+        raise RuntimeError(
+            "Prebuilt llama-server could not start (exit "
+            + str(exc.returncode) + "). Runtime loader output: "
+            + (output[-1800:] if output else "no captured output")
+            + " | ldd: " + (loader_report[-2200:] if loader_report else "ldd unavailable")
+        ) from exc
+    version = version_output.strip().splitlines()[0]
     help_text = _run([str(SERVER), "--help"], timeout=20)
     if "CUDA" not in help_text.upper() and "GPU" not in help_text.upper():
         raise RuntimeError("Downloaded llama-server does not advertise GPU/CUDA support.")
@@ -275,6 +297,7 @@ def _install_prebuilt_cuda():
 
 
 def _build_llama_cpp():
+    global SERVER
     _set_progress(2, "Checking NVIDIA runtime", "Validating nvidia-smi, CUDA visibility and Tesla T4 compute capability.")
     if not shutil.which("nvidia-smi"):
         raise RuntimeError("nvidia-smi is unavailable; select a Colab GPU runtime.")
