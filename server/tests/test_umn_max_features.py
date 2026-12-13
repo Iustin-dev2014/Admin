@@ -28,7 +28,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.env.start()
         MODULE._TASK_THREADS_STARTED = True
         MODULE._MAX_ENTITLEMENT = lambda account_id: account_id == "max-account"
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt: "Result: " + prompt[:80]
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False: "Result: " + (prompt[:80] if isinstance(prompt, str) else str(prompt)[:80])
         self.app = Flask(__name__)
         self.app.secret_key = "max-feature-tests"
         MODULE.register_max_features(
@@ -163,7 +163,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         })
         self.assertEqual(saved.status_code, 200)
         original_runner = MODULE._RUN_LOCAL
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt: prompt
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False: prompt
         try:
             response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
                 "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
@@ -173,6 +173,47 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn("blue server dashboard", response.get_json()["reply"])
 
+    def test_secret_chat_tool_catalog_exposes_more_than_fifty_registered_tools(self):
+        response = self.client.get("/api/v1/ai/max/secret-chat/umn-max/tools")
+        self.assertEqual(response.status_code, 200, response.get_json())
+        tools = response.get_json()["tools"]
+        self.assertGreaterEqual(len(tools), 50)
+        names = {item["name"] for item in tools}
+        self.assertIn("server_status", names)
+        self.assertIn("send_email", names)
+        self.assertIn("owner_mail_newsletter_status", names)
+
+    def test_secret_chat_only_passes_selected_native_tools_to_model(self):
+        captured = {}
+        def fake_runner(account_id, model, prompt, tools=None, return_details=False):
+            captured["tools"] = tools
+            return {"reply": "", "provider": model, "diagnostics": {}, "cached": False,
+                    "tool_calls": [{"id": "call-server-status", "type": "function",
+                                   "function": {"name": "server_status", "arguments": {}}}]}
+        original = MODULE._RUN_LOCAL
+        MODULE._RUN_LOCAL = fake_runner
+        try:
+            response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+                "model": "qwen3:4b", "tools": ["server_status"],
+                "messages": [{"role": "user", "content": "Verifică serverul"}],
+            })
+        finally:
+            MODULE._RUN_LOCAL = original
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual([x["function"]["name"] for x in captured["tools"]], ["server_status"])
+        self.assertEqual(response.get_json()["tool_calls"][0]["function"]["name"], "server_status")
+
+    def test_secret_chat_rejects_unregistered_or_excessive_tool_selection(self):
+        unknown = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+            "model": "qwen3:4b", "tools": ["not_a_real_tool"],
+            "messages": [{"role": "user", "content": "Run it"}],
+        })
+        self.assertEqual(unknown.status_code, 400)
+        excessive = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+            "model": "qwen3:4b", "tools": ["server_status"] * 13,
+            "messages": [{"role": "user", "content": "Run it"}],
+        })
+        self.assertEqual(excessive.status_code, 400)
     def test_secret_chat_page_exposes_both_local_models_and_no_um_n_actions(self):
         response = self.client.get("/api/v1/ai/max/secret-chat/umn-max")
         self.assertEqual(response.status_code, 200)
