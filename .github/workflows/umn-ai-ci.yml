@@ -8,6 +8,7 @@ name: UMN AI Gateway CI
       - gpu-manager-colab-telemetry
       - gpu-manager-shutdown-ui
       - gpu-manager-shutdown-ui-runtime
+      - gpu-inference-routing
     paths:
       - server/umn_ai.py
       - server/umn_ai_cache.py
