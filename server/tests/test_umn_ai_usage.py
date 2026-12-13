@@ -166,6 +166,24 @@ class AIUsageQuotaTests(unittest.TestCase):
             self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
             self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
 
+    def test_llama_tool_template_support_is_detected_from_props_and_cached(self):
+        class FakeProps:
+            ok = True
+            def json(self):
+                return {"chat_template_tool_use": "{% if tools %}...{% endif %}"}
+        with patch.object(umn_ai, "_ai_http_get", return_value=FakeProps()) as props_call:
+            self.assertTrue(umn_ai._llama_tool_template_supported("http://worker-tool-check:11437"))
+            self.assertTrue(umn_ai._llama_tool_template_supported("http://worker-tool-check:11437"))
+        self.assertEqual(props_call.call_count, 1)
+
+    def test_llama_tool_template_without_tools_is_rejected(self):
+        class FakeProps:
+            ok = True
+            def json(self):
+                return {"chat_template": "{% for message in messages %}{{ message.content }}{% endfor %}"}
+        with patch.object(umn_ai, "_ai_http_get", return_value=FakeProps()):
+            self.assertFalse(umn_ai._llama_tool_template_supported("http://worker-no-tools:11437"))
+
     def test_llama_cpp_tool_stream_is_parsed_as_native_tool_calls(self):
         class FakeResponse:
             ok = True
