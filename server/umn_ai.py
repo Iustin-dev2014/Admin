@@ -766,8 +766,35 @@ def _ai_usage_summary(account_id, selected_period=None):
             "cpu_seconds": round(float(usage.get("cpu_seconds", 0)), 2),
             "ram_peak_mb": round(float(usage.get("ram_peak_mb", 0)), 1),
         }
+        premium = _ai_premium_subscription_for_account(account_id) if period == _ai_usage_period() else None
+        premium_summary = None
+        if premium:
+            premium_remaining = {
+                "tokens": max(0, int(premium["allowance_tokens"]) + int(premium["carry_tokens"]) - int(premium["used_tokens"])),
+                "messages": max(0, int(premium["allowance_messages"]) + int(premium["carry_messages"]) - int(premium["used_messages"])),
+                "processing_seconds": max(0, int(premium["allowance_processing"]) + int(premium["carry_processing"]) - int(premium["used_processing"])),
+            }
+            # The live quota engine adds the active Premium allowance to the
+            # account's already-consumed free/paid usage. Mirror that exact
+            # calculation here so the customer-facing meter matches enforcement.
+            limits = {
+                "messages": max(limits["messages"], used["messages"] + int(usage.get("reserved_messages", 0)) + premium_remaining["messages"]),
+                "tokens": max(limits["tokens"], used["tokens"] + int(usage.get("reserved_tokens", 0)) + premium_remaining["tokens"]),
+                "processing_seconds": max(limits["processing_seconds"], used["processing_seconds"] + float(usage.get("reserved_processing_seconds", 0)) + premium_remaining["processing_seconds"]),
+            }
+            premium_summary = {
+                "active": True, "plan": str(premium.get("plan") or "Premium"),
+                "period_end": int(premium.get("period_end") or 0),
+                "allowance": {"tokens": int(premium["allowance_tokens"]) + int(premium["carry_tokens"]),
+                              "messages": int(premium["allowance_messages"]) + int(premium["carry_messages"]),
+                              "processing_seconds": int(premium["allowance_processing"]) + int(premium["carry_processing"])},
+                "used": {"tokens": int(premium["used_tokens"]), "messages": int(premium["used_messages"]),
+                         "processing_seconds": int(premium["used_processing"])},
+                "remaining": premium_remaining,
+            }
         remaining = {
-            "messages": max(0, limits["messages"] - used["messages"]),
+            "messages": max(0, limits["messages"] - used["messages"] - int(usage.get("reserved_messages", 0)),),
+
             "tokens": max(0, limits["tokens"] - used["tokens"] - int(usage.get("reserved_tokens", 0))),
             "processing_seconds": max(0, round(limits["processing_seconds"] - used["processing_seconds"] - float(usage.get("reserved_processing_seconds", 0)), 2)),
         }
@@ -793,6 +820,7 @@ def _ai_usage_summary(account_id, selected_period=None):
         return {
             "period": period, "available_periods": sorted(set(account.get("periods", {}).keys()) | {_ai_usage_period()}, reverse=True),
             "limits": limits, "free_limits": free_limits, "used": used, "remaining": remaining,
+            "premium": premium_summary,
             "reserved": {"tokens": int(usage.get("reserved_tokens", 0)),
                          "processing_seconds": round(float(usage.get("reserved_processing_seconds", 0)), 2),
                          "credits_minor": int(usage.get("reserved_credits_minor", 0))},
@@ -829,7 +857,7 @@ def _ai_premium_subscription_for_account(account_id):
             if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
                 return None
             row = connection.execute(
-                "SELECT subscription_id,owner,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
+                "SELECT subscription_id,owner,plan,period_end,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
                 (owner, int(time.time()))
             ).fetchone()
             return dict(row) if row else None
