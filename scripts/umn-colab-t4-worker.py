@@ -17,6 +17,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+import tarfile
 from pathlib import Path
 
 import requests
@@ -45,7 +46,11 @@ MODEL_PORT = 11435
 ROOT = Path("/content/umn-dashbird")
 MODEL_DIR = ROOT / "models"
 LLAMA_DIR = ROOT / "llama.cpp"
+PREBUILT_DIR = ROOT / "llama-prebuilt-v1.1.1-cuda12.8"
+PREBUILT_ARCHIVE = ROOT / "llama.cpp-v1.1.1-cuda-12.8-amd64.tar.gz"
+PREBUILT_URL = "https://github.com/ai-dock/llama.cpp-cuda/releases/download/v1.1.1/llama.cpp-v1.1.1-cuda-12.8-amd64.tar.gz"
 SERVER = LLAMA_DIR / "build" / "bin" / "llama-server"
+MODEL_TEST_RESULTS = []
 STOP = threading.Event()
 SERVER_PROCESS = None
 SERVER_MODEL = ""
@@ -127,6 +132,7 @@ def _gpu_metrics(models=None, state="verifying"):
         "torch_version": "",
         "gpu_backend": "cuda",
         "models_supported": list(models or []),
+        "model_test_results": list(MODEL_TEST_RESULTS),
         "inference_verified": bool(models),
         "worker_state": state,
         "active_model": SERVER_MODEL,
@@ -222,26 +228,78 @@ def _download(url, destination, expected_sha256):
     return destination
 
 
+def _install_prebuilt_cuda():
+    """Download a pinned CUDA 12.8 x86_64 release built for T4 (sm75)."""
+    global SERVER
+    PREBUILT_DIR.mkdir(parents=True, exist_ok=True)
+    candidates = list(PREBUILT_DIR.rglob("llama-server"))
+    if not candidates:
+        if not PREBUILT_ARCHIVE.is_file() or PREBUILT_ARCHIVE.stat().st_size < 10_000_000:
+            _set_progress(5, "Downloading prebuilt CUDA engine", "Fetching pinned llama.cpp v1.1.1 CUDA 12.8 Linux AMD64 package (Tesla T4 sm75).")
+            temporary = PREBUILT_ARCHIVE.with_suffix(".tar.gz.part")
+            with requests.get(PREBUILT_URL, stream=True, timeout=(20, 180)) as response:
+                response.raise_for_status()
+                total = int(response.headers.get("content-length") or 0)
+                received = 0
+                with temporary.open("wb") as output:
+                    for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
+                        if chunk:
+                            output.write(chunk)
+                            received += len(chunk)
+                            if total:
+                                _set_progress(5 + 7 * min(1.0, received / total), "Downloading prebuilt CUDA engine", f"llama.cpp CUDA 12.8: {received/1e6:.0f}/{total/1e6:.0f} MB ({100*received/total:.1f}%).")
+            temporary.replace(PREBUILT_ARCHIVE)
+        _set_progress(13, "Extracting prebuilt CUDA engine", "Validating archive structure and extracting the pinned Linux AMD64 release.")
+        with tarfile.open(PREBUILT_ARCHIVE, "r:gz") as archive:
+            root = PREBUILT_DIR.resolve()
+            for member in archive.getmembers():
+                target = (PREBUILT_DIR / member.name).resolve()
+                if target != root and root not in target.parents:
+                    raise RuntimeError("Prebuilt CUDA archive contains an unsafe path.")
+            archive.extractall(PREBUILT_DIR)
+        candidates = list(PREBUILT_DIR.rglob("llama-server"))
+    if not candidates:
+        raise RuntimeError("Prebuilt CUDA archive did not contain llama-server.")
+    SERVER = candidates[0]
+    SERVER.chmod(SERVER.stat().st_mode | 0o111)
+    library_dirs = [str(path) for path in PREBUILT_DIR.rglob("*") if path.is_dir() and any(path.glob("*.so*"))]
+    existing = os.environ.get("LD_LIBRARY_PATH", "")
+    os.environ["LD_LIBRARY_PATH"] = ":".join(library_dirs + ([existing] if existing else []))
+    version = _run([str(SERVER), "--version"], timeout=20).strip().splitlines()[0]
+    help_text = _run([str(SERVER), "--help"], timeout=20)
+    if "CUDA" not in help_text.upper() and "GPU" not in help_text.upper():
+        raise RuntimeError("Downloaded llama-server does not advertise GPU/CUDA support.")
+    _set_progress(19, "Prebuilt CUDA engine ready", f"Downloaded cached engine: {version}. Model-specific T4 inference probes are next.")
+    print("[UMN GPU] PREBUILT CUDA ENGINE READY:", SERVER, "|", version, flush=True)
+    return SERVER
+
+
 def _build_llama_cpp():
-    _set_progress(2,"Checking NVIDIA runtime","Validating nvidia-smi, CUDA visibility and Tesla T4 compute capability.")
+    _set_progress(2, "Checking NVIDIA runtime", "Validating nvidia-smi, CUDA visibility and Tesla T4 compute capability.")
     if not shutil.which("nvidia-smi"):
         raise RuntimeError("nvidia-smi is unavailable; select a Colab GPU runtime.")
+    try:
+        _install_prebuilt_cuda()
+        return
+    except Exception as prebuilt_error:
+        SERVER = LLAMA_DIR / "build" / "bin" / "llama-server"
+        print("[UMN GPU] Prebuilt CUDA engine unavailable; source-build fallback:", str(prebuilt_error)[:500], flush=True)
+        _set_progress(20, "Prebuilt engine unavailable", "The pinned binary could not be used; falling back to a source CUDA build.", "running", str(prebuilt_error)[:700])
     if not LLAMA_DIR.is_dir():
-        _set_progress(5,"Downloading llama.cpp source","Cloning a shallow source checkout; existing checkout is reused.")
-        _run(["git","clone","--depth","1","https://github.com/ggml-org/llama.cpp.git",str(LLAMA_DIR)],timeout=900)
+        _set_progress(22, "Downloading llama.cpp source", "Fallback only: cloning source because the prebuilt binary was incompatible.")
+        _run(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp.git", str(LLAMA_DIR)], timeout=900)
     if not SERVER.is_file():
-        _set_progress(9,"Configuring CUDA build","CMake is configuring the CUDA backend for Tesla T4 (compute capability 7.5).")
-        _run([
-            "cmake", "-S", str(LLAMA_DIR), "-B", str(LLAMA_DIR / "build"),
-            "-DGGML_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75",
-            "-DCMAKE_BUILD_TYPE=Release", "-DGGML_NATIVE=OFF",
-        ], timeout=900)
-        _set_progress(13,"Compiling CUDA inference engine","Building llama-server with GGML_CUDA=ON; compiled binary is reused in this Colab runtime.")
-        _run(["cmake","--build",str(LLAMA_DIR/"build"),"--config","Release","--target","llama-server","-j","2"],timeout=2400)
+        _set_progress(28, "Configuring CUDA build", "Fallback CMake configuration for Tesla T4 (compute capability 7.5).")
+        _run(["cmake", "-S", str(LLAMA_DIR), "-B", str(LLAMA_DIR / "build"),
+              "-DGGML_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75",
+              "-DCMAKE_BUILD_TYPE=Release", "-DGGML_NATIVE=OFF"], timeout=900)
+        _set_progress(35, "Compiling CUDA inference engine", "Fallback source compilation; normally skipped when prebuilt download succeeds.")
+        _run(["cmake", "--build", str(LLAMA_DIR / "build"), "--config", "Release",
+              "--target", "llama-server", "-j", "2"], timeout=2400)
     if not SERVER.is_file():
         raise RuntimeError("CUDA llama-server build did not produce the expected binary.")
     version = _run([str(SERVER), "--version"], timeout=20).strip().splitlines()[0]
-    _set_progress(20,"CUDA engine ready","llama-server binary is present. Starting model-specific checks.")
+    _set_progress(20, "CUDA engine ready", "llama-server binary is present. Starting model-specific checks.")
     print("[UMN GPU] llama.cpp ready:", version, flush=True)
 
 
@@ -327,6 +385,7 @@ def _gpu_process_memory():
 
 
 def _probe_model(model):
+    test_started = time.monotonic()
     _start_server(model)
     _set_progress(CURRENT_MODEL_RANGE[0]+22,"Running real CUDA inference test",model+" · one short response, not a repeated benchmark loop.")
     before = _gpu_metrics()["memory_used_mb"]
@@ -353,9 +412,15 @@ def _probe_model(model):
     if (not any(pid == server_pid and memory > 0 for pid, memory in process_memory)
             or after < max(512, before)):
         raise RuntimeError(model + " answered, but nvidia-smi did not confirm GPU memory use by this llama-server process.")
+    elapsed = round(time.monotonic() - test_started, 2)
+    test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
+                   "response": str((choices[0].get("message") or {}).get("content") or "")[:120],
+                   "gpu_process_memory_mb": max((memory for pid, memory in process_memory if pid == server_pid), default=0),
+                   "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    MODEL_TEST_RESULTS[:] = [item for item in MODEL_TEST_RESULTS if item.get("model") != model] + [test_record]
     _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verified on Tesla T4",model+" · response received and nvidia-smi confirms VRAM use by llama-server.","success")
-    print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", model,
-          "| GPU process memory:", process_memory, flush=True)
+    _heartbeat([model], "verifying")
+    print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", json.dumps(test_record, ensure_ascii=False), flush=True)
     _stop_server()
 
 
@@ -428,6 +493,8 @@ def run_colab_worker(base_url, pairing_code):
                 supported.append(model)
                 _heartbeat(supported, "verifying")
             except Exception as exc:
+                failed_record = {"model": model, "status": "failed", "error": str(exc)[:700], "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+                MODEL_TEST_RESULTS[:] = [item for item in MODEL_TEST_RESULTS if item.get("model") != model] + [failed_record]
                 _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verification failed",model+" did not pass its CUDA inference check.","error",str(exc))
                 try: _heartbeat(supported,"verifying")
                 except Exception: pass
