@@ -14,6 +14,8 @@ import platform
 import shutil
 import signal
 import subprocess
+import sys
+import site
 import threading
 import time
 import urllib.request
@@ -228,6 +230,94 @@ def _download(url, destination, expected_sha256):
     return destination
 
 
+
+def _ensure_cuda_runtime_libraries():
+    """Expose CUDA 12 runtime and cuBLAS shared objects to the prebuilt server.
+
+    Colab's PyTorch wheels may bundle these libraries under site-packages/nvidia,
+    which is not necessarily included in the dynamic linker's default search path.
+    Install the official NVIDIA CUDA 12 wheels only when the runtime libraries
+    are genuinely absent from the active Python environment.
+    """
+    package_roots = []
+    for value in list(sys.path) + list(site.getsitepackages()) + [site.getusersitepackages()]:
+        if value and os.path.isdir(value) and value not in package_roots:
+            package_roots.append(value)
+
+    def locate_cuda_libs():
+        found_dirs = []
+        required = ("libcudart.so.12", "libcublas.so.12", "libcublasLt.so.12")
+        for root in package_roots:
+            for relative in (
+                "nvidia/cuda_runtime/lib",
+                "nvidia/cublas/lib",
+                "torch/lib",
+                "nvidia/cuda_nvrtc/lib",
+            ):
+                candidate = os.path.join(root, relative)
+                if os.path.isdir(candidate):
+                    try:
+                        if any(os.path.exists(os.path.join(candidate, name)) for name in required):
+                            found_dirs.append(candidate)
+                    except OSError:
+                        pass
+        # Also include Colab's system CUDA locations when they contain the files.
+        for candidate in (
+            "/usr/local/cuda/lib64",
+            "/usr/local/cuda/targets/x86_64-linux/lib",
+            "/usr/lib64-nvidia",
+            "/usr/local/nvidia/lib64",
+            "/usr/local/nvidia/lib",
+        ):
+            if os.path.isdir(candidate) and any(
+                os.path.exists(os.path.join(candidate, name)) for name in required
+            ):
+                found_dirs.append(candidate)
+        found = {
+            name: any(
+                os.path.exists(os.path.join(directory, name))
+                for directory in found_dirs
+            )
+            for name in required
+        }
+        return list(dict.fromkeys(found_dirs)), found
+
+    library_dirs, found = locate_cuda_libs()
+    missing = [name for name, present in found.items() if not present]
+    if missing:
+        _set_progress(
+            14, "Installing missing CUDA 12 runtime libraries",
+            "The prebuilt engine needs " + ", ".join(missing)
+            + "; installing NVIDIA's CUDA 12 runtime/cuBLAS Python wheels."
+        )
+        print("[UMN GPU] CUDA runtime libraries missing; installing NVIDIA CUDA 12 wheels:", ", ".join(missing), flush=True)
+        _run([
+            sys.executable, "-m", "pip", "install", "--quiet",
+            "--disable-pip-version-check",
+            "nvidia-cuda-runtime-cu12>=12.0,<13",
+            "nvidia-cublas-cu12>=12.0,<13",
+        ], timeout=1200)
+        # Re-evaluate site-packages after pip has installed the wheels.
+        for value in list(sys.path) + list(site.getsitepackages()) + [site.getusersitepackages()]:
+            if value and os.path.isdir(value) and value not in package_roots:
+                package_roots.append(value)
+        library_dirs, found = locate_cuda_libs()
+        missing = [name for name, present in found.items() if not present]
+
+    if missing:
+        raise RuntimeError(
+            "CUDA 12 runtime installation completed but required shared objects "
+            "are still missing: " + ", ".join(missing)
+            + ". Python paths checked: " + "; ".join(package_roots[-8:])
+        )
+
+    existing = os.environ.get("LD_LIBRARY_PATH", "")
+    os.environ["LD_LIBRARY_PATH"] = ":".join(
+        dict.fromkeys(library_dirs + ([existing] if existing else []))
+    )
+    print("[UMN GPU] CUDA 12 runtime libraries resolved:", ", ".join(library_dirs), flush=True)
+    return library_dirs
+
 def _install_prebuilt_cuda():
     """Download a pinned CUDA 12.8 x86_64 release built for T4 (sm75)."""
     global SERVER
@@ -262,16 +352,15 @@ def _install_prebuilt_cuda():
         raise RuntimeError("Prebuilt CUDA archive did not contain llama-server.")
     SERVER = candidates[0]
     SERVER.chmod(SERVER.stat().st_mode | 0o111)
-    # CUDA driver/runtime libraries are supplied by the Colab host, not
-    # necessarily by the llama.cpp archive. Include their standard locations.
-    library_dirs = [str(path) for path in PREBUILT_DIR.rglob("*") if path.is_dir() and any(path.glob("*.so*"))]
+    # Resolve CUDA runtime/cuBLAS first: Colab often bundles them inside
+    # NVIDIA Python wheels rather than in the system CUDA library directories.
+    library_dirs = _ensure_cuda_runtime_libraries()
+    library_dirs.extend(
+        str(path) for path in PREBUILT_DIR.rglob("*")
+        if path.is_dir() and any(path.glob("*.so*"))
+    )
     library_dirs.extend([
-        "/usr/lib64-nvidia",
-        "/usr/local/cuda/lib64",
         "/usr/local/cuda/compat",
-        "/usr/local/cuda/targets/x86_64-linux/lib",
-        "/usr/local/nvidia/lib",
-        "/usr/local/nvidia/lib64",
         "/usr/lib/x86_64-linux-gnu",
     ])
     existing = os.environ.get("LD_LIBRARY_PATH", "")
