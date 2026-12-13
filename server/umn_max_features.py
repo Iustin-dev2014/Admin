@@ -302,7 +302,8 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
                        automation_core=True, secret_chat_mode=True,
                        vault_entries=vault_count, automation_tasks=tasks,
                        local_models=[{"id": "qwen3:4b", "label": "Qwen3-4B"},
-                                     {"id": "gemma4:e2b", "label": "Gemma 4 E2B"}])
+                                     {"id": "gemma4:e2b", "label": "Gemma 4 E2B"},
+                                     {"id": "qwen35:4b", "label": "Qwen3.5-4B", "vision": True}])
 
     @app.get("/api/v1/ai/max/vault/<instance_id>")
     def max_vault_list(instance_id):
