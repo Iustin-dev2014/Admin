@@ -11,6 +11,10 @@ from pathlib import Path
 PREMIUM_ALLOWANCE_TOKENS = 1_000_000
 PREMIUM_ALLOWANCE_MESSAGES = 10_000
 PREMIUM_ALLOWANCE_PROCESSING = 600_000
+MAX_ALLOWANCE_TOKENS = 2_000_000
+MAX_ALLOWANCE_MESSAGES = 100_000
+MAX_ALLOWANCE_PROCESSING = 6_000_000
+SUBSCRIPTION_ID_PATTERN = re.compile(r"UMN-(?:PREMIUM|MAX)-[A-F0-9]{20}")
 
 
 def _integer(snapshot, key, *, minimum=0, maximum=9_000_000_000_000_000):
@@ -34,12 +38,15 @@ def sync_subscription_snapshot(db_path, owner, snapshot):
     if not isinstance(snapshot, dict):
         raise ValueError("invalid_subscription")
     subscription_id = str(snapshot.get("subscription_id") or "").strip()
-    if not re.fullmatch(r"UMN-PREMIUM-[A-F0-9]{20}", subscription_id):
+    if not SUBSCRIPTION_ID_PATTERN.fullmatch(subscription_id):
         raise ValueError("invalid_subscription_id")
     plan = str(snapshot.get("plan") or "").strip().lower()
     status = str(snapshot.get("status") or "").strip().upper()
-    if plan not in {"monthly", "annual"} or status not in {"ACTIVE", "PAST_DUE", "CANCELLED"}:
+    if plan not in {"monthly", "annual", "max_monthly", "max_annual"} or status not in {"ACTIVE", "PAST_DUE", "CANCELLED"}:
         raise ValueError("invalid_subscription_state")
+    is_max = plan.startswith("max_")
+    if is_max != subscription_id.startswith("UMN-MAX-"):
+        raise ValueError("subscription_plan_id_mismatch")
     card_id = str(snapshot.get("card_id") or "").strip()
     if not card_id or len(card_id) > 128:
         raise ValueError("invalid_card_reference")
@@ -58,8 +65,13 @@ def sync_subscription_snapshot(db_path, owner, snapshot):
         _integer(snapshot, "allowance_messages", minimum=1),
         _integer(snapshot, "allowance_processing", minimum=1),
     )
-    if allowances != (PREMIUM_ALLOWANCE_TOKENS, PREMIUM_ALLOWANCE_MESSAGES, PREMIUM_ALLOWANCE_PROCESSING):
-        raise ValueError("invalid_premium_allowance")
+    expected_allowances = (
+        (MAX_ALLOWANCE_TOKENS, MAX_ALLOWANCE_MESSAGES, MAX_ALLOWANCE_PROCESSING)
+        if is_max else
+        (PREMIUM_ALLOWANCE_TOKENS, PREMIUM_ALLOWANCE_MESSAGES, PREMIUM_ALLOWANCE_PROCESSING)
+    )
+    if allowances != expected_allowances:
+        raise ValueError("invalid_subscription_allowance")
     carry = (
         _integer(snapshot, "carry_tokens"),
         _integer(snapshot, "carry_messages"),
@@ -148,7 +160,7 @@ def revoke_subscription(db_path, owner, subscription_id):
     """Revoke an entitlement centrally while preserving its usage history."""
     owner = str(owner or "").strip()
     subscription_id = str(subscription_id or "").strip()
-    if not owner or not re.fullmatch(r"UMN-PREMIUM-[A-F0-9]{20}", subscription_id):
+    if not owner or not SUBSCRIPTION_ID_PATTERN.fullmatch(subscription_id):
         raise ValueError("invalid_subscription_identity")
     path = Path(db_path)
     if not path.is_file():
