@@ -59,10 +59,18 @@
         {
           "content": "Bun\u0103! Cum te pot ajuta ast\u0103zi cu serverul t\u0103u Minecraft sau cu contul UMN?",
           "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi analiza imagini?",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot analiza imagini direct. Pot doar s\u0103 accesez datele din contul t\u0103u UMN (server, utilizatori, backup-uri, etc.) \u0219i s\u0103 execut ac\u021biuni pe baza lor dac\u0103 sunt specificate.",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-13T13:00:36Z"
+      "updated_at": "2026-12-13T13:01:04Z"
     },
     "527a0b0579914082951c6a7cfcf86ccc": {
       "messages": [
