@@ -1,36 +1,4 @@
 {
   "schema_version": 1,
-  "devices": {
-    "gpu-6fb0fea929f92f59": {
-      "gpu_name": "Tesla T4",
-      "gpu_uuid": "GPU-a649e725-dbea-fa0a-09f7-69ff60ff6a8d",
-      "driver_version": "580.82.07",
-      "cuda_version": "13.0",
-      "python_version": "3.13.18",
-      "platform": "Linux-6.6.159+-x86_64-with-glibc2.39",
-      "torch_version": "2.14.1+cu130",
-      "compute_capability": "7.5",
-      "runtime": "Google Colab",
-      "models_supported": [],
-      "inference_verified": false,
-      "worker_state": "verifying",
-      "active_model": "",
-      "gpu_backend": "cuda",
-      "gpu_count": 1,
-      "memory_total_mb": 15360.0,
-      "memory_used_mb": 3.0,
-      "utilization_gpu_percent": 0.0,
-      "utilization_memory_percent": 0.0,
-      "temperature_c": 37.0,
-      "provider": "Google Colab",
-      "environment": "Python 3",
-      "account_id": "344413631",
-      "created_at": "2026-12-13T18:08:37.062608+00:00",
-      "last_seen": "2026-12-13T18:18:31.728207+00:00",
-      "token_hash": "",
-      "session_active": false,
-      "stopped_at": "2026-12-13T18:18:31.728207+00:00",
-      "stop_reason": "cell_interrupted"
-    }
-  }
+  "devices": {}
 }
