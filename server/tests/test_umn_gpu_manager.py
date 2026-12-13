@@ -125,7 +125,7 @@ class GpuTelemetryTests(unittest.TestCase):
     def test_colab_gpu_is_listed_only_after_model_inference_verification(self):
         gpu._STATE["devices"]["gpu-test"] = {
             "account_id": "owner-account", "gpu_name": "Tesla T4",
-            "last_seen": gpu._utc(), "session_active": True,
+            "last_seen": time.time(), "session_active": True,
             "inference_verified": False, "models_supported": ["qwen3:4b"],
         }
         self.assertEqual(gpu.get_colab_gpu_workers("owner-account"), [])
