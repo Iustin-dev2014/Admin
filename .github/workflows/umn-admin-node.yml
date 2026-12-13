@@ -517,12 +517,22 @@ jobs:
           grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
 
           CORES="$(nproc)"
-          THREADS="$(( (CORES * 40 + 99) / 100 ))"
+          THREADS="$(( (CORES * 80 + 99) / 100 ))"
           [ "$THREADS" -ge 1 ] || THREADS=1
-          # Each local model receives 40% of Admin CPU; Gemma receives the other 40%.
+          # Both model services share one aggregate CPU-capped slice.
           BATCH_THREADS="$THREADS"
-          CPU_LIMIT="$((CORES * 40))"
-          echo "[UMN AI] Qwen3-4B CPU quota: $CPU_LIMIT% of one core per logical CPU (40% total Admin capacity); Gemma 4 E2B receives a separate 40%; combined AI budget=80%."
+          CPU_LIMIT="$((CORES * 80))"
+          sudo tee /etc/systemd/system/umn-ai.slice >/dev/null <<SLICE
+          [Unit]
+          Description=UMN shared local AI CPU budget
+          [Slice]
+          CPUAccounting=yes
+          CPUQuota=${CPU_LIMIT}%
+          SLICE
+          sudo systemctl daemon-reload
+          sudo systemctl start umn-ai.slice
+          sudo systemctl set-property --runtime umn-ai.slice CPUQuota="$CPU_LIMIT%"
+          echo "[UMN AI] Shared Admin AI slice: $CPU_LIMIT% of one core per logical CPU (80% total Admin capacity); each model may use the full shared budget."
           echo "[UMN AI] llama.cpp context window: 8192 tokens; Q8 KV cache retained to limit memory use."
           BASE_LLAMA_ARGS=(
             --model "$MODEL_FILE" --alias qwen3:4b
@@ -551,7 +561,7 @@ jobs:
               done
             fi
             sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-            if ! sudo systemd-run --unit=umn-llama --property="CPUQuota=$CPU_LIMIT%" \
+            if ! sudo systemd-run --unit=umn-llama --slice=umn-ai.slice --property="CPUQuota=$CPU_LIMIT%" \
               --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
@@ -575,7 +585,7 @@ jobs:
             return 1
           }
 
-          echo "[UMN AI] Starting Qwen3-4B runtime with 40% CPU quota; Gemma 4 E2B gets a separate 40% service; speculative decoding is disabled."
+          echo "[UMN AI] Starting Qwen3-4B runtime with shared 80% CPU slice; both model services share the same aggregate cap; speculative decoding is disabled."
           if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
             echo "::warning::Optimized llama.cpp startup failed; retrying the stable Qwen3-4B configuration."
             if ! start_llama_runtime; then
@@ -663,7 +673,7 @@ jobs:
           for name, component in optimization["components"].items():
               print("[UMN AI] "+name+": "+str(component.get("status","unknown")))
           PY
-          echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; shared Admin AI CPU budget is 80% (40% per model). GPU status was explicitly verified above."
+          echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; Qwen3 and Gemma share one 80% Admin AI CPU slice. GPU status was explicitly verified above."
 
       - name: Verify central Admin llama.cpp endpoint and Qwen3 model
         if: always()
@@ -692,7 +702,7 @@ jobs:
           print("[UMN AI] Verified Qwen3-4B response through OpenAI-compatible API; GPU state is reported separately above.")
           PY
 
-      - name: Build, start and verify Gemma 4 E2B on Admin (40% shared CPU budget)
+      - name: Build, start and verify Gemma 4 E2B on Admin (shared 80% CPU slice)
         if: env.UMN_AI_LOCAL_ENABLED == 'true'
         shell: bash
         run: |
@@ -719,9 +729,9 @@ jobs:
           fi
           if [ -s "$GEMMA_FILE" ]; then
             CORES="$(nproc)"
-            THREADS="$(( (CORES * 40 + 99) / 100 ))"
+            THREADS="$(( (CORES * 80 + 99) / 100 ))"
             [ "$THREADS" -ge 1 ] || THREADS=1
-            CPU_LIMIT="$((CORES * 40))"
+            CPU_LIMIT="$((CORES * 80))"
             GPU_LAYERS="${UMN_LLAMA_GPU_LAYERS:-0}"
             [[ "$GPU_LAYERS" =~ ^[0-9]+$ ]] || GPU_LAYERS=0
             LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
@@ -730,7 +740,7 @@ jobs:
             start_gemma() {
               local gpu_layers="$1"
               sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
-              sudo systemd-run --unit=umn-llama-gemma \
+              sudo systemd-run --unit=umn-llama-gemma --slice=umn-ai.slice \
                 --property="CPUQuota=$CPU_LIMIT%" \
                 --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
                 --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
@@ -752,7 +762,7 @@ jobs:
               return 1
             }
             if ! start_gemma "$GPU_LAYERS"; then
-              echo "::warning::Gemma GPU/optimized startup failed; retrying CPU-only with the same 40% quota."
+              echo "::warning::Gemma GPU/optimized startup failed; retrying CPU-only with the same shared 80% Admin AI slice."
               if ! start_gemma 0; then
                 echo "::warning::Gemma 4 E2B did not become ready; Qwen3-4B remains operational."
                 sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
