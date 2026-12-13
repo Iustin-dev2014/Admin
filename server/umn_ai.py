@@ -2300,7 +2300,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 try:
                     yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
                     priority_entitlement = _ai_premium_subscription_for_account(account_id)
-                    for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id, local_model=local_model), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
+                    for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id,
+                        local_model=local_model, compute_target=compute_target,
+                        compute_device_id=compute_device_id), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "metrics":
@@ -2366,6 +2368,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Tokenul temporar AI lipsește, a expirat sau nu corespunde modului selectat."), 401
         mode, provider_slot = access["mode"], access["provider_slot"]
         local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+        compute_target = str(payload.get("compute_target") or "auto").lower()
+        compute_device_id = str(payload.get("compute_device_id") or "")
+        if compute_target not in {"auto", "cpu", "gpu"}:
+            return jsonify(ok=False, error="Ținta de calcul selectată nu este validă."), 400
         if mode == "local" and local_model not in _LOCAL_AI_MODELS:
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
@@ -2622,6 +2628,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             source = _stream_local_pool(
                 messages, deadline, os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
                 diagnostics=diagnostics, account_id=account_id, local_model=model,
+                compute_target=compute_target, compute_device_id=compute_device_id,
                 system_prompt=system_prompt, tools=tools)
             for kind, node, value in _max_prioritized_stream(source, is_max=True,
                                                               timeout=max(1.0, deadline-time.monotonic())):
