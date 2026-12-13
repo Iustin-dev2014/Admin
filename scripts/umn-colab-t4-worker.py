@@ -1,0 +1,409 @@
+#!/usr/bin/env python3
+"""Owner-controlled Google Colab Tesla T4 pull worker for UMN DASHBIRD.
+
+The Colab runtime exposes no public HTTP server. It keeps llama-server bound to
+127.0.0.1 and pulls authenticated inference jobs over the outbound DASHBIRD
+session tunnel. One model is loaded at a time to fit a 16 GB Tesla T4.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import requests
+
+MODEL_CONFIGS = {
+    "qwen3:4b": {
+        "file": "Qwen3-4B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true",
+    },
+    "gemma4:e2b": {
+        "file": "gemma-4-E2B-it-Q4_0.gguf",
+        "url": "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true",
+    },
+    "qwen35:4b": {
+        "file": "Qwen3.5-4B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf?download=true",
+        "mmproj": "mmproj-Qwen3.5-4B-BF16.gguf",
+        "mmproj_url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/main/mmproj-Qwen3.5-4B-BF16.gguf?download=true",
+    },
+}
+MODEL_PORT = 11435
+ROOT = Path("/content/umn-dashbird")
+MODEL_DIR = ROOT / "models"
+LLAMA_DIR = ROOT / "llama.cpp"
+SERVER = LLAMA_DIR / "build" / "bin" / "llama-server"
+STOP = threading.Event()
+SERVER_PROCESS = None
+SERVER_MODEL = ""
+SESSION_TOKEN = ""
+BASE_URL = ""
+
+
+def _run(args, timeout=1800, cwd=None):
+    return subprocess.run(
+        args, cwd=str(cwd) if cwd else None, check=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, timeout=timeout,
+    ).stdout
+
+
+def _cmd(args):
+    try:
+        return subprocess.check_output(
+            args, stderr=subprocess.DEVNULL, text=True, timeout=8
+        ).strip()
+    except Exception:
+        return ""
+
+
+def _gpu_metrics(models=None, state="verifying"):
+    data = {
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+        "runtime": "Google Colab",
+        "gpu_count": 0,
+        "gpu_name": "",
+        "gpu_uuid": "",
+        "driver_version": "",
+        "cuda_version": "",
+        "memory_total_mb": 0,
+        "memory_used_mb": 0,
+        "utilization_gpu_percent": 0,
+        "utilization_memory_percent": 0,
+        "temperature_c": 0,
+        "compute_capability": "",
+        "torch_version": "",
+        "gpu_backend": "cuda",
+        "models_supported": list(models or []),
+        "inference_verified": bool(models),
+        "worker_state": state,
+        "active_model": SERVER_MODEL,
+    }
+    query = _cmd([
+        "nvidia-smi",
+        "--query-gpu=name,uuid,driver_version,memory.total,memory.used,utilization.gpu,utilization.memory,temperature.gpu",
+        "--format=csv,noheader,nounits",
+    ])
+    if query:
+        fields = [part.strip() for part in query.splitlines()[0].split(",")]
+        if len(fields) >= 8:
+            data.update({
+                "gpu_name": fields[0],
+                "gpu_uuid": fields[1],
+                "driver_version": fields[2],
+                "memory_total_mb": int(float(fields[3])),
+                "memory_used_mb": int(float(fields[4])),
+                "utilization_gpu_percent": float(fields[5]),
+                "utilization_memory_percent": float(fields[6]),
+                "temperature_c": float(fields[7]),
+                "gpu_count": 1,
+            })
+    try:
+        import torch
+        data["torch_version"] = str(torch.__version__)
+        data["cuda_version"] = str(torch.version.cuda or "")
+        if torch.cuda.is_available():
+            data["compute_capability"] = ".".join(
+                map(str, torch.cuda.get_device_capability(0))
+            )
+    except Exception:
+        pass
+    return data
+
+
+def _auth():
+    return {"Authorization": "Bearer " + SESSION_TOKEN}
+
+
+def _heartbeat(models, state):
+    response = requests.post(
+        BASE_URL + "/heartbeat",
+        headers=_auth(),
+        json={"metrics": _gpu_metrics(models, state)},
+        timeout=15,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def _heartbeat_loop(models, state_getter):
+    while not STOP.wait(20):
+        try:
+            _heartbeat(models, state_getter())
+        except Exception as exc:
+            print("[DASHBIRD] Heartbeat error:", str(exc)[:180], flush=True)
+
+
+def _download(url, destination):
+    destination = Path(destination)
+    if destination.is_file() and destination.stat().st_size > 100_000_000:
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix(destination.suffix + ".part")
+    print("[UMN GPU] Downloading", destination.name, flush=True)
+    with requests.get(url, stream=True, timeout=(20, 180)) as response:
+        response.raise_for_status()
+        with temporary.open("wb") as output:
+            for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
+                if chunk:
+                    output.write(chunk)
+    temporary.replace(destination)
+    return destination
+
+
+def _build_llama_cpp():
+    if not shutil.which("nvidia-smi"):
+        raise RuntimeError("nvidia-smi is unavailable; select a Colab GPU runtime.")
+    if not LLAMA_DIR.is_dir():
+        _run(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp.git", str(LLAMA_DIR)], timeout=900)
+    if not SERVER.is_file():
+        _run([
+            "cmake", "-S", str(LLAMA_DIR), "-B", str(LLAMA_DIR / "build"),
+            "-DGGML_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75",
+            "-DCMAKE_BUILD_TYPE=Release", "-DGGML_NATIVE=OFF",
+        ], timeout=900)
+        _run([
+            "cmake", "--build", str(LLAMA_DIR / "build"),
+            "--config", "Release", "--target", "llama-server", "-j", "2",
+        ], timeout=2400)
+    if not SERVER.is_file():
+        raise RuntimeError("CUDA llama-server build did not produce the expected binary.")
+    version = _run([str(SERVER), "--version"], timeout=20).strip().splitlines()[0]
+    print("[UMN GPU] llama.cpp ready:", version, flush=True)
+
+
+def _model_files(model):
+    config = MODEL_CONFIGS.get(model)
+    if not config:
+        raise RuntimeError("Modelul solicitat nu este permis pe workerul Colab.")
+    model_path = _download(config["url"], MODEL_DIR / config["file"])
+    mmproj_path = None
+    if config.get("mmproj"):
+        mmproj_path = _download(config["mmproj_url"], MODEL_DIR / config["mmproj"])
+    return model_path, mmproj_path
+
+
+def _stop_server():
+    global SERVER_PROCESS, SERVER_MODEL
+    process = SERVER_PROCESS
+    SERVER_PROCESS = None
+    SERVER_MODEL = ""
+    if process and process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+
+
+def _start_server(model):
+    global SERVER_PROCESS, SERVER_MODEL
+    if SERVER_PROCESS and SERVER_PROCESS.poll() is None and SERVER_MODEL == model:
+        return
+    _stop_server()
+    model_path, mmproj_path = _model_files(model)
+    args = [
+        str(SERVER), "--model", str(model_path), "--alias", model,
+        "--host", "127.0.0.1", "--port", str(MODEL_PORT),
+        "--n-gpu-layers", "99", "--ctx-size", "4096",
+        "--threads", "4", "--jinja", "--cache-prompt",
+        "--api-key", SESSION_TOKEN,
+    ]
+    if mmproj_path:
+        args.extend(["--mmproj", str(mmproj_path)])
+    log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
+    log = log_path.open("a", encoding="utf-8")
+    SERVER_PROCESS = subprocess.Popen(
+        args, stdout=log, stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    SERVER_MODEL = model
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        if SERVER_PROCESS.poll() is not None:
+            tail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
+            raise RuntimeError("llama-server exited during startup: " + tail[-1200:])
+        try:
+            response = requests.get("http://127.0.0.1:" + str(MODEL_PORT) + "/health", timeout=3)
+            if response.ok:
+                return
+        except requests.RequestException:
+            pass
+        time.sleep(2)
+    _stop_server()
+    raise RuntimeError("llama-server health check timed out for " + model)
+
+
+def _gpu_process_memory():
+    output = _cmd([
+        "nvidia-smi", "--query-compute-apps=pid,used_memory",
+        "--format=csv,noheader,nounits",
+    ])
+    return [
+        (int(parts[0].strip()), int(parts[1].strip()))
+        for line in output.splitlines()
+        if len(parts := line.split(",", 1)) == 2
+        and parts[0].strip().isdigit() and parts[1].strip().isdigit()
+    ]
+
+
+def _probe_model(model):
+    _start_server(model)
+    before = _gpu_metrics()["memory_used_mb"]
+    response = requests.post(
+        "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
+        headers=_auth(),
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": "Reply with exactly: UMN GPU READY"}],
+            "temperature": 0,
+            "max_tokens": 12,
+            "stream": False,
+        },
+        timeout=(10, 180),
+    )
+    response.raise_for_status()
+    result = response.json()
+    choices = result.get("choices") or []
+    if not choices or not (choices[0].get("message") or {}).get("content"):
+        raise RuntimeError(model + " returned no usable inference response.")
+    process_memory = _gpu_process_memory()
+    after = _gpu_metrics()["memory_used_mb"]
+    if not process_memory or not any(memory > 0 for _, memory in process_memory) or after < max(512, before):
+        raise RuntimeError(model + " answered, but NVIDIA telemetry did not confirm active GPU memory use.")
+    print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", model,
+          "| GPU process memory:", process_memory, flush=True)
+    _stop_server()
+
+
+def _pull_job():
+    response = requests.post(
+        BASE_URL + "/job/next",
+        headers=_auth(),
+        json={"wait_seconds": 12},
+        timeout=18,
+    )
+    if response.status_code == 204:
+        return None
+    response.raise_for_status()
+    data = response.json()
+    return data.get("job") if data.get("ok") else None
+
+
+def _send_result(job_id, result=None, error=None):
+    response = requests.post(
+        BASE_URL + "/job/result",
+        headers=_auth(),
+        json={"job_id": job_id, "result": result, "error": str(error)[:1200] if error else ""},
+        timeout=20,
+    )
+    response.raise_for_status()
+
+
+def run_colab_worker(base_url, pairing_code):
+    global BASE_URL, SESSION_TOKEN
+    BASE_URL = str(base_url).rstrip("/")
+    ROOT.mkdir(parents=True, exist_ok=True)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    initial = _gpu_metrics()
+    if initial["gpu_count"] < 1 or "T4" not in initial["gpu_name"].upper():
+        raise RuntimeError("DASHBIRD requires a real NVIDIA Tesla T4 runtime. Detected: " + (initial["gpu_name"] or "no GPU"))
+
+    paired = requests.post(
+        BASE_URL + "/pair",
+        json={"pairing_code": pairing_code, "metrics": initial},
+        timeout=20,
+    )
+    paired.raise_for_status()
+    pair_data = paired.json()
+    SESSION_TOKEN = pair_data["session_token"]
+    print("[DASHBIRD] GPU paired:", pair_data["device_id"], "|", initial["gpu_name"], flush=True)
+
+    supported = []
+    worker_state = {"value": "verifying"}
+    heartbeat_thread = threading.Thread(
+        target=_heartbeat_loop,
+        args=(supported, lambda: worker_state["value"]),
+        daemon=True,
+    )
+    heartbeat_thread.start()
+    try:
+        _build_llama_cpp()
+        for model in MODEL_CONFIGS:
+            try:
+                _probe_model(model)
+                supported.append(model)
+                _heartbeat(supported, "verifying")
+            except Exception as exc:
+                print("[UMN GPU] Model verification failed:", model, str(exc)[:300], flush=True)
+                _stop_server()
+        if not supported:
+            raise RuntimeError("Tesla T4 did not pass a real llama.cpp CUDA inference test for any configured model.")
+
+        worker_state["value"] = "ready"
+        _heartbeat(supported, "ready")
+        print("[DASHBIRD] OPERATIONAL — models verified:", ", ".join(supported), flush=True)
+        print("[DASHBIRD] Worker pulls private jobs; llama-server remains bound to 127.0.0.1.", flush=True)
+
+        while not STOP.is_set():
+            try:
+                job = _pull_job()
+                if not job:
+                    continue
+                job_id = str(job.get("job_id") or "")
+                payload = job.get("payload") or {}
+                model = str(payload.get("model") or "")
+                if not job_id or model not in supported:
+                    _send_result(job_id, error="Invalid job or model is not verified on this GPU.")
+                    continue
+                worker_state["value"] = "busy"
+                _heartbeat(supported, "busy")
+                try:
+                    _start_server(model)
+                    payload["stream"] = False
+                    response = requests.post(
+                        "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
+                        headers=_auth(),
+                        json=payload,
+                        timeout=(10, 240),
+                    )
+                    response.raise_for_status()
+                    _send_result(job_id, result=response.json())
+                except Exception as exc:
+                    _send_result(job_id, error=exc)
+                finally:
+                    worker_state["value"] = "ready"
+                    _heartbeat(supported, "ready")
+            except KeyboardInterrupt:
+                break
+            except Exception as exc:
+                print("[DASHBIRD] Job polling error:", str(exc)[:240], flush=True)
+                time.sleep(3)
+    finally:
+        STOP.set()
+        _stop_server()
+        try:
+            requests.post(
+                BASE_URL + "/stop",
+                headers=_auth(),
+                json={"reason": "cell_interrupted"},
+                timeout=8,
+            )
+        except Exception as exc:
+            print("[DASHBIRD] Shutdown confirmation unavailable; lease timeout will mark the GPU offline:", str(exc)[:160], flush=True)
+        print("[DASHBIRD] Colab worker stopped.", flush=True)
+
+
+if __name__ == "__main__":
+    raise SystemExit("Import run_colab_worker() from the DASHBIRD-generated Colab cell.");
