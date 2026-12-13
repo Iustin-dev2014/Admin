@@ -336,7 +336,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
     if isinstance(tools, list) and tools:
         # llama-server uses the model Jinja tool-use template (native or generic fallback).
         # JSON response_format must not mask tool_calls.
-        body["tools"] = tools[:12]
+        body["tools"] = tools[:6]
         body["tool_choice"] = "auto"
         body["parallel_tool_calls"] = False
     else:
