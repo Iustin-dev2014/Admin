@@ -441,6 +441,7 @@ class UmnAiGatewayTests(unittest.TestCase):
                 local_model="qwen3:4b",
                 compute_target="gpu",
                 compute_device_id="gpu-colab-test",
+                allow_colab_gpu=True,
             ))
         self.assertTrue(any(event[0] == "error" for event in events))
         cpu_or_network_fallback.assert_not_called()
