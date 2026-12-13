@@ -389,6 +389,7 @@ def run_colab_worker(base_url, pairing_code):
                         supported.remove(model)
                         _heartbeat(supported, "ready" if supported else "verifying")
                     if not supported:
+                        STOP.set()
                         raise RuntimeError("All previously verified models failed during live inference.")
                 finally:
                     worker_state["value"] = "ready"
