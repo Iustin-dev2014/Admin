@@ -538,16 +538,38 @@ def _max_tool_support(model, account_id=None):
 
 
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
-                      local_model="qwen3:4b", system_prompt=None, tools=None):
+                      local_model="qwen3:4b", system_prompt=None, tools=None,
+                      compute_target="auto", compute_device_id=""):
     """Route each complete request only to workers/Admin serving the selected local model."""
     model = str(local_model or "qwen3:4b")
     model_config = _LOCAL_AI_MODELS.get(model)
     if not model_config:
         yield ("error", "DASHBIRD Admin", "Modelul AI local selectat nu este permis.")
         return
-    for worker_key, worker in _ai_worker_snapshot(account_id):
-        if worker.get("model") != model:
-            continue
+    compute_target = str(compute_target or "auto").lower()
+    compute_device_id = str(compute_device_id or "")
+    if compute_target not in {"auto", "cpu", "gpu"}:
+        yield ("error", "DASHBIRD Admin", "Ținta de calcul selectată nu este validă.")
+        return
+    workers = _ai_worker_snapshot(account_id)
+    gpu_workers = [(key, worker) for key, worker in workers
+                   if worker.get("model") == model
+                   and str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
+                   and str(worker.get("gpu_name") or "").strip()]
+    if compute_target == "gpu":
+        gpu_workers = [(key, worker) for key, worker in gpu_workers
+                       if str(worker.get("instance_id") or "") == compute_device_id]
+        if not gpu_workers:
+            yield ("error", "DASHBIRD Admin", "GPU-ul selectat nu este online sau nu are worker de inferență autorizat pentru modelul ales. Sesiunile de telemetrie nu pot executa inferență.")
+            return
+        candidates = gpu_workers
+    elif compute_target == "cpu":
+        candidates = [(key, worker) for key, worker in workers
+                      if worker.get("model") == model
+                      and str(worker.get("gpu_backend") or "none").lower() not in {"cuda", "rocm", "vulkan", "sycl"}]
+    else:
+        candidates = [(key, worker) for key, worker in workers if worker.get("model") == model]
+    for worker_key, worker in candidates:
         if time.monotonic() >= deadline - 2:
             break
         instance_id = str(worker.get("instance_id") or worker_key.split(":", 1)[0])
@@ -1412,12 +1434,24 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         local_ready = any(item["available"] for item in local_models)
         unique_workers = {worker.get("instance_id") for _, worker in workers}
         gpu_workers = {worker.get("instance_id") for _, worker in workers
-                       if worker.get("gpu_backend") != "none"}
+                       if str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
+                       and str(worker.get("gpu_name") or "").strip()}
+        compute_devices = []
+        for _, worker in workers:
+            backend = str(worker.get("gpu_backend") or "none").lower()
+            gpu_name = str(worker.get("gpu_name") or "").strip()
+            if backend in {"cuda", "rocm", "vulkan", "sycl"} and gpu_name:
+                device_id = str(worker.get("instance_id") or "")
+                if device_id and not any(item["id"] == device_id for item in compute_devices):
+                    compute_devices.append({"id": device_id, "label": gpu_name,
+                                            "backend": backend, "model": worker.get("model"),
+                                            "online": True})
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_models=local_models,
                        local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"),
                        distributed_worker_count=len(unique_workers),
                        distributed_worker_gpu_count=len(gpu_workers),
+                       compute_devices=compute_devices,
                        distributed_worker_cpu_budget_percent=90,
                        distributed_worker_cpu_budget_policy="80% busy / 90% idle")
 
@@ -2088,6 +2122,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         mode = access["mode"]
         provider_slot = access["provider_slot"]
         local_model = str(payload.get("local_model") or "qwen3:4b") if mode == "local" else ""
+        compute_target = str(payload.get("compute_target") or "auto").lower()
+        compute_device_id = str(payload.get("compute_device_id") or "")
+        if compute_target not in {"auto", "cpu", "gpu"}:
+            return jsonify(ok=False, error="Ținta de calcul selectată nu este validă."), 400
         if mode == "local" and local_model not in _LOCAL_AI_MODELS:
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _providers_for_mode(mode, provider_slot)
@@ -2455,7 +2493,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                       "persistent_memory_records_used": len(memory_records)}
         for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled,
                                                     diagnostics=diagnostics, account_id=account_id,
-                                                    local_model=local_model,
+                                                    local_model=local_model, compute_target=compute_target,
+                                                    compute_device_id=compute_device_id,
                                                     system_prompt=("Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid: {\"reply\":\"răspuns\",\"action\":null}." if persona == "secret" else None)), is_max=bool(entitlement and str(entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
             if kind == "delta":
                 local_raw += str(value or "")
