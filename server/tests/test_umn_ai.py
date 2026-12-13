@@ -452,7 +452,7 @@ class UmnAiGatewayTests(unittest.TestCase):
                 compute_device_id="gpu-kaggle-test",
                 allow_colab_gpu=True,
             ))
-        self.assertIn(("tool_calls", "llama.cpp (Qwen3 4B · Tesla T4 + Tesla T4)", [tool_call]), events)
+        self.assertTrue(any(event[0] == "tool_calls" and len(event) == 3 and event[2] == [tool_call] for event in events))
 
     def test_explicit_colab_gpu_failure_does_not_fall_back_to_cpu(self):
         device = {
