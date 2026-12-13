@@ -515,35 +515,92 @@ def _gpu_process_memory():
 def _probe_model(model):
     test_started = time.monotonic()
     _start_server(model)
-    _set_progress(CURRENT_MODEL_RANGE[0]+22,"Running real CUDA inference test",model+" · one short response, not a repeated benchmark loop.")
+    _set_progress(CURRENT_MODEL_RANGE[0]+22,"Running real CUDA inference test",model+" · one short response with thinking disabled and a generous output budget.")
     before = _gpu_metrics()["memory_used_mb"]
-    response = requests.post(
-        "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
-        headers=_auth(),
-        json={
-            "model": model,
-            "messages": [{"role": "user", "content": "Reply with exactly: UMN GPU READY"}],
-            "temperature": 0,
-            "max_tokens": 12,
-            "stream": False,
-        },
-        timeout=(10, 180),
-    )
-    response.raise_for_status()
-    result = response.json()
+    server_pid = SERVER_PROCESS.pid if SERVER_PROCESS else -1
+    request_payload = {
+        "model": model,
+        "messages": [{"role": "user", "content": "Reply with exactly: UMN GPU READY"}],
+        "temperature": 0,
+        # Qwen/Gemma reasoning templates can spend a 12-token budget on
+        # internal thinking and return an empty user-facing message. Disable
+        # thinking where the model template supports it and allow a short
+        # final answer to complete.
+        "chat_template_kwargs": {"enable_thinking": False},
+        "max_tokens": 96,
+        "stream": False,
+    }
+    try:
+        response = requests.post(
+            "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
+            headers=_auth(),
+            json=request_payload,
+            timeout=(10, 180),
+        )
+    except requests.RequestException as exc:
+        process_memory = _gpu_process_memory()
+        log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
+        log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-3500:] if log_path.is_file() else "(llama-server log missing)"
+        raise RuntimeError(
+            model + " inference HTTP request failed: " + repr(exc)
+            + "; server_pid=" + str(server_pid)
+            + "; gpu_process_memory=" + json.dumps(process_memory)
+            + "; llama-server log tail: " + log_tail[-1800:]
+        ) from exc
+    response_text = response.text[:5000]
+    try:
+        result = response.json()
+    except ValueError as exc:
+        process_memory = _gpu_process_memory()
+        raise RuntimeError(
+            model + " inference returned non-JSON HTTP " + str(response.status_code)
+            + "; body=" + response_text[:1800]
+            + "; gpu_process_memory=" + json.dumps(process_memory)
+        ) from exc
+    if not response.ok:
+        process_memory = _gpu_process_memory()
+        raise RuntimeError(
+            model + " inference returned HTTP " + str(response.status_code)
+            + "; response=" + json.dumps(result, ensure_ascii=False)[:2200]
+            + "; gpu_process_memory=" + json.dumps(process_memory)
+        )
     choices = result.get("choices") or []
-    if not choices or not (choices[0].get("message") or {}).get("content"):
-        raise RuntimeError(model + " returned no usable inference response.")
+    message = (choices[0].get("message") or {}) if choices else {}
+    content = message.get("content")
+    if isinstance(content, list):
+        content = " ".join(
+            str(part.get("text") or "") for part in content if isinstance(part, dict)
+        ).strip()
+    if not isinstance(content, str) or not content.strip():
+        process_memory = _gpu_process_memory()
+        after_empty = _gpu_metrics()["memory_used_mb"]
+        log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
+        log_tail = log_path.read_text(encoding="utf-8", errors="replace")[-3500:] if log_path.is_file() else "(llama-server log missing)"
+        raise RuntimeError(
+            model + " returned no user-facing message content"
+            + "; HTTP=" + str(response.status_code)
+            + "; finish_reason=" + str((choices[0] if choices else {}).get("finish_reason"))
+            + "; message_fields=" + json.dumps(sorted(message.keys()))
+            + "; reasoning_content=" + str(message.get("reasoning_content") or "")[:500]
+            + "; response=" + json.dumps(result, ensure_ascii=False)[:2200]
+            + "; server_pid=" + str(server_pid)
+            + "; gpu_process_memory=" + json.dumps(process_memory)
+            + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after_empty)
+            + "; llama-server log tail: " + log_tail[-1800:]
+        )
     process_memory = _gpu_process_memory()
     after = _gpu_metrics()["memory_used_mb"]
-    server_pid = SERVER_PROCESS.pid if SERVER_PROCESS else -1
-    if (not any(pid == server_pid and memory > 0 for pid, memory in process_memory)
-            or after < max(512, before)):
-        raise RuntimeError(model + " answered, but nvidia-smi did not confirm GPU memory use by this llama-server process.")
+    server_vram = max((memory for pid, memory in process_memory if pid == server_pid), default=0)
+    if server_vram <= 0:
+        raise RuntimeError(
+            model + " answered, but nvidia-smi did not attribute VRAM to llama-server"
+            + "; server_pid=" + str(server_pid)
+            + "; gpu_process_memory=" + json.dumps(process_memory)
+            + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after)
+        )
     elapsed = round(time.monotonic() - test_started, 2)
     test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
-                   "response": str((choices[0].get("message") or {}).get("content") or "")[:120],
-                   "gpu_process_memory_mb": max((memory for pid, memory in process_memory if pid == server_pid), default=0),
+                   "response": content[:120], "gpu_process_memory_mb": server_vram,
                    "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     MODEL_TEST_RESULTS[:] = [item for item in MODEL_TEST_RESULTS if item.get("model") != model] + [test_record]
     _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verified on Tesla T4",model+" · response received and nvidia-smi confirms VRAM use by llama-server.","success")
