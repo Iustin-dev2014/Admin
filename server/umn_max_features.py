@@ -400,6 +400,39 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
             conn.close()
         return jsonify(ok=True, cancelled=cursor.rowcount == 1)
 
+    @app.post("/api/v1/ai/max/secret-chat/<instance_id>/message")
+    def max_secret_chat_message(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        payload = request.get_json(silent=True) or {}
+        model = str(payload.get("model") or "qwen3:4b")
+        messages = payload.get("messages")
+        if model not in {"qwen3:4b", "gemma4:e2b"}:
+            return jsonify(ok=False, error="Model local invalid."), 400
+        if not isinstance(messages, list) or not 1 <= len(messages) <= 24:
+            return jsonify(ok=False, error="Istoricul conversației este invalid."), 400
+        clean = []
+        total = 0
+        for item in messages:
+            if not isinstance(item, dict) or item.get("role") not in {"user", "assistant"}:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            content = item.get("content")
+            if not isinstance(content, str) or not content.strip() or len(content) > 8000:
+                return jsonify(ok=False, error="Mesaj invalid."), 400
+            total += len(content)
+            clean.append({"role": item["role"], "content": content})
+        if total > 24000:
+            return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
+        if not callable(_RUN_LOCAL):
+            return jsonify(ok=False, error="Motorul local nu este disponibil."), 503
+        prompt = "\n\n".join(("Utilizator: " if item["role"] == "user" else "Asistent: ") + item["content"] for item in clean)
+        try:
+            reply = str(_RUN_LOCAL(account_id, model, prompt))[:12000]
+        except Exception as exc:
+            return jsonify(ok=False, error=str(exc)[:500]), 502
+        return jsonify(ok=True, reply=reply, provider=model, cached=False)
+
     @app.get("/api/v1/ai/max/secret-chat/<instance_id>")
     def max_secret_chat_page(instance_id):
         _, error = owner_for(instance_id)
@@ -422,7 +455,7 @@ const instanceId=location.pathname.split('/').pop(),messages=[],chatId=(crypto.r
 const box=document.getElementById('messages'),status=document.getElementById('status'),promptBox=document.getElementById('prompt');
 function bubble(role,text){const node=document.createElement('div');node.className='bubble '+role;node.textContent=text;box.append(node);node.scrollIntoView({block:'end'});return node}
 async function send(){const text=promptBox.value.trim();if(!text)return;promptBox.value='';messages.push({role:'user',content:text});bubble('user',text);const waiting=bubble('assistant','');waiting.classList.add('dots');document.getElementById('send').disabled=true;status.textContent='Motorul local procesează răspunsul complet…';
-try{const model=document.getElementById('model').value;const auth=await fetch('/api/ai/llama/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instance_id:instanceId,mode:'local',provider_slot:0,local_model:model})});const a=await auth.json();if(!auth.ok)throw Error(a.error||'Autorizare eșuată');const response=await fetch('/api/v1/ai/chat/'+encodeURIComponent(instanceId),{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+a.token},body:JSON.stringify({mode:'local',provider_slot:0,local_model:model,persona:'secret',chat_id:chatId,messages})});const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Motor indisponibil');const reply=String(data.reply||'');waiting.classList.remove('dots');waiting.textContent=reply;messages.push({role:'assistant',content:reply});status.textContent=data.cached?'Răspuns din cache':'Răspuns complet · '+(data.provider||'AI local');}
+try{const model=document.getElementById('model').value;const response=await fetch('/api/v1/ai/max/secret-chat/'+encodeURIComponent(instanceId)+'/message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model,messages})});const data=await response.json();if(!response.ok||!data.ok)throw Error(data.error||'Motor indisponibil');const reply=String(data.reply||'');waiting.classList.remove('dots');waiting.textContent=reply;messages.push({role:'assistant',content:reply});status.textContent=data.cached?'Răspuns din cache':'Răspuns complet · '+(data.provider||'AI local');}
 catch(e){waiting.classList.remove('dots');waiting.textContent='Nu am putut genera răspunsul: '+e.message;status.textContent='Verifică disponibilitatea motorului local.'}
 finally{document.getElementById('send').disabled=false;promptBox.focus()}}
 document.getElementById('send').addEventListener('click',send);promptBox.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}})
