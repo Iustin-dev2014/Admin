@@ -6719,6 +6719,8 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <label>Environment<select id="gpuEnvironment"><option value="python3">Python 3 (supported)</option><option value="r" disabled>R (not supported by Colab runtime)</option><option value="julia" disabled>Julia (not supported by Colab runtime)</option></select></label>
 </div><p class="muted" style="font-size:12px">Connect, copy the generated cell into Google Colab, and run it. Pairing expires after 10 minutes.</p>
 <div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
+<style>@keyframes gpu-pair-spin{to{transform:rotate(360deg)}}</style>
+<div id="gpuPairingWait" class="hidden" style="display:flex;align-items:center;gap:9px;margin-top:10px;color:#7fe4ff"><span aria-hidden="true" style="width:15px;height:15px;border:2px solid #35516e;border-top-color:#7fe4ff;border-radius:50%;animation:gpu-pair-spin .8s linear infinite"></span><strong>Waiting for pairing…</strong></div>
 <div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Colab Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a href="https://colab.research.google.com" target="_blank" rel="noopener">Open Google Colab ↗</a></div></div>
 <pre id="gpuPairCode" style="white-space:pre;overflow:auto;max-height:420px;padding:14px;background:#07101f;border:1px solid #263957;border-radius:12px;color:#b9f4d8;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace"></pre>
 <div class="actions" style="margin-top:10px"><button onclick="gpuCopiedAndWait()">I copied the code · Wait for pairing</button><button class="ghost" onclick="stopGpuPairing()">Cancel pairing</button></div></div></div>
@@ -7075,7 +7077,8 @@ async function loadGpuManager(){
    const title=document.createElement('div');title.className='runnerhead';
    title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
    const info=document.createElement('div');info.className='runnerinfo';
-   const metrics=[['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
+   const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by Colab cell · confirmed':(online?'Active · telemetry flowing':'Offline · heartbeat timeout');
+   const metrics=[['Session',sessionLabel],['Stopped at',g.stopped_at?new Date(g.stopped_at).toLocaleString():'—'],['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
    info.innerHTML=metrics.map(x=>'<span><b>'+gpuEsc(x[0])+':</b> '+gpuEsc(x[1])+'</span>').join('');
    const actions=document.createElement('div');actions.className='runneractions';
    const replace=document.createElement('button');replace.className='warn';replace.textContent='Replace GPU';replace.disabled=online;replace.onclick=()=>replaceGpu(g.device_id);
@@ -7100,7 +7103,7 @@ async function copyGpuCode(){
  catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
 }
 function gpuCopiedAndWait(){
- gpuWaitingForPair=true;document.getElementById('gpuPairingStatus').textContent='Waiting for the Colab notebook to send its one-time pairing signal…';
+ gpuWaitingForPair=true;document.getElementById('gpuPairingWait').classList.remove('hidden');document.getElementById('gpuPairingStatus').textContent='Waiting for the Colab notebook to send its one-time pairing signal…';
  if(gpuPairingTimer)clearInterval(gpuPairingTimer);
  gpuPairingTimer=setInterval(pollGpuPairing,2500);pollGpuPairing();
 }
@@ -7108,12 +7111,12 @@ async function pollGpuPairing(){
  if(!gpuWaitingForPair)return;
  try{
   const d=await gpuRequest('/dashboard/gpus/pairing');
-  if(d.paired){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU successfully associated. Live telemetry is arriving from Colab.';toast('GPU associated successfully.');await loadGpuManager();return;}
-  if(!d.waiting){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
+  if(d.paired){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU successfully associated. Live telemetry is arriving from Colab.';toast('GPU associated successfully.');await loadGpuManager();return;}
+  if(!d.waiting){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
  }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function stopGpuPairing(){
- try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
+ try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
  catch(e){toast(e.message,true);}
 }
 async function replaceGpu(deviceId){
