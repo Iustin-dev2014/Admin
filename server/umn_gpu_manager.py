@@ -175,6 +175,35 @@ def _ingress_app() -> Flask:
             _save("DASHBIRD GPU Manager: Colab GPU paired " + device_id)
         return jsonify(ok=True, device_id=device_id, session_token=token, heartbeat_seconds=20)
 
+    @ingress.post("/stop")
+    def stop():
+        auth = str(request.headers.get("Authorization") or "")
+        if not auth.startswith("Bearer "):
+            return jsonify(ok=False, error="missing_session_token"), 401
+        token_hash = hashlib.sha256(auth[7:].strip().encode()).hexdigest()
+        payload = request.get_json(silent=True) or {}
+        reason = str(payload.get("reason") or "cell_interrupted")
+        if reason not in {"cell_interrupted", "user_stopped", "runtime_shutdown"}:
+            reason = "cell_interrupted"
+        with _LOCK:
+            match = next(
+                ((device_id, item) for device_id, item in _STATE.get("devices", {}).items()
+                 if item.get("token_hash") and hmac.compare_digest(str(item.get("token_hash", "")), token_hash)),
+                None,
+            )
+            if not match:
+                return jsonify(ok=False, error="session_revoked"), 401
+            device_id, item = match
+            stopped_at = _utc()
+            item["session_active"] = False
+            item["last_seen"] = stopped_at
+            item["stopped_at"] = stopped_at
+            item["stop_reason"] = reason
+            item["token_hash"] = ""
+            _save("DASHBIRD GPU Manager: Colab cell shutdown confirmed for " + device_id)
+        return jsonify(ok=True, stopped=True, device_id=device_id,
+                       stopped_at=stopped_at, reason=reason)
+
     @ingress.post("/heartbeat")
     def heartbeat():
         auth = str(request.headers.get("Authorization") or "")
@@ -453,23 +482,40 @@ DASHBIRD_GPU_SESSION_TOKEN = _pair.json()["session_token"]
 print("GPU associated with DASHBIRD. Device:", _pair.json()["device_id"])
 print("Telemetry-only session active. Stop this cell to end reporting.")
 
-while True:
+try:
+    while True:
+        try:
+            _response = requests.post(
+                DASHBIRD_GPU_TELEMETRY_URL + "/heartbeat",
+                headers={{"Authorization": "Bearer " + DASHBIRD_GPU_SESSION_TOKEN}},
+                json={{"metrics": _gpu_metrics()}},
+                timeout=15
+            )
+            if _response.status_code == 401:
+                raise RuntimeError("DASHBIRD session was revoked.")
+            _response.raise_for_status()
+            _m = _response.json()
+            print("GPU telemetry updated:", time.strftime("%H:%M:%S"), "|", _gpu_metrics().get("gpu_name") or "No NVIDIA GPU detected")
+        except KeyboardInterrupt:
+            raise
+        except Exception as _exc:
+            print("Telemetry connection lost:", str(_exc)[:180])
+            break
+        time.sleep(20)
+except KeyboardInterrupt:
+    print("Colab cell interruption received; notifying DASHBIRD…")
+finally:
     try:
-        _response = requests.post(
-            DASHBIRD_GPU_TELEMETRY_URL + "/heartbeat",
+        _shutdown = requests.post(
+            DASHBIRD_GPU_TELEMETRY_URL + "/stop",
             headers={{"Authorization": "Bearer " + DASHBIRD_GPU_SESSION_TOKEN}},
-            json={{"metrics": _gpu_metrics()}},
-            timeout=15
+            json={{"reason": "cell_interrupted"}}, timeout=6
         )
-        if _response.status_code == 401:
-            raise RuntimeError("DASHBIRD session was revoked.")
-        _response.raise_for_status()
-        _m = _response.json()
-        print("GPU telemetry updated:", time.strftime("%H:%M:%S"), "|", _gpu_metrics().get("gpu_name") or "No NVIDIA GPU detected")
-    except KeyboardInterrupt:
-        raise
-    except Exception as _exc:
-        print("Telemetry connection lost:", str(_exc)[:180])
-        break
-    time.sleep(20)
+        if _shutdown.ok and _shutdown.json().get("stopped") is True:
+            print("DASHBIRD shutdown confirmed:", _shutdown.json().get("device_id"))
+        else:
+            print("DASHBIRD shutdown was not confirmed:", _shutdown.status_code)
+    except Exception as _shutdown_error:
+        print("DASHBIRD could not confirm shutdown; heartbeat timeout will mark the GPU offline:", str(_shutdown_error)[:160])
+    print("Telemetry reporting stopped.")
 '''

@@ -60,6 +60,32 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(beat.status_code, 200)
         self.assertEqual(gpu._STATE["devices"][device_id]["utilization_gpu_percent"], 82)
 
+    def test_colab_shutdown_is_confirmed_and_revokes_session(self):
+        paired = self.client.post("/pair", json={
+            "pairing_code": self.code,
+            "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"},
+        })
+        token = paired.get_json()["session_token"]
+        device_id = paired.get_json()["device_id"]
+        stopped = self.client.post(
+            "/stop",
+            headers={"Authorization": "Bearer " + token},
+            json={"reason": "cell_interrupted"},
+        )
+        self.assertEqual(stopped.status_code, 200)
+        self.assertTrue(stopped.get_json()["stopped"])
+        record = gpu._STATE["devices"][device_id]
+        self.assertFalse(record["session_active"])
+        self.assertEqual(record["stop_reason"], "cell_interrupted")
+        self.assertTrue(record["stopped_at"])
+        self.assertEqual(record["token_hash"], "")
+        heartbeat = self.client.post(
+            "/heartbeat",
+            headers={"Authorization": "Bearer " + token},
+            json={"metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}},
+        )
+        self.assertEqual(heartbeat.status_code, 401)
+
     def test_pairing_code_is_single_use(self):
         first = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
         self.assertEqual(first.status_code, 200)
@@ -90,6 +116,8 @@ class GpuTelemetryTests(unittest.TestCase):
         code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
         self.assertIn('"/pair"', code)
         self.assertIn('"/heartbeat"', code)
+        self.assertIn('"/stop"', code)
+        self.assertIn("finally:", code)
         self.assertNotIn("/jobs", code)
         self.assertNotIn("tailscale", code.lower())
 
