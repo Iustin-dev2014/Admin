@@ -37,7 +37,7 @@ def db():
  period_start INTEGER NOT NULL,period_end INTEGER NOT NULL,next_charge_at INTEGER NOT NULL,
  carry_tokens INTEGER NOT NULL DEFAULT 0,carry_messages INTEGER NOT NULL DEFAULT 0,
  carry_processing INTEGER NOT NULL DEFAULT 0,allowance_tokens INTEGER NOT NULL DEFAULT 1000000,
- allowance_messages INTEGER NOT NULL DEFAULT 40000,allowance_processing INTEGER NOT NULL DEFAULT 40000,
+ allowance_messages INTEGER NOT NULL DEFAULT 10000,allowance_processing INTEGER NOT NULL DEFAULT 600000,
  used_tokens INTEGER NOT NULL DEFAULT 0,used_messages INTEGER NOT NULL DEFAULT 0,
  used_processing INTEGER NOT NULL DEFAULT 0,last_charge_reference TEXT,
  cancel_requested_at INTEGER,billing_json TEXT NOT NULL DEFAULT '{}',quota_reset_at INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL
