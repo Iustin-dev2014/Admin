@@ -28,7 +28,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.env.start()
         MODULE._TASK_THREADS_STARTED = True
         MODULE._MAX_ENTITLEMENT = lambda account_id: account_id == "max-account"
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False: "Result: " + (prompt[:80] if isinstance(prompt, str) else str(prompt)[:80])
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="": "Result: " + (prompt[:80] if isinstance(prompt, str) else str(prompt)[:80])
         self.app = Flask(__name__)
         self.app.secret_key = "max-feature-tests"
         MODULE.register_max_features(
@@ -145,6 +145,26 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.assertIn("database/.umn-max-vault.key", workflow)
         self.assertIn("PRAGMA wal_checkpoint(TRUNCATE)", workflow)
 
+    def test_secret_chat_forwards_explicit_gpu_target_to_local_runner(self):
+        captured = {}
+        original = MODULE._RUN_LOCAL
+        def fake_runner(account_id, model, prompt, tools=None, return_details=False,
+                        compute_target="auto", compute_device_id=""):
+            captured["target"] = compute_target
+            captured["device"] = compute_device_id
+            return {"reply": "GPU test response", "provider": model, "diagnostics": {},
+                    "cached": False, "tool_calls": []}
+        MODULE._RUN_LOCAL = fake_runner
+        try:
+            response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+                "model": "qwen3:4b", "compute_target": "gpu", "compute_device_id": "umn-gpu-runner",
+                "messages": [{"role": "user", "content": "Test GPU"}],
+            })
+        finally:
+            MODULE._RUN_LOCAL = original
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(captured, {"target": "gpu", "device": "umn-gpu-runner"})
+
     def test_secret_chat_message_uses_selected_local_model_and_max_gate(self):
         response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
             "model": "gemma4:e2b",
@@ -163,7 +183,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         })
         self.assertEqual(saved.status_code, 200)
         original_runner = MODULE._RUN_LOCAL
-        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False: prompt
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id="": prompt
         try:
             response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
                 "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
@@ -188,7 +208,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
 
     def test_secret_chat_only_passes_selected_native_tools_to_model(self):
         captured = {}
-        def fake_runner(account_id, model, prompt, tools=None, return_details=False):
+        def fake_runner(account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id=""):
             captured["tools"] = tools
             return {"reply": "", "provider": model, "diagnostics": {}, "cached": False,
                     "tool_calls": [{"id": "call-server-status", "type": "function",
