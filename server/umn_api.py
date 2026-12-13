@@ -10991,7 +10991,26 @@ app.register_blueprint(_umn_financial.bp)
 
 
 from umn_gpu_manager import register_gpu_manager_routes as _umn_register_gpu_manager_routes
-_umn_register_gpu_manager_routes(app, ROOT, dashboard_authenticated, dashboard_csrf_ok, persist_paths)
+
+
+def _umn_gpu_owner_account():
+    """Allow Colab pairing only when this DASHBIRD control plane has one verified Owner."""
+    instances = load_registry().get("instances", {})
+    accounts = {
+        str(item.get("account_id") or "").strip()
+        for item in instances.values()
+        if isinstance(item, dict) and item.get("account_id")
+        and not item.get("revoked") and not item.get("resetted")
+        and not item.get("unregistered")
+    }
+    accounts.discard("")
+    return next(iter(accounts)) if len(accounts) == 1 else ""
+
+
+_umn_register_gpu_manager_routes(
+    app, ROOT, dashboard_authenticated, dashboard_csrf_ok,
+    persist_paths, owner_account_provider=_umn_gpu_owner_account
+)
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
