@@ -204,7 +204,7 @@ def _run_task(task_id: str):
         results.append(result)
         conn = _connect()
         try:
-            conn.execute("UPDATE max_automations SET results_json=?,current_step=?,status='running',updated_at=? WHERE task_id=?,
+            conn.execute("UPDATE max_automations SET results_json=?,current_step=?,status='running',updated_at=? WHERE task_id=?",
                          (json.dumps(results, ensure_ascii=False), index + 1, int(time.time()), task_id))
             conn.commit()
         finally:
