@@ -181,7 +181,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         names = {item["name"] for item in tools}
         self.assertIn("server_status", names)
         self.assertIn("send_email", names)
-        self.assertIn("owner_mail_newsletter_status", names)
+        self.assertIn("owner_mail_status", names)
 
     def test_secret_chat_only_passes_selected_native_tools_to_model(self):
         captured = {}
