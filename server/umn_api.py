@@ -6711,8 +6711,8 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
 <section id="page-gpus" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">TEMPORARY GPU TELEMETRY</div><h1>GPU Manager</h1><p class="sub">Associate a real Google Colab GPU session and inspect live hardware telemetry. Telemetry only: no SSH, remote commands or inference jobs.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
-<div class="notice">🔒 Cloudflare Quick Tunnel exposes only the isolated GPU pairing and telemetry endpoint. It never exposes DASHBIRD or the Admin API. The tunnel is temporary; stopping the Colab cell ends heartbeats and the GPU becomes offline after the timeout.</div>
+<div class="pagehead"><div><div class="eyebrow">GPU INFERENCE WORKERS</div><h1>GPU Manager</h1><p class="sub">Associate a Google Colab Tesla T4, verify real llama.cpp CUDA inference, and monitor model availability and worker health.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
+<div class="notice">🔒 Colab makes outbound authenticated job-pull requests only. llama-server stays bound to 127.0.0.1 inside the notebook; no public Colab inference server or remote shell is exposed. Only the verified Owner account can use this GPU.</div>
 <div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Google Colab</span></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
 <label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option></select></label>
@@ -7075,10 +7075,11 @@ async function loadGpuManager(){
    const card=document.createElement('article');card.className='runner';
    const online=!!g.online;
    const title=document.createElement('div');title.className='runnerhead';
-   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
+   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge '+(g.inference_ready?'online':'offline')+'">'+(g.inference_ready?'AI OPERATIONAL':(online?'VERIFYING AI':'AI OFFLINE'))+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
    const info=document.createElement('div');info.className='runnerinfo';
-   const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by Colab cell · confirmed':(online?'Active · telemetry flowing':'Offline · heartbeat timeout');
-   const metrics=[['Session',sessionLabel],['Stopped at',g.stopped_at?new Date(g.stopped_at).toLocaleString():'—'],['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
+   const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by Colab cell · confirmed':(online?'Active · heartbeat flowing':'Offline · heartbeat timeout');
+   const inferenceLabel=g.inference_ready?'Operational · '+(g.models_supported||[]).join(', '):(online?'Verifying CUDA inference':'Unavailable');
+   const metrics=[['Session',sessionLabel],['AI inference',inferenceLabel],['Verified models',(g.models_supported||[]).join(', ')||'Not verified'],['Worker state',g.worker_state||'—'],['Stopped at',g.stopped_at?new Date(g.stopped_at).toLocaleString():'—'],['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
    info.innerHTML=metrics.map(x=>'<span><b>'+gpuEsc(x[0])+':</b> '+gpuEsc(x[1])+'</span>').join('');
    const actions=document.createElement('div');actions.className='runneractions';
    const replace=document.createElement('button');replace.className='warn';replace.textContent='Replace GPU';replace.disabled=online;replace.onclick=()=>replaceGpu(g.device_id);
@@ -7095,7 +7096,7 @@ async function startGpuPairing(replaceId=''){
   document.getElementById('gpuCodeWrap').classList.remove('hidden');
   document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
   gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);
-  toast('Temporary GPU telemetry tunnel created.');
+  toast('Temporary private GPU pairing tunnel created.');
  }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function copyGpuCode(){
@@ -7111,7 +7112,7 @@ async function pollGpuPairing(){
  if(!gpuWaitingForPair)return;
  try{
   const d=await gpuRequest('/dashboard/gpus/pairing');
-  if(d.paired){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU successfully associated. Live telemetry is arriving from Colab.';toast('GPU associated successfully.');await loadGpuManager();return;}
+  if(d.paired){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU paired. Colab is now building CUDA llama.cpp and testing the three models; it becomes selectable only after a real inference test passes.';toast('GPU paired; verifying real AI inference.');await loadGpuManager();return;}
   if(!d.waiting){gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
  }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
