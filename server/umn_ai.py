@@ -2145,17 +2145,23 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         }
         if mode == "local":
             safe = safe[-2:]
-            safe = [{"role": item["role"], "content": item["content"][-(1600 if item["role"] == "user" else 450):]} for item in safe]
-            safe_context = json.dumps(context, ensure_ascii=False)[:2500]
+            if local_model == "qwen35:4b":
+                safe = [{"role": item["role"], "content": item["content"][-(1200 if item["role"] == "user" else 350):]} for item in safe]
+                safe_context = json.dumps(context, ensure_ascii=False)[:1600]
+            else:
+                safe = [{"role": item["role"], "content": item["content"][-(1600 if item["role"] == "user" else 450):]} for item in safe]
+                safe_context = json.dumps(context, ensure_ascii=False)[:2500]
         else:
             safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         cache_key_messages = list(safe)
         memory_records = []
         if mode == "local" and not any(item.get("role") == "assistant" for item in chat_messages):
-            memory_records = _ai_cache_get_recent_memory(cache_scope, local_model, limit=6)
+            memory_limit = 3 if local_model == "qwen35:4b" else 6
+            memory_chars = 900 if local_model == "qwen35:4b" else 1800
+            memory_records = _ai_cache_get_recent_memory(cache_scope, local_model, limit=memory_limit)
             if memory_records:
                 memory_text = "\n".join(
-                    ("Utilizator: " if item["role"] == "user" else "Asistent: ") + item["content"][:1800]
+                    ("Utilizator: " if item["role"] == "user" else "Asistent: ") + item["content"][:memory_chars]
                     for item in memory_records
                 )
                 safe.insert(0, {"role": "user", "content":
