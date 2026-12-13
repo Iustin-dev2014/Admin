@@ -59,6 +59,14 @@ class UMNSubscriptionEntitlementSyncTests(unittest.TestCase):
         self.assertEqual(result["allowance_messages"], 100_000)
         self.assertEqual(result["allowance_processing"], 6_000_000)
 
+    def test_legacy_32_character_max_subscription_id_is_supported(self):
+        legacy_id = "UMN-MAX-" + "a" * 32
+        result = sync_subscription_snapshot(
+            self.db_path, "owner@example.umn.internal",
+            self.snapshot(subscription_id=legacy_id),
+        )
+        self.assertEqual(result["subscription_id"], legacy_id)
+
     def test_premium_subscription_remains_supported(self):
         snapshot = self.snapshot(plan="annual", subscription_id="UMN-PREMIUM-0123456789ABCDEF0123",
                                  allowances=(1_000_000, 10_000, 600_000))
