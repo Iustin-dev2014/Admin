@@ -37,6 +37,7 @@ jobs:
             server/tests/test_umn_ai.py \
             server/tests/test_umn_ai_cache.py \
             server/tests/test_umn_max_features.py \
+            server/tests/test_umn_ai_capabilities.py \
             server/tests/test_umn_ai_usage.py \
             server/tests/test_umn_premium_sync.py \
             server/tests/test_umn_premium_entitlement_sync.py \
@@ -52,6 +53,7 @@ jobs:
             scripts/umn-mail-backup.py \
             scripts/umn-self-healing.py \
             .github/scripts/umn-admin-bootstrap-hosting.py
+          python3 -c 'import json; json.load(open("database/ai-capabilities.json", encoding="utf-8")); print("[UMN] AI capability registry JSON valid.")'
           bash -n \
             .github/scripts/umn-admin-persistent-tailscale.sh \
             .github/scripts/umn-admin-save-tailscale-state.sh \
@@ -97,10 +99,12 @@ jobs:
             "server/umn_ai.py"
             "server/umn_ai_cache.py"
             "server/umn_max_features.py"
+            "database/ai-capabilities.json"
             "server/umn_finance_email_templates.py"
             "server/tests/test_umn_ai.py"
             "server/tests/test_umn_ai_cache.py"
             "server/tests/test_umn_max_features.py"
+            "server/tests/test_umn_ai_capabilities.py"
             "server/tests/test_umn_finance_reauth_origins.py"
             "server/tests/test_umn_ai_usage.py"
             "server/tests/test_umn_premium_sync.py"
