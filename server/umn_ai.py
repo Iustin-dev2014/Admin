@@ -563,7 +563,7 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
         body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
     try:
         if diagnostics is not None:
-            diagnostics["transport"] = "DASHBIRD Colab outbound job pull"
+            diagnostics["transport"] = "DASHBIRD outbound GPU worker pull"
             diagnostics["distributed_worker"] = {
                 "device_id": device_id, "model": model, "gpu_backend": "cuda",
                 "gpu_name": gpu_name, "worker_state": device.get("worker_state", "ready"),
@@ -603,7 +603,7 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
                         "function": {"name": tool_name, "arguments": arguments},
                     })
             if parsed_calls:
-                yield ("tool_calls", parsed_calls)
+                yield ("tool_calls", name, parsed_calls)
         content = message.get("content") or ""
         if content:
             yield ("delta", str(content))
