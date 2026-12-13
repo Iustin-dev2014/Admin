@@ -169,6 +169,8 @@ def prepare_request(model: str) -> None:
             "cpu_budget_per_model_percent": 40,
             "cpu_threads_target": cpu_threads_target,
             "batch_threads_target": cpu_threads_target,
+            "thread_budget_policy": "Per-model thread count is bounded by the 40% CPU share; benchmark thread sweeps decide whether a lower or higher count improves actual decode throughput.",
+            "model_thread_targets": {"qwen3:4b": cpu_threads_target, "gemma4:e2b": cpu_threads_target},
             "remote_runner_cpu_percent": 0,
         "remote_runner_cpu_budget_percent": 50,
             "remote_runner_cpu_budget_per_model_percent": 25,
