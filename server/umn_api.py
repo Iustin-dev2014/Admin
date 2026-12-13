@@ -6717,7 +6717,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
 <label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option><option value="kaggle">Kaggle · NVIDIA T4 x2</option></select></label>
 <label>Environment<select id="gpuEnvironment"><option value="python3">Python 3 (supported)</option><option value="r" disabled>R (not supported by Colab runtime)</option><option value="julia" disabled>Julia (not supported by Colab runtime)</option></select></label>
-</div><p class="muted" style="font-size:12px">Connect, copy the generated cell into Google Colab, and run it. Pairing expires after 10 minutes.</p>
+</div><p class="muted" style="font-size:12px">Choose the matching provider, enable Internet, select GPU T4 x2 in Kaggle (or GPU in Colab), then copy the generated cell into a Python notebook and run it. Pairing expires after 10 minutes.</p>
 <div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
 <style>@keyframes gpu-pair-spin{to{transform:rotate(360deg)}}</style>
 <div id="gpuPairingWait" class="hidden" style="display:flex;align-items:center;gap:9px;margin-top:10px;color:#7fe4ff"><span aria-hidden="true" style="width:15px;height:15px;border:2px solid #35516e;border-top-color:#7fe4ff;border-radius:50%;animation:gpu-pair-spin .8s linear infinite"></span><strong>Waiting for pairing…</strong></div>
@@ -7070,14 +7070,14 @@ async function loadGpuManager(){
   const d=await gpuRequest('/dashboard/gpus/data');
   document.getElementById('gpuCount').textContent=(d.devices||[]).length+' device(s)';
   root.replaceChildren();
-  if(!(d.devices||[]).length)root.innerHTML='<div class="empty">No GPUs associated yet. Connect a Colab session to begin.</div>';
+  if(!(d.devices||[]).length)root.innerHTML='<div class="empty">No GPUs associated yet. Connect a Colab or Kaggle session to begin.</div>';
   (d.devices||[]).forEach(g=>{
    const card=document.createElement('article');card.className='runner';
    const online=!!g.online;
    const title=document.createElement('div');title.className='runnerhead';
    title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge '+(g.inference_ready?'online':'offline')+'">'+(g.inference_ready?(g.worker_state==='ready'||g.worker_state==='busy'?'AI OPERATIONAL':'AI PARTIAL'):(online?'VERIFYING AI':'AI OFFLINE'))+'</span><span class="badge">'+gpuEsc(g.provider||g.runtime||'GPU provider').toUpperCase()+'</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
    const info=document.createElement('div');info.className='runnerinfo';
-   const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by Colab cell · confirmed':(online?'Active · heartbeat flowing':'Offline · heartbeat timeout');
+   const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by notebook cell · confirmed':(online?'Active · heartbeat flowing':'Offline · heartbeat timeout');
    const inferenceLabel=g.inference_ready?((g.worker_state==='ready'||g.worker_state==='busy'?'Operational':'Partially verified')+' · '+(g.models_supported||[]).join(', ')):(online?'Verifying CUDA inference':'Unavailable');
    const metrics=[['Session',sessionLabel],['AI inference',inferenceLabel],['Verified models',(g.models_supported||[]).join(', ')||'Not verified'],['Worker state',g.worker_state||'—'],['Stopped at',g.stopped_at?new Date(g.stopped_at).toLocaleString():'—'],['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['CPU cores',g.cpu_count??'Not reported'],['CPU usage',Number(g.cpu_percent||0)+'%'],['CPU load (1m)',g.cpu_load_1m??'Not reported'],['RAM',g.ram_total_mb?(g.ram_used_mb+' / '+g.ram_total_mb+' MB · '+g.ram_available_mb+' MB available'):'Not reported'],['Disk',g.disk_total_gb?(g.disk_free_gb+' / '+g.disk_total_gb+' GB free/total'):'Not reported'],['Processes',g.process_count??'Not reported'],['Python',g.python_version||'Not reported'],['Platform',g.platform||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
    info.innerHTML=metrics.map(x=>'<span><b>'+gpuEsc(x[0])+':</b> '+gpuEsc(x[1])+'</span>').join('');
