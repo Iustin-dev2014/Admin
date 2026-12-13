@@ -40,4 +40,5 @@ jobs:
       - name: Run UMN AI gateway tests
         run: |
           python -m unittest discover -s server/tests -p 'test_umn_ai*.py' -v
+          python -m unittest discover -s server/tests -p 'test_umn_max_features.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_finance_email_templates.py' -v
