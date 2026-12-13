@@ -1312,7 +1312,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                        local_model=os.environ.get("UMN_LLAMA_MODEL", "qwen3:4b"),
                        distributed_worker_count=len(unique_workers),
                        distributed_worker_gpu_count=len(gpu_workers),
-                       distributed_worker_cpu_budget_percent=50)
+                       distributed_worker_cpu_budget_percent=90,
+                       distributed_worker_cpu_budget_policy="80% busy / 90% idle")
 
 
     @app.get("/api/v1/ai/usage/<instance_id>")
