@@ -87,8 +87,11 @@ def _public_device(device_id: str, item: dict[str, Any]) -> dict[str, Any]:
     out["status"] = "online" if out["online"] else "offline"
     out["inference_ready"] = bool(out["online"] and item.get("inference_verified") is True
                                   and item.get("models_supported"))
-    out["inference_status"] = ("operational" if out["inference_ready"] else
-                               ("verifying" if out["online"] else "offline"))
+    out["inference_status"] = (
+        "operational" if out["inference_ready"] and item.get("worker_state") in {"ready", "busy"}
+        else ("partially_verified" if out["inference_ready"] else
+              ("verifying" if out["online"] else "offline"))
+    )
     return out
 
 
