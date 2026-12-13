@@ -2347,7 +2347,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 _ai_usage_finish(usage_context, local_raw, local_provider, True)
                 if persona == "umn":
                     _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], answer.get("reply", ""))
-                if answer.get("action") is None and persona == "umn":
+                if mode == "local" and answer.get("action") is None and persona == "umn":
                     _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                     _ai_cache_put_response(normalized_cache_key, cache_scope, local_model, safe, answer)
                 timings = diagnostics.get("llama_timings", {})
