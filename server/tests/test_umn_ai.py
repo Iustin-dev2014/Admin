@@ -116,6 +116,38 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertNotIn(secret, message)
         self.assertIn("[redacted]", message)
 
+    def test_qwen35_token_requires_an_active_premium_or_max_subscription(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "true"}), \
+             patch("umn_ai._ai_premium_subscription_for_account", return_value=None):
+            denied = app.test_client().post(
+                "/api/ai/llama/token",
+                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen35:4b"},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(denied.status_code, 403)
+        self.assertIn("Premium", denied.get_json()["error"])
+
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "true"}), \
+             patch("umn_ai._ai_premium_subscription_for_account",
+                   return_value={"plan": "max_annual", "subscription_id": "UMN-MAX-test"}):
+            allowed = app.test_client().post(
+                "/api/ai/llama/token",
+                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen35:4b"},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(allowed.status_code, 200, allowed.get_json())
+        self.assertEqual(allowed.get_json()["local_model"], "qwen35:4b")
+
     def test_worker_registration_creates_private_authenticated_lease(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
