@@ -15,6 +15,7 @@ name: UMN AI Gateway CI
       - server/umn_premium_entitlements.py
       - server/umn_api.py
       - server/tests/test_umn_premium_entitlement_sync.py
+      - server/tests/test_umn_premium_sync.py
       - server/tests/test_umn_ai.py
       - server/tests/test_umn_ai_usage.py
       - server/tests/test_umn_finance_email_templates.py
@@ -45,4 +46,4 @@ jobs:
           python -m unittest discover -s server/tests -p 'test_umn_ai*.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_max_features.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_finance_email_templates.py' -v
-          python -m unittest discover -s server/tests -p 'test_umn_premium_entitlement*.py' -v
+          python -m unittest discover -s server/tests -p 'test_umn_premium*.py' -v
