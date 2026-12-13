@@ -2161,10 +2161,19 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             if not selected:
                 return jsonify(ok=False, error="Cheia cloud selectată nu este configurată în Admin."), 409
         else:
-            if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
-                return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
             if local_model not in _LOCAL_AI_MODELS:
                 return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
+            try:
+                colab_available = any(local_model in device.get("models", [])
+                                      for device in get_colab_gpu_workers(account_id))
+            except Exception:
+                colab_available = False
+            worker_available = (any(worker.get("model") == local_model
+                                    for _, worker in _ai_worker_snapshot(account_id))
+                                or colab_available)
+            admin_local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+            if not (admin_local_enabled or worker_available):
+                return jsonify(ok=False, error="Nu există un motor local activ sau un worker verificat pentru modelul selectat."), 503
             if _LOCAL_AI_MODELS[local_model].get("requires_premium"):
                 entitlement = _ai_premium_subscription_for_account(account_id)
                 if not entitlement:
@@ -2273,8 +2282,12 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _providers_for_mode(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        try:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id) or get_colab_gpu_workers(account_id))
+        except Exception:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id))
         allow_local_fallback = mode in {"local", "cloud"}
-        if not providers and not (local_enabled and allow_local_fallback):
+        if not providers and not ((local_enabled or distributed_local_available) and allow_local_fallback):
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
