@@ -167,7 +167,7 @@ def _llama_tool_template_supported(base_url, api_key=None):
                 default_template = props.get("chat_template")
                 template_text = str(tool_template or default_template or "")
                 supported = bool(tool_template) or any(
-                    marker in template_text.lower() for marker in ("tools", "tool_call", "<|tool>")
+                    marker in template_text.lower() for marker in ("tools", "tool_call", "tool_use", "<|tool>")
                 )
     except Exception as exc:
         _LOGGER.info("llama.cpp tool-template probe failed for %s: %s", cache_key, str(exc)[:160])
