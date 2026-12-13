@@ -39,15 +39,15 @@ jobs:
           lscpu | grep -E '^(Model name|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket):' || true
           grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
           CORES="$(nproc)"
-          CPU_LIMIT="$((CORES * 40))"
-          THREADS="$(( (CORES * 40 + 99) / 100 ))"
+          CPU_LIMIT="$((CORES * 80))"
+          THREADS="$(( (CORES * 80 + 99) / 100 ))"
           [ "$THREADS" -ge 1 ] || THREADS=1
           {
             echo "UMN_BENCH_CORES=$CORES"
             echo "UMN_BENCH_CPU_LIMIT=$CPU_LIMIT"
             echo "UMN_BENCH_THREADS=$THREADS"
           } >> "$GITHUB_ENV"
-          echo "[UMN AI Benchmark] Per-model CPU limit=$CPU_LIMIT% of one core per logical CPU (=40% total Admin capacity); thread sweep=1,2,3,4,6,8."
+          echo "[UMN AI Benchmark] Shared Admin AI CPU limit=$CPU_LIMIT% of one core per logical CPU (=80% total Admin capacity); thread sweep=1,2,3,4,6,8."
 
       - name: Build current llama.cpp llama-bench with native CPU optimizations
         shell: bash
@@ -102,7 +102,7 @@ jobs:
           ls -lh "$QWEN_FILE" "$GEMMA_FILE"
           echo "[UMN AI Benchmark] Gemma 4 E2B GGUF SHA256 verified."
 
-      - name: Benchmark generation throughput under the production 40 percent per-model CPU quota
+      - name: Benchmark generation throughput under the production shared 80 percent Admin AI CPU quota
         id: throughput
         shell: bash
         run: |
@@ -112,7 +112,7 @@ jobs:
             local label="$1"
             local file="$2"
             local output="logs/benchmark-$label.csv"
-            echo "[UMN AI Benchmark] Running $label generation benchmark with a 40% total-CPU cap and thread sweep 1,2,3,4,6,8."
+            echo "[UMN AI Benchmark] Running $label generation benchmark with the shared 80% total-CPU cap and thread sweep 1,2,3,4,6,8."
             sudo systemd-run --scope \
               --property="CPUQuota=$UMN_BENCH_CPU_LIMIT%" \
               --setenv=OMP_NUM_THREADS="$UMN_BENCH_THREADS" \
@@ -278,7 +278,7 @@ jobs:
                   output.write("| " + item["name"] + " | " + format(item["best"]["tokens_per_second"], ".2f") +
                                " | " + str(item["best"]["threads"]) + " | " +
                                ("PASS" if item["target_met"] else "NOT MET") + " |\n")
-              output.write("\nThe cold target is 30 actual generated tokens/s per model, measured under the production 40% total-CPU allocation. Persistent-cache replay is reported as complete response hits per second; it is not model token generation speed.\n")
+              output.write("\nThe cold target is 30 actual generated tokens/s per model, measured under the production shared 80% total-CPU allocation. Persistent-cache replay is reported as complete response hits per second; it is not model token generation speed.\n")
               output.write("\n| Model | Cache hit median (ms) | Cached token-equivalent/s | Cache target |\n|---|---:|---:|---:|\n")
               for model, item in cache_report["models"].items():
                   output.write("| " + model + " | " + format(item["median_lookup_ms"], ".4f") + " | " + format(item["effective_cached_token_equivalent_per_second"], ".2f") + " | " + ("PASS" if item["cache_target_met"] else "NOT MET") + " |\n")
