@@ -28,6 +28,11 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         whitespace_variant = [{"role": "user", "content": "Explain the cache layer."}]
         self.assertEqual(make_normalized_key(scope, "qwen3:4b", base),
                          make_normalized_key(scope, "qwen3:4b", whitespace_variant))
+        normalized_key = make_normalized_key(scope, "qwen3:4b", base)
+        umn_ai_cache.put_response(normalized_key, scope, "qwen3:4b", base,
+                                  {"reply": "Whitespace-safe cached answer.", "action": None})
+        self.assertEqual(umn_ai_cache.get_response(make_normalized_key(scope, "qwen3:4b", whitespace_variant)),
+                         {"reply": "Whitespace-safe cached answer.", "action": None})
         self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
                             make_normalized_key(scope, "gemma4:e2b", whitespace_variant))
         self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
