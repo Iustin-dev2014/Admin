@@ -27,6 +27,5 @@ jobs:
         run: python -m py_compile scripts/umn-inference-worker.py
       - name: Validate systemd unit
         run: |
-          sudo apt-get update
-          sudo apt-get install -y systemd
+          sudo install -D -m 0755 scripts/umn-inference-worker.py /opt/umn-ai/umn-inference-worker.py
           systemd-analyze verify systemd/umn-inference-worker@.service
