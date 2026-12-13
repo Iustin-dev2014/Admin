@@ -409,6 +409,28 @@ def _start_tunnel(replace_id: str = "") -> tuple[str, str]:
         return _TUNNEL_URL, code
 
 
+def get_colab_gpu_inventory(account_id: str | None = None) -> list[dict[str, Any]]:
+    """Return owner-scoped Colab devices, including offline/verifying entries for UI status."""
+    with _LOCK:
+        result = []
+        for device_id, item in _STATE.get("devices", {}).items():
+            if account_id is not None and str(item.get("account_id") or "") != str(account_id):
+                continue
+            online = _online(item)
+            models = [model for model in item.get("models_supported", []) if model in _ALLOWED_MODELS]
+            verified = bool(online and item.get("inference_verified") is True and models)
+            result.append({
+                "device_id": device_id,
+                "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
+                "gpu_backend": "cuda" if item.get("gpu_backend") == "cuda" else "none",
+                "models": models,
+                "online": online,
+                "inference_ready": verified,
+                "worker_state": (str(item.get("worker_state") or "verifying") if online else "offline"),
+            })
+        return result
+
+
 def get_colab_gpu_workers(account_id: str | None = None) -> list[dict[str, Any]]:
     """Return only fresh Colab GPUs that passed real CUDA inference verification."""
     with _LOCK:
