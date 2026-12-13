@@ -489,6 +489,11 @@ def _start_server(model):
     ]
     if mmproj_path:
         args.extend(["--mmproj", str(mmproj_path)])
+    visible_gpu_count = _gpu_metrics().get("gpu_count", 1)
+    if visible_gpu_count > 1:
+        # llama.cpp's layer split distributes model layers across all visible CUDA devices.
+        args.extend(["--split-mode", "layer"])
+        print("[UMN GPU] Starting multi-GPU layer split across", visible_gpu_count, "visible devices.", flush=True)
     log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
     log = log_path.open("a", encoding="utf-8")
     SERVER_PROCESS = subprocess.Popen(
