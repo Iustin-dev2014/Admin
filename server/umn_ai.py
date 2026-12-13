@@ -620,6 +620,9 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                     if time.time() - float(current.get("last_seen", 0)) > _AI_WORKER_TTL_SECONDS:
                         _AI_WORKERS.pop(worker_key, None)
 
+    if compute_target == "gpu":
+        yield ("error", "DASHBIRD Admin", "Inferența GPU a eșuat pe dispozitivul selectat; nu am comutat pe CPU.")
+        return
     if not local_enabled:
         yield ("error", "DASHBIRD Admin", "Nu există workeri UMN disponibili, iar motorul local llama.cpp din Admin nu este activ.")
         return
