@@ -51,6 +51,69 @@ SERVER_PROCESS = None
 SERVER_MODEL = ""
 SESSION_TOKEN = ""
 BASE_URL = ""
+PROGRESS_LOCK = threading.RLock()
+PROGRESS = {"progress_percent": 0, "progress_step": "Starting worker", "progress_detail": "Preparing the Colab runtime.", "progress_status": "running", "progress_error": "", "progress_updated_at": time.time()}
+CPU_PREV = None
+CURRENT_MODEL_RANGE = (20, 45)
+
+
+def _set_progress(percent, step, detail, status="running", error=""):
+    with PROGRESS_LOCK:
+        PROGRESS.update({
+            "progress_percent": round(max(0, min(100, float(percent))), 1),
+            "progress_step": str(step)[:120],
+            "progress_detail": str(detail)[:500],
+            "progress_status": str(status)[:24],
+            "progress_error": str(error)[:800],
+            "progress_updated_at": time.time(),
+        })
+
+
+def _system_metrics():
+    global CPU_PREV
+    result = {"cpu_count": os.cpu_count() or 0, "cpu_percent": 0.0,
+              "cpu_load_1m": 0.0, "ram_total_mb": 0, "ram_used_mb": 0,
+              "ram_available_mb": 0, "disk_total_gb": 0.0,
+              "disk_free_gb": 0.0, "process_count": 0}
+    try:
+        if hasattr(os, "getloadavg"):
+            result["cpu_load_1m"] = round(os.getloadavg()[0], 2)
+        with open("/proc/stat", "r", encoding="ascii") as f:
+            fields = f.readline().split()[1:]
+        current = [int(x) for x in fields]
+        idle = current[3] + (current[4] if len(current) > 4 else 0)
+        total = sum(current)
+        if CPU_PREV:
+            dt = total - CPU_PREV[0]
+            di = idle - CPU_PREV[1]
+            if dt > 0:
+                result["cpu_percent"] = round(max(0.0, min(100.0, 100.0 * (dt-di) / dt)), 1)
+        CPU_PREV = (total, idle)
+    except Exception:
+        pass
+    try:
+        mem = {}
+        with open("/proc/meminfo", "r", encoding="ascii") as f:
+            for line in f:
+                key, value = line.split(":", 1)
+                mem[key] = int(value.strip().split()[0])
+        total = mem.get("MemTotal", 0) // 1024
+        available = mem.get("MemAvailable", mem.get("MemFree", 0)) // 1024
+        result.update({"ram_total_mb": total, "ram_available_mb": available,
+                       "ram_used_mb": max(0, total-available)})
+    except Exception:
+        pass
+    try:
+        usage = shutil.disk_usage("/content")
+        result["disk_total_gb"] = round(usage.total / (1024**3), 2)
+        result["disk_free_gb"] = round(usage.free / (1024**3), 2)
+    except Exception:
+        pass
+    try:
+        result["process_count"] = len([x for x in os.listdir("/proc") if x.isdigit()])
+    except Exception:
+        pass
+    return result
 
 
 def _run(args, timeout=1800, cwd=None):
@@ -71,6 +134,8 @@ def _cmd(args):
 
 
 def _gpu_metrics(models=None, state="verifying"):
+    with PROGRESS_LOCK:
+        progress = dict(PROGRESS)
     data = {
         "python_version": platform.python_version(),
         "platform": platform.platform(),
@@ -93,6 +158,8 @@ def _gpu_metrics(models=None, state="verifying"):
         "worker_state": state,
         "active_model": SERVER_MODEL,
     }
+    data.update(progress)
+    data.update(_system_metrics())
     query = _cmd([
         "nvidia-smi",
         "--query-gpu=name,uuid,driver_version,memory.total,memory.used,utilization.gpu,utilization.memory,temperature.gpu",
@@ -141,7 +208,7 @@ def _heartbeat(models, state):
 
 
 def _heartbeat_loop(models, state_getter):
-    while not STOP.wait(20):
+    while not STOP.wait(5):
         try:
             _heartbeat(models, state_getter())
         except Exception as exc:
@@ -167,10 +234,18 @@ def _download(url, destination, expected_sha256):
     print("[UMN GPU] Downloading", destination.name, flush=True)
     with requests.get(url, stream=True, timeout=(20, 180)) as response:
         response.raise_for_status()
+        total = int(response.headers.get("content-length") or 0)
+        received = 0
         with temporary.open("wb") as output:
-            for chunk in response.iter_content(chunk_size=8 * 1024 * 1024):
+            for chunk in response.iter_content(chunk_size=16 * 1024 * 1024):
                 if chunk:
                     output.write(chunk)
+                    received += len(chunk)
+                    if total > 0:
+                        start, end = CURRENT_MODEL_RANGE
+                        pct = start + 10.0 * min(1.0, received / total)
+                        _set_progress(pct, "Downloading model files",
+                                      f"{destination.name}: {received/1e9:.2f}/{total/1e9:.2f} GB ({100*received/total:.1f}%).")
     if _sha256(temporary) != expected_sha256:
         temporary.unlink(missing_ok=True)
         raise RuntimeError("SHA-256 verification failed for " + destination.name)
@@ -179,16 +254,20 @@ def _download(url, destination, expected_sha256):
 
 
 def _build_llama_cpp():
+    _set_progress(2, "Checking NVIDIA runtime", "Validating nvidia-smi, CUDA visibility and Tesla T4 compute capability.")
     if not shutil.which("nvidia-smi"):
         raise RuntimeError("nvidia-smi is unavailable; select a Colab GPU runtime.")
     if not LLAMA_DIR.is_dir():
+        _set_progress(5, "Downloading llama.cpp source", "Cloning a shallow source checkout; an existing checkout is reused.")
         _run(["git", "clone", "--depth", "1", "https://github.com/ggml-org/llama.cpp.git", str(LLAMA_DIR)], timeout=900)
     if not SERVER.is_file():
+        _set_progress(9, "Configuring CUDA build", "CMake is configuring the CUDA backend for Tesla T4 (compute capability 7.5).")
         _run([
             "cmake", "-S", str(LLAMA_DIR), "-B", str(LLAMA_DIR / "build"),
             "-DGGML_CUDA=ON", "-DCMAKE_CUDA_ARCHITECTURES=75",
             "-DCMAKE_BUILD_TYPE=Release", "-DGGML_NATIVE=OFF",
         ], timeout=900)
+        _set_progress(13, "Compiling CUDA inference engine", "Building llama-server with GGML_CUDA=ON. This is the longest cold-start stage; the compiled binary is reused for this Colab runtime.")
         _run([
             "cmake", "--build", str(LLAMA_DIR / "build"),
             "--config", "Release", "--target", "llama-server", "-j", "2",
@@ -196,6 +275,7 @@ def _build_llama_cpp():
     if not SERVER.is_file():
         raise RuntimeError("CUDA llama-server build did not produce the expected binary.")
     version = _run([str(SERVER), "--version"], timeout=20).strip().splitlines()[0]
+    _set_progress(20, "CUDA engine ready", "llama-server binary is present. Starting model-specific checks.")
     print("[UMN GPU] llama.cpp ready:", version, flush=True)
 
 
@@ -203,9 +283,11 @@ def _model_files(model):
     config = MODEL_CONFIGS.get(model)
     if not config:
         raise RuntimeError("Modelul solicitat nu este permis pe workerul Colab.")
+    _set_progress(CURRENT_MODEL_RANGE[0], "Preparing " + model, "Checking the local model cache before downloading any missing files.")
     model_path = _download(config["url"], MODEL_DIR / config["file"], config["sha256"])
     mmproj_path = None
     if config.get("mmproj"):
+        _set_progress(CURRENT_MODEL_RANGE[0] + 10, "Downloading vision projector", "Qwen3.5 requires its separate official mmproj file; cached copies are reused.")
         mmproj_path = _download(config["mmproj_url"], MODEL_DIR / config["mmproj"], config["mmproj_sha256"])
     return model_path, mmproj_path
 
@@ -230,6 +312,7 @@ def _start_server(model):
         return
     _stop_server()
     model_path, mmproj_path = _model_files(model)
+    _set_progress(CURRENT_MODEL_RANGE[0] + 12, "Loading model into T4 VRAM", model + " · starting llama-server with GPU layers enabled.")
     args = [
         str(SERVER), "--model", str(model_path), "--alias", model,
         "--host", "127.0.0.1", "--port", str(MODEL_PORT),
@@ -257,6 +340,8 @@ def _start_server(model):
                 return
         except requests.RequestException:
             pass
+        elapsed = max(0.0, 240 - (deadline - time.monotonic()))
+        _set_progress(CURRENT_MODEL_RANGE[0] + 12 + min(9, elapsed / 240 * 9), "Loading model into T4 VRAM", model + " · waiting for the local llama-server health check.")
         time.sleep(2)
     _stop_server()
     raise RuntimeError("llama-server health check timed out for " + model)
@@ -277,6 +362,7 @@ def _gpu_process_memory():
 
 def _probe_model(model):
     _start_server(model)
+    _set_progress(CURRENT_MODEL_RANGE[0] + 22, "Running real CUDA inference test", model + " · one short non-streaming response; no repeated benchmark loop.")
     before = _gpu_metrics()["memory_used_mb"]
     response = requests.post(
         "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
@@ -301,6 +387,7 @@ def _probe_model(model):
     if (not any(pid == server_pid and memory > 0 for pid, memory in process_memory)
             or after < max(512, before)):
         raise RuntimeError(model + " answered, but nvidia-smi did not confirm GPU memory use by this llama-server process.")
+    _set_progress(CURRENT_MODEL_RANGE[0] + 25, "Model verified on Tesla T4", model + " · response received and nvidia-smi confirms VRAM use by this llama-server process.", "success")
     print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", model,
           "| GPU process memory:", process_memory, flush=True)
     _stop_server()
@@ -331,7 +418,7 @@ def _send_result(job_id, result=None, error=None):
 
 
 def run_colab_worker(base_url, pairing_code):
-    global BASE_URL, SESSION_TOKEN
+    global BASE_URL, SESSION_TOKEN, CURRENT_MODEL_RANGE
     STOP.clear()
     BASE_URL = str(base_url).rstrip("/")
     ROOT.mkdir(parents=True, exist_ok=True)
@@ -353,6 +440,7 @@ def run_colab_worker(base_url, pairing_code):
 
     supported = []
     worker_state = {"value": "verifying"}
+    _set_progress(1, "GPU paired · starting checks", "Telemetry is connected. CUDA engine and model checks are next.")
     heartbeat_thread = threading.Thread(
         target=_heartbeat_loop,
         args=(supported, lambda: worker_state["value"]),
@@ -361,7 +449,8 @@ def run_colab_worker(base_url, pairing_code):
     heartbeat_thread.start()
     try:
         _build_llama_cpp()
-        for model in MODEL_CONFIGS:
+        for model_index, model in enumerate(MODEL_CONFIGS):
+            CURRENT_MODEL_RANGE = (20 + model_index * 26, 45 + model_index * 26)
             try:
                 _probe_model(model)
                 supported.append(model)
@@ -370,8 +459,11 @@ def run_colab_worker(base_url, pairing_code):
                 print("[UMN GPU] Model verification failed:", model, str(exc)[:300], flush=True)
                 _stop_server()
         if not supported:
+            _set_progress(100, "Verification failed", "No configured model passed the real CUDA inference probe.", "error", "All model inference probes failed; inspect the detailed notebook output.")
+            _heartbeat(supported, "error")
             raise RuntimeError("Tesla T4 did not pass a real llama.cpp CUDA inference test for any configured model.")
 
+        _set_progress(100, "Verification complete", str(len(supported)) + " model(s) passed real CUDA inference and process-level VRAM checks.", "success")
         worker_state["value"] = "ready"
         _heartbeat(supported, "ready")
         print("[DASHBIRD] OPERATIONAL — models verified:", ", ".join(supported), flush=True)
