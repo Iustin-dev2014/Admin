@@ -6,10 +6,10 @@
         "processing_seconds": 0,
         "tokens": 0
       },
-      "paid_credits_minor": 1822,
+      "paid_credits_minor": 1821,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 232.36,
+          "cpu_seconds": 232.92,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -28,8 +28,8 @@
             },
             "2026-12-13": {
               "messages": 6,
-              "processing_seconds": 52.88,
-              "tokens": 806
+              "processing_seconds": 67.31,
+              "tokens": 837
             }
           },
           "events": [
@@ -5936,28 +5936,41 @@
             },
             {
               "at": "2026-12-13T08:10:06Z",
+              "cpu_seconds": 0.56,
+              "error": "",
+              "gateway_cpu_seconds": 0.5625306830000003,
               "id": "398cd16c1a424fa1dd0476a9",
+              "inference_timings": {
+                "context_cache_hit": false,
+                "persistent_memory_records_used": 0,
+                "provider_slot": 1,
+                "request_mode": "cloud"
+              },
               "input_tokens": 103,
               "mode": "cloud",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 31,
+              "paid_credit_charge_minor": 1,
+              "processing_seconds": 14.43,
+              "provider": "Gemini",
               "provider_slot": 1,
-              "reserved_credits_minor": 15,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "ram_peak_mb": 141.1,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Cloud provider",
+              "status": "completed"
             }
           ],
           "input_tokens": 163642,
           "messages": 147,
-          "output_tokens": 4178,
-          "paid_credit_spent_minor": 1678,
-          "processing_seconds": 5608.73,
+          "output_tokens": 4209,
+          "paid_credit_spent_minor": 1679,
+          "processing_seconds": 5623.16,
           "ram_peak_mb": 154.6,
-          "reserved_credits_minor": 15,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 167820
+          "reserved_credits_minor": 0,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 167851
         }
       }
     }
