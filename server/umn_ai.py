@@ -641,7 +641,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                            if isinstance(item, dict) and item.get("role") == "user"), "")
     auto_prefers_gpu = (
         model == "qwen35:4b" or len(last_user_text) >= 500 or len(messages) >= 5
-        or bool(re.search(r"\\b(cod|debug|analiz|compar|explic|pas cu pas|reason|image|imagine|vision|traceback|error)\\w*", last_user_text.lower()))
+        or bool(re.search(r"\b(cod|debug|analiz|compar|explic|pas cu pas|reason|image|imagine|vision|traceback|error)\w*", last_user_text.lower()))
     )
     if compute_target == "gpu" and selected_colab:
         yield from _stream_colab_pull_worker(
