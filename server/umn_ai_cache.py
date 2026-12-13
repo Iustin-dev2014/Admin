@@ -139,7 +139,7 @@ def make_normalized_key(scope_hash: str, model: str, messages: list[dict], conte
     for item in (messages or []):
         if not isinstance(item, dict):
             continue
-        content = re.sub(r"\\s+", " ", redact(item.get("content"))).strip()
+        content = re.sub(r"\s+", " ", redact(item.get("content"))).strip()
         normalized.append({"role": str(item.get("role") or ""), "content": content})
     key = make_key(scope_hash, model, normalized, context)
     return "normalized-v1:" + key
