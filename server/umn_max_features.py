@@ -520,7 +520,7 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
 
     @app.get("/api/v1/ai/max/secret-chat/<instance_id>/tools")
     def max_secret_chat_tools(instance_id):
-        _, error = owner_for(instance_id)
+        account_id, error = owner_for(instance_id)
         if error:
             return error
         try:
