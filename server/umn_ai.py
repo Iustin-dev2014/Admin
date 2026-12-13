@@ -18,7 +18,7 @@ import ssl
 from email.message import EmailMessage
 from pathlib import Path
 import re
-from umn_gpu_manager import get_colab_gpu_workers, submit_colab_inference
+from umn_gpu_manager import get_colab_gpu_inventory, get_colab_gpu_workers, submit_colab_inference
 from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as _ai_cache_get_response,
                         make_key as _ai_cache_make_key, make_normalized_key as _ai_cache_make_normalized_key,
                         put_response as _ai_cache_put_response,
@@ -1521,8 +1521,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         workers = _ai_worker_snapshot(account_id)
         try:
             colab_gpu_workers = get_colab_gpu_workers(account_id)
+            colab_gpu_inventory = get_colab_gpu_inventory(account_id)
         except Exception:
             colab_gpu_workers = []
+            colab_gpu_inventory = []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         local_models = []
         for model_id, config in _LOCAL_AI_MODELS.items():
@@ -1570,19 +1572,21 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if model_id and model_id not in device["models"]:
                     device["models"].append(model_id)
                 device["model"] = device["models"][0] if device["models"] else ""
-        for device in colab_gpu_workers:
+        for device in colab_gpu_inventory:
             device_id = str(device.get("device_id") or "")
             if not device_id:
                 continue
+            models = list(device.get("models") or [])
             compute_device_map[device_id] = {
                 "id": device_id,
                 "label": str(device.get("gpu_name") or "Tesla T4") + " · Colab",
-                "backend": "cuda",
-                "models": list(device.get("models") or []),
-                "model": (device.get("models") or [""])[0],
-                "online": True,
+                "backend": str(device.get("gpu_backend") or "cuda"),
+                "models": models,
+                "model": models[0] if models else "",
+                "online": bool(device.get("online")),
+                "inference_ready": bool(device.get("inference_ready")),
                 "source": "dashbird-colab",
-                "worker_state": device.get("worker_state", "ready"),
+                "worker_state": device.get("worker_state", "offline"),
             }
         compute_devices = list(compute_device_map.values())
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
