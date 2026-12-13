@@ -422,6 +422,38 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(submit.call_args.args[1], "owner-account")
         self.assertEqual(submit.call_args.args[2], "qwen3:4b")
 
+    def test_gpu_tool_calls_use_three_item_scheduler_events(self):
+        device = {
+            "device_id": "gpu-kaggle-test",
+            "gpu_name": "Tesla T4 + Tesla T4",
+            "provider": "Kaggle",
+            "gpu_count": 2,
+            "models": ["qwen3:4b"],
+            "worker_state": "ready",
+        }
+        tool_call = {
+            "id": "call-1",
+            "function": {"name": "server_status", "arguments": "{}"},
+        }
+        with patch("umn_ai.get_colab_gpu_workers", return_value=[device]), \
+             patch("umn_ai.submit_colab_inference", return_value={
+                 "choices": [{"message": {"content": "", "tool_calls": [tool_call]}}],
+                 "timings": {},
+             }):
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "check status"}],
+                umn_ai.time.monotonic() + 30,
+                False,
+                {},
+                account_id="owner-account",
+                local_model="qwen3:4b",
+                tools=[{"type": "function", "function": {"name": "server_status"}}],
+                compute_target="gpu",
+                compute_device_id="gpu-kaggle-test",
+                allow_colab_gpu=True,
+            ))
+        self.assertIn(("tool_calls", "llama.cpp (Qwen3 4B · Tesla T4 + Tesla T4)", [tool_call]), events)
+
     def test_explicit_colab_gpu_failure_does_not_fall_back_to_cpu(self):
         device = {
             "device_id": "gpu-colab-test",
