@@ -90,6 +90,30 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(context["premium_subscription_id"], "UMN-PREMIUM-TEST")
 
+    def test_active_max_entitlement_exposes_and_enforces_maximum_quotas(self):
+        bank_root = pathlib.Path(self.temp.name) / "max-finance-shop"
+        bank_root.mkdir()
+        bank_path = bank_root / "bank.sqlite3"
+        connection = sqlite3.connect(str(bank_path))
+        connection.execute("CREATE TABLE subscriptions(subscription_id TEXT PRIMARY KEY, owner TEXT, plan TEXT, status TEXT, period_end INTEGER, created_at INTEGER, allowance_tokens INTEGER, allowance_messages INTEGER, allowance_processing INTEGER, carry_tokens INTEGER, carry_messages INTEGER, carry_processing INTEGER, used_tokens INTEGER, used_messages INTEGER, used_processing INTEGER, updated_at INTEGER)")
+        connection.execute("INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            ("UMN-MAX-TEST", "max-owner", "max_annual", "ACTIVE", int(time.time()) + 86400,
+             int(time.time()), 2000000, 100000, 6000000, 0, 0, 0, 0, 0, 0, int(time.time())))
+        connection.commit()
+        connection.close()
+        os.environ["UMN_BANK_DATA"] = str(bank_root)
+        umn_ai._AI_REGISTRY_LOADER = lambda: {"instances": {
+            "umn-max-test": {"account_id": "max-account", "account_login": "max-owner"}
+        }}
+        summary = umn_ai._ai_usage_summary("max-account")
+        self.assertTrue(summary["premium"]["active"])
+        self.assertEqual(summary["premium"]["plan"], "max_annual")
+        self.assertEqual(summary["premium"]["remaining"],
+                         {"tokens": 2000000, "messages": 100000, "processing_seconds": 6000000})
+        self.assertEqual(summary["limits"]["tokens"], 2000000)
+        self.assertEqual(summary["limits"]["messages"], 100000)
+        self.assertEqual(summary["limits"]["processing_seconds"], 6000000)
+
     def test_default_free_bundle_equivalent_tracks_new_paid_credit_rate(self):
         store = umn_ai._ai_usage_load()
         account, _, _ = umn_ai._ai_usage_account(store, "credits-default")
