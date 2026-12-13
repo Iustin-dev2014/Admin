@@ -6,9 +6,9 @@
       "updated_at": "2026-12-08T19:06:43+00:00"
     },
     "Iustin-dev2014": {
-      "balance_minor": 4333313,
+      "balance_minor": 4402417,
       "created_at": "2026-12-09T12:17:13+00:00",
-      "updated_at": "2026-12-13T08:07:37+00:00"
+      "updated_at": "2026-12-13T08:49:15+00:00"
     },
     "UMN-84A1AEE2F51267C2": {
       "balance_minor": 240000,
@@ -614,6 +614,16 @@
       "owner": "Iustin-dev2014",
       "reason": "UMN Shop card payment",
       "reference": "UMN-SHOP-SUB-8EE3097AA5B0E31B54F8389AEDC4E170"
+    },
+    {
+      "amount_minor": 69104,
+      "balance_after_minor": 4402417,
+      "created_at": "2026-12-13T08:49:15+00:00",
+      "instance_id": "umn-1473573546",
+      "kind": "SUBSCRIPTION_REFUND",
+      "owner": "Iustin-dev2014",
+      "reason": "Refund UMN Premium anual pentru lunile neutilizate",
+      "reference": "UMN-SHOP-SUB-REFUND-UMN-PREMIUM-8EE3097AA5B0E31B54F8"
     }
   ]
 }
