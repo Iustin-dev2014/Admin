@@ -22,9 +22,9 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_normalized_cache_key_only_collapses_whitespace_and_keeps_scope_and_model(self):
-        make_normalized_key = self.module.make_normalized_key
-        scope = self.module.scope_id("instance-a", "owner-a")
-        base = [{"role": "user", "content": "Explain   the   cache\\nlayer."}]
+        make_normalized_key = umn_ai_cache.make_normalized_key
+        scope = umn_ai_cache.scope_id("instance-a", "owner-a")
+        base = [{"role": "user", "content": "Explain   the   cache\nlayer."}]
         whitespace_variant = [{"role": "user", "content": "Explain the cache layer."}]
         self.assertEqual(make_normalized_key(scope, "qwen3:4b", base),
                          make_normalized_key(scope, "qwen3:4b", whitespace_variant))
