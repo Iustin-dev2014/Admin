@@ -50,6 +50,7 @@ _LOGGER = logging.getLogger("umn.ai")
 _AI_WORKERS_LOCK = threading.RLock()
 _AI_WORKERS = {}
 _AI_WORKER_TTL_SECONDS = 45
+_AI_TOOL_TEMPLATE_CACHE = {}
 _AI_WORKER_PORT = 11435
 _LOCAL_AI_MODELS = {
     "qwen3:4b": {"label": "Qwen3-4B", "admin_port": 11434, "worker_port": 11435},
@@ -137,6 +138,42 @@ def _ai_http_post(url, *, headers=None, json=None, timeout=None, stream=False):
     prepared = requests.Request("POST", url, headers=request_headers, json=json).prepare()
     return _AI_HTTP_ADAPTER.send(prepared, stream=stream, timeout=timeout,
                                  verify=True, cert=None, proxies={})
+
+
+def _ai_http_get(url, *, headers=None, timeout=None):
+    request_headers = {"Connection": "keep-alive", "Accept-Encoding": "identity",
+                       "User-Agent": "UMN-AI/1.0"}
+    request_headers.update(headers or {})
+    prepared = requests.Request("GET", url, headers=request_headers).prepare()
+    return _AI_HTTP_ADAPTER.send(prepared, stream=False, timeout=timeout,
+                                 verify=True, cert=None, proxies={})
+
+
+def _llama_tool_template_supported(base_url, api_key=None):
+    cache_key = str(base_url).rstrip("/")
+    now = time.monotonic()
+    with _AI_WORKERS_LOCK:
+        cached = _AI_TOOL_TEMPLATE_CACHE.get(cache_key)
+        if isinstance(cached, tuple) and cached[0] > now:
+            return bool(cached[1])
+    headers = {"Authorization": "Bearer " + str(api_key)} if api_key else None
+    supported = False
+    try:
+        response = _ai_http_get(cache_key + "/props", headers=headers, timeout=(2, 4))
+        if response.ok:
+            props = response.json() if callable(getattr(response, "json", None)) else {}
+            if isinstance(props, dict):
+                tool_template = props.get("chat_template_tool_use")
+                default_template = props.get("chat_template")
+                template_text = str(tool_template or default_template or "")
+                supported = bool(tool_template) or any(
+                    marker in template_text.lower() for marker in ("tools", "tool_call", "<|tool>")
+                )
+    except Exception as exc:
+        _LOGGER.info("llama.cpp tool-template probe failed for %s: %s", cache_key, str(exc)[:160])
+    with _AI_WORKERS_LOCK:
+        _AI_TOOL_TEMPLATE_CACHE[cache_key] = (now + (120 if supported else 15), supported)
+    return supported
 
 
 def _consume_ai_access_token(instance_id, payload):
@@ -334,8 +371,9 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
         "cache_prompt": True,
     }
     if isinstance(tools, list) and tools:
-        # llama-server uses the model Jinja tool-use template (native or generic fallback).
-        # JSON response_format must not mask tool_calls.
+        if not _llama_tool_template_supported(base_url, api_key):
+            raise RuntimeError("Modelul selectat nu expune un chat template compatibil cu instrumentele în llama.cpp.")
+        # llama-server uses a tool-aware Jinja template; JSON mode would mask tool_calls.
         body["tools"] = tools[:6]
         body["tool_choice"] = "auto"
         body["parallel_tool_calls"] = False
@@ -482,6 +520,17 @@ def _ai_worker_snapshot(account_id=None):
                 -int(item[1].get("memory_available_mb", 0)),
             ),
         )
+
+
+def _max_tool_support(model, account_id=None):
+    config = _LOCAL_AI_MODELS.get(str(model))
+    if not config:
+        return False
+    for _, worker in _ai_worker_snapshot(account_id):
+        if worker.get("model") == str(model):
+            return _llama_tool_template_supported(str(worker.get("base_url") or ""),
+                                                  str(worker.get("worker_token") or ""))
+    return _llama_tool_template_supported("http://127.0.0.1:" + str(config["admin_port"]))
 
 
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
@@ -2561,4 +2610,4 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             _ai_usage_finish(usage_context, raw, provider, success, failure, diagnostics)
 
     _register_max_features(app, require_tag, owner_mailbox_context, instance_id_re,
-                           _max_entitled, _max_run_local)
+                           _max_entitled, _max_run_local, _max_tool_support)
