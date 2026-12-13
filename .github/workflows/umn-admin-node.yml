@@ -313,7 +313,10 @@ jobs:
       - name: Restore persistent UMN AI memory and response cache
         uses: actions/cache/restore@v4
         with:
-          path: .umn-ai-memory-cache
+          path: |
+            .umn-ai-memory-cache
+            database/umn-max-features.sqlite3
+            database/.umn-max-vault.key
           key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
@@ -322,7 +325,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          mkdir -p .umn-ai-memory-cache
+          mkdir -p .umn-ai-memory-cache database
           python - <<'PY'
           import json, sys
           sys.path.insert(0, "server")
@@ -1568,21 +1571,27 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p .umn-ai-memory-cache
-          if [ -f .umn-ai-memory-cache/umn-ai-memory.sqlite3 ]; then
-            python - <<'PY'
-          import sqlite3
-          db=sqlite3.connect(".umn-ai-memory-cache/umn-ai-memory.sqlite3", timeout=10)
+          for db_path in .umn-ai-memory-cache/umn-ai-memory.sqlite3 database/umn-max-features.sqlite3; do
+            if [ -f "$db_path" ]; then
+              DB_PATH="$db_path" python - <<'PY'
+          import os, sqlite3
+          path=os.environ["DB_PATH"]
+          db=sqlite3.connect(path, timeout=10)
           db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
           db.execute("PRAGMA optimize")
           db.close()
-          print("[UMN AI Cache] SQLite memory database checkpointed and optimized.")
+          print("[UMN AI Cache] Persistent SQLite database checkpointed and optimized: " + path)
           PY
-          fi
+            fi
+          done
       - name: Persist UMN AI memory cache between Admin workflow runs
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: .umn-ai-memory-cache
+          path: |
+            .umn-ai-memory-cache
+            database/umn-max-features.sqlite3
+            database/.umn-max-vault.key
           key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   nuclear-purge:
