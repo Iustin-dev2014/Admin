@@ -54,6 +54,8 @@ _AI_WORKER_PORT = 11435
 _LOCAL_AI_MODELS = {
     "qwen3:4b": {"label": "Qwen3-4B", "admin_port": 11434, "worker_port": 11435},
     "gemma4:e2b": {"label": "Gemma 4 E2B", "admin_port": 11436, "worker_port": 11436},
+    "qwen35:4b": {"label": "Qwen3.5-4B", "admin_port": 11437, "worker_port": 11437,
+                  "requires_premium": True, "vision": True},
 }
 # The prompt names actions only; Admin's capability registry is authoritative for endpoint, role and approval validation.
 _SYSTEM_PROMPT = """Ești asistentul UMN pentru Minecraft Hosting și DASHBIRD Admin. Răspunde în limba utilizatorului, natural, direct și concis.
@@ -1296,6 +1298,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 "available": bool(admin_ready or worker_ready),
                 "admin_available": bool(admin_ready),
                 "worker_count": sum(1 for _, worker in workers if worker.get("model") == model_id),
+                "requires_premium": bool(config.get("requires_premium")),
+                "availability_label": ("Disponibil parțial" if config.get("requires_premium") else
+                                       ("Disponibil" if (admin_ready or worker_ready) else "Indisponibil")),
+                "vision": bool(config.get("vision")),
             })
         local_ready = any(item["available"] for item in local_models)
         unique_workers = {worker.get("instance_id") for _, worker in workers}
@@ -1853,7 +1859,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         if not instance_id_re.fullmatch(instance_id):
             return jsonify(ok=False, error="Invalid UMN instance identity."), 400
         remote_ip = require_tag("tag:umn-instance")
-        owner_mailbox_context(instance_id, remote_ip)
+        account_id = owner_mailbox_context(instance_id, remote_ip)
         if _rate_limited("token:" + instance_id):
             return jsonify(ok=False, error="Prea multe cereri de autorizare AI. Încearcă din nou peste un minut."), 429
         mode = str(payload.get("mode") or "")
@@ -1875,6 +1881,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 return jsonify(ok=False, error="Motorul local llama.cpp din Admin nu este activ."), 503
             if local_model not in _LOCAL_AI_MODELS:
                 return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
+            if _LOCAL_AI_MODELS[local_model].get("requires_premium"):
+                entitlement = _ai_premium_subscription_for_account(account_id)
+                if not entitlement:
+                    return jsonify(ok=False, error="Qwen3.5-4B necesită un abonament UMN Premium sau UMN MAX activ. Alege Premium pentru a folosi acest model."), 403
             # The signed one-time token binds the selected local model to this request.
         token = secrets.token_urlsafe(36)
         digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
