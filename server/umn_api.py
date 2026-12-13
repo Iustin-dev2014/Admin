@@ -7129,6 +7129,7 @@ async function deleteGpu(deviceId){
  try{await gpuRequest('/dashboard/gpus/delete',{device_id:deviceId});toast('GPU entry deleted.');await loadGpuManager();}
  catch(e){toast(e.message,true);}
 }
+gpuRefreshTimer=setInterval(()=>{const page=document.getElementById('page-gpus');if(page&&!page.classList.contains('hidden'))loadGpuManager()},5000);
 
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
