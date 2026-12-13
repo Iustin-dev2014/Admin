@@ -153,9 +153,14 @@ class UMNMaxFeaturesTests(unittest.TestCase):
             "label": "Project memory", "content": "Remember the blue server dashboard.",
         })
         self.assertEqual(saved.status_code, 200)
-        response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
-            "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
-        })
+        original_runner = MODULE._RUN_LOCAL
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt: prompt
+        try:
+            response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+                "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
+            })
+        finally:
+            MODULE._RUN_LOCAL = original_runner
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertIn("blue server dashboard", response.get_json()["reply"])
 
