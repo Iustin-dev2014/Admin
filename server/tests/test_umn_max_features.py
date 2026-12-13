@@ -78,6 +78,15 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         maximum.join(2)
         self.assertEqual(order[0], "max")
 
+    def test_vault_key_is_persistent_and_private_on_disk(self):
+        with patch.dict(os.environ, {"UMN_MAX_VAULT_KEY": ""}):
+            first = MODULE._vault_key()
+            second = MODULE._vault_key()
+        self.assertEqual(len(first), 32)
+        self.assertEqual(first, second)
+        key_path = self.db_path.with_name(".umn-max-vault.key")
+        self.assertEqual(key_path.stat().st_mode & 0o777, 0o600)
+
     def test_vault_encrypts_at_rest_and_is_account_isolated(self):
         nonce, ciphertext = MODULE._encrypt("account-one", "private memory")
         self.assertNotIn(b"private memory", ciphertext)
