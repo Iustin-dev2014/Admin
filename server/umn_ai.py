@@ -2130,7 +2130,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 local_errors = []
                 try:
                     yield "event: status\ndata: " + json.dumps({"stage": "local_connect", "message": "Conectez motorul local de inferență."}, ensure_ascii=True) + "\n\n"
-                    for kind, node, value in _stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id, local_model=local_model):
+                    priority_entitlement = _ai_premium_subscription_for_account(account_id)
+                    for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id, local_model=local_model), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "metrics":
@@ -2413,21 +2414,42 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
 
     def _max_run_local(account_id, model, prompt):
-        deadline = time.monotonic() + 240
+        messages = [{"role": "user", "content": str(prompt)[:8000]}]
+        usage_context, quota_error = _ai_usage_begin(account_id, messages, "local", 0)
+        if quota_error:
+            raise RuntimeError(quota_error)
+        deadline = time.monotonic() + min(240.0, usage_context["remaining_seconds"])
+        diagnostics = {"request_mode": "max_automation_or_secret_chat", "model": model}
         raw = ""
-        for kind, node, value in _stream_local_pool(
-                [{"role": "user", "content": prompt}], deadline,
-                os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
-                account_id=account_id, local_model=model,
-                system_prompt="Ești un motor de automatizare textuală. Urmează strict instrucțiunea utilizatorului, produce un rezultat concret și nu afirma că ai efectuat acțiuni externe. Returnează JSON valid cu reply și action null."):
-            if kind == "delta":
-                raw += str(value or "")
-            elif kind == "error":
-                raise RuntimeError(str(value)[:500])
-        parsed = _parse_answer(raw)
-        if not str(parsed.get("reply") or "").strip():
-            raise RuntimeError("Motorul local nu a returnat un rezultat utilizabil.")
-        return str(parsed["reply"])
+        provider = "unavailable"
+        success = False
+        failure = ""
+        try:
+            source = _stream_local_pool(
+                messages, deadline, os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
+                diagnostics=diagnostics, account_id=account_id, local_model=model,
+                system_prompt="Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid cu câmpurile reply și action null.")
+            for kind, node, value in _max_prioritized_stream(source, is_max=True,
+                                                              timeout=max(1.0, deadline-time.monotonic())):
+                if kind == "delta":
+                    raw += str(value or "")
+                    provider = str(node)
+                    allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                    if not allowed:
+                        raise RuntimeError("Cota lunară de tokenuri AI a fost epuizată.")
+                elif kind == "error":
+                    raise RuntimeError(str(value)[:500])
+            parsed = _parse_answer(raw)
+            reply = str(parsed.get("reply") or "").strip()
+            if not reply:
+                raise RuntimeError("Motorul local nu a returnat un rezultat utilizabil.")
+            success = True
+            return reply
+        except Exception as exc:
+            failure = str(exc)[:500]
+            raise
+        finally:
+            _ai_usage_finish(usage_context, raw, provider, success, failure, diagnostics)
 
     _register_max_features(app, require_tag, owner_mailbox_context, instance_id_re,
                            _max_entitled, _max_run_local)
