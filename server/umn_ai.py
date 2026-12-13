@@ -159,7 +159,7 @@ def _llama_tool_template_supported(base_url, api_key=None):
     headers = {"Authorization": "Bearer " + str(api_key)} if api_key else None
     supported = False
     try:
-        response = _ai_http_get(cache_key + "/props", headers=headers, timeout=(2, 4))
+        response = _ai_http_get(cache_key + "/props", headers=headers, timeout=(0.8, 1.2))
         if response.ok:
             props = response.json() if callable(getattr(response, "json", None)) else {}
             if isinstance(props, dict):
@@ -530,6 +530,8 @@ def _max_tool_support(model, account_id=None):
         if worker.get("model") == str(model):
             return _llama_tool_template_supported(str(worker.get("base_url") or ""),
                                                   str(worker.get("worker_token") or ""))
+    if os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() != "true":
+        return False
     return _llama_tool_template_supported("http://127.0.0.1:" + str(config["admin_port"]))
 
 
