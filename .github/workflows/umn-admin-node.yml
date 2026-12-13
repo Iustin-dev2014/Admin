@@ -539,7 +539,7 @@ jobs:
             --host 127.0.0.1 --port 11434
             --ctx-size 8192 --threads "$THREADS" --threads-batch "$BATCH_THREADS"
             --batch-size 2048 --ubatch-size 1024 --parallel 1 --cache-prompt --cache-reuse 256
-            --sse-ping-interval 2 --perf
+            --sse-ping-interval 5 --perf
             --n-gpu-layers "$GPU_LAYERS" --jinja --reasoning off
             --cache-type-k q8_0 --cache-type-v q8_0 --metrics
           )
@@ -548,6 +548,8 @@ jobs:
           if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then
             FLASH_ARGS=(--flash-attn on)
           fi
+          DEFRAG_ARGS=()
+          if grep -q -- '--defrag-thold' <<< "$LLAMA_HELP"; then DEFRAG_ARGS=(--defrag-thold 0.1); fi
 
           start_llama_runtime() {
             local ready=0
@@ -586,7 +588,7 @@ jobs:
           }
 
           echo "[UMN AI] Starting Qwen3-4B runtime with shared 80% CPU slice; both model services share the same aggregate cap; speculative decoding is disabled."
-          if ! start_llama_runtime "${FLASH_ARGS[@]}"; then
+          if ! start_llama_runtime "${FLASH_ARGS[@]}" "${DEFRAG_ARGS[@]}"; then
             echo "::warning::Optimized llama.cpp startup failed; retrying the stable Qwen3-4B configuration."
             if ! start_llama_runtime; then
               if [ "$GPU_BACKEND" != "none" ]; then
@@ -737,6 +739,8 @@ jobs:
             LLAMA_HELP="$(/usr/local/bin/llama-server --help 2>&1 || true)"
             FLASH_ARGS=()
             if grep -q -- '--flash-attn' <<< "$LLAMA_HELP"; then FLASH_ARGS=(--flash-attn on); fi
+            DEFRAG_ARGS=()
+            if grep -q -- '--defrag-thold' <<< "$LLAMA_HELP"; then DEFRAG_ARGS=(--defrag-thold 0.1); fi
             start_gemma() {
               local gpu_layers="$1"
               sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
@@ -749,8 +753,8 @@ jobs:
                 --model "$GEMMA_FILE" --alias gemma4:e2b --host 127.0.0.1 --port 11436 \
                 --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \
                 --batch-size 1024 --ubatch-size 512 --parallel 1 --cache-prompt --cache-reuse 128 \
-                --sse-ping-interval 2 --perf --n-gpu-layers "$gpu_layers" --jinja \
-                --cache-type-k q8_0 --cache-type-v q8_0 --metrics "${FLASH_ARGS[@]}"
+                --sse-ping-interval 5 --perf --n-gpu-layers "$gpu_layers" --jinja \
+                --cache-type-k q8_0 --cache-type-v q8_0 --metrics "${FLASH_ARGS[@]}" "${DEFRAG_ARGS[@]}"
               for attempt in $(seq 1 90); do
                 if curl -fsS http://127.0.0.1:11436/health >/dev/null 2>&1; then return 0; fi
                 if ! sudo systemctl is-active --quiet umn-llama-gemma.service; then break; fi
