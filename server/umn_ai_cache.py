@@ -133,6 +133,18 @@ def make_key(scope_hash: str, model: str, messages: list[dict], context: dict | 
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def make_normalized_key(scope_hash: str, model: str, messages: list[dict], context: dict | None = None) -> str:
+    """Conservative sixth cache: normalize whitespace only, never semantic meaning."""
+    normalized = []
+    for item in (messages or []):
+        if not isinstance(item, dict):
+            continue
+        content = re.sub(r"\\s+", " ", redact(item.get("content"))).strip()
+        normalized.append({"role": str(item.get("role") or ""), "content": content})
+    key = make_key(scope_hash, model, normalized, context)
+    return "normalized-v1:" + key
+
+
 def get_response(cache_key: str, ttl_seconds: int = _DEFAULT_TTL) -> dict | None:
     now = time.time()
     with _db() as db:
