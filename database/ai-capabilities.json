@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2026-12-11.3",
+  "version": "2026-12-13.1",
   "description": "Registry authoritative pentru acțiunile asistentului UMN. Acest fișier este servit numai instanței Hosting autentificate prin API-ul privat Admin. Nu conține secrete sau credențiale.",
   "read_actions": [
     {
@@ -247,6 +247,153 @@
       "description": "Verifică versiunile UMN disponibile și versiunea instalată.",
       "method": "GET",
       "path": "/api/umn/update/check",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_public_minecraft_info",
+      "description": "Afișează informațiile publice despre serverul Minecraft publicat pe site-ul UMN.",
+      "method": "GET",
+      "path": "/api/website/public-minecraft",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_mods_list",
+      "description": "Listează exclusiv modurile JAR instalate pe server.",
+      "method": "GET",
+      "path": "/api/addons?type=mods",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_plugins_list",
+      "description": "Listează exclusiv pluginurile JAR instalate pe server.",
+      "method": "GET",
+      "path": "/api/addons?type=plugins",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_mod_search",
+      "description": "Caută moduri Minecraft pe Modrinth; nu instalează nimic.",
+      "method": "GET",
+      "path": "/api/addons/search?type=mods",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "q": "termen de căutare"
+      }
+    },
+    {
+      "name": "server_plugin_search",
+      "description": "Caută pluginuri Minecraft pe Modrinth; nu instalează nimic.",
+      "method": "GET",
+      "path": "/api/addons/search?type=plugins",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "q": "termen de căutare"
+      }
+    },
+    {
+      "name": "server_minecraft_catalog",
+      "description": "Listează versiunile Minecraft disponibile pentru instalare.",
+      "method": "GET",
+      "path": "/api/catalog/minecraft",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_software_catalog",
+      "description": "Listează software-urile Minecraft disponibile, precum Vanilla, Paper, Fabric, Forge și NeoForge.",
+      "method": "GET",
+      "path": "/api/catalog/software",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "server_addon_progress",
+      "description": "Verifică progresul unei instalări de mod sau plugin după ID-ul operațiunii.",
+      "method": "GET",
+      "path": "/api/addons/progress/{job_id}",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "job_id": "ID-ul operațiunii de instalare"
+      }
+    },
+    {
+      "name": "server_file_read",
+      "description": "Citește un fișier non-sensibil din directorul serverului; căile și secretele protejate sunt blocate.",
+      "method": "GET",
+      "path": "/api/files",
+      "roles": [
+        "Owner",
+        "Admin",
+        "Moderator"
+      ],
+      "confirmation": false,
+      "args": {
+        "path": "cale relativă în directorul serverului"
+      }
+    },
+    {
+      "name": "owner_mail_newsletter_status",
+      "description": "Verifică preferința Owner-ului pentru newsletter-ul UMN Mail.",
+      "method": "GET",
+      "path": "/api/umn/mail/newsletter",
+      "roles": [
+        "Owner"
+      ],
+      "confirmation": false,
+      "args": {}
+    },
+    {
+      "name": "owner_2fa_methods_status",
+      "description": "Verifică metodele 2FA active ale contului Owner fără a expune coduri sau secrete.",
+      "method": "GET",
+      "path": "/api/2fa/status",
       "roles": [
         "Owner"
       ],
