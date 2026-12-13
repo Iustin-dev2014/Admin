@@ -380,9 +380,9 @@
     },
     {
       "name": "owner_mail_newsletter_status",
-      "description": "Verifică preferința Owner-ului pentru newsletter-ul UMN Mail.",
+      "description": "Verifică statusul căsuțelor și aliasurilor UMN Mail ale contului Owner.",
       "method": "GET",
-      "path": "/api/umn/mail/newsletter",
+      "path": "/api/umn/mail",
       "roles": [
         "Owner"
       ],
