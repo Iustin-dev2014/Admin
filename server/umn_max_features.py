@@ -541,7 +541,7 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
         if model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
             return jsonify(ok=False, error="Model local invalid."), 400
         if not isinstance(selected, list) or len(selected) > 6 or any(not isinstance(x, str) or len(x) > 80 for x in selected) or len(set(selected)) != len(selected):
-            return jsonify(ok=False, error="Selecția instrumentelor este invalidă; alege maximum 12 instrumente."), 400
+            return jsonify(ok=False, error="Selecția instrumentelor este invalidă; alege maximum 6 instrumente."), 400
         try:
             catalog, definitions = _secret_tool_registry()
         except Exception:
