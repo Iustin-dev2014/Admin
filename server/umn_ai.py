@@ -23,6 +23,7 @@ from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as 
                         put_response as _ai_cache_put_response,
                         remember_conversation as _ai_cache_remember, scope_id as _ai_cache_scope_id,
                         set_context as _ai_cache_set_context, get_recent_memory as _ai_cache_get_recent_memory)
+# MAX requests enter the priority scheduler before local inference.
 from umn_max_features import (register_max_features as _register_max_features,
                               prioritized_stream as _max_prioritized_stream)
 import threading
