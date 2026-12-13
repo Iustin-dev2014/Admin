@@ -648,7 +648,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
             selected_colab, model, messages, deadline, diagnostics,
             account_id=account_id, system_prompt=system_prompt, tools=tools)
         return
-    if compute_target == "auto" and auto_prefers_gpu and colab_gpu_workers:
+    if compute_target == "auto" and colab_gpu_workers and (auto_prefers_gpu or (not local_enabled and not workers)):
         for device in colab_gpu_workers:
             events = list(_stream_colab_pull_worker(
                 device, model, messages, deadline, diagnostics,
