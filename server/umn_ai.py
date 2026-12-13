@@ -541,6 +541,7 @@ def _max_tool_support(model, account_id=None):
 def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=None,
                              account_id=None, system_prompt=None, tools=None):
     """Execute one complete request on the owner-paired Colab worker using an outbound job pull."""
+    started = time.monotonic()
     device_id = str(device.get("device_id") or "")
     gpu_name = str(device.get("gpu_name") or "NVIDIA GPU")
     name = "llama.cpp (" + _LOCAL_AI_MODELS[model]["label"] + " · " + gpu_name + ")"
