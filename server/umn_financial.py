@@ -55,10 +55,11 @@ def db():
  subscription_cols={r[1] for r in c.execute("PRAGMA table_info(subscriptions)").fetchall()}
  if "billing_json" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
  if "quota_reset_at" not in subscription_cols:c.execute("ALTER TABLE subscriptions ADD COLUMN quota_reset_at INTEGER NOT NULL DEFAULT 0")
- c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE')",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING))
+ quota_migration=c.execute("UPDATE subscriptions SET allowance_tokens=?,allowance_messages=?,allowance_processing=? WHERE status IN ('ACTIVE','PAST_DUE') AND (allowance_tokens!=? OR allowance_messages!=? OR allowance_processing!=?)",(PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING,PREMIUM_TOKENS,PREMIUM_MESSAGES,PREMIUM_PROCESSING)).rowcount
  checkout_cols={r[1] for r in c.execute("PRAGMA table_info(subscription_checkouts)").fetchall()}
  if "billing_json" not in checkout_cols:c.execute("ALTER TABLE subscription_checkouts ADD COLUMN billing_json TEXT NOT NULL DEFAULT '{}'")
- commit(c);return c
+ if quota_migration:commit(c)
+ c.commit();return c
 def issue_domain_handoff(owner,target_host):
  token=secrets.token_urlsafe(36);digest=hashlib.sha256(token.encode()).hexdigest();now=int(time.time())
  c=db();c.execute("INSERT INTO domain_handoffs(token_hash,owner,target_host,expires,consumed) VALUES(?,?,?,?,0)",(digest,owner,target_host,now+180));commit(c);c.close()
@@ -367,6 +368,7 @@ def _subscription_public(row):
  d["remaining_processing"]=max(0,d["allowance_processing"]+d["carry_processing"]-d["used_processing"])
  return d
 
+# fresh finance reauthentication checked by the payment handlers
 def _subscription_reauth_ok():
  return int(session.get("owner_finance_reauth_until") or 0)>=int(time.time())
 
