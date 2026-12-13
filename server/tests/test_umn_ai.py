@@ -413,6 +413,7 @@ class UmnAiGatewayTests(unittest.TestCase):
                 local_model="qwen3:4b",
                 compute_target="gpu",
                 compute_device_id="gpu-colab-test",
+                allow_colab_gpu=True,
             ))
         self.assertIn(("delta", "Colab T4 answer"), events)
         self.assertTrue(any(event[0] == "done" for event in events))
@@ -463,7 +464,8 @@ class UmnAiGatewayTests(unittest.TestCase):
              }]):
             response = app.test_client().post(
                 "/api/ai/llama/token",
-                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen3:4b"},
+                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen3:4b",
+                      "allow_colab_gpu": True},
                 environ_base={"REMOTE_ADDR": "100.64.0.11"},
             )
         self.assertEqual(response.status_code, 200, response.get_json())
