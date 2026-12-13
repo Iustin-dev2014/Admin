@@ -6570,6 +6570,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
 <button data-page="finance" onclick="window.location.href='/dashboard/finance'"><span class="ico">🏦</span><span class="navtxt">UMN Finance</span><span class="badge online">NEW</span></button>
 <button data-page="ai-usage" onclick="window.location.href='/dashboard/ai-usage'"><span class="ico">📊</span><span class="navtxt">AI Usage</span><span class="badge online">AI</span></button>
+<button data-page="gpus" onclick="showPage('gpus')"><span class="ico">▦</span><span class="navtxt">GPU Manager</span><span class="badge online">GPU</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
 </nav></div>
@@ -6709,6 +6710,20 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button onclick="createWebsiteLicense()">Generate and email license</button><p id="websiteLicenseStatus" class="muted" role="status"></p></section>
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
+<section id="page-gpus" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">TEMPORARY GPU TELEMETRY</div><h1>GPU Manager</h1><p class="sub">Associate a real Google Colab GPU session and inspect live hardware telemetry. Telemetry only: no SSH, remote commands or inference jobs.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
+<div class="notice">🔒 Cloudflare Quick Tunnel exposes only the isolated GPU pairing and telemetry endpoint. It never exposes DASHBIRD or the Admin API. The tunnel is temporary; stopping the Colab cell ends heartbeats and the GPU becomes offline after the timeout.</div>
+<div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Google Colab</span></div>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
+<label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option></select></label>
+<label>Environment<select id="gpuEnvironment"><option value="python3">Python 3 (supported)</option><option value="r" disabled>R (not supported by Colab runtime)</option><option value="julia" disabled>Julia (not supported by Colab runtime)</option></select></label>
+</div><p class="muted" style="font-size:12px">Connect, copy the generated cell into Google Colab, and run it. Pairing expires after 10 minutes.</p>
+<div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
+<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Colab Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a href="https://colab.research.google.com" target="_blank" rel="noopener">Open Google Colab ↗</a></div></div>
+<pre id="gpuPairCode" style="white-space:pre;overflow:auto;max-height:420px;padding:14px;background:#07101f;border:1px solid #263957;border-radius:12px;color:#b9f4d8;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace"></pre>
+<div class="actions" style="margin-top:10px"><button onclick="gpuCopiedAndWait()">I copied the code · Wait for pairing</button><button class="ghost" onclick="stopGpuPairing()">Cancel pairing</button></div></div></div>
+<div class="panel" style="margin-top:16px"><div class="panelhead"><h2>Associated GPUs</h2><span id="gpuCount" class="badge">0 devices</span></div><div id="gpuDeviceList" class="runnerlist"><div class="empty">Loading GPU inventory…</div></div></div>
+</section>
 <section id="page-security" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
@@ -6728,7 +6743,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </div>
 <script>
 const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},5000);}}
 async function loadWebsiteLicenses(){
  const root=document.getElementById('websiteLicenseList');if(!root)return;
  try{const r=await fetch('/dashboard/websites/licenses',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load licenses');root.replaceChildren();
@@ -7040,6 +7055,77 @@ async function deleteRootCa(){
   await loadCertificates();
  }catch(e){setCaProgress(100,'Root CA deletion failed',e.message,true);toast('Root CA deletion failed: '+e.message,true);}
 }
+
+let gpuPairingCode='',gpuPairingTimer=null,gpuRefreshTimer=null,gpuWaitingForPair=false;
+async function gpuRequest(url,payload){
+ const r=await fetch(url,{method:payload?'POST':'GET',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:payload?JSON.stringify({...payload,csrf}):undefined,cache:'no-store'});
+ const d=await r.json();if(!r.ok)throw Error(d.error||'GPU Manager request failed');return d;
+}
+function gpuEsc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function loadGpuManager(){
+ const root=document.getElementById('gpuDeviceList');if(!root)return;
+ try{
+  const d=await gpuRequest('/dashboard/gpus/data');
+  document.getElementById('gpuCount').textContent=(d.devices||[]).length+' device(s)';
+  root.replaceChildren();
+  if(!(d.devices||[]).length)root.innerHTML='<div class="empty">No GPUs associated yet. Connect a Colab session to begin.</div>';
+  (d.devices||[]).forEach(g=>{
+   const card=document.createElement('article');card.className='runner';
+   const online=!!g.online;
+   const title=document.createElement('div');title.className='runnerhead';
+   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
+   const info=document.createElement('div');info.className='runnerinfo';
+   const metrics=[['Driver',g.driver_version||'Not reported'],['CUDA',g.cuda_version||'Not reported'],['VRAM',g.memory_total_mb?g.memory_used_mb+' / '+g.memory_total_mb+' MB':'Not reported'],['GPU load',g.utilization_gpu_percent+'%'],['Memory load',g.utilization_memory_percent+'%'],['Temperature',g.temperature_c?g.temperature_c+' °C':'Not reported'],['GPU count',g.gpu_count],['Compute capability',g.compute_capability||'Not reported'],['PyTorch',g.torch_version||'Not reported'],['Last heartbeat',g.last_seen?new Date(g.last_seen).toLocaleString():'Never']];
+   info.innerHTML=metrics.map(x=>'<span><b>'+gpuEsc(x[0])+':</b> '+gpuEsc(x[1])+'</span>').join('');
+   const actions=document.createElement('div');actions.className='runneractions';
+   const replace=document.createElement('button');replace.className='warn';replace.textContent='Replace GPU';replace.disabled=online;replace.onclick=()=>replaceGpu(g.device_id);
+   const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=()=>deleteGpu(g.device_id);
+   actions.append(replace,del);card.append(title,info,actions);root.append(card);
+  });
+  if(gpuWaitingForPair)await pollGpuPairing();
+ }catch(e){root.innerHTML='<div class="empty">'+gpuEsc(e.message)+'</div>';}
+}
+async function startGpuPairing(replaceId=''){
+ try{
+  const d=await gpuRequest('/dashboard/gpus/session/start',{provider:document.getElementById('gpuProvider').value,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
+  gpuPairingCode=d.code;document.getElementById('gpuPairCode').textContent=d.code;
+  document.getElementById('gpuCodeWrap').classList.remove('hidden');
+  document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
+  gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);
+  toast('Temporary GPU telemetry tunnel created.');
+ }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
+}
+async function copyGpuCode(){
+ try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('Colab cell copied. Paste it into a Python 3 notebook.');}
+ catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
+}
+function gpuCopiedAndWait(){
+ gpuWaitingForPair=true;document.getElementById('gpuPairingStatus').textContent='Waiting for the Colab notebook to send its one-time pairing signal…';
+ if(gpuPairingTimer)clearInterval(gpuPairingTimer);
+ gpuPairingTimer=setInterval(pollGpuPairing,2500);pollGpuPairing();
+}
+async function pollGpuPairing(){
+ if(!gpuWaitingForPair)return;
+ try{
+  const d=await gpuRequest('/dashboard/gpus/pairing');
+  if(d.paired){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='GPU successfully associated. Live telemetry is arriving from Colab.';toast('GPU associated successfully.');await loadGpuManager();return;}
+  if(!d.waiting){gpuWaitingForPair=false;clearInterval(gpuPairingTimer);gpuPairingTimer=null;document.getElementById('gpuPairingStatus').textContent='Pairing request expired or was cancelled. Start a new session.';return;}
+ }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
+}
+async function stopGpuPairing(){
+ try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
+ catch(e){toast(e.message,true);}
+}
+async function replaceGpu(deviceId){
+ if(!confirm('Replace this OFFLINE GPU after a new Colab GPU pairs successfully? The old entry will be removed only when the replacement pairs.'))return;
+ await startGpuPairing(deviceId);
+}
+async function deleteGpu(deviceId){
+ if(!confirm('Delete GPU '+deviceId+' from DASHBIRD? Its session token will be revoked.'))return;
+ try{await gpuRequest('/dashboard/gpus/delete',{device_id:deviceId});toast('GPU entry deleted.');await loadGpuManager();}
+ catch(e){toast(e.message,true);}
+}
+
 load();refreshHandle=setInterval(()=>load(false),1000);
 </script></body></html>"""
 
@@ -10900,6 +10986,9 @@ app.config["UMN_FINANCE_DB_READY"] = False
 app.config["UMN_FINANCE_DB_PERSIST"] = _umn_finance_db_persist
 app.register_blueprint(_umn_financial.bp)
 
+
+from umn_gpu_manager import register_gpu_manager_routes as _umn_register_gpu_manager_routes
+_umn_register_gpu_manager_routes(app, ROOT, dashboard_authenticated, dashboard_csrf_ok, persist_paths)
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
