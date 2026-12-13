@@ -581,7 +581,7 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
                     "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
                 ) if key in timings
             }
-            diagnostics["total_stream_seconds"] = round(time.monotonic() - deadline + 300, 4)
+            diagnostics["total_stream_seconds"] = round(time.monotonic() - started, 4)
         calls = message.get("tool_calls") or []
         if calls:
             parsed_calls = []
@@ -646,9 +646,9 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
             events = list(_stream_colab_pull_worker(
                 device, model, messages, deadline, diagnostics,
                 account_id=account_id, system_prompt=system_prompt, tools=tools))
-            for event in events:
-                yield event
             if any(event[0] == "done" for event in events):
+                for event in events:
+                    yield event
                 return
             if time.monotonic() >= deadline - 2:
                 break
@@ -1512,6 +1512,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         remote_ip = require_tag("tag:umn-instance")
         account_id = owner_mailbox_context(instance_id, remote_ip)
         workers = _ai_worker_snapshot(account_id)
+        try:
+            colab_gpu_workers = get_colab_gpu_workers(account_id)
+        except Exception:
+            colab_gpu_workers = []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
         local_models = []
         for model_id, config in _LOCAL_AI_MODELS.items():
@@ -1523,12 +1527,14 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         timeout=(1, 2)).ok
                 except requests.RequestException:
                     pass
-            worker_ready = any(worker.get("model") == model_id for _, worker in workers)
+            worker_ready = (any(worker.get("model") == model_id for _, worker in workers)
+                            or any(model_id in device.get("models", []) for device in colab_gpu_workers))
             local_models.append({
                 "id": model_id, "label": config["label"],
                 "available": bool(admin_ready or worker_ready),
                 "admin_available": bool(admin_ready),
-                "worker_count": sum(1 for _, worker in workers if worker.get("model") == model_id),
+                "worker_count": (sum(1 for _, worker in workers if worker.get("model") == model_id)
+                                + sum(1 for device in colab_gpu_workers if model_id in device.get("models", []))),
                 "requires_premium": bool(config.get("requires_premium")),
                 "availability_label": ("Disponibil parțial" if config.get("requires_premium") else
                                        ("Disponibil" if (admin_ready or worker_ready) else "Indisponibil")),
@@ -1536,9 +1542,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             })
         local_ready = any(item["available"] for item in local_models)
         unique_workers = {worker.get("instance_id") for _, worker in workers}
+        unique_workers.update(device.get("device_id") for device in colab_gpu_workers)
         gpu_workers = {worker.get("instance_id") for _, worker in workers
                        if str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
                        and str(worker.get("gpu_name") or "").strip()}
+        gpu_workers.update(device.get("device_id") for device in colab_gpu_workers)
         compute_device_map = {}
         for _, worker in workers:
             backend = str(worker.get("gpu_backend") or "none").lower()
@@ -1555,6 +1563,20 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if model_id and model_id not in device["models"]:
                     device["models"].append(model_id)
                 device["model"] = device["models"][0] if device["models"] else ""
+        for device in colab_gpu_workers:
+            device_id = str(device.get("device_id") or "")
+            if not device_id:
+                continue
+            compute_device_map[device_id] = {
+                "id": device_id,
+                "label": str(device.get("gpu_name") or "Tesla T4") + " · Colab",
+                "backend": "cuda",
+                "models": list(device.get("models") or []),
+                "model": (device.get("models") or [""])[0],
+                "online": True,
+                "source": "dashbird-colab",
+                "worker_state": device.get("worker_state", "ready"),
+            }
         compute_devices = list(compute_device_map.values())
         return jsonify(ok=True, providers=_provider_slots(), local_available=local_ready,
                        local_models=local_models,
