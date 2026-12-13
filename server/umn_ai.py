@@ -2536,7 +2536,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _ordered_provider_configs(mode, provider_slot) if mode == "cloud" else []
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
-        if not providers and not local_enabled:
+        allow_colab_gpu = payload.get("allow_colab_gpu") is True
+        try:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id) or
+                                               (allow_colab_gpu and get_colab_gpu_workers(account_id)))
+        except Exception:
+            distributed_local_available = bool(_ai_worker_snapshot(account_id))
+        if not providers and not (local_enabled or distributed_local_available):
             return jsonify(ok=False, error="Asistentul AI nu are niciun motor disponibil în DASHBIRD Admin."), 503
         if _rate_limited(instance_id):
             return jsonify(ok=False, error="Ai trimis prea multe mesaje. Încearcă din nou peste un minut."), 429
@@ -2661,6 +2667,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                                                     diagnostics=diagnostics, account_id=account_id,
                                                     local_model=local_model, compute_target=compute_target,
                                                     compute_device_id=compute_device_id,
+                                                    allow_colab_gpu=allow_colab_gpu,
                                                     system_prompt=("Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid: {\"reply\":\"răspuns\",\"action\":null}." if persona == "secret" else None)), is_max=bool(entitlement and str(entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
             if kind == "delta":
                 local_raw += str(value or "")
