@@ -1,0 +1,133 @@
+import importlib.util
+import json
+import os
+import pathlib
+import sqlite3
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from flask import Flask
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("umn_max_features_test_module", ROOT / "umn_max_features.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class UMNMaxFeaturesTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.db_path = pathlib.Path(self.temp.name) / "max.sqlite3"
+        self.env = patch.dict(os.environ, {
+            "UMN_MAX_FEATURES_DB": str(self.db_path),
+            "UMN_MAX_VAULT_KEY": "test-only-max-vault-key",
+            "UMN_AI_MAX_CONCURRENCY": "1",
+        })
+        self.env.start()
+        MODULE._TASK_THREADS_STARTED = True
+        MODULE._MAX_ENTITLEMENT = lambda account_id: account_id == "max-account"
+        MODULE._RUN_LOCAL = lambda account_id, model, prompt: "Result: " + prompt[:80]
+        self.app = Flask(__name__)
+        self.app.secret_key = "max-feature-tests"
+        MODULE.register_max_features(
+            self.app,
+            require_tag=lambda tag: "100.64.0.2",
+            owner_mailbox_context=lambda instance, ip: "max-account" if instance == "umn-max" else "free-account",
+            instance_id_re=__import__("re").compile(r"umn-[A-Za-z0-9-]{1,100}"),
+            max_entitlement=lambda account_id: account_id == "max-account",
+            run_local=MODULE._RUN_LOCAL,
+        )
+        self.client = self.app.test_client()
+
+    def tearDown(self):
+        self.env.stop()
+        self.temp.cleanup()
+
+    def test_priority_scheduler_serves_max_before_waiting_standard_requests(self):
+        scheduler = MODULE.PriorityScheduler(capacity=1)
+        self.assertTrue(scheduler.acquire(False, 0.1))
+        order = []
+        import threading
+        standard_ready = threading.Event()
+        max_ready = threading.Event()
+
+        def wait_standard():
+            standard_ready.set()
+            scheduler.acquire(False, 2)
+            order.append("standard")
+            scheduler.release()
+
+        def wait_max():
+            max_ready.set()
+            scheduler.acquire(True, 2)
+            order.append("max")
+            scheduler.release()
+
+        standard = threading.Thread(target=wait_standard)
+        standard.start()
+        standard_ready.wait(1)
+        time.sleep(0.03)
+        maximum = threading.Thread(target=wait_max)
+        maximum.start()
+        max_ready.wait(1)
+        time.sleep(0.03)
+        scheduler.release()
+        standard.join(2)
+        maximum.join(2)
+        self.assertEqual(order[0], "max")
+
+    def test_vault_encrypts_at_rest_and_is_account_isolated(self):
+        nonce, ciphertext = MODULE._encrypt("account-one", "private memory")
+        self.assertNotIn(b"private memory", ciphertext)
+        self.assertEqual(MODULE._decrypt("account-one", nonce, ciphertext), "private memory")
+        with self.assertRaises(Exception):
+            MODULE._decrypt("account-two", nonce, ciphertext)
+
+    def test_max_feature_endpoints_are_entitlement_gated(self):
+        allowed = self.client.get("/api/v1/ai/max/features/umn-max")
+        self.assertEqual(allowed.status_code, 200)
+        self.assertTrue(allowed.get_json()["encrypted_memory_vault"])
+        denied = self.client.get("/api/v1/ai/max/features/umn-free")
+        self.assertEqual(denied.status_code, 403)
+
+    def test_vault_crud_round_trip(self):
+        saved = self.client.post("/api/v1/ai/max/vault/umn-max",
+                                 json={"label": "Project notes", "content": "remember this safely"})
+        self.assertEqual(saved.status_code, 200, saved.get_json())
+        entry_id = saved.get_json()["id"]
+        conn = sqlite3.connect(str(self.db_path))
+        stored = conn.execute("SELECT ciphertext FROM max_vault WHERE id=?", (entry_id,)).fetchone()[0]
+        conn.close()
+        self.assertNotIn(b"remember this safely", stored)
+        loaded = self.client.get("/api/v1/ai/max/vault/umn-max/" + entry_id)
+        self.assertEqual(loaded.get_json()["content"], "remember this safely")
+        deleted = self.client.delete("/api/v1/ai/max/vault/umn-max/" + entry_id)
+        self.assertTrue(deleted.get_json()["deleted"])
+
+    def test_automation_checkpoints_each_step_and_returns_results(self):
+        created = self.client.post("/api/v1/ai/max/automation/umn-max", json={
+            "title": "Two-step task", "model": "qwen3:4b",
+            "steps": ["Summarize the first item", "Write a concise conclusion"],
+        })
+        self.assertEqual(created.status_code, 202, created.get_json())
+        task_id = created.get_json()["task_id"]
+        MODULE._run_task(task_id)
+        state = self.client.get("/api/v1/ai/max/automation/umn-max/" + task_id).get_json()["task"]
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["current_step"], 2)
+        self.assertEqual(len(state["results"]), 2)
+
+    def test_secret_chat_page_exposes_both_local_models_and_no_um_n_actions(self):
+        response = self.client.get("/api/v1/ai/max/secret-chat/umn-max")
+        self.assertEqual(response.status_code, 200)
+        page = response.get_data(as_text=True)
+        self.assertIn("qwen3:4b", page)
+        self.assertIn("gemma4:e2b", page)
+        self.assertIn("persona:'secret'", page)
+        self.assertIn("Răspuns complet", page)
+
+
+if __name__ == "__main__":
+    unittest.main()
