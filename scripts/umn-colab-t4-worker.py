@@ -45,7 +45,8 @@ MODEL_CONFIGS = {
     },
 }
 MODEL_PORT = 11435
-ROOT = Path("/content/umn-dashbird")
+RUNTIME_PROVIDER = "Kaggle" if (os.environ.get("KAGGLE_KERNEL_RUN_TYPE") or os.environ.get("KAGGLE_URL_BASE") or Path("/kaggle/working").is_dir()) else "Google Colab"
+ROOT = Path("/kaggle/working/umn-dashbird") if RUNTIME_PROVIDER == "Kaggle" else Path("/content/umn-dashbird")
 MODEL_DIR = ROOT / "models"
 LLAMA_DIR = ROOT / "llama.cpp"
 PREBUILT_DIR = ROOT / "llama-prebuilt-v1.1.1-cuda12.8"
@@ -119,7 +120,7 @@ def _gpu_metrics(models=None, state="verifying"):
     data = {
         "python_version": platform.python_version(),
         "platform": platform.platform(),
-        "runtime": "Google Colab",
+        "runtime": RUNTIME_PROVIDER,
         "gpu_count": 0,
         "gpu_name": "",
         "gpu_uuid": "",
@@ -146,28 +147,42 @@ def _gpu_metrics(models=None, state="verifying"):
         "--query-gpu=name,uuid,driver_version,memory.total,memory.used,utilization.gpu,utilization.memory,temperature.gpu",
         "--format=csv,noheader,nounits",
     ])
-    if query:
-        fields = [part.strip() for part in query.splitlines()[0].split(",")]
+    gpu_rows = []
+    for line in query.splitlines():
+        fields = [part.strip() for part in line.split(",")]
         if len(fields) >= 8:
-            data.update({
-                "gpu_name": fields[0],
-                "gpu_uuid": fields[1],
-                "driver_version": fields[2],
-                "memory_total_mb": int(float(fields[3])),
-                "memory_used_mb": int(float(fields[4])),
-                "utilization_gpu_percent": float(fields[5]),
-                "utilization_memory_percent": float(fields[6]),
-                "temperature_c": float(fields[7]),
-                "gpu_count": 1,
-            })
+            try:
+                gpu_rows.append({
+                    "name": fields[0], "uuid": fields[1], "driver": fields[2],
+                    "total": int(float(fields[3])), "used": int(float(fields[4])),
+                    "util": float(fields[5]), "mem_util": float(fields[6]),
+                    "temp": float(fields[7]),
+                })
+            except (TypeError, ValueError):
+                continue
+    if gpu_rows:
+        data.update({
+            "gpu_name": " + ".join(row["name"] for row in gpu_rows)[:160],
+            "gpu_uuid": ",".join(row["uuid"] for row in gpu_rows)[:100],
+            "driver_version": gpu_rows[0]["driver"],
+            "memory_total_mb": sum(row["total"] for row in gpu_rows),
+            "memory_used_mb": sum(row["used"] for row in gpu_rows),
+            "utilization_gpu_percent": max(row["util"] for row in gpu_rows),
+            "utilization_memory_percent": max(row["mem_util"] for row in gpu_rows),
+            "temperature_c": max(row["temp"] for row in gpu_rows),
+            "gpu_count": len(gpu_rows),
+        })
     try:
         import torch
         data["torch_version"] = str(torch.__version__)
         data["cuda_version"] = str(torch.version.cuda or "")
         if torch.cuda.is_available():
-            data["compute_capability"] = ".".join(
-                map(str, torch.cuda.get_device_capability(0))
-            )
+            data["gpu_count"] = max(data["gpu_count"], torch.cuda.device_count())
+            capabilities = [
+                ".".join(map(str, torch.cuda.get_device_capability(index)))
+                for index in range(torch.cuda.device_count())
+            ]
+            data["compute_capability"] = ",".join(capabilities)[:40]
     except Exception:
         pass
     return data
@@ -512,11 +527,32 @@ def _gpu_process_memory():
     ]
 
 
+def _gpu_device_memory():
+    output = _cmd([
+        "nvidia-smi", "--query-gpu=index,name,memory.used,memory.total",
+        "--format=csv,noheader,nounits",
+    ])
+    rows = []
+    for line in output.splitlines():
+        fields = [part.strip() for part in line.split(",")]
+        if len(fields) >= 4:
+            try:
+                rows.append({"index": int(fields[0]), "name": fields[1],
+                             "used_mb": int(float(fields[2])),
+                             "total_mb": int(float(fields[3]))})
+            except (TypeError, ValueError):
+                continue
+    return rows
+
+
 def _probe_model(model):
     test_started = time.monotonic()
-    _start_server(model)
     _set_progress(CURRENT_MODEL_RANGE[0]+22,"Running real CUDA inference test",model+" · one short response with thinking disabled and a generous output budget.")
-    before = _gpu_metrics()["memory_used_mb"]
+    # Sample before starting llama-server: model loading itself is the strongest
+    # device-memory signal on Kaggle, where containerized nvidia-smi may hide PIDs.
+    gpu_before = _gpu_device_memory()
+    before = sum(item["used_mb"] for item in gpu_before)
+    _start_server(model)
     server_pid = SERVER_PROCESS.pid if SERVER_PROCESS else -1
     request_payload = {
         "model": model,
@@ -589,21 +625,33 @@ def _probe_model(model):
             + "; llama-server log tail: " + log_tail[-1800:]
         )
     process_memory = _gpu_process_memory()
-    after = _gpu_metrics()["memory_used_mb"]
+    gpu_after = _gpu_device_memory()
+    after = sum(item["used_mb"] for item in gpu_after)
     server_vram = max((memory for pid, memory in process_memory if pid == server_pid), default=0)
-    if server_vram <= 0:
+    memory_delta = max(0, after - before)
+    # Kaggle may expose device-level CUDA memory but suppress per-process
+    # accounting in nvidia-smi. Accept a substantial model-load delta on any
+    # visible T4 as corroborating evidence; never accept an answer alone.
+    if server_vram <= 0 and memory_delta < 512:
         raise RuntimeError(
-            model + " answered, but nvidia-smi did not attribute VRAM to llama-server"
+            model + " answered, but GPU usage could not be verified"
             + "; server_pid=" + str(server_pid)
             + "; gpu_process_memory=" + json.dumps(process_memory)
+            + "; gpu_memory_by_device_before=" + json.dumps(gpu_before)
+            + "; gpu_memory_by_device_after=" + json.dumps(gpu_after)
             + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after)
+            + "; required_memory_delta_mb=512"
         )
+    verified_vram = server_vram if server_vram > 0 else memory_delta
     elapsed = round(time.monotonic() - test_started, 2)
     test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
-                   "response": content[:120], "gpu_process_memory_mb": server_vram,
+                   "response": content[:120], "gpu_process_memory_mb": verified_vram,
+                   "gpu_verification_method": "process" if server_vram > 0 else "device_memory_delta",
+                   "gpu_memory_delta_mb": memory_delta,
+                   "gpu_count": len(gpu_after),
                    "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     MODEL_TEST_RESULTS[:] = [item for item in MODEL_TEST_RESULTS if item.get("model") != model] + [test_record]
-    _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verified on Tesla T4",model+" · response received and nvidia-smi confirms VRAM use by llama-server.","success")
+    _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verified on NVIDIA T4",model+" · response received and CUDA device memory confirms model allocation.","success")
     _heartbeat([model], "verifying")
     print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", json.dumps(test_record, ensure_ascii=False), flush=True)
     _stop_server()
@@ -642,7 +690,10 @@ def run_colab_worker(base_url, pairing_code):
 
     initial = _gpu_metrics()
     if initial["gpu_count"] < 1 or "T4" not in initial["gpu_name"].upper():
-        raise RuntimeError("DASHBIRD requires a real NVIDIA Tesla T4 runtime. Detected: " + (initial["gpu_name"] or "no GPU"))
+        raise RuntimeError("DASHBIRD requires at least one NVIDIA Tesla T4. Detected: " + (initial["gpu_name"] or "no GPU"))
+    if initial["gpu_count"] > 1:
+        print("[DASHBIRD] Multi-GPU runtime detected:", initial["gpu_count"], "devices |", initial["gpu_name"], flush=True)
+    print("[DASHBIRD] Provider detected:", RUNTIME_PROVIDER, "| visible CUDA GPUs:", initial["gpu_count"], flush=True)
 
     paired = requests.post(
         BASE_URL + "/pair",
@@ -652,7 +703,7 @@ def run_colab_worker(base_url, pairing_code):
     paired.raise_for_status()
     pair_data = paired.json()
     SESSION_TOKEN = pair_data["session_token"]
-    print("[DASHBIRD] GPU paired:", pair_data["device_id"], "|", initial["gpu_name"], flush=True)
+    print("[DASHBIRD] GPU paired:", pair_data["device_id"], "|", initial["gpu_name"], "| provider:", RUNTIME_PROVIDER, "| devices:", initial["gpu_count"], flush=True)
 
     supported = []
     worker_state = {"value": "verifying"}
