@@ -288,6 +288,8 @@ def _secret_tool_registry():
         "update_download": ["version"], "server_command": ["command"],
         "mailbox_create": ["localpart"], "mailbox_delete": ["confirmation"],
         "mail_alias_create": ["address"],
+        "server_mod_search": ["q"], "server_plugin_search": ["q"],
+        "server_addon_progress": ["job_id"], "server_file_read": ["path"],
     }
     for item in entries:
         if not isinstance(item, dict) or not item.get("name"):
