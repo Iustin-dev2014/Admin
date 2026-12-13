@@ -1544,6 +1544,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 "admin_available": bool(admin_ready),
                 "worker_count": (sum(1 for _, worker in workers if worker.get("model") == model_id)
                                 + sum(1 for device in colab_gpu_workers if model_id in device.get("models", []))),
+                "colab_worker_count": sum(1 for device in colab_gpu_workers if model_id in device.get("models", [])),
                 "requires_premium": bool(config.get("requires_premium")),
                 "availability_label": ("Disponibil parțial" if config.get("requires_premium") else
                                        ("Disponibil" if (admin_ready or worker_ready) else "Indisponibil")),
