@@ -2764,7 +2764,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
 
     def _max_run_local(account_id, model, prompt, tools=None, return_details=False,
-                         compute_target="auto", compute_device_id=""):
+                         compute_target="auto", compute_device_id="", allow_colab_gpu=False):
         messages = prompt if isinstance(prompt, list) else [{"role": "user", "content": str(prompt)[:8000]}]
         cache_scope = _ai_cache_scope_id(str(os.environ.get("UMN_INSTANCE_ID") or "admin"), account_id)
         cache_context = {"feature": "max-local-feature", "prompt_version": 2}
@@ -2797,6 +2797,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 messages, deadline, os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
                 diagnostics=diagnostics, account_id=account_id, local_model=model,
                 compute_target=compute_target, compute_device_id=compute_device_id,
+                allow_colab_gpu=allow_colab_gpu,
                 system_prompt=system_prompt, tools=tools)
             for kind, node, value in _max_prioritized_stream(source, is_max=True,
                                                               timeout=max(1.0, deadline-time.monotonic())):
