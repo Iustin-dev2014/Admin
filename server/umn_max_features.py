@@ -52,19 +52,26 @@ def _vault_key() -> bytes:
     if configured:
         return hashlib.sha256(configured.encode("utf-8")).digest()
     path = _db_path().with_name(".umn-max-vault.key")
-    try:
-        key = path.read_bytes()
-        if len(key) == 32:
+    with _VAULT_KEY_LOCK:
+        try:
+            key = path.read_bytes()
+            if len(key) == 32:
+                return key
+        except OSError:
+            pass
+        key = secrets.token_bytes(32)
+        try:
+            fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            key = path.read_bytes()
+            if len(key) != 32:
+                raise RuntimeError("Cheia persistentă MAX este incompletă.")
             return key
-    except OSError:
-        pass
-    key = secrets.token_bytes(32)
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as stream:
-        stream.write(key)
-        stream.flush()
-        os.fsync(stream.fileno())
-    return key
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(key)
+            stream.flush()
+            os.fsync(stream.fileno())
+        return key
 
 
 def _encrypt(account_id: str, value: str):
@@ -120,6 +127,7 @@ _RUN_LOCAL = None
 _TASK_QUEUE = queue.Queue()
 _TASK_THREADS_STARTED = False
 _TASK_LOCK = threading.Lock()
+_VAULT_KEY_LOCK = threading.Lock()
 
 
 def prioritized_stream(source, is_max: bool, timeout: float = 600.0):
