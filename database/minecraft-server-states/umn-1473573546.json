@@ -1,9 +1,9 @@
 {
   "instance_id": "umn-1473573546",
-  "received_at": "2026-12-13T07:10:01+00:00",
+  "received_at": "2026-12-13T07:13:09+00:00",
   "schema_version": 1,
   "snapshot": {
-    "captured_at": "2026-12-13T07:10:01.810676+00:00",
+    "captured_at": "2026-12-13T07:13:09.194497+00:00",
     "configuration_bytes": 39837,
     "configuration_files": [
       {
@@ -1115,7 +1115,7 @@
         "size": 1280
       },
       {
-        "modified_at": "2026-12-13T06:40:00.409296+00:00",
+        "modified_at": "2026-12-13T07:13:06.600184+00:00",
         "path": "server-data/umn-bank/bank.sqlite3",
         "sha256": "49b55dd6fa7d29f539cfc14c5c0915502ee4003711841ff20eb279d9a61e6340",
         "size": 159744
@@ -1193,7 +1193,7 @@
         "size": 2
       },
       {
-        "modified_at": "2026-12-13T06:48:14.429952+00:00",
+        "modified_at": "2026-12-13T07:13:06.607635+00:00",
         "path": "server-data/website-hosting/websites.sqlite3",
         "sha256": "b69379211e2f957e5469f124341167f794215a37b256d2480a9f149838074bbd",
         "size": 65536
@@ -1370,16 +1370,16 @@
     },
     "server_repository": "Iustin-dev2014/Minecraft-Hosting",
     "server_repository_branch": "main",
-    "server_repository_commit": "edc4f928f5c70044551896c19a47e7bbe8d95feb",
+    "server_repository_commit": "649a1f7ea535630d6cac475b6e434cfdbb573a81",
     "users": {
       "iiustin14": "Moderator",
       "owner": "Owner"
     },
     "verification": {
       ".umn-policy.jwt": {
-        "modified_at": "2026-12-13T07:10:01.050436+00:00",
+        "modified_at": "2026-12-13T07:13:06.611183+00:00",
         "path": "runtime/.umn-policy.jwt",
-        "sha256": "5caf28b4694f8c4777699f365053e3398ba6dda17d1762ff5cb34d0d7ed7322e",
+        "sha256": "bf3ed8287c28a2a5bbbb1eb32e74a4b777baf6667f125a96ba486f27be0a14ad",
         "size": 981
       },
       "umn-owner-credential-version": {
@@ -1389,7 +1389,7 @@
         "size": 2
       },
       "umn-registration.json": {
-        "modified_at": "2026-12-13T07:10:01.051299+00:00",
+        "modified_at": "2026-12-13T07:10:10.687529+00:00",
         "path": "runtime/umn-registration.json",
         "sha256": "91b578c296ae3446953afa3caa5addad7a34cd5c278d45b298906123867b8016",
         "size": 354
@@ -1404,5 +1404,5 @@
       "sha": "810184383601af39c71f080d8faee669a2cb361c"
     }
   },
-  "snapshot_sha256": "4729937ec0ffe26f0c8b633c528101b94ebc735a2451cb14eb14499ff3b0403c"
+  "snapshot_sha256": "6115ae0132ee5c7dd67a7cc1da2a3c4997056fa9a7778dbc529232c697864c61"
 }
