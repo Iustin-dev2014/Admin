@@ -7075,7 +7075,7 @@ async function loadGpuManager(){
    const card=document.createElement('article');card.className='runner';
    const online=!!g.online;
    const title=document.createElement('div');title.className='runnerhead';
-   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge '+(g.inference_ready?'online':'offline')+'">'+(g.inference_ready?(g.worker_state==='ready'||g.worker_state==='busy'?'AI OPERATIONAL':'AI PARTIAL'):(online?'VERIFYING AI':'AI OFFLINE'))+'</span><span class="badge">GOOGLE COLAB</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
+   title.innerHTML='<div><div class="runnername">'+gpuEsc(g.gpu_name||'GPU not detected')+'</div><div class="badges"><span class="badge '+(online?'online':'offline')+'">'+(online?'● ONLINE':'● OFFLINE')+'</span><span class="badge '+(g.inference_ready?'online':'offline')+'">'+(g.inference_ready?(g.worker_state==='ready'||g.worker_state==='busy'?'AI OPERATIONAL':'AI PARTIAL'):(online?'VERIFYING AI':'AI OFFLINE'))+'</span><span class="badge">'+gpuEsc(g.provider||g.runtime||'GPU provider').toUpperCase()+'</span><span class="badge">PYTHON 3</span></div></div><div class="muted" style="font-size:11px">'+gpuEsc(g.device_id)+'</div>';
    const info=document.createElement('div');info.className='runnerinfo';
    const sessionLabel=g.stop_reason==='cell_interrupted'?'Stopped by Colab cell · confirmed':(online?'Active · heartbeat flowing':'Offline · heartbeat timeout');
    const inferenceLabel=g.inference_ready?((g.worker_state==='ready'||g.worker_state==='busy'?'Operational':'Partially verified')+' · '+(g.models_supported||[]).join(', ')):(online?'Verifying CUDA inference':'Unavailable');
@@ -7092,7 +7092,7 @@ async function loadGpuManager(){
    if(tests.length){const results=document.createElement('section');results.style.cssText='margin-top:10px;padding:12px;border:1px solid #344968;border-radius:12px;background:#0b1427';
     results.append(node('div','', 'MODEL TEST RESULTS'));tests.forEach(t=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-top:1px solid #263852;font-size:12px;line-height:1.5';
      const passed=t.status==='passed';row.append(node('div','', (passed?'✓ ':'✕ ')+t.model+' · '+String(t.status||'unknown').toUpperCase()+(t.elapsed_seconds?' · '+t.elapsed_seconds+'s':'')));
-     if(t.gpu_process_memory_mb)row.append(node('div','muted','T4 VRAM used by llama-server: '+t.gpu_process_memory_mb+' MB'));
+     if(t.gpu_process_memory_mb)row.append(node('div','muted','GPU memory evidence: '+t.gpu_process_memory_mb+' MB · '+(t.gpu_verification_method==='device_memory_delta'?'device memory delta':'process-attributed VRAM')+(t.gpu_count?' · '+t.gpu_count+' GPU(s)':'')));
      if(t.response)row.append(node('div','muted','Test response: '+t.response));
      if(t.error){const err=node('div','', 'Test error: '+t.error);err.style.cssText='color:#ff8585;white-space:pre-wrap;overflow-wrap:anywhere';row.append(err);}
      results.append(row);
