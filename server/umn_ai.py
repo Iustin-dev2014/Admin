@@ -1553,10 +1553,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
                     return False
                 row = connection.execute(
-                    "SELECT 1 FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? LIMIT 1",
+                    "SELECT plan FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? LIMIT 1",
                     (str(owner_login or ""), int(time.time()))
                 ).fetchone()
-                return bool(row)
+                return 60 if row and str(row["plan"] or "").startswith("max_") else 40 if row else 0
             finally:
                 connection.close()
         except (sqlite3.Error, OSError):
@@ -1584,7 +1584,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         invoice = "UMN-AIINV-" + secrets.token_hex(9).upper()
         token = secrets.token_urlsafe(36)
         now = int(time.time())
-        discount_percent = 40 if _ai_premium_discount_active(owner_login) else 0
+        discount_percent = _ai_premium_discount_active(owner_login)
         charge_minor = (credits_minor * 5 * (100 - discount_percent) + 50) // 100
         order = {
             "order_id": order_id, "invoice": invoice, "account_id": account_id,
