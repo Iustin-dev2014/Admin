@@ -1,0 +1,98 @@
+import hashlib
+import tempfile
+import time
+import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import umn_gpu_manager as gpu
+
+
+class GpuTelemetryTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        gpu._ROOT = Path(self.temp.name)
+        gpu._PERSIST = None
+        gpu._STATE = {"schema_version": 1, "devices": {}}
+        gpu._PAIRING.clear()
+        code = "A1B2C3D4"
+        gpu._PAIRING.update({
+            "code_hash": hashlib.sha256(code.encode()).hexdigest(),
+            "expires_at": time.time() + 60,
+            "replace_id": "",
+            "used": False,
+        })
+        self.code = code
+        self.client = gpu._ingress_app().test_client()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_pair_and_authenticated_heartbeat(self):
+        metrics = {
+            "gpu_count": 1,
+            "gpu_name": "Tesla T4",
+            "driver_version": "550.54",
+            "cuda_version": "12.4",
+            "memory_total_mb": 15360,
+            "memory_used_mb": 2048,
+            "utilization_gpu_percent": 37,
+            "temperature_c": 61,
+        }
+        paired = self.client.post("/pair", json={
+            "pairing_code": self.code,
+            "metrics": metrics,
+        })
+        self.assertEqual(paired.status_code, 200)
+        body = paired.get_json()
+        self.assertTrue(body["ok"])
+        token = body["session_token"]
+        device_id = body["device_id"]
+        self.assertIn(device_id, gpu._STATE["devices"])
+        self.assertNotIn("session_token", gpu._STATE["devices"][device_id])
+
+        beat = self.client.post(
+            "/heartbeat",
+            headers={"Authorization": "Bearer " + token},
+            json={"metrics": {**metrics, "utilization_gpu_percent": 82}},
+        )
+        self.assertEqual(beat.status_code, 200)
+        self.assertEqual(gpu._STATE["devices"][device_id]["utilization_gpu_percent"], 82)
+
+    def test_pairing_code_is_single_use(self):
+        first = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
+        self.assertEqual(first.status_code, 200)
+        second = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
+        self.assertEqual(second.status_code, 403)
+
+    def test_invalid_or_revoked_session_token_is_rejected(self):
+        response = self.client.post(
+            "/heartbeat",
+            headers={"Authorization": "Bearer not-a-valid-session"},
+            json={"metrics": {}},
+        )
+        self.assertEqual(response.status_code, 401)
+
+    def test_metrics_are_bounded(self):
+        data = gpu._metrics({
+            "gpu_name": "X" * 300,
+            "memory_total_mb": 99_000_000,
+            "utilization_gpu_percent": 250,
+            "temperature_c": -500,
+        })
+        self.assertEqual(len(data["gpu_name"]), 160)
+        self.assertEqual(data["memory_total_mb"], 0)
+        self.assertEqual(data["utilization_gpu_percent"], 0)
+        self.assertEqual(data["temperature_c"], 0)
+
+    def test_colab_snippet_is_telemetry_only(self):
+        code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
+        self.assertIn('"/pair"', code)
+        self.assertIn('"/heartbeat"', code)
+        self.assertNotIn("/jobs", code)
+        self.assertNotIn("tailscale", code.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()
