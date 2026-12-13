@@ -70,6 +70,7 @@ jobs:
           set -euo pipefail
 
           files=(
+            ".gitignore"
             ".github/scripts/umn-admin-bootstrap-hosting.py"
             ".github/scripts/umn-admin-persistent-tailscale.sh"
             ".github/scripts/umn-admin-save-tailscale-state.sh"
