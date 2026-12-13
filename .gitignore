@@ -1,0 +1,6 @@
+# Runtime-only encrypted UMN AI data; persisted through restricted Actions cache, never Git.
+.umn-ai-memory-cache/
+database/umn-max-features.sqlite3
+database/umn-max-features.sqlite3-wal
+database/umn-max-features.sqlite3-shm
+database/.umn-max-vault.key
