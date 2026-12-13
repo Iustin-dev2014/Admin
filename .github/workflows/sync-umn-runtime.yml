@@ -82,6 +82,7 @@ jobs:
             ".github/workflows/umn-admin-cancel-run.yml"
             ".github/workflows/umn-admin-node.yml"
             ".github/workflows/umn-ai-ci.yml"
+            ".github/workflows/umn-ai-speed-benchmark.yml"
             ".github/workflows/umn-premium-entitlement-tests.yml"
             "coredns/Corefile"
             "docs/UMN_AI_SETUP.md"
