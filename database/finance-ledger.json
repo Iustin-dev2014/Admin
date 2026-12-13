@@ -46,6 +46,16 @@
     "nonce": "0767c24dc71797fe31a304e9",
     "version": 3
   },
+  "declined_notifications": {
+    "UMN-ORDER-5E36260B4EBBDE6C10C3": {
+      "delivered_at": 1797143949,
+      "instance_id": "umn-1473573546",
+      "invoice": "UMN-INV-31AA1B5AC2AA7BE00D",
+      "owner": "Iustin-dev2014",
+      "reason": "Plata nu a putut fi procesat\u0103.",
+      "success": true
+    }
+  },
   "orders": {
     "UMN-ORDER-0275F5798EB9C0BF6DCE": {
       "account_id": "344413631",
