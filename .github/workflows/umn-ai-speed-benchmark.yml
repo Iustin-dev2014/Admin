@@ -8,6 +8,8 @@ name: UMN AI dual-model cold and persistent-cache benchmark
     paths:
       - .github/workflows/umn-ai-speed-benchmark.yml
       - scripts/umn_ai_performance.py
+      - server/umn_ai.py
+      - server/umn_ai_cache.py
 
 permissions:
   contents: read
