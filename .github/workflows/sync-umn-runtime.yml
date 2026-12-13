@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             server/umn_api.py \
+            server/umn_premium_entitlements.py \
             server/umn_financial.py \
             server/umn_ai.py \
             server/umn_ai_cache.py \
@@ -35,6 +36,7 @@ jobs:
             server/tests/test_umn_ai.py \
             server/tests/test_umn_ai_cache.py \
             server/tests/test_umn_ai_usage.py \
+            server/tests/test_umn_premium_sync.py \
             server/tests/test_umn_finance_email_templates.py \
             server/tests/test_umn_state_github_bridge.py \
             server/tests/test_umn_ai_performance.py \
@@ -56,6 +58,7 @@ jobs:
             .github/workflows/umn-admin-cancel-run.yml \
             .github/workflows/sync-umn-runtime.yml \
             .github/workflows/umn-ai-ci.yml \
+            .github/workflows/umn-premium-entitlement-tests.yml \
             .github/workflows/umn-ai-speed-benchmark.yml
           git diff --check
 
@@ -73,6 +76,7 @@ jobs:
             ".github/workflows/umn-admin-cancel-run.yml"
             ".github/workflows/umn-admin-node.yml"
             ".github/workflows/umn-ai-ci.yml"
+            ".github/workflows/umn-premium-entitlement-tests.yml"
             "coredns/Corefile"
             "docs/UMN_AI_SETUP.md"
             "scripts/build-umn-update-package.py"
@@ -84,6 +88,7 @@ jobs:
             "server/ai_billing.html"
             "server/ai_billing.js"
             "server/umn_api.py"
+            "server/umn_premium_entitlements.py"
             "server/umn_financial.py"
             "server/umn_ai.py"
             "server/umn_ai_cache.py"
@@ -92,6 +97,7 @@ jobs:
             "server/tests/test_umn_ai_cache.py"
             "server/tests/test_umn_finance_reauth_origins.py"
             "server/tests/test_umn_ai_usage.py"
+            "server/tests/test_umn_premium_sync.py"
             "server/tests/test_umn_finance_email_templates.py"
             "server/tests/test_umn_state_github_bridge.py"
             "server/tests/test_umn_ai_performance.py"
