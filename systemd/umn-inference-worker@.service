@@ -1,0 +1,22 @@
+[Unit]
+Description=UMN llama.cpp CUDA inference worker (%i)
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+
+[Service]
+Type=simple
+User=umn-ai
+Group=umn-ai
+EnvironmentFile=/etc/umn-ai/worker-%i.env
+ExecStart=/opt/umn-ai/umn-inference-worker.py
+Restart=always
+RestartSec=8
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/log /var/lib/umn-ai
+
+[Install]
+WantedBy=multi-user.target
