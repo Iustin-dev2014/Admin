@@ -29,6 +29,7 @@ class GpuTelemetryTests(unittest.TestCase):
 
     def test_pair_and_authenticated_heartbeat(self):
         metrics = {
+            "gpu_count": 1,
             "gpu_name": "Tesla T4",
             "driver_version": "550.54",
             "cuda_version": "12.4",
@@ -58,9 +59,9 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(gpu._STATE["devices"][device_id]["utilization_gpu_percent"], 82)
 
     def test_pairing_code_is_single_use(self):
-        first = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {}})
+        first = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
         self.assertEqual(first.status_code, 200)
-        second = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {}})
+        second = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
         self.assertEqual(second.status_code, 403)
 
     def test_invalid_or_revoked_session_token_is_rejected(self):
