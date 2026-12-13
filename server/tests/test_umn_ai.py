@@ -391,5 +391,59 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertIsNone(result["action"])
 
 
+    def test_selected_colab_t4_executes_inference_through_dashbird_job_pull(self):
+        device = {
+            "device_id": "gpu-colab-test",
+            "gpu_name": "Tesla T4",
+            "models": ["qwen3:4b"],
+            "worker_state": "ready",
+        }
+        diagnostics = {}
+        with patch("umn_ai.get_colab_gpu_workers", return_value=[device]), \
+             patch("umn_ai.submit_colab_inference", return_value={
+                 "choices": [{"message": {"content": "Colab T4 answer"}}],
+                 "timings": {"predicted_per_second": 31.2},
+             }) as submit:
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "hello"}],
+                umn_ai.time.monotonic() + 30,
+                False,
+                diagnostics,
+                account_id="owner-account",
+                local_model="qwen3:4b",
+                compute_target="gpu",
+                compute_device_id="gpu-colab-test",
+            ))
+        self.assertIn(("delta", "Colab T4 answer"), events)
+        self.assertTrue(any(event[0] == "done" for event in events))
+        self.assertEqual(diagnostics["distributed_worker"]["device_id"], "gpu-colab-test")
+        self.assertEqual(submit.call_args.args[0], "gpu-colab-test")
+        self.assertEqual(submit.call_args.args[1], "owner-account")
+        self.assertEqual(submit.call_args.args[2], "qwen3:4b")
+
+    def test_explicit_colab_gpu_failure_does_not_fall_back_to_cpu(self):
+        device = {
+            "device_id": "gpu-colab-test",
+            "gpu_name": "Tesla T4",
+            "models": ["qwen3:4b"],
+            "worker_state": "ready",
+        }
+        with patch("umn_ai.get_colab_gpu_workers", return_value=[device]), \
+             patch("umn_ai.submit_colab_inference", side_effect=RuntimeError("worker offline")), \
+             patch("umn_ai._stream_llama_cpp") as cpu_or_network_fallback:
+            events = list(umn_ai._stream_local_pool(
+                [{"role": "user", "content": "hello"}],
+                umn_ai.time.monotonic() + 30,
+                True,
+                {},
+                account_id="owner-account",
+                local_model="qwen3:4b",
+                compute_target="gpu",
+                compute_device_id="gpu-colab-test",
+            ))
+        self.assertTrue(any(event[0] == "error" for event in events))
+        cpu_or_network_fallback.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
