@@ -617,7 +617,7 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
 
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
                       local_model="qwen3:4b", system_prompt=None, tools=None,
-                      compute_target="auto", compute_device_id=""):
+                      compute_target="auto", compute_device_id="", allow_colab_gpu=False):
     """Route each complete request only to workers/Admin serving the selected local model."""
     model = str(local_model or "qwen3:4b")
     model_config = _LOCAL_AI_MODELS.get(model)
@@ -631,8 +631,8 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         return
     workers = _ai_worker_snapshot(account_id)
     try:
-        colab_gpu_workers = [device for device in get_colab_gpu_workers(account_id)
-                             if model in device.get("models", [])]
+        colab_gpu_workers = ([device for device in get_colab_gpu_workers(account_id)
+                              if model in device.get("models", [])] if allow_colab_gpu else [])
     except Exception:
         colab_gpu_workers = []
     selected_colab = next((device for device in colab_gpu_workers
@@ -2163,9 +2163,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         else:
             if local_model not in _LOCAL_AI_MODELS:
                 return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
+            allow_colab_gpu = payload.get("allow_colab_gpu") is True
             try:
-                colab_available = any(local_model in device.get("models", [])
-                                      for device in get_colab_gpu_workers(account_id))
+                colab_available = (allow_colab_gpu and any(
+                    local_model in device.get("models", [])
+                    for device in get_colab_gpu_workers(account_id)))
             except Exception:
                 colab_available = False
             worker_available = (any(worker.get("model") == local_model
@@ -2282,8 +2284,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             return jsonify(ok=False, error="Modelul AI local selectat nu este permis."), 400
         providers = _providers_for_mode(mode, provider_slot)
         local_enabled = os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true"
+        allow_colab_gpu = payload.get("allow_colab_gpu") is True
         try:
-            distributed_local_available = bool(_ai_worker_snapshot(account_id) or get_colab_gpu_workers(account_id))
+            distributed_local_available = bool(_ai_worker_snapshot(account_id) or
+                                               (allow_colab_gpu and get_colab_gpu_workers(account_id)))
         except Exception:
             distributed_local_available = bool(_ai_worker_snapshot(account_id))
         allow_local_fallback = mode in {"local", "cloud"}
@@ -2458,7 +2462,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     priority_entitlement = _ai_premium_subscription_for_account(account_id)
                     for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled, diagnostics, account_id=account_id,
                         local_model=local_model, compute_target=compute_target,
-                        compute_device_id=compute_device_id), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
+                        compute_device_id=compute_device_id, allow_colab_gpu=allow_colab_gpu), is_max=bool(priority_entitlement and str(priority_entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
                         if kind == "progress":
                             yield "event: progress\ndata: " + json.dumps({"stage": "prompt_processing", **(value or {})}, ensure_ascii=True) + "\n\n"
                         elif kind == "metrics":
