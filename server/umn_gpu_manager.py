@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""DASHBIRD GPU Manager: temporary Cloudflare Quick Tunnel + Colab telemetry only.
+"""DASHBIRD GPU Manager: private Colab pairing and outbound inference job pull.
 
-The public ingress is a separate, minimal Flask app. It never proxies the Admin
-dashboard, accepts remote commands, or schedules GPU work.
+The isolated ingress handles pairing, hardware heartbeats and authenticated
+job delivery. Colab never exposes a public server; llama-server stays loopback-only.
 """
 from __future__ import annotations
 
@@ -339,6 +339,7 @@ def _stop_tunnel(mark_devices_offline: bool = False) -> None:
         for item in _STATE.get("devices", {}).values():
             if item.get("session_active"):
                 item["session_active"] = False
+                item["token_hash"] = ""
                 changed = True
         if changed:
             _save("DASHBIRD GPU Manager: telemetry tunnel stopped")
