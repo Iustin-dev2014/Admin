@@ -208,7 +208,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
 
     def test_secret_chat_only_passes_selected_native_tools_to_model(self):
         captured = {}
-        def fake_runner(account_id, model, prompt, tools=None, return_details=False):
+        def fake_runner(account_id, model, prompt, tools=None, return_details=False, compute_target="auto", compute_device_id=""):
             captured["tools"] = tools
             return {"reply": "", "provider": model, "diagnostics": {}, "cached": False,
                     "tool_calls": [{"id": "call-server-status", "type": "function",
