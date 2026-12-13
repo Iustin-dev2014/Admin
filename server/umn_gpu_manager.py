@@ -117,10 +117,24 @@ def _metrics(payload: Any) -> dict[str, Any]:
     out["worker_state"] = _json_safe(payload.get("worker_state") or "verifying", 24)
     out["active_model"] = _json_safe(payload.get("active_model"), 40)
     out["gpu_backend"] = "cuda" if str(payload.get("gpu_backend") or "").lower() == "cuda" else "none"
+    for key, limit in (("progress_step", 120), ("progress_detail", 500), ("progress_status", 24), ("progress_error", 800)):
+        out[key] = _json_safe(payload.get(key), limit)
+    try:
+        out["progress_percent"] = round(max(0.0, min(100.0, float(payload.get("progress_percent", 0) or 0))), 1)
+    except (TypeError, ValueError):
+        out["progress_percent"] = 0.0
+    try:
+        out["progress_updated_at"] = float(payload.get("progress_updated_at", 0) or 0)
+    except (TypeError, ValueError):
+        out["progress_updated_at"] = 0.0
     for key, low, high in (
         ("gpu_count", 0, 16), ("memory_total_mb", 0, 2_000_000),
         ("memory_used_mb", 0, 2_000_000), ("utilization_gpu_percent", 0, 100),
         ("utilization_memory_percent", 0, 100), ("temperature_c", -20, 150),
+        ("cpu_count", 0, 512), ("cpu_percent", 0, 100), ("cpu_load_1m", 0, 10000),
+        ("ram_total_mb", 0, 4_000_000), ("ram_used_mb", 0, 4_000_000),
+        ("ram_available_mb", 0, 4_000_000), ("disk_total_gb", 0, 1_000_000),
+        ("disk_free_gb", 0, 1_000_000), ("process_count", 0, 100_000),
     ):
         try:
             val = float(payload.get(key, 0) or 0)
