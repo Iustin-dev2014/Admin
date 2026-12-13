@@ -137,5 +137,55 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(gpu.get_colab_gpu_workers("another-owner"), [])
 
 
+    def test_colab_worker_pulls_and_returns_authenticated_inference_job(self):
+        gpu._PAIRING["account_id"] = "owner-account"
+        paired = self.client.post("/pair", json={
+            "pairing_code": self.code,
+            "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4", "gpu_backend": "cuda"},
+        })
+        self.assertEqual(paired.status_code, 200)
+        token = paired.get_json()["session_token"]
+        device_id = paired.get_json()["device_id"]
+        beat = self.client.post(
+            "/heartbeat",
+            headers={"Authorization": "Bearer " + token},
+            json={"metrics": {
+                "gpu_count": 1, "gpu_name": "Tesla T4", "gpu_backend": "cuda",
+                "models_supported": ["qwen3:4b"], "inference_verified": True,
+                "worker_state": "ready",
+            }},
+        )
+        self.assertEqual(beat.status_code, 200)
+
+        import threading
+        result_holder = {}
+        def submit():
+            result_holder["result"] = gpu.submit_colab_inference(
+                device_id, "owner-account", "qwen3:4b",
+                {"model": "qwen3:4b", "messages": []}, timeout=10,
+            )
+        thread = threading.Thread(target=submit)
+        thread.start()
+        job_response = self.client.post(
+            "/job/next",
+            headers={"Authorization": "Bearer " + token},
+            json={"wait_seconds": 2},
+        )
+        self.assertEqual(job_response.status_code, 200, job_response.get_json())
+        job = job_response.get_json()["job"]
+        self.assertEqual(job["payload"]["model"], "qwen3:4b")
+        completed = self.client.post(
+            "/job/result",
+            headers={"Authorization": "Bearer " + token},
+            json={"job_id": job["job_id"], "result": {
+                "choices": [{"message": {"content": "verified"}}],
+            }},
+        )
+        self.assertEqual(completed.status_code, 200, completed.get_json())
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(result_holder["result"]["choices"][0]["message"]["content"], "verified")
+
+
 if __name__ == "__main__":
     unittest.main()
