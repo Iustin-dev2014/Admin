@@ -563,10 +563,11 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
         body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
     try:
         if diagnostics is not None:
-            diagnostics["transport"] = "DASHBIRD outbound GPU worker pull"
+            diagnostics["transport"] = str(device.get("provider") or "DASHBIRD") + " outbound GPU worker pull"
             diagnostics["distributed_worker"] = {
                 "device_id": device_id, "model": model, "gpu_backend": "cuda",
-                "gpu_name": gpu_name, "worker_state": device.get("worker_state", "ready"),
+                "gpu_name": gpu_name, "provider": device.get("provider", "DASHBIRD"),
+                "gpu_count": device.get("gpu_count", 1), "worker_state": device.get("worker_state", "ready"),
             }
         result = submit_colab_inference(
             device_id, str(account_id or ""), model, body,
@@ -1580,7 +1581,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             models = list(device.get("models") or [])
             compute_device_map[device_id] = {
                 "id": device_id,
-                "label": str(device.get("gpu_name") or "Tesla T4") + " · Colab",
+                "label": str(device.get("gpu_name") or "NVIDIA GPU") + " · " + str(device.get("provider") or "DASHBIRD"),
                 "backend": str(device.get("gpu_backend") or "cuda"),
                 "models": models,
                 "model": models[0] if models else "",

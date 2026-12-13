@@ -6721,7 +6721,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
 <style>@keyframes gpu-pair-spin{to{transform:rotate(360deg)}}</style>
 <div id="gpuPairingWait" class="hidden" style="display:flex;align-items:center;gap:9px;margin-top:10px;color:#7fe4ff"><span aria-hidden="true" style="width:15px;height:15px;border:2px solid #35516e;border-top-color:#7fe4ff;border-radius:50%;animation:gpu-pair-spin .8s linear infinite"></span><strong>Waiting for pairing…</strong></div>
-<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Provider-specific Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a href="https://colab.research.google.com" target="_blank" rel="noopener">Open notebook provider ↗</a></div></div>
+<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Provider-specific Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a id="gpuProviderLink" href="https://colab.research.google.com" target="_blank" rel="noopener">Open notebook provider ↗</a></div></div>
 <pre id="gpuPairCode" style="white-space:pre;overflow:auto;max-height:420px;padding:14px;background:#07101f;border:1px solid #263957;border-radius:12px;color:#b9f4d8;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace"></pre>
 <div class="actions" style="margin-top:10px"><button onclick="gpuCopiedAndWait()">I copied the code · Wait for pairing</button><button class="ghost" onclick="stopGpuPairing()">Cancel pairing</button></div></div></div>
 <div class="panel" style="margin-top:16px"><div class="panelhead"><h2>Associated GPUs</h2><span id="gpuCount" class="badge">0 devices</span></div><div id="gpuDeviceList" class="runnerlist"><div class="empty">Loading GPU inventory…</div></div></div>
@@ -7108,7 +7108,10 @@ async function loadGpuManager(){
 }
 async function startGpuPairing(replaceId=''){
  try{
-  const d=await gpuRequest('/dashboard/gpus/session/start',{provider:document.getElementById('gpuProvider').value,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
+  const provider=document.getElementById('gpuProvider').value;
+  const providerLink=document.getElementById('gpuProviderLink');
+  if(providerLink){providerLink.href=provider==='kaggle'?'https://www.kaggle.com/code':'https://colab.research.google.com';providerLink.textContent=provider==='kaggle'?'Open Kaggle Notebooks ↗':'Open Google Colab ↗';}
+  const d=await gpuRequest('/dashboard/gpus/session/start',{provider,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
   gpuPairingCode=d.code;document.getElementById('gpuPairCode').textContent=d.code;
   document.getElementById('gpuCodeWrap').classList.remove('hidden');
   document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
