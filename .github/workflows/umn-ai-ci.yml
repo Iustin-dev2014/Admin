@@ -5,6 +5,7 @@ name: UMN AI Gateway CI
     branches:
       - main
       - umn-runtime
+      - gpu-manager-colab-telemetry
     paths:
       - server/umn_ai.py
       - server/umn_ai_cache.py
