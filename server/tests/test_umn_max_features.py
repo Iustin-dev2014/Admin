@@ -119,6 +119,23 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         self.assertEqual(state["current_step"], 2)
         self.assertEqual(len(state["results"]), 2)
 
+    def test_automation_history_endpoint_lists_checkpointed_tasks(self):
+        created = self.client.post("/api/v1/ai/max/automation/umn-max", json={
+            "title": "History task", "model": "qwen3:4b", "steps": ["First step"],
+        })
+        task_id = created.get_json()["task_id"]
+        listing = self.client.get("/api/v1/ai/max/automation/umn-max")
+        self.assertEqual(listing.status_code, 200)
+        self.assertEqual(listing.get_json()["tasks"][0]["id"], task_id)
+        self.assertEqual(listing.get_json()["tasks"][0]["status"], "queued")
+
+    def test_admin_workflow_persists_encrypted_vault_database_and_key(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] /
+                    ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn("database/umn-max-features.sqlite3", workflow)
+        self.assertIn("database/.umn-max-vault.key", workflow)
+        self.assertIn("PRAGMA wal_checkpoint(TRUNCATE)", workflow)
+
     def test_secret_chat_message_uses_selected_local_model_and_max_gate(self):
         response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
             "model": "gemma4:e2b",
