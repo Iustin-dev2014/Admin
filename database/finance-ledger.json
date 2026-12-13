@@ -47,6 +47,14 @@
     "version": 3
   },
   "declined_notifications": {
+    "UMN-ORDER-03D77C295C5F554AC580": {
+      "delivered_at": 1797147379,
+      "instance_id": "umn-1473573546",
+      "invoice": "UMN-INV-C1D1D0B7C2D62245DD",
+      "owner": "Iustin-dev2014",
+      "reason": "Plata nu a putut fi procesat\u0103.",
+      "success": true
+    },
     "UMN-ORDER-5E36260B4EBBDE6C10C3": {
       "delivered_at": 1797143949,
       "instance_id": "umn-1473573546",
