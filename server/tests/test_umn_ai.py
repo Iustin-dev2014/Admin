@@ -146,12 +146,12 @@ class UmnAiGatewayTests(unittest.TestCase):
             umn_ai._AI_WORKERS.pop("umn-123:qwen3:4b", None)
         self.assertEqual(worker["base_url"], "http://100.64.0.10:11435")
         self.assertEqual(worker["worker_token"], token)
-        self.assertEqual(worker["cpu_budget_percent"], 50)
-        self.assertEqual(worker["model_cpu_budget_percent"], 25)
+        self.assertEqual(worker["cpu_budget_percent"], 90)
+        self.assertEqual(worker["model_cpu_budget_percent"], 90)
         self.assertNotIn(token, str(response.get_json()))
         thread.assert_called_once()
 
-    def test_same_runner_can_register_qwen_and_gemma_as_distinct_workers(self):
+    def test_same_runner_can_register_all_three_local_models_as_distinct_workers(self):
         app = Flask(__name__)
         app.secret_key = "test-only"
         umn_ai.register_ai_routes(
@@ -162,12 +162,12 @@ class UmnAiGatewayTests(unittest.TestCase):
             lambda: {"mailboxes": {}},
             lambda ciphertext: "not-used",
         )
-        keys = ("umn-dual:qwen3:4b", "umn-dual:gemma4:e2b")
+        keys = ("umn-dual:qwen3:4b", "umn-dual:gemma4:e2b", "umn-dual:qwen35:4b")
         with umn_ai._AI_WORKERS_LOCK:
             for key in keys:
                 umn_ai._AI_WORKERS.pop(key, None)
         with patch("umn_ai.threading.Thread"):
-            for model, port in (("qwen3:4b", 11435), ("gemma4:e2b", 11436)):
+            for model, port in (("qwen3:4b", 11435), ("gemma4:e2b", 11436), ("qwen35:4b", 11437)):
                 response = app.test_client().post(
                     "/api/v1/ai/worker/register/umn-dual",
                     json={"worker_token": umn_ai.secrets.token_urlsafe(48),
@@ -180,8 +180,9 @@ class UmnAiGatewayTests(unittest.TestCase):
         with umn_ai._AI_WORKERS_LOCK:
             self.assertIn(keys[0], umn_ai._AI_WORKERS)
             self.assertIn(keys[1], umn_ai._AI_WORKERS)
-            self.assertEqual(umn_ai._AI_WORKERS[keys[0]]["model_cpu_budget_percent"], 25)
-            self.assertEqual(umn_ai._AI_WORKERS[keys[1]]["model_cpu_budget_percent"], 25)
+            self.assertEqual(umn_ai._AI_WORKERS[keys[0]]["model_cpu_budget_percent"], 90)
+            self.assertEqual(umn_ai._AI_WORKERS[keys[1]]["model_cpu_budget_percent"], 90)
+            self.assertEqual(umn_ai._AI_WORKERS[keys[2]]["model_cpu_budget_percent"], 90)
             for key in keys:
                 umn_ai._AI_WORKERS.pop(key, None)
 
