@@ -126,6 +126,9 @@ def _metrics(payload: Any) -> dict[str, Any]:
                 "elapsed_seconds": round(max(0.0, min(3600.0, float(item.get("elapsed_seconds", 0) or 0))), 2),
                 "response": _json_safe(item.get("response"), 120),
                 "gpu_process_memory_mb": int(max(0, min(2000000, float(item.get("gpu_process_memory_mb", 0) or 0)))),
+                "gpu_verification_method": _json_safe(item.get("gpu_verification_method"), 32),
+                "gpu_memory_delta_mb": int(max(0, min(2000000, float(item.get("gpu_memory_delta_mb", 0) or 0)))),
+                "gpu_count": int(max(0, min(16, float(item.get("gpu_count", 0) or 0)))),
                 "error": _json_safe(item.get("error"), 700),
                 "tested_at": _json_safe(item.get("tested_at"), 40),
             })
