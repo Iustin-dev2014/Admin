@@ -3428,8 +3428,9 @@ def owner_finance_password_page(token):
 const parentOrigin=__PARENT_ORIGIN__;
 const form=document.getElementById('reauth'),password=document.getElementById('password'),submit=document.getElementById('submit'),status=document.getElementById('status');
 function report(message,bad=false){status.textContent=message;status.className=bad?'error':'';}
-window.addEventListener('message',event=>{if(event.origin!==parentOrigin||event.source!==window.opener||!event.data||event.data.type!=='umn-finance-password-result')return;submit.disabled=false;password.value='';if(event.data.ok){report('Identitatea a fost confirmată. Poți reveni la UMN.');setTimeout(()=>window.close(),700)}else{report(event.data.error||'Parola nu a putut fi verificată. Încearcă din nou.',true);password.focus()}});
-form.addEventListener('submit',event=>{event.preventDefault();if(!window.opener||window.opener.closed){report('Fereastra Shop/Checkout nu mai este disponibilă. Reia operația din UMN.',true);return}submit.disabled=true;report('Se verifică parola Owner prin UMN Hosting…');window.opener.postMessage({type:'umn-finance-password-submit',password:password.value},parentOrigin)});
+let verificationTimer=null;
+window.addEventListener('message',event=>{if(event.origin!==parentOrigin||event.source!==window.opener||!event.data||event.data.type!=='umn-finance-password-result')return;if(verificationTimer)clearTimeout(verificationTimer);submit.disabled=false;password.value='';if(event.data.ok){report('Identitatea a fost confirmată. Poți reveni la UMN.');setTimeout(()=>window.close(),500)}else{report('Parolă incorectă. Verifică parola Owner și încearcă din nou.',true);password.focus()}});
+form.addEventListener('submit',event=>{event.preventDefault();if(!window.opener||window.opener.closed){report('Fereastra Shop/Checkout nu mai este disponibilă. Reia operația din UMN.',true);return}submit.disabled=true;report('Se verifică parola Owner…');verificationTimer=setTimeout(()=>{submit.disabled=false;report('Verificarea nu a răspuns la timp. Încearcă din nou.',true);password.focus()},25000);window.opener.postMessage({type:'umn-finance-password-submit',password:password.value},parentOrigin)});
 password.focus();
 </script></html>""".replace("__PARENT_ORIGIN__", json.dumps(parent_origin))
     response = app.response_class(page, status=200, content_type="text/html; charset=utf-8")
