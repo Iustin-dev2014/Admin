@@ -192,6 +192,7 @@ class AIUsageQuotaTests(unittest.TestCase):
             def __enter__(self): return self
             def __exit__(self, *args): return False
             def iter_lines(self, **kwargs):
+                captured["iter_lines_kwargs"] = kwargs
                 yield 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"server_status","arguments":"{}"}}]}}]}'
                 yield "data: [DONE]"
         captured = {}
@@ -209,6 +210,7 @@ class AIUsageQuotaTests(unittest.TestCase):
              patch.object(umn_ai, "_ai_http_post", side_effect=fake_post):
             events = list(umn_ai._stream_llama_cpp("http://127.0.0.1:11434", "qwen3:4b",
                 [{"role": "user", "content": "Check the server"}], time.monotonic() + 10, tools=tools))
+        self.assertEqual(captured["iter_lines_kwargs"].get("chunk_size"), 4096)
         self.assertIn("tools", captured["body"])
         self.assertEqual(captured["body"]["tool_choice"], "auto")
         self.assertNotIn("response_format", captured["body"])
@@ -230,7 +232,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "http://127.0.0.1:11434")
         self.assertEqual(calls[0][1], "qwen3:4b")
-        self.assertEqual(calls[0][2], 2)
+        self.assertEqual(calls[0][2], 4)
         self.assertEqual(sum(1 for kind, _, _ in events if kind == "delta"), 1)
         self.assertTrue(any(kind == "done" for kind, _, _ in events))
 
