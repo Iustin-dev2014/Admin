@@ -631,7 +631,7 @@ def subscription_cancel():
   row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status IN ('ACTIVE','PAST_DUE') ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
   if not row:c.rollback();return err("Nu există un abonament activ.",404)
   now=int(time.time());refund=0
-  if row["plan"]=="annual":
+  if str(row["plan"]).endswith("annual"):
    annual_period=365*86400
    prepaids=c.execute("SELECT amount_minor,period_start,period_end FROM subscription_prepaids WHERE subscription_id=? AND status='ACTIVE' ORDER BY period_start",(row["subscription_id"],)).fetchall()
    current_period_end=min([int(p["period_start"]) for p in prepaids if int(p["period_start"])>int(row["period_start"] or 0)]+[int(row["period_end"])])
@@ -670,13 +670,13 @@ def subscription_pay_in_advance():
   c.execute("BEGIN IMMEDIATE")
   row=c.execute("SELECT * FROM subscriptions WHERE owner=? AND status='ACTIVE' ORDER BY created_at DESC LIMIT 1",(u,)).fetchone()
   if not row:c.rollback();return err("Nu există un abonament activ.",404)
-  now=int(time.time());amount=PREMIUM_MONTHLY_MINOR if row["plan"]=="monthly" else 86388;ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
+  now=int(time.time());amount=((MAX_MONTHLY_MINOR if str(row["plan"]).startswith("max_") else PREMIUM_MONTHLY_MINOR) if str(row["plan"]).endswith("monthly") else (MAX_ANNUAL_MINOR*125//100 if str(row["plan"]).startswith("max_") else 86388));ref="UMN-SHOP-SUB-ADV-"+str(row["subscription_id"])+"-"+str(now)
   result,status=admin_finance_call("POST",u,{"owner":u,"card_id":row["card_id"],"reference":ref,"amount_minor":amount},"/cards/"+row["card_id"]+"/debit")
   if status>=400:c.rollback();return err(str(result.get("error") or "Plata în avans a eșuat."),status)
   period=30*86400 if row["plan"]=="monthly" else 365*86400
   prepaid_start=max(now,int(row["period_end"]))
   next_at=prepaid_start+period
-  if row["plan"]=="annual":
+  if str(row["plan"]).endswith("annual"):
    prepaid_id="UMN-PREPAID-"+secrets.token_hex(10).upper()
    c.execute("INSERT INTO subscription_prepaids(prepaid_id,subscription_id,amount_minor,period_start,period_end,status,created_at) VALUES(?,?,?,?,?,'ACTIVE',?)",
     (prepaid_id,row["subscription_id"],amount,prepaid_start,next_at,now))
@@ -727,7 +727,7 @@ def _renew_premium_once():
   if c.total_changes<1:c.rollback();return True
   commit(c)
   ref="UMN-SHOP-SUB-RENEW-"+str(row["subscription_id"])+"-"+str(int(row["next_charge_at"]))
-  renewal_amount=PREMIUM_MONTHLY_MINOR if row["plan"]=="monthly" else 86388
+  renewal_amount=((MAX_MONTHLY_MINOR if str(row["plan"]).startswith("max_") else PREMIUM_MONTHLY_MINOR) if str(row["plan"]).endswith("monthly") else (MAX_ANNUAL_MINOR*125//100 if str(row["plan"]).startswith("max_") else 86388))
   c_card=c.execute("SELECT status,exp_month,exp_year FROM cards WHERE card_id=? AND owner=?",(row["card_id"],row["owner"])).fetchone()
   card_valid=bool(c_card and c_card["status"]=="ACTIVE" and (int(c_card["exp_year"]),int(c_card["exp_month"])) >= (datetime.now(timezone.utc).year,datetime.now(timezone.utc).month))
   try:
