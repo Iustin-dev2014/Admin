@@ -166,6 +166,33 @@ class AIUsageQuotaTests(unittest.TestCase):
             self.assertEqual([item["slot"] for item in ordered], [3, 1, 7])
             self.assertEqual(umn_ai._ordered_provider_configs("local", 3), [])
 
+    def test_llama_cpp_tool_stream_is_parsed_as_native_tool_calls(self):
+        class FakeResponse:
+            ok = True
+            status_code = 200
+            encoding = "utf-8"
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def iter_lines(self, **kwargs):
+                yield 'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"server_status","arguments":"{}"}}]}}]}'
+                yield "data: [DONE]"
+        captured = {}
+        def fake_post(url, **kwargs):
+            captured["url"] = url
+            captured["body"] = kwargs.get("json") or {}
+            return FakeResponse()
+        tools = [{"type": "function", "function": {"name": "server_status",
+                  "description": "Read server status", "parameters": {"type": "object", "properties": {}}}}]
+        with patch.object(umn_ai, "_ai_http_post", side_effect=fake_post):
+            events = list(umn_ai._stream_llama_cpp("http://127.0.0.1:11434", "qwen3:4b",
+                [{"role": "user", "content": "Check the server"}], time.monotonic() + 10, tools=tools))
+        self.assertIn("tools", captured["body"])
+        self.assertEqual(captured["body"]["tool_choice"], "auto")
+        self.assertNotIn("response_format", captured["body"])
+        tool_events = [value for kind, value in events if kind == "tool_calls"]
+        self.assertEqual(tool_events[0][0]["function"]["name"], "server_status")
+        self.assertEqual(tool_events[0][0]["function"]["arguments"], {})
+
     def test_local_inference_uses_only_admin_llama_cpp(self):
         calls = []
 
