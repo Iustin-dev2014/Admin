@@ -9,6 +9,7 @@ name: UMN AI Gateway CI
       - gpu-manager-shutdown-ui
       - gpu-manager-shutdown-ui-runtime
       - gpu-inference-routing
+      - gpu-max-secret-chat
     paths:
       - server/umn_ai.py
       - server/umn_ai_cache.py
