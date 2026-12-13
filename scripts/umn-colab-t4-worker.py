@@ -418,7 +418,7 @@ def _send_result(job_id, result=None, error=None):
 
 
 def run_colab_worker(base_url, pairing_code):
-    global BASE_URL, SESSION_TOKEN
+    global BASE_URL, SESSION_TOKEN, CURRENT_MODEL_RANGE
     STOP.clear()
     BASE_URL = str(base_url).rstrip("/")
     ROOT.mkdir(parents=True, exist_ok=True)
