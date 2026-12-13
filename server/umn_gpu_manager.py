@@ -117,6 +117,13 @@ def _ingress_app() -> Flask:
     ingress = Flask("umn_gpu_telemetry_ingress")
     ingress.config["MAX_CONTENT_LENGTH"] = 16 * 1024
 
+    @ingress.after_request
+    def security_headers(response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        return response
+
     @ingress.get("/health")
     def health():
         return jsonify(ok=True, service="umn-gpu-telemetry", mode="telemetry-only")
@@ -141,6 +148,8 @@ def _ingress_app() -> Flask:
                     pending["expires_at"] = 0
                 return jsonify(ok=False, error="pairing_code_invalid_or_used"), 403
             data = _metrics(payload.get("metrics") or {})
+            if data.get("gpu_count", 0) < 1 or not data.get("gpu_name"):
+                return jsonify(ok=False, error="no_gpu_detected_select_a_colab_gpu_runtime"), 422
             device_id = "gpu-" + secrets.token_hex(8)
             token = secrets.token_urlsafe(36)
             record = {
