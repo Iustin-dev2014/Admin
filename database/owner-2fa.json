@@ -48,6 +48,18 @@
       "passkey_enroll_challenge": "ZOw-PL6MISOiefcNVK68VtEqjgEn5qy_wRWKdl0Ca3scvNdJekDtr2Pk2IdjKveIinKByMNNBJ1L0eEud4aZSQ",
       "passkey_enroll_created_at": 1796657433
     },
+    "844868550bbd869ea37759d60eb1bc2e4dfc8f316f4186554d7d9a444b412910": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1797152340,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1797152940,
+      "instance_id": "umn-1473573546",
+      "kind": "finance-password",
+      "origin": "https://martac.dashboard.umn.internal:8443",
+      "parent_origin": "https://checkout.api.umn.internal",
+      "username": "Iustin-dev2014"
+    },
     "a74dec9204296783ccc484abdd6931bd3c4aa270a303dc67fc447fe38dd60238": {
       "account_id": "344413631",
       "attempts": 0,
@@ -130,5 +142,5 @@
   "passkey_rp_migration": "auth.api.umn.internal",
   "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
   "schema_version": 1,
-  "updated_at": "2026-12-13T08:58:36+00:00"
+  "updated_at": "2026-12-13T08:59:00+00:00"
 }
