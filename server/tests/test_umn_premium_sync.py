@@ -115,6 +115,42 @@ class PremiumEntitlementSyncTests(unittest.TestCase):
         connection.close()
         self.assertEqual(row, (998750, 9998, 599925, 0, 0, 0))
 
+    def test_max_snapshot_becomes_the_max_entitlement_read_by_ai(self):
+        snapshot = dict(self.snapshot)
+        snapshot.update({
+            "subscription_id": "UMN-MAX-" + "C" * 20,
+            "plan": "max_annual",
+            "amount_minor": 138220,
+            "allowance_tokens": 2_000_000,
+            "allowance_messages": 100_000,
+            "allowance_processing": 6_000_000,
+        })
+        synced = sync_subscription_snapshot(self.db_path, "premium-owner", snapshot)
+        self.assertEqual(synced["subscription_id"], snapshot["subscription_id"])
+        self.assertEqual(synced["plan"], "max_annual")
+        premium = umn_ai._ai_premium_subscription_for_account("premium-account")
+        self.assertEqual(premium["subscription_id"], snapshot["subscription_id"])
+        summary = umn_ai._ai_usage_summary("premium-account")
+        self.assertTrue(summary["premium"]["active"])
+        self.assertEqual(summary["premium"]["plan"], "max_annual")
+        self.assertEqual(summary["premium"]["remaining"], {
+            "tokens": 2_000_000, "messages": 100_000, "processing_seconds": 6_000_000
+        })
+
+    def test_max_plan_rejects_premium_id_and_wrong_allowances(self):
+        snapshot = dict(self.snapshot)
+        snapshot.update({"plan": "max_monthly"})
+        with self.assertRaisesRegex(ValueError, "subscription_plan_id_mismatch"):
+            sync_subscription_snapshot(self.db_path, "premium-owner", snapshot)
+        snapshot.update({
+            "subscription_id": "UMN-MAX-" + "D" * 20,
+            "allowance_tokens": 1_000_000,
+            "allowance_messages": 10_000,
+            "allowance_processing": 600_000,
+        })
+        with self.assertRaisesRegex(ValueError, "invalid_subscription_allowance"):
+            sync_subscription_snapshot(self.db_path, "premium-owner", snapshot)
+
     def test_subscription_id_cannot_be_reassigned_to_another_owner(self):
         sync_subscription_snapshot(self.db_path, "premium-owner", self.snapshot)
         with self.assertRaises(PermissionError):
