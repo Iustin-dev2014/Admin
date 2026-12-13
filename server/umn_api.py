@@ -9725,7 +9725,7 @@ def credit_runner_finance_account(instance_id):
         amount_minor = int(payload.get("amount_minor"))
     except (TypeError, ValueError):
         return jsonify(ok=False, error="invalid_amount"), 400
-    if not re.fullmatch(r"UMN-SHOP-SUB-REFUND-UMN-PREMIUM-[A-F0-9]{20}", reference):
+    if not re.fullmatch(r"UMN-SHOP-SUB-REFUND-UMN-(?:PREMIUM|MAX)-[A-F0-9]{20}", reference):
         return jsonify(ok=False, error="invalid_refund_reference"), 400
     if not 1 <= amount_minor <= 1000000000 or not reason:
         return jsonify(ok=False, error="invalid_refund_amount_or_reason"), 400
