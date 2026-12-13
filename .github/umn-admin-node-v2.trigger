@@ -41,3 +41,4 @@ Deploy UMN MAX Priority Engine, AES-GCM Memory Vault, checkpointed Automation Co
 Restart Admin on the workflow that now restores/checkpoints/saves the encrypted UMN MAX Memory Vault database and key alongside the AI cache 2026-12-13T11:36Z
 Deploy final MAX Memory Vault recall, sixth normalized response cache and passing 65+10 AI regression tests; preserve encrypted vault state across restarts 2026-12-13T11:41Z
 Restart Admin to load MAX central entitlement validator (UMN-MAX IDs, max_monthly/max_annual, 2M tokens/100K messages/100K minutes), enable Billing & Usage and expose MAX Studio 2026-12-13T11:58Z
+Restart Admin to load native Secret Chat tool calling, the 52-action UMN capability registry, Qwen3.5 prefill tuning, and prompt timing diagnostics; preserve encrypted MAX Vault/cache state. 2026-12-13T13:22Z
