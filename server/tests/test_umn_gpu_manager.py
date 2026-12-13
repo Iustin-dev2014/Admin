@@ -16,6 +16,8 @@ class GpuTelemetryTests(unittest.TestCase):
         gpu._PERSIST = None
         gpu._STATE = {"schema_version": 1, "devices": {}}
         gpu._PAIRING.clear()
+        gpu._JOBS.clear()
+        gpu._JOB_QUEUES.clear()
         code = "A1B2C3D4"
         gpu._PAIRING.update({
             "code_hash": hashlib.sha256(code.encode()).hexdigest(),
