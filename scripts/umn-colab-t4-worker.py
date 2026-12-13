@@ -385,9 +385,14 @@ def run_colab_worker(base_url, pairing_code):
                     _send_result(job_id, result=response.json())
                 except Exception as exc:
                     _send_result(job_id, error=exc)
+                    if model in supported:
+                        supported.remove(model)
+                        _heartbeat(supported, "ready" if supported else "verifying")
+                    if not supported:
+                        raise RuntimeError("All previously verified models failed during live inference.")
                 finally:
                     worker_state["value"] = "ready"
-                    _heartbeat(supported, "ready")
+                    _heartbeat(supported, "ready" if supported else "verifying")
             except KeyboardInterrupt:
                 break
             except Exception as exc:
