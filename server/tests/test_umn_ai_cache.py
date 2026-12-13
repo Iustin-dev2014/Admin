@@ -31,7 +31,7 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
                             make_normalized_key(scope, "gemma4:e2b", whitespace_variant))
         self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
-                            make_normalized_key(self.module.scope_id("instance-b", "owner-a"), "qwen3:4b", whitespace_variant))
+                            make_normalized_key(umn_ai_cache.scope_id("instance-b", "owner-a"), "qwen3:4b", whitespace_variant))
         self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
                             make_normalized_key(scope, "qwen3:4b", [{"role": "user", "content": "explain the cache layer."}]))
 
