@@ -112,14 +112,29 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(data["utilization_gpu_percent"], 0)
         self.assertEqual(data["temperature_c"], 0)
 
-    def test_colab_snippet_is_telemetry_only(self):
+    def test_colab_snippet_embeds_private_inference_worker(self):
+        worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
+        worker_path.parent.mkdir(parents=True, exist_ok=True)
+        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
         code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
-        self.assertIn('"/pair"', code)
-        self.assertIn('"/heartbeat"', code)
-        self.assertIn('"/stop"', code)
-        self.assertIn("finally:", code)
-        self.assertNotIn("/jobs", code)
-        self.assertNotIn("tailscale", code.lower())
+        self.assertIn("DASHBIRD_BASE_URL", code)
+        self.assertIn("run_colab_worker", code)
+        self.assertIn("base64.b64decode", code)
+        self.assertIn("127.0.0.1", code)
+
+    def test_colab_gpu_is_listed_only_after_model_inference_verification(self):
+        gpu._STATE["devices"]["gpu-test"] = {
+            "account_id": "owner-account", "gpu_name": "Tesla T4",
+            "last_seen": gpu._utc(), "session_active": True,
+            "inference_verified": False, "models_supported": ["qwen3:4b"],
+        }
+        self.assertEqual(gpu.get_colab_gpu_workers("owner-account"), [])
+        gpu._STATE["devices"]["gpu-test"]["inference_verified"] = True
+        workers = gpu.get_colab_gpu_workers("owner-account")
+        self.assertEqual(len(workers), 1)
+        self.assertEqual(workers[0]["device_id"], "gpu-test")
+        self.assertEqual(workers[0]["models"], ["qwen3:4b"])
+        self.assertEqual(gpu.get_colab_gpu_workers("another-owner"), [])
 
 
 if __name__ == "__main__":
