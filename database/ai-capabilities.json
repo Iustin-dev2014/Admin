@@ -379,7 +379,7 @@
       }
     },
     {
-      "name": "owner_mail_newsletter_status",
+      "name": "owner_mail_status",
       "description": "Verifică statusul căsuțelor și aliasurilor UMN Mail ale contului Owner.",
       "method": "GET",
       "path": "/api/umn/mail",
