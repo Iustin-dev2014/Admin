@@ -788,7 +788,7 @@ jobs:
           PY
               then
                 GEMMA_ENABLED=true
-                echo "[UMN AI] Gemma 4 E2B is ready on Admin port 11436; CPU quota=$CPU_LIMIT% (40% total Admin capacity)."
+                echo "[UMN AI] Gemma 4 E2B is ready on Admin port 11436; service cap=$CPU_LIMIT%, shared aggregate Admin AI slice=80%."
               else
                 echo "::warning::Gemma API inference probe failed; disabling Gemma while keeping Qwen3 active."
                 sudo systemctl stop umn-llama-gemma.service >/dev/null 2>&1 || true
