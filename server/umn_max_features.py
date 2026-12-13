@@ -385,7 +385,7 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
         steps = payload.get("steps")
         model = str(payload.get("model") or "qwen3:4b")
         title = str(payload.get("title") or "Automatizare MAX").strip()[:100]
-        if model not in {"qwen3:4b", "gemma4:e2b"}:
+        if model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
             return jsonify(ok=False, error="Model local invalid."), 400
         if not isinstance(steps, list) or not 1 <= len(steps) <= 12 or any(not isinstance(x, str) or not x.strip() or len(x) > 3000 for x in steps):
             return jsonify(ok=False, error="Automatizarea trebuie să conțină între 1 și 12 pași textuali validați."), 400
@@ -479,7 +479,7 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
         payload = request.get_json(silent=True) or {}
         model = str(payload.get("model") or "qwen3:4b")
         messages = payload.get("messages")
-        if model not in {"qwen3:4b", "gemma4:e2b"}:
+        if model not in {"qwen3:4b", "gemma4:e2b", "qwen35:4b"}:
             return jsonify(ok=False, error="Model local invalid."), 400
         if not isinstance(messages, list) or not 1 <= len(messages) <= 24:
             return jsonify(ok=False, error="Istoricul conversației este invalid."), 400
@@ -522,7 +522,7 @@ textarea{width:100%;min-height:76px;resize:vertical}button{background:#587dff;bo
 #messages{min-height:55vh}.bubble{max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere}.user{margin-left:auto;background:#24395a}.assistant{margin-right:auto}
 #status{color:#a7b9d5;min-height:22px}.dots:after{content:'•••';animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.2}}
 </style><main><header><div><strong>UMN MAX · Secret Chat</strong><div>Conversație naturală, fără instrucțiunile speciale ale asistentului UMN.</div></div>
-<label>Model local <select id="model"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option></select></label></header>
+<label>Model local <select id="model"><option value="qwen3:4b">Qwen3-4B</option><option value="gemma4:e2b">Gemma 4 E2B</option><option value="qwen35:4b">Qwen3.5-4B · Vision</option></select></label></header>
 <div id="messages"></div><div class="composer"><textarea id="prompt" placeholder="Scrie orice vrei să discuți…"></textarea><button id="send">Trimite</button><div id="status"></div></div></main>
 <script>
 const instanceId=location.pathname.split('/').pop(),messages=[],chatId=(crypto.randomUUID?crypto.randomUUID().replaceAll('-',''):Date.now().toString(36)+'secretchatid').slice(0,32);
