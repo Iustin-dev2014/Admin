@@ -275,7 +275,6 @@ def _provider_stream(entry, messages, deadline):
                 data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
             raise RuntimeError(_error_text(data, upstream.status_code, api_key))
         upstream.encoding = "utf-8"
-        tool_call_parts = {}
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 return
@@ -367,6 +366,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
             diagnostics["http_status"] = int(upstream.status_code)
             raise RuntimeError(_error_text(data, upstream.status_code))
         upstream.encoding = "utf-8"
+        tool_call_parts = {}
         for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 upstream.close()
