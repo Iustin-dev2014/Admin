@@ -125,7 +125,7 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         page = response.get_data(as_text=True)
         self.assertIn("qwen3:4b", page)
         self.assertIn("gemma4:e2b", page)
-        self.assertIn("persona:'secret'", page)
+        self.assertIn("/api/v1/ai/max/secret-chat/", page)
         self.assertIn("Răspuns complet", page)
 
 
