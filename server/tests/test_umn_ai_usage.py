@@ -199,9 +199,14 @@ class AIUsageQuotaTests(unittest.TestCase):
             captured["url"] = url
             captured["body"] = kwargs.get("json") or {}
             return FakeResponse()
+        class FakeProps:
+            ok = True
+            def json(self):
+                return {"chat_template_tool_use": "{% if tools %}...{% endif %}"}
         tools = [{"type": "function", "function": {"name": "server_status",
                   "description": "Read server status", "parameters": {"type": "object", "properties": {}}}}]
-        with patch.object(umn_ai, "_ai_http_post", side_effect=fake_post):
+        with patch.object(umn_ai, "_ai_http_get", return_value=FakeProps()), \
+             patch.object(umn_ai, "_ai_http_post", side_effect=fake_post):
             events = list(umn_ai._stream_llama_cpp("http://127.0.0.1:11434", "qwen3:4b",
                 [{"role": "user", "content": "Check the server"}], time.monotonic() + 10, tools=tools))
         self.assertIn("tools", captured["body"])
