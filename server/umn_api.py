@@ -7088,6 +7088,16 @@ async function loadGpuManager(){
    const fill=document.createElement('div');fill.style.cssText='height:100%;width:'+pct+'%;border-radius:99px;background:'+(ps==='error'?'#ff6464':ps==='success'?'#53d69a':'#63c8f5')+';transition:width .25s ease';track.append(fill);
    const detail=node('div','muted',(g.progress_detail||'Waiting for detailed worker status.')+' · Updated '+(g.progress_updated_at?Math.max(0,Math.round(Date.now()/1000-Number(g.progress_updated_at)))+'s ago':'—'));detail.style.cssText='font-size:12px;line-height:1.5;overflow-wrap:anywhere';progress.append(heading,track,detail);
    if(g.progress_error){const err=node('div','','ERROR: '+g.progress_error);err.style.cssText='color:#ff8585;font-size:12px;margin-top:8px;white-space:pre-wrap;overflow-wrap:anywhere';progress.append(err);}card.append(progress);
+   const tests=Array.isArray(g.model_test_results)?g.model_test_results:[];
+   if(tests.length){const results=document.createElement('section');results.style.cssText='margin-top:10px;padding:12px;border:1px solid #344968;border-radius:12px;background:#0b1427';
+    results.append(node('div','', 'MODEL TEST RESULTS'));tests.forEach(t=>{const row=document.createElement('div');row.style.cssText='padding:8px 0;border-top:1px solid #263852;font-size:12px;line-height:1.5';
+     const passed=t.status==='passed';row.append(node('div','', (passed?'✓ ':'✕ ')+t.model+' · '+String(t.status||'unknown').toUpperCase()+(t.elapsed_seconds?' · '+t.elapsed_seconds+'s':'')));
+     if(t.gpu_process_memory_mb)row.append(node('div','muted','T4 VRAM used by llama-server: '+t.gpu_process_memory_mb+' MB'));
+     if(t.response)row.append(node('div','muted','Test response: '+t.response));
+     if(t.error){const err=node('div','', 'Test error: '+t.error);err.style.cssText='color:#ff8585;white-space:pre-wrap;overflow-wrap:anywhere';row.append(err);}
+     results.append(row);
+    });card.append(results);
+   }card.append(progress);
    const actions=document.createElement('div');actions.className='runneractions';
    const replace=document.createElement('button');replace.className='warn';replace.textContent='Replace GPU';replace.disabled=online;replace.onclick=()=>replaceGpu(g.device_id);
    const del=document.createElement('button');del.className='danger';del.textContent='Delete';del.onclick=()=>deleteGpu(g.device_id);
