@@ -318,7 +318,7 @@ def _secret_tool_registry():
                         "category": name.split("_", 1)[0], "arguments": list(properties.keys())})
     return catalog, definitions
 
-def register_max_features(app, require_tag, owner_mailbox_context, instance_id_re, max_entitlement, run_local):
+def register_max_features(app, require_tag, owner_mailbox_context, instance_id_re, max_entitlement, run_local, tool_support_provider=None):
     global _MAX_ENTITLEMENT, _RUN_LOCAL
     _MAX_ENTITLEMENT, _RUN_LOCAL = max_entitlement, run_local
 
@@ -525,7 +525,14 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
             return error
         try:
             catalog, _ = _secret_tool_registry()
-            return jsonify(ok=True, tools=catalog)
+            models = ("qwen3:4b", "gemma4:e2b", "qwen35:4b")
+            supported_models = {}
+            for model_id in models:
+                try:
+                    supported_models[model_id] = bool(tool_support_provider(model_id, account_id)) if callable(tool_support_provider) else True
+                except Exception:
+                    supported_models[model_id] = False
+            return jsonify(ok=True, tools=catalog, supported_models=supported_models)
         except Exception as exc:
             return jsonify(ok=False, error="Registrul instrumentelor UMN nu este disponibil: " + str(exc)[:240]), 503
 
@@ -549,6 +556,12 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
         selected_definitions = [definitions[name] for name in selected if name in definitions]
         if len(selected_definitions) != len(selected):
             return jsonify(ok=False, error="Unul dintre instrumentele selectate nu există în registrul UMN."), 400
+        if selected_definitions and callable(tool_support_provider):
+            try:
+                if not tool_support_provider(model, account_id):
+                    return jsonify(ok=False, error="Modelul selectat nu are un chat template compatibil cu tool calling în llama.cpp."), 409
+            except Exception:
+                return jsonify(ok=False, error="Nu am putut verifica suportul nativ pentru instrumente al modelului."), 503
         if not isinstance(messages, list) or not 1 <= len(messages) <= 24:
             return jsonify(ok=False, error="Istoricul conversației este invalid."), 400
         clean, total, known_tool_calls = [], 0, set()
