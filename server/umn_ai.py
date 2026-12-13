@@ -22,6 +22,8 @@ from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as 
                         make_key as _ai_cache_make_key, put_response as _ai_cache_put_response,
                         remember_conversation as _ai_cache_remember, scope_id as _ai_cache_scope_id,
                         set_context as _ai_cache_set_context, get_recent_memory as _ai_cache_get_recent_memory)
+from umn_max_features import (register_max_features as _register_max_features,
+                              prioritized_stream as _max_prioritized_stream)
 import threading
 import time
 import unicodedata
@@ -309,7 +311,7 @@ def _admin_cpu_pressure():
         return False
 
 
-def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None):
+def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel_event=None, response_holder=None, diagnostics=None, api_key=None, system_prompt=None):
     """Stream llama.cpp deltas and expose prompt/transport timings without buffering."""
     diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
     started = time.monotonic()
@@ -319,7 +321,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
     timeout = (1, max(30, min(600, deadline - time.monotonic())))
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": _SYSTEM_PROMPT}] + messages,
+        "messages": [{"role": "system", "content": str(system_prompt or _SYSTEM_PROMPT)}] + messages,
         "stream": True,
         "temperature": 0.2,
         "max_tokens": 700,
@@ -431,7 +433,7 @@ def _ai_worker_snapshot(account_id=None):
 
 
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
-                      local_model="qwen3:4b"):
+                      local_model="qwen3:4b", system_prompt=None):
     """Route each complete request only to workers/Admin serving the selected local model."""
     model = str(local_model or "qwen3:4b")
     model_config = _LOCAL_AI_MODELS.get(model)
@@ -462,7 +464,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
                 }
             for kind, value in _stream_llama_cpp(
                     str(worker["base_url"]), model, messages, deadline,
-                    diagnostics=diagnostics, api_key=str(worker["worker_token"])):
+                    diagnostics=diagnostics, api_key=str(worker["worker_token"]), system_prompt=system_prompt):
                 if kind == "progress":
                     yield ("progress", name, value)
                 elif kind == "metrics":
@@ -498,7 +500,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         threads = max(1, (cores * 40 + 99) // 100)
         for kind, value in _stream_llama_cpp(
                 base_url, model, messages, deadline,
-                num_threads=threads, diagnostics=diagnostics):
+                num_threads=threads, diagnostics=diagnostics, system_prompt=system_prompt):
             if kind == "progress":
                 yield ("progress", name, value)
             elif kind == "metrics":
@@ -2215,7 +2217,13 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             safe.append({"role": item["role"], "content": content})
         if total > 24000:
             return jsonify(ok=False, error="Conversația depășește limita permisă."), 413
-        context = payload.get("context", {})
+        persona = str(payload.get("persona") or "umn").lower()
+        if persona not in {"umn", "secret"}:
+            return jsonify(ok=False, error="Mod conversație invalid."), 400
+        entitlement = _ai_premium_subscription_for_account(account_id)
+        if persona == "secret" and not (entitlement and str(entitlement.get("plan") or "").startswith("max_")):
+            return jsonify(ok=False, error="Secret Chat Mode este disponibil numai cu UMN MAX."), 403
+        context = payload.get("context", {}) if persona == "umn" else {}
         if not isinstance(context, dict):
             context = {}
         chat_messages = list(safe)
@@ -2241,22 +2249,25 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             context["owner_mailbox"] = owner_mailbox
         safe_context = json.dumps(context, ensure_ascii=False)[:12000]
         admin_docs = []
-        root = Path(__file__).resolve().parent.parent
-        for doc in (root / "README.md", root / "docs" / "README.md"):
-            try:
-                lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
-                lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
-                admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
-            except Exception:
-                pass
-        safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        if persona == "umn":
+            root = Path(__file__).resolve().parent.parent
+            for doc in (root / "README.md", root / "docs" / "README.md"):
+                try:
+                    lines = doc.read_text(encoding="utf-8")[:9000].splitlines()
+                    lines = [line for line in lines if not re.search(r"(?i)(api[_ -]?key|password|secret|private key|token=|bearer )", line)]
+                    admin_docs.append(doc.name + ":\n" + "\n".join(lines)[:7000])
+                except Exception:
+                    pass
+            safe.insert(0, {"role": "user", "content": "Context sigur și actual al instanței UMN (datele private și secretele au fost eliminate): " + safe_context + "\n\nDASHBIRD Admin documentation (sanitized):\n" + "\n\n".join(admin_docs)[:10000]})
+        else:
+            safe_context = ""
         # Keep the exact-response key independent of optional cross-chat memory so a
         # repeated identical first message can hit the response cache immediately.
         cache_key_messages = list(safe)
         # Reuse persistent cross-chat memory only at the start of a new conversation;
         # normal in-chat history is already supplied by the browser and must not be duplicated.
         memory_records = []
-        if mode == "local" and not any(item.get("role") == "assistant" for item in chat_messages):
+        if mode == "local" and persona == "umn" and not any(item.get("role") == "assistant" for item in chat_messages):
             memory_records = _ai_cache_get_recent_memory(cache_scope, local_model, limit=6)
             if memory_records:
                 memory_text = "\n".join(
@@ -2304,9 +2315,10 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         local_provider = "unavailable"
         diagnostics = {"request_mode": mode, "context_cache_hit": context_cache_hit,
                       "persistent_memory_records_used": len(memory_records)}
-        for kind, node, value in _stream_local_pool(safe, deadline, local_enabled,
+        for kind, node, value in _max_prioritized_stream(_stream_local_pool(safe, deadline, local_enabled,
                                                     diagnostics=diagnostics, account_id=account_id,
-                                                    local_model=local_model):
+                                                    local_model=local_model,
+                                                    system_prompt=("Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid: {\"reply\":\"răspuns\",\"action\":null}." if persona == "secret" else None)), is_max=bool(entitlement and str(entitlement.get("plan") or "").startswith("max_")), timeout=max(1.0, deadline-time.monotonic())):
             if kind == "delta":
                 local_raw += str(value or "")
                 local_provider = node
@@ -2318,10 +2330,11 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
             elif kind == "error":
                 failures.append(str(node) + ": " + str(value)[:400])
             elif kind == "done":
-                answer = _apply_action_intent(_parse_answer(local_raw), safe)
+                answer = _apply_action_intent(_parse_answer(local_raw), safe) if persona == "umn" else {**_parse_answer(local_raw), "action": None}
                 _ai_usage_finish(usage_context, local_raw, local_provider, True)
-                _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], answer.get("reply", ""))
-                if answer.get("action") is None:
+                if persona == "umn":
+                    _ai_cache_remember(cache_scope, local_model, chat_messages[-1:], answer.get("reply", ""))
+                if answer.get("action") is None and persona == "umn":
                     _ai_cache_put_response(persistent_cache_key, cache_scope, local_model, safe, answer)
                 timings = diagnostics.get("llama_timings", {})
                 progress = diagnostics.get("prompt_progress", {})
@@ -2394,3 +2407,27 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         except Exception as exc:
             app.logger.warning("UMN owner mail submission failed for instance %s: %s",instance_id,str(exc)[:400])
             return jsonify(ok=False,error=str(exc)[:500]),502
+
+    def _max_entitled(account_id):
+        subscription = _ai_premium_subscription_for_account(account_id)
+        return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
+
+    def _max_run_local(account_id, model, prompt):
+        deadline = time.monotonic() + 240
+        raw = ""
+        for kind, node, value in _stream_local_pool(
+                [{"role": "user", "content": prompt}], deadline,
+                os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
+                account_id=account_id, local_model=model,
+                system_prompt="Ești un motor de automatizare textuală. Urmează strict instrucțiunea utilizatorului, produce un rezultat concret și nu afirma că ai efectuat acțiuni externe. Returnează JSON valid cu reply și action null."):
+            if kind == "delta":
+                raw += str(value or "")
+            elif kind == "error":
+                raise RuntimeError(str(value)[:500])
+        parsed = _parse_answer(raw)
+        if not str(parsed.get("reply") or "").strip():
+            raise RuntimeError("Motorul local nu a returnat un rezultat utilizabil.")
+        return str(parsed["reply"])
+
+    _register_max_features(app, require_tag, owner_mailbox_context, instance_id_re,
+                           _max_entitled, _max_run_local)
