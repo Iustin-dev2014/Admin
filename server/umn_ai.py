@@ -245,7 +245,7 @@ def _provider_stream(entry, messages, deadline):
                     data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
                 raise RuntimeError(_error_text(data, upstream.status_code, api_key))
             upstream.encoding = "utf-8"
-            for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            for line in upstream.iter_lines(chunk_size=4096, decode_unicode=True):
                 if time.monotonic() > deadline:
                     raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
                 if not line or not line.startswith("data:"):
@@ -281,7 +281,7 @@ def _provider_stream(entry, messages, deadline):
                     data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
                 raise RuntimeError(_error_text(data, upstream.status_code, api_key))
             upstream.encoding = "utf-8"
-            for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+            for line in upstream.iter_lines(chunk_size=4096, decode_unicode=True):
                 if time.monotonic() > deadline:
                     raise requests.Timeout("Provider exceeded the UMN AI request deadline.")
                 if not line or not line.startswith("data:"):
@@ -314,7 +314,7 @@ def _provider_stream(entry, messages, deadline):
                 data = {"error": {"message": "HTTP " + str(upstream.status_code)}}
             raise RuntimeError(_error_text(data, upstream.status_code, api_key))
         upstream.encoding = "utf-8"
-        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+        for line in upstream.iter_lines(chunk_size=4096, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 return
             if time.monotonic() > deadline:
@@ -407,7 +407,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
             raise RuntimeError(_error_text(data, upstream.status_code))
         upstream.encoding = "utf-8"
         tool_call_parts = {}
-        for line in upstream.iter_lines(chunk_size=1, decode_unicode=True):
+        for line in upstream.iter_lines(chunk_size=4096, decode_unicode=True):
             if cancel_event is not None and cancel_event.is_set():
                 upstream.close()
                 return
@@ -605,7 +605,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
     base_url = "http://127.0.0.1:" + str(model_config["admin_port"])
     try:
         cores = os.cpu_count() or 2
-        threads = max(1, (cores * 40 + 99) // 100)
+        threads = max(1, (cores * 80 + 99) // 100)
         for kind, value in _stream_llama_cpp(
                 base_url, model, messages, deadline,
                 num_threads=threads, diagnostics=diagnostics, system_prompt=system_prompt, tools=tools):
