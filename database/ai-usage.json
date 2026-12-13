@@ -9,7 +9,7 @@
       "paid_credits_minor": 1821,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 245.15,
+          "cpu_seconds": 246.12,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -28,7 +28,7 @@
             },
             "2026-12-13": {
               "messages": 34,
-              "processing_seconds": 331.05,
+              "processing_seconds": 350.33,
               "tokens": 4072
             }
           },
@@ -7402,33 +7402,64 @@
             },
             {
               "at": "2026-12-13T19:39:44Z",
+              "cpu_seconds": 0.97,
+              "error": "not enough values to unpack (expected 3, got 2)",
+              "gateway_cpu_seconds": 0.9710526930000007,
               "id": "cc7ba332994499759878a258",
+              "inference_timings": {
+                "distributed_worker": {
+                  "device_id": "gpu-fe3d7149b6f1dfe0",
+                  "gpu_backend": "cuda",
+                  "gpu_name": "Tesla T4",
+                  "model": "gemma4:e2b",
+                  "worker_state": "ready"
+                },
+                "llama_timings": {
+                  "predicted_ms": 2899.072,
+                  "predicted_n": 270,
+                  "predicted_per_second": 92.7883129497991,
+                  "predicted_per_token_ms": 10.777219330855019,
+                  "prompt_ms": 255.01,
+                  "prompt_n": 88,
+                  "prompt_per_second": 345.0845064899416,
+                  "prompt_per_token_ms": 2.897840909090909
+                },
+                "model": "gemma4:e2b",
+                "request_mode": "max-local-feature",
+                "tool_mode": false,
+                "total_stream_seconds": 19.2806,
+                "transport": "DASHBIRD Colab outbound job pull"
+              },
               "input_tokens": 5,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 19.28,
+              "provider": "unavailable",
               "provider_slot": 0,
+              "ram_peak_mb": 138.4,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Unavailable",
+              "status": "failed"
             }
           ],
           "input_tokens": 165780,
           "messages": 175,
           "output_tokens": 5306,
           "paid_credit_spent_minor": 1679,
-          "premium_covered_messages": 27,
-          "premium_covered_processing_seconds": 263.74182450099977,
-          "premium_covered_tokens": 3230,
-          "premium_reserved_messages": 1,
-          "premium_reserved_processing_seconds": 600.0,
-          "premium_reserved_tokens": 1405,
-          "processing_seconds": 5886.9,
+          "premium_covered_messages": 28,
+          "premium_covered_processing_seconds": 283.0227851439996,
+          "premium_covered_tokens": 3235,
+          "premium_reserved_messages": 0,
+          "premium_reserved_processing_seconds": 0.0,
+          "premium_reserved_tokens": 0,
+          "processing_seconds": 5906.18,
           "ram_peak_mb": 165.3,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
           "tokens": 171086
         }
       }
