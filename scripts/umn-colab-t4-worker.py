@@ -448,7 +448,15 @@ def run_colab_worker(base_url, pairing_code):
     )
     heartbeat_thread.start()
     try:
-        _build_llama_cpp()
+        try:
+            _build_llama_cpp()
+        except Exception as exc:
+            _set_progress(100, "CUDA engine build failed", "The worker could not prepare the CUDA inference engine.", "error", str(exc))
+            try:
+                _heartbeat(supported, "error")
+            except Exception:
+                pass
+            raise
         for model_index, model in enumerate(MODEL_CONFIGS):
             CURRENT_MODEL_RANGE = (20 + model_index * 26, 45 + model_index * 26)
             try:
@@ -456,6 +464,11 @@ def run_colab_worker(base_url, pairing_code):
                 supported.append(model)
                 _heartbeat(supported, "verifying")
             except Exception as exc:
+                _set_progress(CURRENT_MODEL_RANGE[0] + 25, "Model verification failed", model + " did not pass its CUDA inference check.", "error", str(exc))
+                try:
+                    _heartbeat(supported, "verifying")
+                except Exception:
+                    pass
                 print("[UMN GPU] Model verification failed:", model, str(exc)[:300], flush=True)
                 _stop_server()
         if not supported:
