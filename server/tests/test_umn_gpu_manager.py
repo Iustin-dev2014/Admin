@@ -189,5 +189,19 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(result_holder["result"]["choices"][0]["message"]["content"], "verified")
 
 
+    def test_inventory_keeps_offline_colab_gpu_visible_for_owner_status(self):
+        gpu._STATE["devices"]["gpu-offline"] = {
+            "account_id": "owner-account", "gpu_name": "Tesla T4",
+            "last_seen": gpu._utc(), "session_active": False,
+            "inference_verified": True, "models_supported": ["gemma4:e2b"],
+            "worker_state": "ready", "gpu_backend": "cuda",
+        }
+        inventory = gpu.get_colab_gpu_inventory("owner-account")
+        self.assertEqual(len(inventory), 1)
+        self.assertFalse(inventory[0]["online"])
+        self.assertFalse(inventory[0]["inference_ready"])
+        self.assertEqual(inventory[0]["models"], ["gemma4:e2b"])
+
+
 if __name__ == "__main__":
     unittest.main()
