@@ -70,6 +70,14 @@
       "owner": "Iustin-dev2014",
       "reason": "Plata nu a putut fi procesat\u0103.",
       "success": true
+    },
+    "UMN-ORDER-B7DE41C3E2D94E373C7E": {
+      "delivered_at": 1797151844,
+      "instance_id": "umn-1473573546",
+      "invoice": "UMN-INV-90815CE26371AC14BD",
+      "owner": "Iustin-dev2014",
+      "reason": "Plata nu a putut fi procesat\u0103.",
+      "success": true
     }
   },
   "orders": {
