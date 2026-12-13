@@ -592,7 +592,7 @@ def subscription_checkout_activate(token):
    except Exception:current_app.logger.exception("UMN Premium decline notification failed.")
    return err("Sold insuficient pe cardul UMN. Abonamentul nu a fost activat.",402)
   if status>=400:return err(str(debit.get("error") or "UMN Bank nu a confirmat plata. Starea tranzacției trebuie verificată înainte de o nouă încercare."),503)
-  now=int(time.time());sid=("UMN-MAX-" if plan.startswith("max_") else "UMN-PREMIUM-")+hashlib.sha256(token.encode()).hexdigest()[:20].upper();plan=str(checkout["plan"]);period=365*86400 if plan.endswith("annual") else 30*86400
+  now=int(time.time());plan=str(checkout["plan"]);sid=("UMN-MAX-" if plan.startswith("max_") else "UMN-PREMIUM-")+hashlib.sha256(token.encode()).hexdigest()[:20].upper();period=365*86400 if plan.endswith("annual") else 30*86400
   c.execute("""INSERT OR IGNORE INTO subscriptions(subscription_id,owner,plan,card_id,status,amount_minor,started_at,period_start,period_end,next_charge_at,
    carry_tokens,carry_messages,carry_processing,allowance_tokens,allowance_messages,allowance_processing,used_tokens,used_messages,used_processing,last_charge_reference,billing_json,quota_reset_at,created_at,updated_at)
    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
