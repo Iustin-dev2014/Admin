@@ -445,5 +445,30 @@ class UmnAiGatewayTests(unittest.TestCase):
         cpu_or_network_fallback.assert_not_called()
 
 
+    def test_colab_worker_enables_local_model_token_without_admin_cpu_runtime(self):
+        app = Flask(__name__)
+        app.secret_key = "test-only"
+        umn_ai.register_ai_routes(
+            app,
+            lambda tag: "100.64.0.10",
+            lambda instance_id, remote_ip: "owner-account",
+            re.compile(r"[A-Za-z0-9_-]{3,64}"),
+            lambda: {"mailboxes": {}},
+            lambda ciphertext: "not-used",
+        )
+        with patch.dict(os.environ, {"UMN_AI_LOCAL_ENABLED": "false"}), \
+             patch("umn_ai.get_colab_gpu_workers", return_value=[{
+                 "device_id": "gpu-colab-test", "models": ["qwen3:4b"],
+                 "gpu_name": "Tesla T4",
+             }]):
+            response = app.test_client().post(
+                "/api/ai/llama/token",
+                json={"instance_id": "umn-123", "mode": "local", "local_model": "qwen3:4b"},
+                environ_base={"REMOTE_ADDR": "100.64.0.11"},
+            )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertEqual(response.get_json()["local_model"], "qwen3:4b")
+
+
 if __name__ == "__main__":
     unittest.main()
