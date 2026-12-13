@@ -148,6 +148,17 @@ class UMNMaxFeaturesTests(unittest.TestCase):
         })
         self.assertEqual(denied.status_code, 403)
 
+    def test_secret_chat_uses_decrypted_memory_vault_context_for_same_account(self):
+        saved = self.client.post("/api/v1/ai/max/vault/umn-max", json={
+            "label": "Project memory", "content": "Remember the blue server dashboard.",
+        })
+        self.assertEqual(saved.status_code, 200)
+        response = self.client.post("/api/v1/ai/max/secret-chat/umn-max/message", json={
+            "model": "qwen3:4b", "messages": [{"role": "user", "content": "What should I remember?"}],
+        })
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertIn("blue server dashboard", response.get_json()["reply"])
+
     def test_secret_chat_page_exposes_both_local_models_and_no_um_n_actions(self):
         response = self.client.get("/api/v1/ai/max/secret-chat/umn-max")
         self.assertEqual(response.status_code, 200)
