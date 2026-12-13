@@ -365,6 +365,22 @@ def register_max_features(app, require_tag, owner_mailbox_context, instance_id_r
         _TASK_QUEUE.put(task_id)
         return jsonify(ok=True, task_id=task_id, status="queued"), 202
 
+    @app.get("/api/v1/ai/max/automation/<instance_id>")
+    def max_automation_list(instance_id):
+        account_id, error = owner_for(instance_id)
+        if error:
+            return error
+        conn = _connect()
+        try:
+            rows = conn.execute("SELECT task_id,title,status,current_step,steps_json,updated_at FROM max_automations WHERE account_id=? AND instance_id=? ORDER BY updated_at DESC LIMIT 100",
+                                (account_id, instance_id)).fetchall()
+        finally:
+            conn.close()
+        return jsonify(ok=True, tasks=[{"id": row["task_id"], "title": row["title"],
+                                        "status": row["status"], "current_step": row["current_step"],
+                                        "total_steps": len(json.loads(row["steps_json"])),
+                                        "updated_at": row["updated_at"]} for row in rows])
+
     @app.get("/api/v1/ai/max/automation/<instance_id>/<task_id>")
     def max_automation_get(instance_id, task_id):
         account_id, error = owner_for(instance_id)
