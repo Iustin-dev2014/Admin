@@ -21,6 +21,20 @@ class UmnAiPersistentCacheTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
+    def test_normalized_cache_key_only_collapses_whitespace_and_keeps_scope_and_model(self):
+        make_normalized_key = self.module.make_normalized_key
+        scope = self.module.scope_id("instance-a", "owner-a")
+        base = [{"role": "user", "content": "Explain   the   cache\\nlayer."}]
+        whitespace_variant = [{"role": "user", "content": "Explain the cache layer."}]
+        self.assertEqual(make_normalized_key(scope, "qwen3:4b", base),
+                         make_normalized_key(scope, "qwen3:4b", whitespace_variant))
+        self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
+                            make_normalized_key(scope, "gemma4:e2b", whitespace_variant))
+        self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
+                            make_normalized_key(self.module.scope_id("instance-b", "owner-a"), "qwen3:4b", whitespace_variant))
+        self.assertNotEqual(make_normalized_key(scope, "qwen3:4b", base),
+                            make_normalized_key(scope, "qwen3:4b", [{"role": "user", "content": "explain the cache layer."}]))
+
     def test_exact_response_cache_round_trip_and_model_isolation(self):
         scope = umn_ai_cache.scope_id("umn-test", "owner-a")
         messages = [{"role": "user", "content": "Explain the UMN cache."}]
