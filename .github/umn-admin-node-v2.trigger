@@ -45,3 +45,4 @@ Restart Admin to load native Secret Chat tool calling, the 52-action UMN capabil
 Final Admin restart: load the bounded Secret Chat native-tool context (maximum 6 selected tools, compact history, 10k prompt cap), 52-tool registry and tool-call streaming; preserve MAX Vault and AI cache. 2026-12-13T13:34Z
 Deploy final runtime-verified llama.cpp /props compatibility gating for Qwen3, Gemma4 and Qwen3.5; load the 52-action Secret Chat registry and bounded six-tool prompt path. Preserve MAX Vault, caches and user data. 2026-12-13T13:40Z
 Deploy Qwen3.5 normal-Assistant prefill compression: compact last two turns, smaller context and three shorter memory records; preserve Qwen3/Gemma settings and MAX Vault/cache data. 2026-12-13T13:42Z
+Restart Admin with the shared 80% aggregate CPU slice (Qwen3/Gemma), 80% inference threads, 4KB SSE reads, and adaptive KV defragmentation; preserve MAX Vault and AI cache. 2026-12-13T14:00Z
