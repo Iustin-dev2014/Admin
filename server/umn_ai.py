@@ -18,6 +18,7 @@ import ssl
 from email.message import EmailMessage
 from pathlib import Path
 import re
+from umn_gpu_manager import get_colab_gpu_workers, submit_colab_inference
 from umn_ai_cache import (get_context as _ai_cache_get_context, get_response as _ai_cache_get_response,
                         make_key as _ai_cache_make_key, make_normalized_key as _ai_cache_make_normalized_key,
                         put_response as _ai_cache_put_response,
@@ -537,6 +538,82 @@ def _max_tool_support(model, account_id=None):
     return _llama_tool_template_supported("http://127.0.0.1:" + str(config["admin_port"]))
 
 
+def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=None,
+                             account_id=None, system_prompt=None, tools=None):
+    """Execute one complete request on the owner-paired Colab worker using an outbound job pull."""
+    device_id = str(device.get("device_id") or "")
+    gpu_name = str(device.get("gpu_name") or "NVIDIA GPU")
+    name = "llama.cpp (" + _LOCAL_AI_MODELS[model]["label"] + " · " + gpu_name + ")"
+    body = {
+        "model": model,
+        "messages": [{"role": "system", "content": str(system_prompt or _SYSTEM_PROMPT)}] + messages,
+        "stream": False,
+        "temperature": 0.2,
+        "max_tokens": 700,
+        "cache_prompt": True,
+    }
+    if isinstance(tools, list) and tools:
+        body["tools"] = tools[:6]
+        body["tool_choice"] = "auto"
+        body["parallel_tool_calls"] = False
+    else:
+        body["response_format"] = {"type": "json_object"}
+    if model == "gemma4:e2b":
+        body.update({"temperature": 1.0, "top_p": 0.95, "top_k": 64})
+    try:
+        if diagnostics is not None:
+            diagnostics["transport"] = "DASHBIRD Colab outbound job pull"
+            diagnostics["distributed_worker"] = {
+                "device_id": device_id, "model": model, "gpu_backend": "cuda",
+                "gpu_name": gpu_name, "worker_state": device.get("worker_state", "ready"),
+            }
+        result = submit_colab_inference(
+            device_id, str(account_id or ""), model, body,
+            timeout=max(10, min(300, deadline - time.monotonic())),
+        )
+        choices = result.get("choices") or []
+        message = (choices[0].get("message") or {}) if choices else {}
+        timings = result.get("timings") or {}
+        if diagnostics is not None:
+            diagnostics["llama_timings"] = {
+                key: timings.get(key) for key in (
+                    "prompt_n", "prompt_ms", "prompt_per_token_ms", "prompt_per_second",
+                    "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
+                ) if key in timings
+            }
+            diagnostics["total_stream_seconds"] = round(time.monotonic() - deadline + 300, 4)
+        calls = message.get("tool_calls") or []
+        if calls:
+            parsed_calls = []
+            for index, call in enumerate(calls[:4]):
+                function = call.get("function") or {}
+                raw_args = function.get("arguments", "{}")
+                try:
+                    arguments = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except Exception:
+                    arguments = {}
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                tool_name = str(function.get("name") or "")
+                if tool_name:
+                    parsed_calls.append({
+                        "id": str(call.get("id") or ("umn-tool-" + str(index))),
+                        "type": "function",
+                        "function": {"name": tool_name, "arguments": arguments},
+                    })
+            if parsed_calls:
+                yield ("tool_calls", parsed_calls)
+        content = message.get("content") or ""
+        if content:
+            yield ("delta", str(content))
+        if diagnostics is not None and timings:
+            yield ("metrics", dict(diagnostics["llama_timings"]))
+        yield ("done", name, None)
+    except Exception as exc:
+        _LOGGER.warning("UMN Colab GPU %s (%s) failed: %s", device_id, model, str(exc)[:300])
+        yield ("error", name, str(exc)[:500])
+
+
 def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, account_id=None,
                       local_model="qwen3:4b", system_prompt=None, tools=None,
                       compute_target="auto", compute_device_id=""):
@@ -552,6 +629,29 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         yield ("error", "DASHBIRD Admin", "Ținta de calcul selectată nu este validă.")
         return
     workers = _ai_worker_snapshot(account_id)
+    try:
+        colab_gpu_workers = [device for device in get_colab_gpu_workers(account_id)
+                             if model in device.get("models", [])]
+    except Exception:
+        colab_gpu_workers = []
+    selected_colab = next((device for device in colab_gpu_workers
+                           if str(device.get("device_id") or "") == compute_device_id), None)
+    if compute_target == "gpu" and selected_colab:
+        yield from _stream_colab_pull_worker(
+            selected_colab, model, messages, deadline, diagnostics,
+            account_id=account_id, system_prompt=system_prompt, tools=tools)
+        return
+    if compute_target == "auto" and colab_gpu_workers:
+        for device in colab_gpu_workers:
+            events = list(_stream_colab_pull_worker(
+                device, model, messages, deadline, diagnostics,
+                account_id=account_id, system_prompt=system_prompt, tools=tools))
+            for event in events:
+                yield event
+            if any(event[0] == "done" for event in events):
+                return
+            if time.monotonic() >= deadline - 2:
+                break
     gpu_workers = [(key, worker) for key, worker in workers
                    if worker.get("model") == model
                    and str(worker.get("gpu_backend") or "none").lower() in {"cuda", "rocm", "vulkan", "sycl"}
@@ -560,7 +660,7 @@ def _stream_local_pool(messages, deadline, local_enabled, diagnostics=None, acco
         gpu_workers = [(key, worker) for key, worker in gpu_workers
                        if str(worker.get("instance_id") or "") == compute_device_id]
         if not gpu_workers:
-            yield ("error", "DASHBIRD Admin", "GPU-ul selectat nu este online sau nu are worker de inferență autorizat pentru modelul ales. Sesiunile de telemetrie nu pot executa inferență.")
+            yield ("error", "DASHBIRD Admin", "GPU-ul selectat nu este online sau nu are worker de inferență autorizat pentru modelul ales.")
             return
         candidates = gpu_workers
     elif compute_target == "cpu":
