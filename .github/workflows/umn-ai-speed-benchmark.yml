@@ -135,7 +135,7 @@ jobs:
             local label="$1" batch="$2" ubatch="$3"
             echo "[UMN AI Benchmark] Qwen3.5 prompt prefill $label: batch=$batch ubatch=$ubatch, CPU=$CPU_LIMIT%."
             sudo systemd-run --scope --property="CPUQuota=$CPU_LIMIT%" \
-              "$BENCH" -m "$MODEL" -p 512 -n 0 -b "$batch" -ub "$ubatch" -t 1,2,3,4 -r 3 -o csv | tee "logs/qwen35-prefill-$label.csv"
+              "$BENCH" -m "$MODEL" -p 512 -n 0 -b "$batch" -ub "$ubatch" -ctk q8_0 -ctv q8_0 -fa on -t 1,2,3,4 -r 3 -o csv | tee "logs/qwen35-prefill-$label.csv"
             test -s "logs/qwen35-prefill-$label.csv"
           }
           run_prefill baseline 1024 512
