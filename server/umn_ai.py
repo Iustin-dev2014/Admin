@@ -2599,7 +2599,8 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         subscription = _ai_premium_subscription_for_account(account_id)
         return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
 
-    def _max_run_local(account_id, model, prompt, tools=None, return_details=False):
+    def _max_run_local(account_id, model, prompt, tools=None, return_details=False,
+                         compute_target="auto", compute_device_id=""):
         messages = prompt if isinstance(prompt, list) else [{"role": "user", "content": str(prompt)[:8000]}]
         cache_scope = _ai_cache_scope_id(str(os.environ.get("UMN_INSTANCE_ID") or "admin"), account_id)
         cache_context = {"feature": "max-local-feature", "prompt_version": 2}
