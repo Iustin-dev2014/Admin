@@ -9,7 +9,7 @@
       "paid_credits_minor": 1821,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 239.11,
+          "cpu_seconds": 239.4,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -28,8 +28,8 @@
             },
             "2026-12-13": {
               "messages": 26,
-              "processing_seconds": 199.81,
-              "tokens": 2981
+              "processing_seconds": 204.22,
+              "tokens": 3037
             }
           },
           "events": [
@@ -6973,34 +6973,74 @@
             },
             {
               "at": "2026-12-13T13:02:39Z",
+              "cpu_seconds": 0.29,
+              "error": "",
+              "gateway_cpu_seconds": 0.29185006800000224,
               "id": "b13cd7c42e0c9ed632bd197e",
+              "inference_timings": {
+                "distributed_worker": {
+                  "active_requests": 1,
+                  "gpu_backend": "none",
+                  "instance_id": "umn-1473573546",
+                  "model": "gemma4:e2b"
+                },
+                "first_sse_data_seconds": 0.0091,
+                "first_token_seconds": 0.4181,
+                "llama_timings": {
+                  "predicted_ms": 4116.686,
+                  "predicted_n": 68,
+                  "predicted_per_second": 16.27522720945926,
+                  "predicted_per_token_ms": 61.443074626865666,
+                  "prompt_ms": 278.139,
+                  "prompt_n": 27,
+                  "prompt_per_second": 97.07376527563557,
+                  "prompt_per_token_ms": 10.301444444444444
+                },
+                "model": "gemma4:e2b",
+                "output_chunks": 62,
+                "prompt_progress": {
+                  "cache": 187,
+                  "processed": 214,
+                  "time_ms": 276,
+                  "total": 214
+                },
+                "request_mode": "max_automation_or_secret_chat",
+                "request_started_monotonic": 1735.223542611,
+                "total_stream_seconds": 4.4045,
+                "transport": "Admin loopback",
+                "upstream_connect_seconds": 0.0081
+              },
               "input_tokens": 117,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 56,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 4.41,
+              "provider": "llama.cpp (Gemma 4 E2B \u00b7 Hosting umn-1473573546)",
               "provider_slot": 0,
+              "ram_peak_mb": 165.3,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 165183,
           "messages": 167,
-          "output_tokens": 4812,
+          "output_tokens": 4868,
           "paid_credit_spent_minor": 1679,
-          "premium_covered_messages": 19,
-          "premium_covered_processing_seconds": 132.49434587899992,
-          "premium_covered_tokens": 2027,
-          "premium_reserved_messages": 1,
-          "premium_reserved_processing_seconds": 600.0,
-          "premium_reserved_tokens": 1517,
-          "processing_seconds": 5755.66,
-          "ram_peak_mb": 165.2,
+          "premium_covered_messages": 20,
+          "premium_covered_processing_seconds": 136.90276056999988,
+          "premium_covered_tokens": 2200,
+          "premium_reserved_messages": 0,
+          "premium_reserved_processing_seconds": 0.0,
+          "premium_reserved_tokens": 0,
+          "processing_seconds": 5760.07,
+          "ram_peak_mb": 165.3,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 169995
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 170051
         }
       }
     }
