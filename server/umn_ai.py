@@ -2492,29 +2492,39 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
         subscription = _ai_premium_subscription_for_account(account_id)
         return bool(subscription and str(subscription.get("plan") or "").startswith("max_"))
 
-    def _max_run_local(account_id, model, prompt):
-        messages = [{"role": "user", "content": str(prompt)[:8000]}]
+    def _max_run_local(account_id, model, prompt, tools=None, return_details=False):
+        messages = prompt if isinstance(prompt, list) else [{"role": "user", "content": str(prompt)[:8000]}]
         cache_scope = _ai_cache_scope_id(str(os.environ.get("UMN_INSTANCE_ID") or "admin"), account_id)
-        cache_context = {"feature": "max-local-feature", "prompt_version": 1}
-        exact_key = _ai_cache_make_key(cache_scope, model, messages, cache_context)
-        normalized_key = _ai_cache_make_normalized_key(cache_scope, model, messages, cache_context)
-        cached = _ai_cache_get_response(exact_key) or _ai_cache_get_response(normalized_key)
+        cache_context = {"feature": "max-local-feature", "prompt_version": 2}
+        exact_key = _ai_cache_make_key(cache_scope, model, messages, cache_context) if not tools else ""
+        normalized_key = _ai_cache_make_normalized_key(cache_scope, model, messages, cache_context) if not tools else ""
+        cached = (_ai_cache_get_response(exact_key) or _ai_cache_get_response(normalized_key)) if exact_key else None
         if cached and str(cached.get("reply") or "").strip():
-            return str(cached["reply"])
+            value = {"reply": str(cached["reply"]), "provider": "persistent-cache", "cached": True,
+                     "diagnostics": {}, "tool_calls": []}
+            return value if return_details else value["reply"]
         usage_context, quota_error = _ai_usage_begin(account_id, messages, "local", 0)
         if quota_error:
             raise RuntimeError(quota_error)
         deadline = time.monotonic() + min(240.0, usage_context["remaining_seconds"])
-        diagnostics = {"request_mode": "max_automation_or_secret_chat", "model": model}
+        diagnostics = {"request_mode": "max-local-feature", "model": model, "tool_mode": bool(tools)}
         raw = ""
         provider = "unavailable"
+        tool_calls = []
         success = False
         failure = ""
+        system_prompt = (
+            "Ești Secret Chat UMN MAX. Răspunde natural în limba utilizatorului. Ai voie să folosești exclusiv instrumentele furnizate în cererea curentă. "
+            "Apelează instrumentele când utilizatorul cere informații sau acțiuni pe care acestea le pot efectua. Nu inventa rezultate și nu pretinde că ai executat ceva. "
+            "Instrumentele de modificare necesită confirmarea explicită a utilizatorului în interfață. Dacă nu ai nevoie de instrumente, răspunde direct."
+            if tools else
+            "Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid cu câmpurile reply și action null."
+        )
         try:
             source = _stream_local_pool(
                 messages, deadline, os.environ.get("UMN_AI_LOCAL_ENABLED", "").lower() == "true",
                 diagnostics=diagnostics, account_id=account_id, local_model=model,
-                system_prompt="Ești un asistent conversațional general, natural și util. Răspunde direct în limba utilizatorului. Nu ai rolul de administrator UMN, nu ai instrumente și nu pretinde că execuți acțiuni externe. Returnează exclusiv JSON valid cu câmpurile reply și action null.")
+                system_prompt=system_prompt, tools=tools)
             for kind, node, value in _max_prioritized_stream(source, is_max=True,
                                                               timeout=max(1.0, deadline-time.monotonic())):
                 if kind == "delta":
@@ -2523,17 +2533,27 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                     allowed, _ = _ai_usage_output_allowed(usage_context, raw)
                     if not allowed:
                         raise RuntimeError("Cota lunară de tokenuri AI a fost epuizată.")
+                elif kind == "tool_calls":
+                    provider = str(node)
+                    tool_calls = value if isinstance(value, list) else []
+                    raw += json.dumps(tool_calls, ensure_ascii=False)[:12000]
+                    allowed, _ = _ai_usage_output_allowed(usage_context, raw)
+                    if not allowed:
+                        raise RuntimeError("Cota lunară de tokenuri AI a fost epuizată.")
                 elif kind == "error":
                     raise RuntimeError(str(value)[:500])
-            parsed = _parse_answer(raw)
+            parsed = _parse_answer(raw) if raw and not tool_calls else {"reply": "", "action": None}
             reply = str(parsed.get("reply") or "").strip()
-            if not reply:
+            if not reply and not tool_calls:
                 raise RuntimeError("Motorul local nu a returnat un rezultat utilizabil.")
             success = True
-            cache_answer = {"reply": reply, "action": None}
-            _ai_cache_put_response(exact_key, cache_scope, model, messages, cache_answer)
-            _ai_cache_put_response(normalized_key, cache_scope, model, messages, cache_answer)
-            return reply
+            value = {"reply": reply, "provider": provider, "cached": False,
+                     "diagnostics": diagnostics, "tool_calls": tool_calls[:4]}
+            if not tools and reply:
+                cache_answer = {"reply": reply, "action": None}
+                _ai_cache_put_response(exact_key, cache_scope, model, messages, cache_answer)
+                _ai_cache_put_response(normalized_key, cache_scope, model, messages, cache_answer)
+            return value if return_details else (reply or "")
         except Exception as exc:
             failure = str(exc)[:500]
             raise
