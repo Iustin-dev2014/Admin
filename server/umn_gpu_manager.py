@@ -801,6 +801,7 @@ except OSError as exc:
 print("[UMN GPU] Tailscale connected:", tailscale_ip, "| userspace SOCKS5: 127.0.0.1:1055", flush=True)
 # Userspace Tailscale networking exposes tailnet destinations through SOCKS5.
 subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
+import requests
 proxy = "socks5h://127.0.0.1:1055"
 for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
     os.environ[key] = proxy
