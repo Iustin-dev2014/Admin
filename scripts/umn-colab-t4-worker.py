@@ -383,6 +383,10 @@ def _heartbeat_loop(models, state_getter):
             if elapsed >= API_FAILURE_GRACE_SECONDS:
                 print("[DASHBIRD] API unreachable for 30 seconds; shutting down GPU worker.", flush=True)
                 STOP.set()
+                try:
+                    _stop_server()
+                except Exception:
+                    pass
                 return
 
 
