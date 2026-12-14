@@ -95,9 +95,43 @@ def _validate_source(path, content):
             raise ValueError("Invalid systemd unit structure: " + path)
 
 
+def _unwrap_delivery_archive(raw):
+    """Accept the documented outer delivery ZIP as well as the installer ZIP."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as outer:
+            entries = outer.infolist()
+            names = [entry.filename for entry in entries if not entry.is_dir()]
+            if MARKER in names:
+                return raw
+            nested = [
+                entry for entry in entries
+                if not entry.is_dir() and entry.filename.endswith("-UPLOAD.zip")
+            ]
+            if (len(nested) != 1
+                    or set(names) != {"README-INSTALL.txt", nested[0].filename}
+                    or len(names) != 2
+                    or any(entry.is_dir() for entry in entries)):
+                return raw
+            if nested[0].file_size > MAX_ARCHIVE:
+                raise ValueError("Nested DASHBIRD installer ZIP exceeds 128 MiB.")
+            inner = outer.read(nested[0])
+    except zipfile.BadZipFile:
+        return raw
+    try:
+        with zipfile.ZipFile(io.BytesIO(inner), "r") as installer:
+            if MARKER not in installer.namelist():
+                raise ValueError("Delivery ZIP does not contain a DASHBIRD installer manifest.")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("Delivery ZIP contains an invalid nested installer ZIP.") from exc
+    return inner
+
+
 def inspect_package(raw):
     if not isinstance(raw, bytes) or not raw or len(raw) > MAX_ARCHIVE:
         raise ValueError("ZIP is empty or exceeds 128 MiB.")
+    raw = _unwrap_delivery_archive(raw)
+    if len(raw) > MAX_ARCHIVE:
+        raise ValueError("Installer ZIP exceeds 128 MiB.")
     try:
         archive = zipfile.ZipFile(io.BytesIO(raw))
     except zipfile.BadZipFile as exc:
