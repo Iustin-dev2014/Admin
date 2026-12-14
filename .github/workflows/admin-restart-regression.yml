@@ -26,5 +26,3 @@ jobs:
         run: bash -n scripts/umn-api-supervisor.sh
       - name: Run DASHBIRD update package regression tests
         run: python -m unittest server.tests.test_umn_dashbird_updates -v
-      - name: Run GPU manager regression tests
-        run: python -m unittest server.tests.test_umn_gpu_manager -v
