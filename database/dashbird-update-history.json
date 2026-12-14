@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T15:08:32+00:00",
+  "updated_at": "2026-12-14T17:59:32+00:00",
   "updates": [
     {
       "active": true,
@@ -71,6 +71,41 @@
       "summary": "Fixes the GPU inference stream event shape so Admin can consume text and metrics events without tuple-unpacking errors.",
       "title": "Colab GPU stream event fix",
       "version": "2.3.3"
+    },
+    {
+      "active": true,
+      "archive_sha256": "b1d39553425fd49cf84995ee9d4015053420a7346847e63a9d34a89c17b9576d",
+      "backup": "database/dashbird-update-backups/0bc977a423dcfb1ee58b6679.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "61dd5dd9f84ac5ced9ecdf9a29c09b4b7194a58ea4c6169a753a92e42237e0bd",
+          "size": 49289
+        },
+        "server/umn_api.py": {
+          "sha256": "52b856e8c0ab6daf684980a82682f3c25c48c5f4f0ea33e04cc81b51233df558",
+          "size": 725284
+        },
+        "server/umn_gpu_manager.py": {
+          "sha256": "0d6779c261a5f914d69df35c5dcf15f1964846b1442e6f999b982b4fac7e460b",
+          "size": 33344
+        }
+      },
+      "improvements": [
+        "Removes cloudflared Quick Tunnel and routes provider traffic through /GPU/{provider}/... on the private UMN API over Tailscale.",
+        "Mints one-use, pre-authorized ephemeral Tailscale auth keys from Admin-held API credentials; no reusable key is embedded in the notebook.",
+        "Requires the UMN private CA certificate and keeps TLS verification enabled for api.umn.internal.",
+        "Enables Python 3, R and Julia notebook cells; R and Julia launch the same verified Python CUDA inference worker on the same GPU runtime.",
+        "Stops the worker and llama-server after 30 seconds of continuous GPU API errors.",
+        "Stops the worker and releases llama-server/VRAM after 270 seconds without an Admin or Minecraft Hosting inference job."
+      ],
+      "installed_at": "2026-12-14T17:59:32+00:00",
+      "job_id": "0bc977a423dcfb1ee58b6679",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Removes Cloudflare Quick Tunnels, uses one-use ephemeral Tailscale auth keys and private UMN API routes, adds R and Julia notebook launch cells, and releases GPU resources after outages or idle periods.",
+      "title": "Private Tailscale GPU transport and runtime auto-shutdown",
+      "version": "2.4.0"
     }
   ]
 }

@@ -16,6 +16,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import requests
 import threading
 import time
 from datetime import datetime, timezone
@@ -28,10 +29,6 @@ from werkzeug.serving import make_server
 _LOCK = threading.RLock()
 _STATE: dict[str, Any] = {}
 _PAIRING: dict[str, Any] = {}
-_TUNNEL_PROCESS: subprocess.Popen | None = None
-_INGRESS_SERVER = None
-_INGRESS_THREAD: threading.Thread | None = None
-_TUNNEL_URL = ""
 _ROOT: Path | None = None
 _PERSIST = None
 _MAX_HEARTBEAT_AGE = 75
@@ -343,53 +340,45 @@ def _ingress_app() -> Flask:
     return ingress
 
 
-def _stop_tunnel(mark_devices_offline: bool = False) -> None:
-    global _TUNNEL_PROCESS, _INGRESS_SERVER, _INGRESS_THREAD, _TUNNEL_URL, _PAIRING
-    proc = _TUNNEL_PROCESS
-    _TUNNEL_PROCESS = None
-    if proc is not None:
-        try:
-            proc.terminate()
-            proc.wait(timeout=5)
-        except Exception:
-            try:
-                proc.kill()
-            except Exception:
-                pass
-    server = _INGRESS_SERVER
-    _INGRESS_SERVER = None
-    if server is not None:
-        try:
-            server.shutdown()
-        except Exception:
-            pass
-    _INGRESS_THREAD = None
-    _TUNNEL_URL = ""
-    _PAIRING = {}
-    if mark_devices_offline:
-        changed = False
-        for item in _STATE.get("devices", {}).values():
-            if item.get("session_active"):
-                item["session_active"] = False
-                item["token_hash"] = ""
-                changed = True
-        if changed:
-            _save("DASHBIRD GPU Manager: telemetry tunnel stopped")
+def _make_tailscale_authkey(provider: str) -> str:
+    """Mint a one-use, pre-authorized ephemeral Tailscale key; never persist it."""
+    api_key = os.environ.get("UMN_GPU_TAILSCALE_API_KEY", "").strip()
+    tailnet = os.environ.get("UMN_GPU_TAILSCALE_TAILNET", "").strip()
+    if not api_key or not tailnet:
+        raise RuntimeError(
+            "Automatic private GPU pairing is not configured. Set "
+            "UMN_GPU_TAILSCALE_API_KEY and UMN_GPU_TAILSCALE_TAILNET on Admin."
+        )
+    tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
+    payload = {
+        "capabilities": {"devices": {"create": {
+            "reusable": False, "ephemeral": True, "preauthorized": True,
+            "tags": [tag] if tag else [],
+        }}},
+        "expirySeconds": 3600,
+        "description": "UMN " + provider + " GPU runtime",
+    }
+    response = requests.post(
+        "https://api.tailscale.com/api/v2/tailnet/"
+        + requests.utils.quote(tailnet, safe="@") + "/keys",
+        auth=(api_key, ""), json=payload, timeout=15,
+    )
+    if not response.ok:
+        raise RuntimeError("Tailscale could not issue an ephemeral GPU key (HTTP "
+                           + str(response.status_code) + "): " + response.text[:500])
+    data = response.json()
+    key = str(data.get("key") or "").strip()
+    if not key.startswith("tskey-"):
+        raise RuntimeError("Tailscale returned no valid ephemeral auth key.")
+    return key
 
 
-def _start_tunnel(replace_id: str = "", provider: str = "colab") -> tuple[str, str]:
-    global _TUNNEL_PROCESS, _INGRESS_SERVER, _INGRESS_THREAD, _TUNNEL_URL, _PAIRING
-    binary = shutil.which("cloudflared")
-    if not binary:
-        raise RuntimeError("cloudflared is not installed on the Admin runner. Install the official Cloudflare cloudflared package and restart Admin.")
+def _start_private_session(replace_id: str = "", provider: str = "colab") -> tuple[str, str]:
+    """Create a short-lived pairing code and one-use Tailscale key; no public tunnel."""
+    global _PAIRING
+    tailscale_key = _make_tailscale_authkey(provider)
+    code = secrets.token_hex(4).upper()
     with _LOCK:
-        if _TUNNEL_PROCESS is not None and _TUNNEL_PROCESS.poll() is None and _TUNNEL_URL:
-            code = secrets.token_hex(4).upper()
-            _PAIRING.clear()
-            _PAIRING.update({"code_hash": hashlib.sha256(code.encode()).hexdigest(), "expires_at": time.time() + _PAIR_TTL, "replace_id": replace_id, "provider": provider, "used": False, "attempts": 0})
-            return _TUNNEL_URL, code
-        _stop_tunnel(mark_devices_offline=True)
-        code = secrets.token_hex(4).upper()
         _PAIRING.clear()
         _PAIRING.update({
             "code_hash": hashlib.sha256(code.encode()).hexdigest(),
@@ -398,49 +387,25 @@ def _start_tunnel(replace_id: str = "", provider: str = "colab") -> tuple[str, s
             "provider": provider,
             "used": False,
             "attempts": 0,
+            "tailscale_key_issued": True,
         })
-        _INGRESS_SERVER = make_server("127.0.0.1", 0, _ingress_app(), threaded=True)
-        port = _INGRESS_SERVER.server_port
-        _INGRESS_THREAD = threading.Thread(target=_INGRESS_SERVER.serve_forever, daemon=True)
-        _INGRESS_THREAD.start()
-        output: queue.Queue[str] = queue.Queue()
+    return tailscale_key, code
 
-        try:
-            _TUNNEL_PROCESS = subprocess.Popen(
-                [binary, "tunnel", "--no-autoupdate", "--url", f"http://127.0.0.1:{port}"],
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, bufsize=1,
-            )
-        except Exception:
-            _stop_tunnel()
-            raise RuntimeError("Unable to start Cloudflare Quick Tunnel on the Admin runner.")
 
-        def read_output():
-            proc = _TUNNEL_PROCESS
-            if proc and proc.stdout:
-                for line in proc.stdout:
-                    output.put(line.rstrip())
-
-        threading.Thread(target=read_output, daemon=True).start()
-        deadline = time.time() + 25
-        url = ""
-        while time.time() < deadline:
-            if _TUNNEL_PROCESS.poll() is not None:
-                break
-            try:
-                line = output.get(timeout=0.5)
-            except queue.Empty:
-                continue
-            match = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", line, re.I)
-            if match:
-                url = match.group(0)
-                break
-        if not url:
-            _stop_tunnel()
-            raise RuntimeError("Cloudflare Quick Tunnel did not return a trycloudflare.com address within 25 seconds.")
-        _TUNNEL_URL = url.rstrip("/")
-        return _TUNNEL_URL, code
-
+def _stop_private_sessions(mark_devices_offline: bool = True) -> None:
+    """Revoke all current worker leases; ephemeral Tailscale nodes expire independently."""
+    global _PAIRING
+    with _LOCK:
+        _PAIRING = {}
+        if mark_devices_offline:
+            changed = False
+            for item in _STATE.get("devices", {}).values():
+                if item.get("session_active"):
+                    item["session_active"] = False
+                    item["token_hash"] = ""
+                    changed = True
+            if changed:
+                _save("DASHBIRD GPU Manager: private GPU sessions stopped")
 
 def get_colab_gpu_inventory(account_id: str | None = None) -> list[dict[str, Any]]:
     """Return owner-scoped Colab devices, including offline/verifying entries for UI status."""
@@ -545,6 +510,33 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         if _STATE.get("devices"):
             _save("DASHBIRD GPU Manager: Admin restarted; prior telemetry sessions marked offline", persist=False)
 
+    ingress = _ingress_app()
+    ingress_client = ingress.test_client()
+
+    def forward_gpu_request(provider: str, endpoint: str):
+        if provider not in {"colab", "kaggle"}:
+            return jsonify(ok=False, error="unsupported_gpu_provider"), 404
+        response = ingress_client.open(
+            "/" + endpoint, method=request.method,
+            headers={key: value for key, value in request.headers
+                     if key.lower() in {"authorization", "content-type"}},
+            data=request.get_data(), content_type=request.content_type,
+        )
+        return app.response_class(
+            response.get_data(), status=response.status_code,
+            content_type=response.content_type,
+        )
+
+    for endpoint in ("pair", "heartbeat", "stop", "job/next", "job/result"):
+        def _make_proxy(path):
+            def _proxy(provider):
+                return forward_gpu_request(provider, path)
+            return _proxy
+        app.add_url_rule(
+            "/GPU/<provider>/" + endpoint, "umn_gpu_private_" + endpoint.replace("/", "_"),
+            _make_proxy(endpoint), methods=["POST"],
+        )
+
     @app.get("/dashboard/gpus/data")
     def dashboard_gpus_data():
         if not dashboard_authenticated():
@@ -552,7 +544,7 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         with _LOCK:
             devices = [_public_device(k, v) for k, v in _STATE.get("devices", {}).items()]
             devices.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-        return jsonify(ok=True, devices=devices, tunnel_active=bool(_TUNNEL_URL))
+        return jsonify(ok=True, devices=devices, private_transport="tailscale")
 
     @app.post("/dashboard/gpus/session/start")
     def dashboard_gpus_start():
@@ -562,7 +554,8 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         if not dashboard_csrf_ok(payload):
             return jsonify(ok=False, error="csrf_validation_failed"), 403
         provider = str(payload.get("provider") or "").strip().lower()
-        if provider not in {"colab", "kaggle"} or payload.get("environment") != "python3":
+        environment = str(payload.get("environment") or "python3").strip().lower()
+        if provider not in {"colab", "kaggle"} or environment not in {"python3", "r", "julia"}:
             return jsonify(ok=False, error="unsupported_provider_or_environment"), 400
         owner_account = str(owner_account_provider() if callable(owner_account_provider) else "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", owner_account):
@@ -574,15 +567,22 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                 if not isinstance(target, dict) or _online(target):
                     return jsonify(ok=False, error="replacement_target_must_be_offline"), 409
         try:
-            url, code = _start_tunnel(replace_id, provider)
+            tailscale_key, code = _start_private_session(replace_id, provider)
             with _LOCK:
                 _PAIRING["account_id"] = owner_account
         except RuntimeError as exc:
             return jsonify(ok=False, error=str(exc)), 503
-        snippet = _colab_snippet(url, code, provider)
-        return jsonify(ok=True, tunnel_url=url, pairing_code=code, code=snippet,
-                       provider=provider, expires_in_seconds=_PAIR_TTL, inference_worker=True,
-                       owner_only=True, public_colab_server=False)
+        api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal").rstrip("/")
+        ca_pem = os.environ.get("UMN_GPU_CA_CERT_PEM", "")
+        if not ca_pem:
+            return jsonify(ok=False, error="UMN_GPU_CA_CERT_PEM is required to verify the private UMN API certificate on external GPU runtimes."), 503
+        snippet = _colab_snippet(api_base + "/GPU/" + provider, code, provider, environment,
+                                 tailscale_key, ca_pem)
+        return jsonify(ok=True, private_api=api_base + "/GPU/" + provider,
+                       pairing_code=code, code=snippet, provider=provider,
+                       environment=environment, expires_in_seconds=_PAIR_TTL,
+                       inference_worker=True, owner_only=True, public_colab_server=False,
+                       transport="tailscale_ephemeral")
 
     @app.post("/dashboard/gpus/session/stop")
     def dashboard_gpus_stop():
@@ -591,7 +591,7 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             return jsonify(ok=False, error="csrf_validation_failed"), 403
-        _stop_tunnel(mark_devices_offline=True)
+        _stop_private_sessions(mark_devices_offline=True)
         return jsonify(ok=True, stopped=True)
 
     @app.post("/dashboard/gpus/delete")
@@ -619,24 +619,77 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                            expires_at=int(_PAIRING.get("expires_at", 0)) if _PAIRING else 0)
 
 
-def _colab_snippet(base_url: str, pairing_code: str, provider: str = "colab") -> str:
-    """Embed the exact worker source in a provider-specific notebook cell; all calls remain outbound."""
+def _colab_snippet(base_url: str, pairing_code: str, provider: str = "colab",
+                   environment: str = "python3", tailscale_key: str = "",
+                   ca_pem: str = "") -> str:
+    """Generate Python/R/Julia launch cells; each uses the same Python GPU worker process."""
     worker_path = (_ROOT / "scripts" / "umn-colab-t4-worker.py") if _ROOT else None
     if not worker_path or not worker_path.is_file():
         raise RuntimeError("The Colab T4 inference worker script is missing from this Admin release.")
-    source = worker_path.read_bytes()
-    encoded = base64.b64encode(source).decode("ascii")
-    provider_name = "Kaggle" if provider == "kaggle" else "Google Colab"
-    return f'''# UMN DASHBIRD · {provider_name} NVIDIA T4 inference worker
-# Select GPU T4 x2 in Kaggle (when available), or a Tesla T4 GPU in Colab.
-# This cell does not expose a public server: llama-server binds only to 127.0.0.1.
-import base64
-
-DASHBIRD_BASE_URL = {json.dumps(base_url)}
-DASHBIRD_PAIRING_CODE = {json.dumps(pairing_code)}
-_UMN_WORKER_SOURCE = base64.b64decode({json.dumps(encoded)})
-
-_umn_namespace = {{"__name__": "umn_{provider}_gpu_worker"}}
-exec(compile(_UMN_WORKER_SOURCE, "umn-colab-t4-worker.py", "exec"), _umn_namespace)
-_umn_namespace["run_colab_worker"](DASHBIRD_BASE_URL, DASHBIRD_PAIRING_CODE)
+    source = base64.b64encode(worker_path.read_bytes()).decode("ascii")
+    bootstrap = r'''import base64, os, pathlib, subprocess, sys, time
+BASE_URL = __BASE_URL__
+PAIR_CODE = __PAIR_CODE__
+TAILSCALE_KEY = __TAILSCALE_KEY__
+CA_PEM = __CA_PEM__
+WORKER_B64 = __WORKER_B64__
+ca_path = "/tmp/umn-private-ca.pem"
+pathlib.Path(ca_path).write_text(CA_PEM, encoding="utf-8")
+os.environ["REQUESTS_CA_BUNDLE"] = ca_path
+os.environ["CURL_CA_BUNDLE"] = ca_path
+if not pathlib.Path("/usr/bin/tailscaled").exists():
+    subprocess.run(["bash", "-lc", "curl -fsSL https://tailscale.com/install.sh | sh"], check=True)
+sock = "/tmp/umn-tailscaled.sock"
+daemon = subprocess.Popen(["tailscaled", "--tun=userspace-networking",
+                            "--socks5-server=127.0.0.1:1055",
+                            "--socket=" + sock, "--state=/tmp/umn-tailscale.state"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+for _ in range(40):
+    if pathlib.Path(sock).exists(): break
+    if daemon.poll() is not None: raise RuntimeError("Tailscale daemon exited.")
+    time.sleep(0.5)
+subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_KEY,
+                "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
+# Userspace Tailscale networking exposes tailnet destinations through SOCKS5.
+subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
+os.environ["HTTPS_PROXY"] = "socks5h://127.0.0.1:1055"
+os.environ["HTTP_PROXY"] = "socks5h://127.0.0.1:1055"
+worker = base64.b64decode(WORKER_B64)
+namespace = {"__name__": "umn_gpu_worker"}
+exec(compile(worker, "umn-colab-t4-worker.py", "exec"), namespace)
+namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
 '''
+    replacements = {
+        "__BASE_URL__": json.dumps(base_url),
+        "__PAIR_CODE__": json.dumps(pairing_code),
+        "__TAILSCALE_KEY__": json.dumps(tailscale_key),
+        "__CA_PEM__": json.dumps(ca_pem),
+        "__WORKER_B64__": json.dumps(source),
+        "__PROVIDER__": json.dumps(provider),
+    }
+    for key, value in replacements.items():
+        bootstrap = bootstrap.replace(key, value)
+    encoded_bootstrap = base64.b64encode(bootstrap.encode("utf-8")).decode("ascii")
+    python_command = "python3 -c 'import base64;exec(compile(base64.b64decode(\"" + encoded_bootstrap + "\"),\"<umn-gpu-bootstrap>\",\"exec\"))'"
+    if environment == "r":
+        return (
+            "# UMN DASHBIRD · R runtime · private Tailscale GPU worker; same verified Python CUDA engine\n"
+            "# Private API: " + base_url + "\n"
+            "command <- " + json.dumps(python_command) + "\n"
+            "status <- system(command, wait=TRUE)\n"
+            "if (status != 0) stop('UMN GPU worker exited with status ', status)\n"
+        )
+    if environment == "julia":
+        return (
+            "# UMN DASHBIRD · Julia runtime · private Tailscale GPU worker; same verified Python CUDA engine\n"
+            "# Private API: " + base_url + "\n"
+            "command = " + json.dumps(python_command) + "\n"
+            "run(Cmd([\"bash\", \"-lc\", command]))\n"
+        )
+    return (
+        "# UMN DASHBIRD · Python 3 runtime · private Tailscale GPU worker\n"
+        "# Private API: " + base_url + "\n"
+        "import base64\n"
+        "_umn_bootstrap = base64.b64decode(" + json.dumps(encoded_bootstrap) + ")\n"
+        "exec(compile(_umn_bootstrap, '<umn-gpu-bootstrap>', 'exec'))\n"
+    )
