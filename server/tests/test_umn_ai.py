@@ -452,7 +452,10 @@ class UmnAiGatewayTests(unittest.TestCase):
                 compute_device_id="gpu-kaggle-test",
                 allow_colab_gpu=True,
             ))
-        self.assertTrue(any(event[0] == "tool_calls" and len(event) == 3 and event[2] == [tool_call] for event in events))
+        tool_events = [event for event in events if event[0] == "tool_calls" and len(event) == 3]
+        self.assertEqual(len(tool_events), 1)
+        self.assertEqual(tool_events[0][2][0]["function"]["name"], "server_status")
+        self.assertEqual(tool_events[0][2][0]["function"]["arguments"], {})
 
     def test_explicit_colab_gpu_failure_does_not_fall_back_to_cpu(self):
         device = {
