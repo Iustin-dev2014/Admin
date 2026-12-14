@@ -32,9 +32,9 @@
               "tokens": 4077
             },
             "2026-12-14": {
-              "messages": 13,
+              "messages": 14,
               "processing_seconds": 182.9,
-              "tokens": 2328
+              "tokens": 2333
             }
           },
           "events": [
@@ -8121,24 +8121,37 @@
               "reserved_tokens": 0,
               "runner": "Unavailable",
               "status": "completed"
+            },
+            {
+              "at": "2026-12-14T15:34:02Z",
+              "id": "0f2c3a4c9b9dda35cc0f7e50",
+              "input_tokens": 5,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 167716,
-          "messages": 189,
+          "input_tokens": 167721,
+          "messages": 190,
           "output_tokens": 5703,
           "paid_credit_spent_minor": 1680,
           "premium_covered_messages": 41,
           "premium_covered_processing_seconds": 487.0098728630003,
           "premium_covered_tokens": 5435,
-          "premium_reserved_messages": 0,
-          "premium_reserved_processing_seconds": 0.0,
-          "premium_reserved_tokens": 0,
+          "premium_reserved_messages": 1,
+          "premium_reserved_processing_seconds": 600.0,
+          "premium_reserved_tokens": 1405,
           "processing_seconds": 6113.55,
           "ram_peak_mb": 202.6,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 173419
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 173424
         }
       }
     }
