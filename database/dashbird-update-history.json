@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-14T14:06:49+00:00",
+  "updates": [
+    {
+      "active": true,
+      "archive_sha256": "4e431fa05e374c6a4b745f0f151d8341c031df21ac496efc88118e9d16115e26",
+      "backup": "database/dashbird-update-backups/93d7c442b72fbec821896802.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "7d71ebbf0fcffd5d961fb837571637b20dc75fe6060d51714cd15995a6a944a4",
+          "size": 45206
+        }
+      },
+      "improvements": [
+        "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims.",
+        "Runs cuInit and enumerates CUDA devices before launching llama.cpp.",
+        "Confirms non-zero offloaded model layers and CUDA model-buffer allocation from llama-server logs when Kaggle hides nvidia-smi process accounting.",
+        "Keeps strict GPU verification: CPU-only responses and zero-layer offload still fail."
+      ],
+      "installed_at": "2026-12-14T14:06:49+00:00",
+      "job_id": "93d7c442b72fbec821896802",
+      "restart_services": [],
+      "summary": "Fixes the stale CUDA compatibility driver selection and verifies actual llama.cpp GPU layer offload.",
+      "title": "Kaggle Tesla T4 CUDA verification fix",
+      "version": "2.3.1"
+    }
+  ]
+}

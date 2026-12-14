@@ -23,6 +23,138 @@ import tarfile
 from pathlib import Path
 
 import requests
+import re
+
+def driver_library_dirs(ldconfig_output: str | None = None) -> list[str]:
+    """Find host-driver libcuda locations; deliberately exclude CUDA compat shims."""
+    if ldconfig_output is None:
+        try:
+            ldconfig_output = subprocess.check_output(
+                ["ldconfig", "-p"], stderr=subprocess.DEVNULL,
+                text=True, timeout=8,
+            )
+        except Exception:
+            ldconfig_output = ""
+    found = []
+    for line in str(ldconfig_output or "").splitlines():
+        if "libcuda.so.1" not in line or "=>" not in line:
+            continue
+        target = line.split("=>", 1)[1].strip().split()[0]
+        directory = str(Path(target).resolve().parent)
+        if "compat" not in directory.lower() and Path(target).exists():
+            found.append(directory)
+    return list(dict.fromkeys(found))
+
+
+def _is_compat_path(value: str) -> bool:
+    normalized = str(value or "").replace("\\", "/").lower().rstrip("/")
+    return "compat" in normalized.split("/")
+
+
+def compose_cuda_library_path(
+    runtime_dirs: list[str] | tuple[str, ...],
+    extra_dirs: list[str] | tuple[str, ...] = (),
+    existing: str | None = None,
+    driver_dirs: list[str] | tuple[str, ...] | None = None,
+) -> str:
+    """Prioritize the active host driver, then CUDA runtime/cuBLAS, omit stale compat."""
+    inherited = os.environ.get("LD_LIBRARY_PATH", "") if existing is None else existing
+    drivers = list(driver_library_dirs() if driver_dirs is None else driver_dirs)
+    ordered = drivers + list(runtime_dirs or ()) + list(extra_dirs or ())
+    ordered.extend(str(item) for item in str(inherited or "").split(os.pathsep) if item)
+    result = []
+    for item in ordered:
+        path = str(item).strip()
+        if not path or _is_compat_path(path):
+            continue
+        if path not in result:
+            result.append(path)
+    return os.pathsep.join(result)
+
+
+def probe_cuda_driver(environment: dict[str, str] | None = None) -> dict:
+    """Call cuInit and enumerate devices in a fresh process using the selected libcuda."""
+    source = r'''
+import ctypes, json, sys
+try:
+    cuda = ctypes.CDLL("libcuda.so.1")
+    init = cuda.cuInit
+    init.argtypes = [ctypes.c_uint]
+    init.restype = ctypes.c_int
+    rc = int(init(0))
+    if rc:
+        raise RuntimeError("cuInit returned CUDA error " + str(rc))
+    count = ctypes.c_int()
+    get_count = cuda.cuDeviceGetCount
+    get_count.argtypes = [ctypes.POINTER(ctypes.c_int)]
+    get_count.restype = ctypes.c_int
+    rc = int(get_count(ctypes.byref(count)))
+    if rc:
+        raise RuntimeError("cuDeviceGetCount returned CUDA error " + str(rc))
+    version = ctypes.c_int()
+    get_version = cuda.cuDriverGetVersion
+    get_version.argtypes = [ctypes.POINTER(ctypes.c_int)]
+    get_version.restype = ctypes.c_int
+    version_rc = int(get_version(ctypes.byref(version)))
+    print(json.dumps({"devices": int(count.value),
+                      "driver_cuda_version": int(version.value) if not version_rc else 0}))
+    if count.value < 1:
+        raise RuntimeError("CUDA driver initialized but reported zero devices")
+except Exception as exc:
+    print(json.dumps({"error": str(exc)}))
+    sys.exit(2)
+'''
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", source],
+            env=dict(environment or os.environ),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=25, check=False,
+        )
+    except Exception as exc:
+        raise RuntimeError("CUDA driver probe could not run: " + str(exc)) from exc
+    output = (result.stdout or "").strip()
+    try:
+        payload = json.loads(output.splitlines()[-1])
+    except Exception:
+        payload = {"error": output[-1200:]}
+    if result.returncode or payload.get("error") or int(payload.get("devices", 0)) < 1:
+        raise RuntimeError("CUDA driver initialization failed: " + json.dumps(payload))
+    return payload
+
+
+def parse_cuda_offload_evidence(log_text: str) -> dict:
+    """Require both positive GPU-layer offload and a non-empty CUDA model buffer."""
+    text = str(log_text or "")
+    layer_pairs = re.findall(
+        r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers\s+to\s+GPU",
+        text, flags=re.IGNORECASE,
+    )
+    if layer_pairs:
+        offloaded = max(int(pair[0]) for pair in layer_pairs)
+        total = max(int(pair[1]) for pair in layer_pairs)
+    else:
+        simple = re.findall(
+            r"offloaded\s+(\d+)\s+layers\s+to\s+GPU",
+            text, flags=re.IGNORECASE,
+        )
+        offloaded = max((int(value) for value in simple), default=0)
+        total = 0
+    buffers = [
+        float(value) for value in re.findall(
+            r"CUDA\d+\s+model\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB",
+            text, flags=re.IGNORECASE,
+        )
+    ]
+    cuda_buffer_mb = round(sum(buffers), 2)
+    return {
+        "verified": bool(offloaded > 0 and cuda_buffer_mb > 0),
+        "offloaded_layers": offloaded,
+        "total_layers": total,
+        "cuda_buffer_mb": cuda_buffer_mb,
+        "cuda_devices_with_model_buffers": len(buffers),
+    }
+
 
 MODEL_CONFIGS = {
     "qwen3:4b": {
@@ -326,10 +458,7 @@ def _ensure_cuda_runtime_libraries():
             + ". Python paths checked: " + "; ".join(package_roots[-8:])
         )
 
-    existing = os.environ.get("LD_LIBRARY_PATH", "")
-    os.environ["LD_LIBRARY_PATH"] = ":".join(
-        dict.fromkeys(library_dirs + ([existing] if existing else []))
-    )
+    os.environ["LD_LIBRARY_PATH"] = compose_cuda_library_path(library_dirs)
     print("[UMN GPU] CUDA 12 runtime libraries resolved:", ", ".join(library_dirs), flush=True)
     return library_dirs
 
@@ -375,12 +504,18 @@ def _install_prebuilt_cuda():
         if path.is_dir() and any(path.glob("*.so*"))
     )
     library_dirs.extend([
-        "/usr/local/cuda/compat",
         "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib64-nvidia",
+        "/usr/local/nvidia/lib64",
+        "/usr/local/nvidia/lib",
     ])
-    existing = os.environ.get("LD_LIBRARY_PATH", "")
     library_dirs = [path for path in library_dirs if os.path.isdir(path)]
-    os.environ["LD_LIBRARY_PATH"] = ":".join(dict.fromkeys(library_dirs + ([existing] if existing else [])))
+    # Never load the stale CUDA compatibility libcuda ahead of the active
+    # host driver. Kaggle can expose driver 580.178 while cuda/compat contains
+    # an older 580.126 shim, which makes llama.cpp silently lose CUDA.
+    os.environ["LD_LIBRARY_PATH"] = compose_cuda_library_path(library_dirs)
+    driver_probe = probe_cuda_driver(os.environ.copy())
+    print("[UMN GPU] CUDA driver API initialized:", json.dumps(driver_probe), flush=True)
 
     # Diagnose missing shared objects before starting the binary. This gives
     # DASHBIRD the actual missing library instead of the opaque exit code 127.
@@ -389,6 +524,13 @@ def _install_prebuilt_cuda():
         stderr=subprocess.STDOUT, text=True, timeout=20,
     )
     ldd_report = (ldd.stdout or "").strip()
+    driver_link = next((line for line in ldd_report.splitlines()
+                        if "libcuda.so.1" in line and "=>" in line), "")
+    if driver_link:
+        resolved_driver = driver_link.split("=>", 1)[1].strip().split()[0]
+        if "/compat/" in resolved_driver.lower():
+            raise RuntimeError("Refusing stale CUDA compatibility driver library: " + resolved_driver
+                               + " | active driver must come from the host NVIDIA driver package.")
     missing = [line.strip() for line in ldd_report.splitlines() if "not found" in line]
     if missing:
         raise RuntimeError(
@@ -509,6 +651,22 @@ def _start_server(model):
         try:
             response = requests.get("http://127.0.0.1:" + str(MODEL_PORT) + "/health", timeout=3)
             if response.ok:
+                offload = {}
+                for _ in range(6):
+                    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+                    offload = parse_cuda_offload_evidence(log_text)
+                    if offload.get("verified"):
+                        break
+                    time.sleep(1)
+                if not offload.get("verified"):
+                    tail = log_text[-2600:] if log_text else "(llama-server log is empty)"
+                    _stop_server()
+                    raise RuntimeError(
+                        model + " server became healthy but did not prove CUDA layer offload"
+                        + "; offload_evidence=" + json.dumps(offload)
+                        + "; llama-server log tail: " + tail
+                    )
+                print("[UMN GPU] CUDA layer offload confirmed:", model, json.dumps(offload), flush=True)
                 return
         except requests.RequestException:
             pass
@@ -634,10 +792,13 @@ def _probe_model(model):
     after = sum(item["used_mb"] for item in gpu_after)
     server_vram = max((memory for pid, memory in process_memory if pid == server_pid), default=0)
     memory_delta = max(0, after - before)
-    # Kaggle may expose device-level CUDA memory but suppress per-process
-    # accounting in nvidia-smi. Accept a substantial model-load delta on any
-    # visible T4 as corroborating evidence; never accept an answer alone.
-    if server_vram <= 0 and memory_delta < 512:
+    log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
+    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    offload = parse_cuda_offload_evidence(log_text)
+    # nvidia-smi can hide compute PIDs and report no device-memory delta inside
+    # Kaggle's notebook container. llama.cpp's own successful CUDA layer
+    # offload + CUDA model-buffer allocation is independent proof of GPU use.
+    if server_vram <= 0 and memory_delta < 512 and not offload.get("verified"):
         raise RuntimeError(
             model + " answered, but GPU usage could not be verified"
             + "; server_pid=" + str(server_pid)
@@ -645,13 +806,22 @@ def _probe_model(model):
             + "; gpu_memory_by_device_before=" + json.dumps(gpu_before)
             + "; gpu_memory_by_device_after=" + json.dumps(gpu_after)
             + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after)
+            + "; cuda_offload_evidence=" + json.dumps(offload)
             + "; required_memory_delta_mb=512"
         )
-    verified_vram = server_vram if server_vram > 0 else memory_delta
+    if server_vram > 0:
+        verified_vram = server_vram
+        verification_method = "process"
+    elif memory_delta >= 512:
+        verified_vram = memory_delta
+        verification_method = "device_memory_delta"
+    else:
+        verified_vram = int(round(float(offload.get("cuda_buffer_mb", 0))))
+        verification_method = "llama_cpp_cuda_offload"
     elapsed = round(time.monotonic() - test_started, 2)
     test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
                    "response": content[:120], "gpu_process_memory_mb": verified_vram,
-                   "gpu_verification_method": "process" if server_vram > 0 else "device_memory_delta",
+                   "gpu_verification_method": verification_method,
                    "gpu_memory_delta_mb": memory_delta,
                    "gpu_count": len(gpu_after),
                    "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
