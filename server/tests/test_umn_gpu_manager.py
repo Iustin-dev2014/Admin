@@ -241,7 +241,7 @@ class GpuTelemetryTests(unittest.TestCase):
         )
         return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
 
-    def test_gpu_ca_loads_from_persistent_admin_database_record(self):
+    # Regression coverage for loading the existing public Root CA without exposing its private key.\n    def test_gpu_ca_loads_from_persistent_admin_database_record(self):
         pem = self._make_test_ca()
         record_path = Path(self.temp.name) / "database" / "umn-root-ca.json"
         record_path.parent.mkdir(parents=True, exist_ok=True)
