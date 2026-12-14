@@ -144,7 +144,7 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("CA_PEM = " + json.dumps(ca_pem), bootstrap)
         self.assertIn("127.0.0.1:1055", bootstrap)
         self.assertIn("socks5h://127.0.0.1:1055", bootstrap)
-        self.assertIn("tailscale ip", bootstrap)
+        self.assertIn('"ip", "-4"', bootstrap)
         self.assertIn("Private API tunnel verified", bootstrap)
         self.assertIn("api.port != 8443", bootstrap)
         self.assertIn("tailscale", bootstrap.lower())
