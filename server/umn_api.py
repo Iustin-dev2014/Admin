@@ -7462,8 +7462,8 @@ def _dashbird_update_service_restart(services):
     for service in services:
         if service == "admin_api":
             continue
-        if service == "umn-llama":
-            command = ["sudo", "-n", "systemctl", "restart", "umn-llama.service"]
+        if service in {"umn-llama", "umn-llama-gemma", "postgresql", "stalwart"}:
+            command = ["sudo", "-n", "systemctl", "restart", service + ".service"]
         elif service == "umn-coredns":
             command = ["sudo", "-n", "docker", "restart", "umn-coredns"]
         else:
