@@ -1,4 +1,4 @@
-name: DASHBIRD GPU Tailscale Private DNS + Routing Fix 2.4.4 (validated build)
+name: DASHBIRD GPU Tailscale TLS CA Trust Fix 2.4.5 (validated build)
 
 on:
   push:
@@ -31,23 +31,23 @@ jobs:
       - name: Build DASHBIRD update ZIP
         run: |
           python scripts/build-dashbird-update.py \
-            --version 2.4.4 \
+            --version 2.4.5 \
             --title "Fix Kaggle Tailscale tunnel and private API DNS and port" \
             --summary "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing." \
-            --improvement "Resolves api.umn.internal to the verified tag:umn-admin peer IP from Tailscale status; uses local SOCKS5 DNS resolution so userspace mode does not depend on Kaggle system split-DNS." \
-            --improvement "Requires exactly one online tag:umn-admin peer, pins only api.umn.internal to its verified 100.x.y.z address, and validates HTTPS over SOCKS5 while preserving the original hostname for TLS/SNI." \
-            --improvement "Separates peer visibility failures from actual peer-routing, ACL/firewall, and Admin-listener failures; TLS verification remains enabled." \
+            --improvement "Explicitly assigns the embedded UMN Root CA file to the requests.Session.verify property because trust_env=False disables REQUESTS_CA_BUNDLE discovery." \
+            --improvement "Keeps SOCKS5 proxy settings explicit while restoring strict certificate verification against the exact embedded UMN Root CA." \
+            --improvement "Adds a regression assertion that the TLS preflight session explicitly uses ca_path; no verify=False fallback is permitted." \
             --file server/umn_gpu_manager.py \
-            --output DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.4-UPLOAD.zip
+            --output DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.5-UPLOAD.zip
       - name: Validate installer package
         run: |
           python - <<'PY'
           import sys, zipfile
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          path = "DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.4-UPLOAD.zip"
+          path = "DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.5-UPLOAD.zip"
           package = inspect_package(open(path, "rb").read())
-          assert package["manifest"]["version"] == "2.4.4"
+          assert package["manifest"]["version"] == "2.4.5"
           assert set(package["files"]) == {"server/umn_gpu_manager.py"}
           assert package["manifest"]["restart_services"] == ["admin_api"]
           with zipfile.ZipFile(path) as archive:
@@ -57,7 +57,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: dashbird-gpu-tailscale-private-dns-routing-fix-2.4.4
-          path: DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.4-UPLOAD.zip
+          name: dashbird-gpu-tls-ca-trust-fix-2.4.5
+          path: DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.5-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
