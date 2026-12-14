@@ -670,10 +670,7 @@ namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
     for key, value in replacements.items():
         bootstrap = bootstrap.replace(key, value)
     encoded_bootstrap = base64.b64encode(bootstrap.encode("utf-8")).decode("ascii")
-    python_command = "python3 -c " + json.dumps(
-        "import base64;exec(compile(base64.b64decode('" + encoded_bootstrap
-        + "'),'<umn-gpu-bootstrap>','exec'))"
-    )
+    python_command = "python3 -c 'import base64;exec(compile(base64.b64decode(\"" + encoded_bootstrap + "\"),\"<umn-gpu-bootstrap>\",\"exec\"))'"
     if environment == "r":
         return (
             "# UMN DASHBIRD · R runtime · GPU inference uses the same verified Python CUDA worker\n"
@@ -683,6 +680,11 @@ namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
         )
     if environment == "julia":
         return (
+            "# UMN DASHBIRD · Julia runtime · GPU inference uses the same verified Python CUDA worker\n"
+            "command = " + json.dumps(python_command) + "\n"
+            "run(Cmd(["bash", "-lc", command]))\n"
+        )
+    return (
             "# UMN DASHBIRD · Julia runtime · GPU inference uses the same verified Python CUDA worker\n"
             "cmd = Cmd(split(" + json.dumps(python_command) + "))\n"
             "run(cmd)\n"
