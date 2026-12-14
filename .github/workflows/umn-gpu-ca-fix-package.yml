@@ -1,4 +1,4 @@
-name: DASHBIRD GPU Tailscale Tunnel + Port Fix 2.4.3
+name: DASHBIRD GPU Tailscale Tunnel + Port Fix 2.4.3 (validated build)
 
 on:
   push:
