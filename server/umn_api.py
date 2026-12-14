@@ -7458,6 +7458,21 @@ def _dashbird_update_history():
     return data
 
 
+
+def _dashbird_update_persist(paths, message):
+    """Update releases are always committed to Admin/main, regardless of runner ref."""
+    global BRANCH
+    with PERSIST_LOCK:
+        previous_branch = BRANCH
+        BRANCH = "main"
+        try:
+            result = _persist_paths(paths, message)
+            sync_admin_vault_snapshot()
+            return result
+        finally:
+            BRANCH = previous_branch
+
+
 def _dashbird_update_service_restart(services):
     for service in services:
         if service == "admin_api":
@@ -7582,7 +7597,7 @@ def _dashbird_update_worker(job_id, action, version=None):
             changed_paths.extend([backup_path, history_path])
             job.update(progress=56, message="Committing only changed files and rollback backup to Admin/main…")
             _dashbird_update_write_job(job)
-            persist_paths(changed_paths, "DASHBIRD: install " + manifest["version"] + " · " + manifest["title"])
+            _dashbird_update_persist(changed_paths, "DASHBIRD: install " + manifest["version"] + " · " + manifest["title"])
             pending.unlink(missing_ok=True)
         elif action == "downgrade":
             release = next((item for item in history["updates"]
@@ -7621,7 +7636,7 @@ def _dashbird_update_worker(job_id, action, version=None):
             changed_paths.extend([DASHBIRD_UPDATE_HISTORY_PATH, rollback_backup_path])
             job.update(progress=58, message="Committing restored files and downgrade history to Admin/main…")
             _dashbird_update_write_job(job)
-            persist_paths(changed_paths, "DASHBIRD: downgrade " + str(release["version"]))
+            _dashbird_update_persist(changed_paths, "DASHBIRD: downgrade " + str(release["version"]))
         else:
             raise RuntimeError("Unknown update operation.")
 
@@ -7653,7 +7668,7 @@ def _dashbird_update_worker(job_id, action, version=None):
                 if history_before is not None:
                     atomic_json(DASHBIRD_UPDATE_HISTORY_PATH, history_before)
                     restore_paths.append(DASHBIRD_UPDATE_HISTORY_PATH)
-                persist_paths(restore_paths, "DASHBIRD: rollback failed " + action + " transaction " + job_id)
+                _dashbird_update_persist(restore_paths, "DASHBIRD: rollback failed " + action + " transaction " + job_id)
                 _dashbird_update_service_restart(services)
         except Exception:
             app.logger.exception("Automatic rollback for DASHBIRD update %s also failed.", job_id)
