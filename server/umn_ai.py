@@ -466,7 +466,7 @@ def _stream_llama_cpp(base_url, model, messages, deadline, num_threads=2, cancel
                         "predicted_n", "predicted_ms", "predicted_per_token_ms", "predicted_per_second"
                     ) if key in timings
                 }
-                yield ("metrics", dict(diagnostics["llama_timings"]))
+                yield ("metrics", name, dict(diagnostics["llama_timings"]))
             if isinstance(packet.get("error"), dict):
                 raise RuntimeError(_error_text(packet, 502))
             choices = packet.get("choices") or []
@@ -607,7 +607,7 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
                 yield ("tool_calls", name, parsed_calls)
         content = message.get("content") or ""
         if content:
-            yield ("delta", str(content))
+            yield ("delta", name, str(content))
         if diagnostics is not None and timings:
             yield ("metrics", dict(diagnostics["llama_timings"]))
         yield ("done", name, None)
