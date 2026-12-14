@@ -37,6 +37,34 @@ class CudaRuntimeTests(unittest.TestCase):
         self.assertEqual(evidence["total_layers"], 33)
         self.assertEqual(evidence["cuda_buffer_mb"], 3156.25)
 
+    def test_device_vram_delta_confirms_gpu_even_without_log_parser_evidence(self):
+        evidence = WORKER.evaluate_cuda_usage_evidence(
+            {"verified": False, "cuda_buffer_mb": 0},
+            server_vram_mb=0,
+            device_memory_delta_mb=3072,
+        )
+        self.assertTrue(evidence["verified"])
+        self.assertEqual(evidence["method"], "device_memory_delta")
+        self.assertEqual(evidence["verified_vram_mb"], 3072)
+
+    def test_server_process_vram_confirms_gpu_without_log_parser_evidence(self):
+        evidence = WORKER.evaluate_cuda_usage_evidence(
+            {"verified": False},
+            server_vram_mb=1766,
+            device_memory_delta_mb=0,
+        )
+        self.assertTrue(evidence["verified"])
+        self.assertEqual(evidence["method"], "process")
+        self.assertEqual(evidence["verified_vram_mb"], 1766)
+
+    def test_small_unrelated_memory_change_does_not_confirm_gpu(self):
+        evidence = WORKER.evaluate_cuda_usage_evidence(
+            {"verified": False},
+            server_vram_mb=0,
+            device_memory_delta_mb=64,
+        )
+        self.assertFalse(evidence["verified"])
+
     def test_response_without_cuda_evidence_does_not_pass(self):
         evidence = WORKER.parse_cuda_offload_evidence(
             "llama-server is healthy; response: UMN GPU READY"
