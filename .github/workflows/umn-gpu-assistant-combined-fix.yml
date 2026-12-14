@@ -132,3 +132,5 @@ jobs:
             Minecraft-Hosting-GPU-2.3.4-PATCH.zip
           if-no-files-found: error
           retention-days: 30
+
+# Regression fixture corrected after the first validation attempt.
