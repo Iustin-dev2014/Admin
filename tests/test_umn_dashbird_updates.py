@@ -31,11 +31,15 @@ def test_valid_python_update_package():
 
 
 def test_rejects_zip_slip():
-    raw = make_package({"server/example.py": b"VALUE = 42\n"})
-    with zipfile.ZipFile(io.BytesIO(raw), "a") as z:
+    source = {"server/example.py": b"VALUE = 42\n"}
+    raw = make_package(source)
+    altered = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw), "r") as original, zipfile.ZipFile(altered, "w") as z:
+        for item in original.infolist():
+            z.writestr(item.filename, original.read(item))
         z.writestr("payload/../../evil.py", b"pass\n")
     try:
-        inspect_package(raw)
+        inspect_package(altered.getvalue())
     except ValueError as exc:
         assert "unsafe path" in str(exc).lower()
     else:
