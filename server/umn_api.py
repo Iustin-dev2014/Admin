@@ -7300,13 +7300,13 @@ async function startGpuPairing(replaceId=''){
   const d=await gpuRequest('/dashboard/gpus/session/start',{provider,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
   gpuPairingCode=d.code;document.getElementById('gpuPairCode').textContent=d.code;
   document.getElementById('gpuCodeWrap').classList.remove('hidden');
-  document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
+  document.getElementById('gpuPairingStatus').textContent='Private Tailscale route ready · '+d.private_api+' · Pairing code expires in 10 minutes.';
   gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);
-  toast('Temporary private GPU pairing tunnel created.');
+  toast('Private Tailscale GPU pairing created.');
  }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function copyGpuCode(){
- try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('GPU worker cell copied. Paste it into the selected provider’s Python notebook.');}
+ try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('GPU worker cell copied. Paste it into the selected provider’s Python, R or Julia notebook.');}
  catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
 }
 function gpuCopiedAndWait(){
@@ -7323,7 +7323,7 @@ async function pollGpuPairing(){
  }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function stopGpuPairing(){
- try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
+ try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Private GPU pairing stopped.';toast('GPU pairing stopped.');}
  catch(e){toast(e.message,true);}
 }
 async function replaceGpu(deviceId){
