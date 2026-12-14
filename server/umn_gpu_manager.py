@@ -363,7 +363,7 @@ def _validate_gpu_ca_pem(pem: str) -> str:
         raise RuntimeError(
             "UMN GPU Root CA certificate failed validation; refusing to disable TLS verification."
         ) from exc
-    return value + "\\n" if not value.endswith("\\n") else value
+    return value + "\n" if not value.endswith("\n") else value
 
 
 def _load_gpu_ca_certificate() -> str:
@@ -403,6 +403,7 @@ def _load_gpu_ca_certificate() -> str:
     return _validate_gpu_ca_pem(pem)
 
 
+def _make_tailscale_authkey(provider: str) -> str:
     """Mint a one-use, pre-authorized ephemeral key with the existing UMN OAuth client."""
     client_id = os.environ.get("UMN_TS_ADMIN_CLIENT_ID", "").strip()
     client_secret = os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET", "").strip()
