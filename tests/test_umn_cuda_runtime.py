@@ -79,6 +79,14 @@ class CudaRuntimeTests(unittest.TestCase):
         )
         self.assertFalse(evidence["verified"])
 
+    def test_device_memory_delta_below_threshold_does_not_pass(self):
+        evidence = WORKER.evaluate_cuda_usage_evidence(
+            {"verified": False},
+            server_vram_mb=0,
+            device_memory_delta_mb=511,
+        )
+        self.assertFalse(evidence["verified"])
+
 
 if __name__ == "__main__":
     unittest.main()
