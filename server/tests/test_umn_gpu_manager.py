@@ -1,4 +1,7 @@
+import base64
 import hashlib
+import json
+import re
 import tempfile
 import time
 import unittest
@@ -117,12 +120,24 @@ class GpuTelemetryTests(unittest.TestCase):
     def test_colab_snippet_embeds_private_inference_worker(self):
         worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
         worker_path.parent.mkdir(parents=True, exist_ok=True)
-        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
-        code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
-        self.assertIn("DASHBIRD_BASE_URL", code)
-        self.assertIn("run_colab_worker", code)
+        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\\n", encoding="utf-8")
+        base_url = "https://api.umn.internal/GPU/colab"
+        ca_pem = "-----BEGIN CERTIFICATE-----\\nTEST-CA\\n-----END CERTIFICATE-----\\n"
+        code = gpu._colab_snippet(
+            base_url, self.code, "colab", "python3", "tskey-test", ca_pem
+        )
+        self.assertIn(base_url, code)
         self.assertIn("base64.b64decode", code)
         self.assertIn("127.0.0.1", code)
+        match = re.search(r"_umn_bootstrap = base64\\.b64decode\\((.+)\\)", code)
+        self.assertIsNotNone(match, "Python cell must contain its encoded private bootstrap.")
+        bootstrap = base64.b64decode(json.loads(match.group(1))).decode("utf-8")
+        self.assertIn("BASE_URL = " + json.dumps(base_url), bootstrap)
+        self.assertIn("TAILSCALE_KEY = " + json.dumps("tskey-test"), bootstrap)
+        self.assertIn("CA_PEM = " + json.dumps(ca_pem), bootstrap)
+        self.assertIn("socks5h://127.0.0.1:1055", bootstrap)
+        self.assertIn("tailscale", bootstrap.lower())
+        self.assertNotIn("cloudflared", bootstrap.lower())
 
     def test_colab_gpu_is_listed_only_after_model_inference_verification(self):
         gpu._STATE["devices"]["gpu-test"] = {
