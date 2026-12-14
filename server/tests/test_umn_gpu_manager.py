@@ -5,6 +5,7 @@ import re
 import tempfile
 import time
 import unittest
+from unittest import mock
 import sys
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
@@ -275,6 +276,40 @@ class GpuTelemetryTests(unittest.TestCase):
     def test_gpu_ca_missing_fails_closed(self):
         with self.assertRaisesRegex(RuntimeError, "Root CA certificate is unavailable"):
             gpu._load_gpu_ca_certificate()
+
+
+
+    def test_effective_gpu_pairing_route_loads_persistent_ca_without_env(self):
+        pem = self._make_test_ca()
+        root = Path(self.temp.name)
+        record_path = root / "database" / "umn-root-ca.json"
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps({
+            "schema_version": 1,
+            "state": "created",
+            "certificate_pem": pem,
+        }), encoding="utf-8")
+        worker_path = root / "scripts" / "umn-colab-t4-worker.py"
+        worker_path.parent.mkdir(parents=True, exist_ok=True)
+        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\\n", encoding="utf-8")
+        from flask import Flask
+        app = Flask("gpu-ca-route-test")
+        app.secret_key = "test-only"
+        gpu.register_gpu_manager_routes(
+            app, root, lambda: True, lambda payload: True, lambda paths, reason: None,
+            owner_account_provider=lambda: "owner-account",
+        )
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("UMN_GPU_CA_CERT_PEM", None)
+            with mock.patch.object(gpu, "_start_private_session", return_value=("tskey-test", "A1B2C3D4")):
+                response = app.test_client().post(
+                    "/dashboard/gpus/session/start",
+                    json={"provider": "colab", "environment": "python3"},
+                )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertTrue(response.get_json()["ok"])
+        self.assertNotIn("UMN_GPU_CA_CERT_PEM is required", str(response.get_json()))
+        self.assertIn("-----BEGIN CERTIFICATE-----", response.get_json()["code"])
 
 
 
