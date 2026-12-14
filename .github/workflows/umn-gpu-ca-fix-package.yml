@@ -45,7 +45,7 @@ jobs:
           import sys, zipfile
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          path = "DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.5-UPLOAD.zip"
+          path = "DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.5-UPLOAD.zip"
           package = inspect_package(open(path, "rb").read())
           assert package["manifest"]["version"] == "2.4.5"
           assert set(package["files"]) == {"server/umn_gpu_manager.py"}
@@ -58,6 +58,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dashbird-gpu-tls-ca-trust-fix-2.4.5
-          path: DASHBIRD-GPU-Tailscale-Private-DNS-Routing-Fix-2.4.5-UPLOAD.zip
+          path: DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.5-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
