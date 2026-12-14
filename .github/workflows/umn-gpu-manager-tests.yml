@@ -1,0 +1,30 @@
+name: UMN GPU Manager Tests
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - server/umn_gpu_manager.py
+      - server/tests/test_umn_gpu_manager.py
+      - .github/workflows/umn-gpu-manager-tests.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gpu-manager-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check flask requests cryptography
+      - name: Compile GPU manager
+        run: python -m py_compile server/umn_gpu_manager.py
+      - name: Run GPU manager regression tests
+        run: python -m unittest server.tests.test_umn_gpu_manager -v
