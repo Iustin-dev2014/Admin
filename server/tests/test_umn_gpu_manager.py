@@ -305,6 +305,7 @@ class GpuTelemetryTests(unittest.TestCase):
         )
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("UMN_GPU_CA_CERT_PEM", None)
+            os.environ.pop("UMN_GPU_API_BASE_URL", None)
             with mock.patch.object(gpu, "_start_private_session", return_value=("tskey-test", "A1B2C3D4")):
                 response = app.test_client().post(
                     "/dashboard/gpus/session/start",
