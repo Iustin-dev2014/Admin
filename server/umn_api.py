@@ -6568,6 +6568,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="ssh" onclick="showPage('ssh')"><span class="ico">⌁</span><span class="navtxt">SSH Management</span></button>
 <button data-page="activity" onclick="showPage('activity')"><span class="ico">◷</span><span class="navtxt">Activity log</span></button>
 <button data-page="certificates" onclick="showPage('certificates')"><span class="ico">🔐</span><span class="navtxt">Certificates</span><span class="badge online">NEW</span></button>
+<button data-page="update-center" onclick="showPage('update-center')"><span class="ico">⟳</span><span class="navtxt">Update DASHBIRD</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
 <button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
@@ -6656,6 +6657,32 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <p class="muted" style="margin-top:12px">Creating a CA is a one-time cryptographic operation. To replace an existing CA, delete it first and then create a new one. Deleting it removes the active database record and queues removal of runner certificate caches. Previously installed CA certificates must also be removed manually from client devices. Older encrypted database snapshots may remain in Git history until Nuclear Purge rewrites repository history; normal deletion does not erase historical commits.</p>
 </section>
 </section>
+
+<section id="page-update-center" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">DASHBIRD SOFTWARE LIFECYCLE</div><h1>Update DASHBIRD</h1><p class="sub">Install verified ZIP releases, inspect every changed file, and restore previous versions.</p></div><span class="badge online" id="dashbirdUpdateVersionBadge">CURRENT · loading</span></div>
+<section class="panel">
+ <div class="panelhead"><h2>Installed version</h2><button class="ghost" onclick="loadDashbirdUpdateCenter()">↻ Refresh</button></div>
+ <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px">
+  <div class="runner"><div class="muted">CURRENT DASHBIRD VERSION</div><div id="dashbirdUpdateCurrent" style="font-size:25px;font-weight:900;margin-top:8px">Loading…</div></div>
+  <div class="runner"><div class="muted">INSTALLED RELEASES</div><div id="dashbirdUpdateCount" style="font-size:25px;font-weight:900;margin-top:8px">—</div></div>
+  <div class="runner"><div class="muted">ROLLBACK BACKUPS</div><div id="dashbirdUpdateBackups" style="font-size:25px;font-weight:900;margin-top:8px">—</div></div>
+ </div>
+</section>
+<section class="panel" style="margin-top:16px">
+ <div class="panelhead"><h2>Install a DASHBIRD update</h2><span class="muted">ZIP · SHA-256 · Python syntax validation</span></div>
+ <form id="dashbirdUpdateForm" onsubmit="uploadDashbirdPackage(event)" enctype="multipart/form-data">
+  <label>Update ZIP package<input id="dashbirdUpdateZip" type="file" accept=".zip,application/zip" required></label>
+  <div class="actions" style="margin-top:14px"><button type="submit" id="dashbirdUpdateUploadButton">Validate update ZIP</button></div>
+ </form>
+ <div class="notice" style="margin-top:14px">Only repository-relative files in approved DASHBIRD directories are accepted. The package cannot execute arbitrary commands. The server creates a rollback archive before replacing any file.</div>
+ <div id="dashbirdUpdatePreview" class="hidden" style="margin-top:16px"></div>
+</section>
+<section class="panel" style="margin-top:16px">
+ <div class="panelhead"><h2>Update history & downgrade</h2><span class="muted">Each release keeps its exact pre-update files</span></div>
+ <div id="dashbirdUpdateHistory" class="empty">Loading update history…</div>
+</section>
+</section>
+
 <section id="page-updates" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">SIGNED SOFTWARE RELEASES</div><h1>UMN Updates</h1><p class="sub">Publish authenticated V-2.2+ releases for Minecraft Hosting.</p></div><span class="badge online">CURRENT · beta_v2.2</span></div>
 <section class="panel"><div class="panelhead"><h2>Publish a release</h2><span class="muted">RSA signed · SHA-256 verified</span></div>
@@ -6741,14 +6768,166 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Master controls</h2></div><p class="muted">Reset is intentionally separated from routine runner actions and requires an exact confirmation phrase.</p><button class="danger" onclick="resetAllRunners()">Reset all runner state</button><button class="danger" onclick="nuclearPurge()">NUCLEAR PURGE · ERASE ADMIN + VAULT HISTORY</button></section></div>
 </section>
 </main><footer>DASHBIRD · UMN PRIVATE ADMIN · LIVE REGISTRY POLLING</footer></div></div><div id="toast" class="toast hidden"></div>
+
+<div id="dashbirdUpdateOverlay" class="hidden" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:10000;background:rgba(3,8,20,.97);display:flex;align-items:center;justify-content:center;padding:24px">
+ <div style="width:min(560px,100%);text-align:center;border:1px solid #3b5275;border-radius:24px;padding:34px;background:linear-gradient(145deg,#172641,#0c1425);box-shadow:0 30px 100px #000b">
+  <div style="width:112px;height:112px;margin:0 auto 22px;border-radius:50%;border:8px solid #263957;border-top-color:#4de1d2;animation:dashbirdSpin 1s linear infinite"></div>
+  <div id="dashbirdUpdateOverlayTitle" style="font-size:20px;font-weight:950;letter-spacing:.14em;color:#7fe8d8">UPDATING…</div>
+  <div id="dashbirdUpdateOverlayMessage" style="margin:12px 0 20px;color:#a9bddb">Preparing verified update…</div>
+  <div style="height:12px;border-radius:99px;background:#263957;overflow:hidden"><div id="dashbirdUpdateOverlayFill" style="height:100%;width:0%;background:linear-gradient(90deg,#4de1d2,#6c8cff);transition:width .35s ease"></div></div>
+  <div style="display:flex;justify-content:space-between;margin-top:9px;font-size:12px;color:#a9bddb"><span id="dashbirdUpdateOverlayStage">Starting</span><strong id="dashbirdUpdateOverlayPercent">0%</strong></div>
+  <div id="dashbirdUpdateOverlayDone" class="hidden" style="margin-top:20px"><button class="success" onclick="dismissDashbirdUpdateOverlay()">Continue to DASHBIRD</button></div>
+ </div>
+</div>
+<div id="dashbirdUpdateWarning" class="hidden" role="dialog" aria-modal="true" aria-labelledby="dashbirdUpdateWarningTitle" style="position:fixed;inset:0;z-index:10001;background:#020617dd;display:grid;place-items:center;padding:20px">
+ <div style="width:min(560px,100%);border:2px solid #ff526d;border-radius:20px;padding:24px;background:linear-gradient(145deg,#3b1725,#1c1425);box-shadow:0 25px 90px #000c">
+  <div style="font-size:11px;font-weight:950;letter-spacing:.2em;color:#ff879a">DASHBIRD SYSTEM WARNING</div>
+  <h2 id="dashbirdUpdateWarningTitle" style="color:#fff;margin:9px 0">CONFIRM UPDATE</h2>
+  <p id="dashbirdUpdateWarningText" style="color:#ffd2da;line-height:1.6">This operation will modify DASHBIRD.</p>
+  <div class="actions" style="margin-top:20px"><button class="danger" id="dashbirdUpdateWarningAccept" onclick="acceptDashbirdUpdateWarning()">I UNDERSTAND · CONTINUE</button><button class="ghost" onclick="closeDashbirdUpdateWarning()">Cancel</button></div>
+ </div>
+</div>
+<style>@keyframes dashbirdSpin{to{transform:rotate(360deg)}}#dashbirdUpdateOverlay:not(.hidden){display:flex!important}#dashbirdUpdateWarning:not(.hidden){display:grid!important}</style>
+
 <div id="resetProgress" class="reset-progress hidden" role="status" aria-live="polite">
  <div class="reset-progress-title"><span>MASTER RESET · CENTRAL REGISTRY</span><span id="resetProgressPercent" class="reset-progress-percent">0%</span></div>
  <div id="resetProgressMessage" class="reset-progress-message">Preparing reset…</div>
  <div class="reset-progress-track"><div id="resetProgressFill" class="reset-progress-fill"></div></div>
 </div>
 <script>
-const csrf={{csrf_json}};let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
+const csrf={{csrf_json}};
+window.addEventListener('load',restoreDashbirdUpdateState);let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
+
+let dashbirdUpdatePoll=null;
+let dashbirdUpdatePending=null;
+let dashbirdUpdateActiveJob=null;
+function closeDashbirdUpdateWarning(){document.getElementById('dashbirdUpdateWarning').classList.add('hidden');dashbirdUpdatePending=null;}
+function showDashbirdUpdateWarning(action,jobId,version,title){
+ dashbirdUpdatePending={action,jobId,version};
+ const downgrade=action==='downgrade';
+ document.getElementById('dashbirdUpdateWarningTitle').textContent=downgrade?'CRITICAL · DOWNGRADE DASHBIRD':'WARNING · UPDATE DASHBIRD';
+ document.getElementById('dashbirdUpdateWarningText').textContent=downgrade
+  ?'You are about to restore DASHBIRD to the exact files saved before '+version+'. Current versions of the affected files will be replaced, and affected services will restart. Do not close the workflow while this operation is running.'
+  :'You are about to install '+version+' · '+title+'. The update will replace the listed files, create a permanent rollback backup in Admin/main, and restart only the affected services. The DASHBIRD page will be covered by a progress screen for the entire operation.';
+ document.getElementById('dashbirdUpdateWarning').classList.remove('hidden');
+}
+async function acceptDashbirdUpdateWarning(){
+ const pending=dashbirdUpdatePending;if(!pending)return;
+ closeDashbirdUpdateWarning();
+ showDashbirdUpdateOverlay(pending.action,1,'Owner approval received. Starting transaction…');
+ try{
+  const path=pending.action==='downgrade'?'/dashboard/update-center/downgrade':'/dashboard/update-center/'+encodeURIComponent(pending.jobId)+'/apply';
+  const data=await api(path,pending.action==='downgrade'?{version:pending.version}:{});
+  dashbirdUpdateActiveJob=data.job;updateDashbirdOverlay(data.job);
+  startDashbirdUpdatePolling();
+ }catch(e){hideDashbirdUpdateOverlay();toast(e.message,true);loadDashbirdUpdateCenter();}
+}
+function showDashbirdUpdateOverlay(action,progress,message){
+ const overlay=document.getElementById('dashbirdUpdateOverlay');
+ document.getElementById('dashbirdUpdateOverlayTitle').textContent=action==='downgrade'?'DOWNGRADING…':'UPDATING…';
+ document.getElementById('dashbirdUpdateOverlayMessage').textContent=message||'Preparing verified update…';
+ document.getElementById('dashbirdUpdateOverlayFill').style.width=Math.max(0,Math.min(100,Number(progress)||0))+'%';
+ document.getElementById('dashbirdUpdateOverlayPercent').textContent=Math.max(0,Math.min(100,Number(progress)||0))+'%';
+ document.getElementById('dashbirdUpdateOverlayDone').classList.add('hidden');
+ overlay.classList.remove('hidden');
+}
+function updateDashbirdOverlay(job){
+ if(!job)return;
+ dashbirdUpdateActiveJob=job;
+ const action=job.action||'apply';
+ showDashbirdUpdateOverlay(action,job.progress||0,job.message||'Working…');
+ document.getElementById('dashbirdUpdateOverlayStage').textContent=job.state||'working';
+ if(job.state==='completed'){
+  document.getElementById('dashbirdUpdateOverlayTitle').textContent=action==='downgrade'?'DOWNGRADE COMPLETE':'UPDATE COMPLETE';
+  document.getElementById('dashbirdUpdateOverlayMessage').textContent=job.message||'DASHBIRD is ready.';
+  document.getElementById('dashbirdUpdateOverlayDone').classList.remove('hidden');
+  if(dashbirdUpdatePoll){clearInterval(dashbirdUpdatePoll);dashbirdUpdatePoll=null;}
+  loadDashbirdUpdateCenter();
+ }else if(job.state==='failed'){
+  document.getElementById('dashbirdUpdateOverlayTitle').textContent='OPERATION FAILED';
+  document.getElementById('dashbirdUpdateOverlayMessage').textContent=job.message||'The operation failed.';
+  document.getElementById('dashbirdUpdateOverlayDone').classList.remove('hidden');
+  document.getElementById('dashbirdUpdateOverlayDone').querySelector('button').textContent='Close';
+  if(dashbirdUpdatePoll){clearInterval(dashbirdUpdatePoll);dashbirdUpdatePoll=null;}
+ }
+}
+function hideDashbirdUpdateOverlay(){document.getElementById('dashbirdUpdateOverlay').classList.add('hidden');}
+function dismissDashbirdUpdateOverlay(){hideDashbirdUpdateOverlay();loadDashbirdUpdateCenter();}
+function startDashbirdUpdatePolling(){
+ if(dashbirdUpdatePoll)clearInterval(dashbirdUpdatePoll);
+ dashbirdUpdatePoll=setInterval(async()=>{
+  try{const data=await readApi(await fetch('/dashboard/update-center/status',{cache:'no-store'}));updateDashbirdOverlay(data.job);if(currentPage==='update-center')renderDashbirdUpdateHistory(data);}
+  catch(e){document.getElementById('dashbirdUpdateOverlayMessage').textContent='Reconnecting to DASHBIRD after service restart…';}
+ },1000);
+}
+async function restoreDashbirdUpdateState(){
+ try{
+  const data=await readApi(await fetch('/dashboard/update-center/status',{cache:'no-store'}));
+  const job=data.job||{};
+  if(['queued','applying','downgrading','restarting'].includes(job.state)){
+   showDashbirdUpdateOverlay(job.action||'apply',job.progress||0,job.message||'Resuming update…');
+   updateDashbirdOverlay(job);startDashbirdUpdatePolling();
+  }
+ }catch(e){}
+}
+async function uploadDashbirdPackage(event){
+ event.preventDefault();
+ const file=document.getElementById('dashbirdUpdateZip').files[0];
+ if(!file){toast('Choose an update ZIP first.',true);return;}
+ const button=document.getElementById('dashbirdUpdateUploadButton');
+ button.disabled=true;button.textContent='Validating ZIP…';
+ try{
+  const form=new FormData();form.append('package',file);
+  const response=await fetch('/dashboard/update-center/upload',{method:'POST',headers:{'X-CSRF-Token':csrf},body:form});
+  const data=await readApi(response);
+  dashbirdUpdateActiveJob=data.job;renderDashbirdUpdatePreview(data.job);
+  toast('ZIP validated successfully. Review its contents before installing.');
+ }catch(e){toast(e.message,true);}
+ finally{button.disabled=false;button.textContent='Validate update ZIP';}
+}
+function renderDashbirdUpdatePreview(job){
+ const root=document.getElementById('dashbirdUpdatePreview');root.replaceChildren();root.classList.remove('hidden');
+ const panel=node('div','runner');
+ panel.append(node('h3','runnername',job.version+' · '+job.title));
+ panel.append(node('p','muted',job.summary||''));
+ const improvements=node('ul','');(job.improvements||[]).forEach(x=>improvements.append(node('li','',x)));panel.append(improvements);
+ panel.append(node('strong','', 'Files to replace'));
+ const files=node('div','muted');Object.keys(job.files||{}).forEach(path=>files.append(node('div','',path+' · SHA-256 '+job.files[path].sha256)));panel.append(files);
+ panel.append(node('strong','', 'Services to restart'));
+ panel.append(node('div','muted',(job.restart_services||[]).join(', ')||'No service restart required'));
+ const button=node('button','success','INSTALL UPDATE');button.onclick=()=>showDashbirdUpdateWarning('apply',job.job_id,job.version,job.title);panel.append(button);
+ root.append(panel);
+}
+async function loadDashbirdUpdateCenter(){
+ const history=document.getElementById('dashbirdUpdateHistory');if(!history)return;
+ try{const data=await readApi(await fetch('/dashboard/update-center/status',{cache:'no-store'}));
+  document.getElementById('dashbirdUpdateCurrent').textContent=data.current_version||'base';
+  document.getElementById('dashbirdUpdateVersionBadge').textContent='CURRENT · '+(data.current_version||'base');
+  const active=(data.updates||[]).filter(x=>x.active);
+  document.getElementById('dashbirdUpdateCount').textContent=String(active.length);
+  document.getElementById('dashbirdUpdateBackups').textContent=String((data.updates||[]).filter(x=>x.backup).length);
+  renderDashbirdUpdateHistory(data);
+ }catch(e){history.textContent='Unable to load update history: '+e.message;}
+}
+function renderDashbirdUpdateHistory(data){
+ const root=document.getElementById('dashbirdUpdateHistory');if(!root)return;
+ root.replaceChildren();
+ const releases=data.updates||[];
+ if(!releases.length){root.append(node('div','empty','No DASHBIRD updates have been installed yet.'));return;}
+ releases.slice().reverse().forEach(item=>{
+  const card=node('div','runner');const head=node('div','runnerhead');
+  const left=node('div','');left.append(node('div','runnername',item.version+' · '+item.title));
+  left.append(node('div','muted',(item.active?'ACTIVE':'DOWNGRADED')+' · '+(item.installed_at||'')+' · '+((item.files&&Object.keys(item.files).length)||0)+' file(s)'));
+  head.append(left);head.append(node('span','badge '+(item.active?'online':'offline'),item.active?'INSTALLED':'RESTORED'));card.append(head);
+  card.append(node('p','muted',item.summary||''));
+  const details=node('div','muted');(item.improvements||[]).forEach(x=>details.append(node('div','', '• '+x)));card.append(details);
+  card.append(node('div','muted','Services: '+((item.restart_services||[]).join(', ')||'none')));
+  if(item.active){const b=node('button','danger','DOWNGRADE TO PREVIOUS VERSION');b.onclick=()=>showDashbirdUpdateWarning('downgrade','',item.version,item.title);card.append(b);}
+  root.append(card);
+ });
+}
+
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='update-center')loadDashbirdUpdateCenter();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
 async function loadWebsiteLicenses(){
  const root=document.getElementById('websiteLicenseList');if(!root)return;
  try{const r=await fetch('/dashboard/websites/licenses',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load licenses');root.replaceChildren();
