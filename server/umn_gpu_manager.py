@@ -689,8 +689,8 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
         # The private UMN HTTPS listener is bound to 8443, not the public/default 443.
         # Normalize the canonical hostname even when an older environment variable omits the port.
-        if re.match(r"^https://api\\.umn\\.internal(?=/|$)", api_base):
-            api_base = re.sub(r"^https://api\\.umn\\.internal(?=/|$)", "https://api.umn.internal:8443", api_base)
+        if re.match(r"^https://api\.umn\.internal(?=/|$)", api_base):
+            api_base = re.sub(r"^https://api\.umn\.internal(?=/|$)", "https://api.umn.internal:8443", api_base)
         snippet = _colab_snippet(api_base + "/GPU/" + provider, code, provider, environment,
                                  tailscale_key, ca_pem)
         return jsonify(ok=True, private_api=api_base + "/GPU/" + provider,
