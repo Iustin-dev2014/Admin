@@ -2471,6 +2471,37 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                             yield "event: metrics\ndata: " + json.dumps({"llama_timings": value or {}}, ensure_ascii=True) + "\n\n"
                         elif kind == "heartbeat":
                             yield "event: heartbeat\ndata: " + json.dumps(value or {}, ensure_ascii=True) + "\n\n"
+                        elif kind == "tool_calls":
+                            # llama.cpp may return native OpenAI tool_calls with no
+                            # assistant content. Convert only registered UMN action
+                            # names into the same validated JSON envelope used by
+                            # the text/JSON response path; never silently drop them.
+                            calls = value if isinstance(value, list) else []
+                            allowed_actions = {
+                                "server_start", "server_stop", "server_restart",
+                                "server_install", "backup_create", "backup_restore",
+                                "mod_install", "addon_delete", "account_user_create",
+                                "account_user_delete", "mailbox_create", "mailbox_delete",
+                                "mail_alias_create", "mail_alias_delete", "domain_update",
+                                "dashboard_url_update", "update_download", "update_install",
+                                "player_action", "server_command", "file_save", "send_email",
+                            }
+                            for call in calls[:4]:
+                                function = call.get("function") if isinstance(call, dict) else {}
+                                function = function if isinstance(function, dict) else {}
+                                action_name = str(function.get("name") or "")
+                                arguments = function.get("arguments", {})
+                                if isinstance(arguments, str):
+                                    try:
+                                        arguments = json.loads(arguments)
+                                    except (TypeError, ValueError):
+                                        arguments = {}
+                                if action_name in allowed_actions and isinstance(arguments, dict):
+                                    raw = json.dumps({
+                                        "reply": "Am pregătit operațiunea solicitată. Verifică detaliile și confirmă explicit înainte de executare.",
+                                        "action": {"name": action_name, "args": arguments},
+                                    }, ensure_ascii=False)
+                                    break
                         elif kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
