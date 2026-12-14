@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "status": "clear",
+  "pending_approval": false,
+  "violations": [],
+  "unlocked_at_epoch": 1796402425,
+  "approved_by": "canonical repository identity policy maintenance",
+  "approved_at": "2026-12-04T16:40:25.363Z",
+  "updated_at": "2026-12-04T16:40:25.363Z"
+}

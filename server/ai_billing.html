@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UMN AI · Billing and Usage</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08111f;color:#edf4ff;font:15px system-ui}.wrap{max-width:1180px;margin:24px auto;padding:16px}
+a{color:#70d9d0;text-decoration:none}.muted{color:#9aabc7}.panel{background:#121f32;border:1px solid #2c4260;border-radius:17px;padding:18px;margin:14px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.metric{background:#0b1728;border:1px solid #2d4565;border-radius:13px;padding:14px}.metric strong{display:block;font-size:25px;margin:8px 0}.bar{height:9px;background:#263a55;border-radius:20px;overflow:hidden}.bar i{display:block;height:100%;background:#48c9bd;width:0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}button,select{font:inherit;border-radius:10px;padding:12px;border:1px solid #3c5678}button{background:#3979ed;color:white;border:0;font-weight:800;cursor:pointer}button:disabled{opacity:.55;cursor:wait}select{background:#0b1728;color:white;width:100%}
+table{width:100%;border-collapse:collapse;font-size:12px;min-width:900px}td,th{text-align:left;padding:9px;border-bottom:1px solid #2b405e;vertical-align:top}th{color:#a6bad6;position:sticky;top:0;background:#121f32}.scroll{overflow:auto;max-height:520px}
+#notice{white-space:pre-wrap;min-height:24px;color:#a6f2d5}.daily{display:grid;grid-template-columns:100px 1fr;gap:12px;padding:9px 0;border-bottom:1px solid #263b58}.dailybars{display:grid;gap:5px}.dailyline{display:grid;grid-template-columns:82px 1fr 85px;gap:8px;align-items:center;font-size:12px}.mini{height:7px;background:#263a55;border-radius:10px;overflow:hidden}.mini i{display:block;height:100%;background:#48c9bd}
+@media(max-width:600px){.wrap{padding:8px}.panel{padding:12px}.daily{grid-template-columns:1fr;gap:4px}.dailyline{grid-template-columns:65px 1fr 65px}}
+</style>
+</head>
+<body><main class="wrap">
+<a href="https://mail.umn.internal">← UMN</a><h1>⚡ AI Billing and Usage</h1>
+<p class="muted">Consum detaliat, cote lunare, credite gratuite și credite cumpărate. Creditele sunt unități virtuale interne UMN, nu bani sau instrumente financiare reale.</p>
+<section class="grid">
+<div class="metric"><span class="muted">Credite gratuite luna aceasta</span><strong id="freeCredits">—</strong><span class="muted" id="freeReset">Se încarcă…</span></div>
+<div class="metric"><span class="muted">Credite cumpărate rămase</span><strong id="paidCredits">—</strong><span class="muted">Sold persistent, reportat între luni</span></div>
+<div class="metric"><span class="muted">Credite totale disponibile</span><strong id="totalCredits">—</strong><span class="muted">Gratuit + cumpărat</span></div>
+<div class="metric"><span class="muted">Credite consumate din cumpărături</span><strong id="spentCredits">—</strong><span class="muted">În perioada selectată</span></div>
+</section>
+<section class="panel"><h2>📊 Usage · detalii avansate</h2><div class="row"><label class="muted">Perioadă<select id="period"></select></label><div class="muted" id="periodMeta">Se încarcă…</div></div><div class="grid" id="metrics"></div></section>
+<section class="panel"><h2>Consum zilnic · ultimele 31 zile</h2><div id="daily"></div></section>
+<section class="panel"><h2>💳 Billing · cumpără credite AI</h2>
+<p class="muted">1 USD credit = 100.000 tokenuri, 100 mesaje și 100 minute de procesare. Cotele gratuite sunt calculate automat din limitele lunare configurate de Admin. Creditele cumpărate se reportează între luni.</p>
+<p class="muted">Conversie internă pentru simularea UMN Banking: 1 USD credit = 5,00 RON debitați din cardul virtual UMN.</p>
+<div class="row"><label>Valoare credite<select id="creditAmount">
+<option value="100">USD 1.00 · 100.000 tokenuri · 100 mesaje · 100 min</option>
+<option value="200">USD 2.00 · 200.000 tokenuri · 200 mesaje · 200 min</option>
+<option value="500">USD 5.00 · 500.000 tokenuri · 500 mesaje · 500 min</option>
+<option value="1000">USD 10.00 · 1.000.000 tokenuri · 1.000 mesaje · 1.000 min</option>
+<option value="2000">USD 20.00 · 2.000.000 tokenuri · 2.000 mesaje · 2.000 min</option>
+</select></label><div class="metric"><span class="muted">Total debitat din cardul UMN</span><strong id="ronPreview">5,00 RON</strong><span class="muted">Conversie internă fixă UMN</span></div></div>
+<button id="buy">Buy more credits →</button><div id="notice"></div></section>
+<section class="panel"><h2>Istoric complet al solicitărilor AI</h2><div class="scroll"><table><thead><tr><th>Data</th><th>Mod</th><th>Motor</th><th>Input</th><th>Output</th><th>Timp total</th><th>Primul token</th><th>Prompt tok/s</th><th>Generare tok/s</th><th>Conexiune</th><th>Runner</th><th>Status / eroare</th></tr></thead><tbody id="events"></tbody></table></div></section>
+</main>
+<script>window.UMN_AI_CSRF="__CSRF__";</script><script src="/account/ai/billing.js" defer></script>
+</body></html>

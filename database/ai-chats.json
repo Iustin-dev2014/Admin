@@ -1,0 +1,338 @@
+{
+  "umn-1473573546:344413631": {
+    "0efbfc065b714e25965c1433b3e54de9": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Salut! Sunt aici s\u0103 te ajut cu hostingul Minecraft \u0219i adminul DASHBIRD-ului. Cum te pot ajuta?",
+          "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Sunt la dispozi\u021bie. Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi pornit. A\u0219tepta\u021bi-v\u0103 un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "Porjwts serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul este deja \u00een curs de pornit. V\u0103 rog s\u0103 a\u0219tepta\u021bi.",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-13T07:42:01Z"
+    },
+    "26b332d54fa14404b53d6d214b2b5e02": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Cum te pot ajuta ast\u0103zi cu serverul t\u0103u Minecraft sau cu contul UMN?",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi analiza imagini?",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot analiza imagini direct. Pot doar s\u0103 accesez datele din contul t\u0103u UMN (server, utilizatori, backup-uri, etc.) \u0219i s\u0103 execut ac\u021biuni pe baza lor dac\u0103 sunt specificate.",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-13T13:01:04Z"
+    },
+    "527a0b0579914082951c6a7cfcf86ccc": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Salut! Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Cu ce te pot ajuta ast\u0103zi?",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi porni serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul a fost pornit cu succes.",
+          "role": "assistant"
+        },
+        {
+          "content": "Ok! Porne\u0219te iar serverul!",
+          "role": "user"
+        },
+        {
+          "content": "Serverul a fost pornit cu succes.",
+          "role": "assistant"
+        },
+        {
+          "content": "Acum opre\u0219te-l",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "\u2705 Opera\u021biunea a fost executat\u0103.",
+          "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi pornit. A\u0219tepta\u021bi-v\u0103 un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi pornit. A\u0219tepta\u021bi-v\u0103 un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "server_start",
+          "role": "assistant"
+        },
+        {
+          "content": "Opre\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Confirm\u0103 oprirea serverului?",
+          "role": "assistant"
+        },
+        {
+          "content": "\u2705 Opera\u021biunea a fost executat\u0103.",
+          "role": "assistant"
+        },
+        {
+          "content": "Ok! Opre\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "Opre\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Serverul va fi oprit. A\u0219tepta\u021bi un moment.",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "r\u0103spuns",
+          "role": "assistant"
+        },
+        {
+          "content": "\u2705 Opera\u021biunea a fost executat\u0103.",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Da, pot opri serverul. Vrei s\u0103 confirma\u021bi aceast\u0103 ac\u021biune?",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Da, pot opri serverul. Vrei s\u0103 confirma\u021bi aceast\u0103 ac\u021biune?",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi opri serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Da, pot opri serverul. Vrei s\u0103 confirme aceast\u0103 ac\u021biune?",
+          "role": "assistant"
+        },
+        {
+          "content": "Cine e\u0219ti?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin. Pot s\u0103 v\u0103 ajut cu opera\u021biunile serverului \u0219i admin. Ce dori\u021bi s\u0103 face\u021bi?",
+          "role": "assistant"
+        },
+        {
+          "content": "Da dar ca model cine e\u0219ti?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt asistentul UMN pentru Minecraft Hosting \u0219i DASHBIRD Admin.",
+          "role": "assistant"
+        },
+        {
+          "content": "Aha",
+          "role": "user"
+        },
+        {
+          "content": "Ce anume dore\u0219ti s\u0103 faci? Pot s\u0103 instal server, fac schimb\u0103ri \u00een cont sau alte opera\u021biuni administrative.",
+          "role": "assistant"
+        },
+        {
+          "content": "Po\u021bi instala serverul?",
+          "role": "user"
+        },
+        {
+          "content": "Pentru a instala serverul, am nevoie de informa\u021bii suplimentare. Pot s\u0103 instalez serverul Forge pentru versiunea 1.20.1 cu 4GB de memorie, conform contextului. Confirma\u021bi dac\u0103 dori\u021bi s\u0103 procedez cu instalarea serverului pe Forge cu 4GB de memorie. Dac\u0103 da\u021bi aprobare, voi executa comanda server_install(minecraft,software,loader?,memory?).",
+          "role": "assistant"
+        },
+        {
+          "content": "Instaleaz\u0103 forge 1.20.1",
+          "role": "user"
+        },
+        {
+          "content": "Serverul Forge 1.20.1 este instalat cu 4GB de memorie. V\u0103 rog s\u0103 confirma\u021bi dac\u0103 dori\u021bi s\u0103 porni\u021bi serverul.",
+          "role": "assistant"
+        },
+        {
+          "content": "Vreau sa ii schinbi memoria \u00een 6 gb",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot modifica memoria serverului \u00een acest moment. Pot verifica dac\u0103 exist\u0103 o op\u021biune pentru aceasta \u00een set\u0103rile actuale, sau pute\u021bi \u00eencerca s\u0103 rula\u021bi o comand\u0103 de comand\u0103 pentru a schimba configura\u021bia, de\u0219i acest lucru poate necesita modific\u0103ri mai profunde. V\u0103 pot oferi detalii despre configurarea actual\u0103 dac\u0103 dori\u021bi.",
+          "role": "assistant"
+        },
+        {
+          "content": "Verirfac dac\u0103 eixts AO op\u021biune",
+          "role": "user"
+        },
+        {
+          "content": "Nu pot verifica direct dac\u0103 exist\u0103 o op\u021biune specific\u0103 pentru 'AO' (dac\u0103 te referi la un anumit aspect), deoarece nu am acces la o list\u0103 exhaustiv\u0103 de toate op\u021biunile de configurare din context. Pot verifica stare serverului actual\u0103. Dori\u021bi s\u0103 verific o stare specific\u0103, de exemplu, starea instal\u0103rii sau a unui add-on?",
+          "role": "assistant"
+        },
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "4167949393202725",
+          "role": "user"
+        },
+        {
+          "content": "Nu \u00een\u021beleg ce reprezint\u0103 '4167949393202725'. Te rog s\u0103-mi spui ce dore\u0219ti s\u0103 fac. De exemplu, vrei s\u0103 pornim serverul, s\u0103 instalezi ceva sau s\u0103 verific ceva specific?",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-12T19:19:39Z"
+    },
+    "7f88370b83d04c8a89df2060fdfd22b7": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Ce dore\u0219ti s\u0103 faci?",
+          "role": "assistant"
+        },
+        {
+          "content": "Porne\u0219te serverul",
+          "role": "user"
+        },
+        {
+          "content": "Am preg\u0103tit pornirea serverului. Confirm\u0103 opera\u021biunea mai jos.",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-12T19:22:44Z"
+    },
+    "ff2c070551b548a58aa82a5153fe6b47": {
+      "messages": [
+        {
+          "content": "Bun\u0103",
+          "role": "user"
+        },
+        {
+          "content": "Bun\u0103! Cu ce te pot ajuta ast\u0103zi legat de serverul t\u0103u de Minecraft sau panoul de administrare?",
+          "role": "assistant"
+        }
+      ],
+      "title": "Bun\u0103",
+      "updated_at": "2026-12-13T08:10:23Z"
+    }
+  }
+}

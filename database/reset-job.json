@@ -1,0 +1,23 @@
+{
+  "jobs": {
+    "KdvEBR7XbXxEAoRH7ayfh2aN": {
+      "created_at": "2026-12-04T16:33:15+00:00",
+      "error": null,
+      "job_id": "KdvEBR7XbXxEAoRH7ayfh2aN",
+      "locked_states": 0,
+      "message": "Reset All complete. Instances preserved as RESETTED; active workflows acknowledged safe shutdown.",
+      "ok": true,
+      "phase": "completed",
+      "progress": 100,
+      "registered_runners": 1,
+      "registration_epoch": 2026120102,
+      "reset_applied": true,
+      "resetted_runners": 1,
+      "shutdown_requested": 0,
+      "shutdown_targets": {},
+      "status": "completed",
+      "updated_at": "2026-12-04T16:33:43+00:00"
+    }
+  },
+  "schema_version": 1
+}

@@ -1,0 +1,45 @@
+{
+  "mailboxes": {
+    "344413631": {
+      "account_id": "344413631",
+      "created_at": "2026-12-07T15:05:49+00:00",
+      "email": "iustin@mail.umn.internal",
+      "instance_id": "umn-1473573546",
+      "localpart": "iustin",
+      "newsletter_consent_version": 1,
+      "newsletter_subscribed": true,
+      "newsletter_updated_at": "2026-12-07T15:05:53+00:00",
+      "password_ciphertext": "NsRi2msNVmNn1O41JDKUaUpt5aBI1yW2i3xfTCi2LshpQD2W9A8hyURrjmlNovOYMATmPubVnJYI0Iu+ZdEe8imk+P2LPtRtpD4so4nE7HDga/qCXtGtTH94kwwy6j37yt66rpc6MRKwZsfaLXic//7is7KpXBQ3P5+jzb7Bj8LaZ80CYXFEpiAPsnfZsjOxmc30JQ+nHxwZV7WJ8vxpov0j+LHs/m5SwB46v0dp3cgnsoYrl3L9nmiHQSn/c8V/oOZ0tFPTf+Zsgt9/phTsUH4EevXmMOVyLnNXZmAJnVST13tgkI+xk4Bu2DeDyu5DVqLN1j4griR26Ucv6cOwbg==",
+      "stalwart_id": "h",
+      "status": "active",
+      "updated_at": "2026-12-11T10:57:53+00:00",
+      "welcome_email_attempts": 1,
+      "welcome_email_sent": true,
+      "welcome_email_updated_at": "2026-12-07T15:06:01+00:00",
+      "welcome_email_verified": true,
+      "welcome_email_verified_at": "2026-12-07T15:06:01+00:00"
+    },
+    "__admin_mailbox__": {
+      "created_at": "2026-12-05T17:28:54+00:00",
+      "domain": "admin.umn.internal",
+      "email": "admin@admin.umn.internal",
+      "localpart": "admin",
+      "password_ciphertext": "IJjDQnEHmQVsac94l7VXN+xm3Gp9n4fut9//t3t+A6fNuNIH7GME5wiop+hJYO6PaXljv5PGjRuQDsznQC+oRZUGTWhLSSg/umJXfAp6tpEybKycWQhMxp+0fP8s3TnMWwPa3CfXCzkKRk0bjVJC5Qp4B+kxzXn+rRpD9d4UmGrv9gDxLIo7dhMdyugV5Xms1775myM2sDWuu64PaHfZjs3oGK0dRcCFR2NKtweojuOs0yGbqmB5+l7FU1KXoYmFw4u1I1F81IITnoLEMfh/3pl77WO+1sKT6Fu2flc6vTLvGgW7RCXZ3H4C8tFQAJj3ih4ccpEhxLc/dwucMLCpAg==",
+      "stalwart_id": "e",
+      "status": "active",
+      "updated_at": "2026-12-07T14:55:29+00:00"
+    }
+  },
+  "schema_version": 1,
+  "system_sender": {
+    "account_id": "c",
+    "auto_reply_enabled": true,
+    "email": "noreply-system@admin.umn.internal",
+    "email_receive_enabled": true,
+    "email_send_enabled": true,
+    "password_ciphertext": "PDTum/ngvorGKuUPPbN1XAUNXEgn6sKnkGSp6KbsdPkReLBI9OKvQV7921PN+EUTuO70WWDEj0hIsWZu+krjJqCJJQ3Oz2bgSOrKhHFopttP7MJOs2DrILglJp/g2aX0aUACsOdmbHymNFp0whBgxzZ85Jv5+LUEme4GaA1WQLej9HcaQQIQP7p6q/GsaWR7/RgA3NRqyxIHgZUMKCbnfqoU2w9rhL2kkh9DX8mUBtXE83c3W9HSi4U1Mxl2Z1/1T6wZnb2wwCuyEZ8hP69Md1r4giuswkngtEv/JXuVQp6LOP1oDz8vYaMONk1mJeGZ16uN/P22k7dDHAjO4eTKTA==",
+    "purpose": "internal-notifications-with-auto-reply",
+    "updated_at": "2026-12-13T19:51:07+00:00"
+  },
+  "updated_at": "2026-12-13T19:51:07+00:00"
+}

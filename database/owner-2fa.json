@@ -1,0 +1,134 @@
+{
+  "accounts": {
+    "344413631": {
+      "disabled_at": "2026-12-10T13:11:22+00:00",
+      "enabled": false,
+      "last_counter": -1,
+      "recovery_hashes": [],
+      "updated_at": "2026-12-10T13:11:22+00:00"
+    }
+  },
+  "challenges": {
+    "0233b4f77458118782e4a3d0801943e06c023ed9292a782793df84c3405e62cd": {
+      "account_id": "344413631",
+      "attempts": 1,
+      "created_at": 1796656403,
+      "email": "iustin@mail.umn.internal",
+      "email_code_binding": "0233b4f77458118782e4a3d0801943e06c023ed9292a782793df84c3405e62cd",
+      "email_code_expires_at": 1796656827,
+      "email_sent_at": 1796656527,
+      "email_verified": true,
+      "expires_at": 1796657003,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "recovery_codes_once": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "GTCdtROuMCTvZdJSc7ye38wXBkfeRs5dISolfkgSoESCNw10Eko40PW2ho3eZhEWvNBSU60gfzWF0CCHiHpES7d4fV3lulB7D0zcl4w7CfMZvah9XHApw+WYFckqUQh8UWdVv/q5aeQuNoRmqF/O4xrO/8lN4vofVVRdZhRnLcsbfG+ywFmxZzJHECTDMfFs+2jDuTjEJGdrwVu+7+DvfbNdNETILevjCpwUyEVjvvVyQ04heJYlMr0=",
+        "nonce": "cIqVcJNIaltSAgpK",
+        "wrapped_key": "pgiGoKzybQVHi5Yrlo6jRLGCto8wYhHed38kmHeo4yJXnVYL2ieASMZ8fRcaMr1MjNJkCGV8TX7vHR6npRmDoeoUzDcCNZPWxL0lvDp/2TbSBRWqfI3ULsub/98uJaMtqaHPBPUAW/RRH4KeIo+dmcUjnkO5fkb8SIV9uXQRS9P+DeUN6YqYaA4Ed8piD3YWtIC9DcKnJnSS3ej25pvotUVx/ToEhCBaZmB98b30Bj6gzCP1cFcYZl2101BWGto3IAeo/mfolcT0AQ9LGQEFhFvxAJrxLv0bmnjKus37pzFENQHpbi6G5s7hkT1R2DQJe+kap7ZhUqaMCEPywiIhdA=="
+      },
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "Y/nJPmpy1CTUg1sOIY1E/MTe/tqIIqGHDied6l0KsNkR5rsHZs+PrZbe+dSX4649",
+        "nonce": "OC3n6SD/p72hVjFS",
+        "wrapped_key": "KZth4hiQeMq1U9R3R7NJnWadPRpGSI5/qXfA/Gw/2zXfJk4Jv16uHQ8j7/03r1DH1YwoC8Zqf8GCRGbGVVZxzfSGsVpL968WfU9t8mJT/UpSluR7cF8jn0rXCpr2A8K8Dv3qEzxxbJTElJtcGhHGO1nv5Po2e8FpSNTnzpcJNlk3HrzdzFnvDbnZ7wmVQrxLXibEsWKQbQP8LSsWx/p4xYjFbGNVCSkAInhnz68cTPR5xYFthjondOIIiHdNFib3EFxesV3XQkPImJmQMv53U89ZV7wJmVtCl0FWd3YGDpVUlH8f3xYOwY5/BJT2DlSaaDLYgAtjaiJ/QS2NBzAtmg=="
+      },
+      "secret_created_at": 1796656404
+    },
+    "124dd754ce3e88369d0c31477748652fe3e261d18389194a0037cfe1602d853e": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796657432,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796658032,
+      "instance_id": "umn-1473573546",
+      "kind": "passkey-enroll",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "passkey_enroll_challenge": "ZOw-PL6MISOiefcNVK68VtEqjgEn5qy_wRWKdl0Ca3scvNdJekDtr2Pk2IdjKveIinKByMNNBJ1L0eEud4aZSQ",
+      "passkey_enroll_created_at": 1796657433
+    },
+    "a74dec9204296783ccc484abdd6931bd3c4aa270a303dc67fc447fe38dd60238": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796656673,
+      "email": "iustin@mail.umn.internal",
+      "email_code_binding": "a74dec9204296783ccc484abdd6931bd3c4aa270a303dc67fc447fe38dd60238",
+      "email_code_expires_at": 1796657000,
+      "email_sent_at": 1796656700,
+      "email_verified": true,
+      "expires_at": 1796657273,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "recovery_codes_once": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "Fyy7yffG/aS1wavSaAW9Pel+WNwkOmVdcdRdSsTbEulYiQDy0Wif7km6a2j3WWc+fV/pV+MfeazqvSeGM3rrsLpXj1DCQAKAEnnZ1mSEMzZDVufCDtRNDO4UealdC8doXDBcaCilseN3Lrq3ouf00AdxoI0lNn5/Cab4bY0JgPLTIwYitiroJ1aKcCqYN9gcR0rx9SLoY4DpmnlDgSiqoUgiUr7hfdKq295Br3AsarSbq9d0kbwaQro=",
+        "nonce": "IWO/GdVjS09P+P9L",
+        "wrapped_key": "sPs4L3bCLrldpMkVjTYw3C2FHLwJswbVNWQtycE0J+9WXhUrmomJ9kjMPaDwcM9Ib7XlkabNw1DCVRDJz9jlwHOrEnbqvMHZCFn2CGb/+YkgdQY1we4B7VuAbqMd8Iyllrn8nDUq51kYte2I8ea2eHqY6O9TyfVGrFPoFkpAWktD33crxa4z5saLS2Xq3eIMIBhTJ46KZ0NOUKNh1yxLEm3NZQjI8K0Lz3JWu0UvxrkbrDd/afjufZzaCDz/tHWWXTtAzsixgPvzKV+/j1vF3H8y+EFreBC0tJS3WdXpHRTBrykOfUnMtutrmp0fveA1T0qgSxTLuqsSJ/CU+DTPDQ=="
+      },
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "cD8/ES4vfeUHm67C3aRUy5zCdzN01XTq0BvnXZy/gjh1Hv9zx/hHQ1ReGC9GAK9V",
+        "nonce": "fMGfq5z+VdLiKtRN",
+        "wrapped_key": "exnquNSoGxzmx2L6HuTGsj8r9yIcvcqwKWT6UlDHssSuZFunYa7RY5qU1KSkxUYzHrhM9WoE1JdX/uIA8RxDDmmsOfFf0JgPQdUbk3faTnGsYtYBHLqyZqukL+S2fbzJi+f8yX0yEAKkvWfW/8S03qpWH/LsA1uL7TEwREKR61w6FKEEYC3YzaF3L9V4Bhyjq+XDFc4mmYm5xZw+V93BaxOsiP5E+BqApl8Gl3zqEaE9cZk+91DDBKlpBnlLJ3RIyB3FZ9IoeHnbppH/TdDoTaMXVTQsqhtMNhMoCmHHQzuwjwEX8vsYG4lEgd7GpJNNtoWUxkl4wEhhZvKeaGHnXQ=="
+      },
+      "secret_created_at": 1796656674
+    },
+    "aa88ffc11de546af61a88bf43d9be0b5a1bf5fb9497a8a7b97d296839bdd49ef": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796838131,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796838731,
+      "instance_id": "umn-1473573546",
+      "kind": "login",
+      "nonce": "kCmY25iNBkJoO5mRAP5ei9gDE-KjstnXYKPf-mthRoo",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "username": "owner"
+    },
+    "e4b48778fafdde1cf13b654ccd10212f297dbec8c83c6dfcec59d861565d042e": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796656017,
+      "email": "iustin@mail.umn.internal",
+      "expires_at": 1796656617,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "OlIGz6lVdvm/uo8DU9tKwGHEnyuoY3GUV4hF/7XtjpeizgAVvfTtmltTAd+sFbKa",
+        "nonce": "wvaFnwpl+d1doX4W",
+        "wrapped_key": "DqMR5Hi3Ab4T0P3WbMsCEOoL02XjH2yK17lHa7klGMwUZy0/HA6/68tsvBYnaniuJGccHB5BhU64LrQ8yaXqYVsdCdleY4kx7PeW17CmyZK3Qliww3Kku7R0c2Me3teLIDcVsRlbxQ7nSIRC24wfUPAWTI8dzATy6+8mkrCb38rxVPVjXR0tBvwJhvCQWV/71vYm0Oqknm2utwWmjAkenS6bRaG1ifDBL0c2vJUAEw5RBS4wp96PloFudriow+uzeFoYFLtdC7X2GcWvdhsO69E5z+0WvGuiPXv83HvF2tfCWlzlNu7kCReFTTcOgJPdjFXnx5StXf1tY1p83+SJeQ=="
+      },
+      "secret_created_at": 1796656018
+    },
+    "ed38c76594c8c9d508d7db56b86e4f76a9eadbfdbe4d9a2c93e08848a1995608": {
+      "account_id": "344413631",
+      "attempts": 0,
+      "created_at": 1796656044,
+      "email": "iustin@mail.umn.internal",
+      "email_code_binding": "ed38c76594c8c9d508d7db56b86e4f76a9eadbfdbe4d9a2c93e08848a1995608",
+      "email_code_expires_at": 1796656418,
+      "email_code_hash": "9fd3d0c02221d70829fd9746ddec9b00e9d2452ca4f9e342c8990bf343c54c4a",
+      "email_sent_at": 1796656118,
+      "email_verified": false,
+      "expires_at": 1796656644,
+      "instance_id": "umn-1473573546",
+      "kind": "setup",
+      "origin": "https://iustin.dashboard.umn.internal:8443",
+      "secret": {
+        "algorithm": "AES-256-GCM + RSA-OAEP-SHA256",
+        "ciphertext": "NvQ/H/utBjohf3rDVWoVYLgiieZxDJfwRD050e8J40mhwLaInTXKbTJ2sU4PPD33",
+        "nonce": "YU/JrDNOdUiNoYj3",
+        "wrapped_key": "svANmJmcmzufgUtqqOPlURxsNW56zFnTiMgDbW0yLhSwRfWbyVTJ7U+mRy+OXhuKfeeLfRg2MmcTn7f+i4g+Rvs3uMSUZaMdoVvkrvon1Z3n9cQMEUvu8AQqnsUy+t7fo5lSBc2cy9XflsK/OrJITaY+SStyKb9aI4ZYi4lZyU47EfIuXKxRIFuztGmMYybWDXI2b6HAbyPqKzpjji7L9Nn4RGQIwdyAgZL4dv4fYhu4adnElzRZlzPu2U7HLM3K8trsULx1IGEoMVpd6TpDjxA/Mpk+jHXIe5JV/7cVtI0p6qINmLF/Lk/grjFjgQ2pkvD5ny3ZMyDEleMBjyJHsA=="
+      },
+      "secret_created_at": 1796656044
+    }
+  },
+  "passkey_rp_migration": "auth.api.umn.internal",
+  "passkey_rp_migration_at": "2026-12-07T13:35:07+00:00",
+  "schema_version": 1,
+  "updated_at": "2026-12-13T12:58:36+00:00"
+}
