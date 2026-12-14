@@ -877,7 +877,8 @@ def _probe_model(model):
     _set_progress(CURRENT_MODEL_RANGE[0]+25,"Model verified on NVIDIA T4",model+" · response received and CUDA device memory confirms model allocation.","success")
     _heartbeat([model], "verifying")
     print("[UMN GPU] REAL CUDA INFERENCE VERIFIED:", json.dumps(test_record, ensure_ascii=False), flush=True)
-    _stop_server()
+    # Keep the verified llama-server and model resident in VRAM. _start_server()
+    # already reuses this process for the same model and switches only when needed.
 
 
 def _pull_job():
@@ -985,6 +986,10 @@ def run_colab_worker(base_url, pairing_code):
                 try:
                     _start_server(model)
                     payload["stream"] = False
+                    # Reasoning-capable templates can spend a short output budget
+                    # internally and leave message.content empty. Ask for a final
+                    # user-facing answer where the template supports this setting.
+                    payload.setdefault("chat_template_kwargs", {"enable_thinking": False})
                     response = requests.post(
                         "http://127.0.0.1:" + str(MODEL_PORT) + "/v1/chat/completions",
                         headers=_auth(),
