@@ -415,8 +415,20 @@ class UmnAiGatewayTests(unittest.TestCase):
                 compute_device_id="gpu-colab-test",
                 allow_colab_gpu=True,
             ))
-        self.assertIn(("delta", "Colab T4 answer"), events)
+        # Every event from the GPU pull worker must match the scheduler's
+        # (kind, node, value) contract; the caller unpacks exactly three fields.
+        self.assertTrue(events)
+        self.assertTrue(all(len(event) == 3 for event in events), events)
+        delta_events = [event for event in events if event[0] == "delta"]
+        metrics_events = [event for event in events if event[0] == "metrics"]
+        self.assertEqual(len(delta_events), 1)
+        self.assertEqual(delta_events[0][2], "Colab T4 answer")
+        self.assertEqual(len(metrics_events), 1)
+        self.assertEqual(metrics_events[0][2]["predicted_per_second"], 31.2)
         self.assertTrue(any(event[0] == "done" for event in events))
+        # Exercise the exact three-variable unpack used by the Admin scheduler.
+        unpacked = [(kind, node, value) for kind, node, value in events]
+        self.assertEqual(len(unpacked), len(events))
         self.assertEqual(diagnostics["distributed_worker"]["device_id"], "gpu-colab-test")
         self.assertEqual(submit.call_args.args[0], "gpu-colab-test")
         self.assertEqual(submit.call_args.args[1], "owner-account")
