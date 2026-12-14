@@ -19,7 +19,7 @@ MAX_FILES = 500
 MAX_UNPACKED = 256 * 1024 * 1024
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 ROOTS = ("server/", "scripts/", "systemd/", "config/")
-EXACT_PATHS = {"database/ai-capabilities.json"}
+EXACT_PATHS = {"database/ai-capabilities.json", "config/Corefile", "config/coredns/Corefile"}
 SERVICE_IDS = {"admin_api", "umn-llama", "umn-coredns"}
 
 
@@ -32,7 +32,7 @@ def _safe_repo_path(value):
             or not (name in EXACT_PATHS or name.startswith(ROOTS))):
         raise ValueError("Unsafe or unsupported repository path: " + name[:120])
     suffix = path.suffix.lower()
-    if suffix not in {".py", ".sh", ".service", ".conf", ".json", ".toml", ".yaml", ".yml"}:
+    if suffix not in {".py", ".sh", ".service", ".conf", ".json", ".toml", ".yaml", ".yml"} and name not in {"config/Corefile", "config/coredns/Corefile"}:
         raise ValueError("Unsupported update file type: " + name)
     if name.startswith("systemd/") and suffix != ".service":
         raise ValueError("Only systemd service unit files can be updated under systemd/.")
