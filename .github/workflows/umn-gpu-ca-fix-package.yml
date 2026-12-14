@@ -1,0 +1,63 @@
+name: DASHBIRD GPU Root CA Route Fix 2.4.2
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - server/umn_gpu_manager.py
+      - server/tests/test_umn_gpu_manager.py
+      - .github/workflows/umn-gpu-ca-fix-package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install runtime dependencies
+        run: python -m pip install --disable-pip-version-check flask requests cryptography
+      - name: Compile GPU Manager
+        run: python -m py_compile server/umn_gpu_manager.py
+      - name: Run GPU Manager regression tests
+        run: python -m unittest server.tests.test_umn_gpu_manager -v
+      - name: Build DASHBIRD update ZIP
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.4.2 \
+            --title "Fix effective GPU pairing route Root CA lookup" \
+            --summary "Fixes the duplicate route-definition bug: the last-defined GPU pairing route now loads and validates the public UMN Root CA from the persistent Admin database instead of requiring UMN_GPU_CA_CERT_PEM." \
+            --improvement "Fixes the effective duplicate register_gpu_manager_routes definition that previously overrode the corrected route." \
+            --improvement "Loads the public certificate_pem from database/umn-root-ca.json and validates its CA constraints and validity period." \
+            --improvement "Checks the trust anchor before creating an ephemeral Tailscale key; TLS verification remains enabled." \
+            --file server/umn_gpu_manager.py \
+            --output DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip
+      - name: Validate installer package
+        run: |
+          python - <<'PY'
+          import sys, zipfile
+          sys.path.insert(0, "server")
+          from umn_dashbird_updates import inspect_package
+          path = "DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip"
+          package = inspect_package(open(path, "rb").read())
+          assert package["manifest"]["version"] == "2.4.2"
+          assert set(package["files"]) == {"server/umn_gpu_manager.py"}
+          assert package["manifest"]["restart_services"] == ["admin_api"]
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+          print("Validated:", package["manifest"]["version"], package["manifest"]["restart_services"])
+          print("SHA-256:", package["archive_sha256"])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashbird-gpu-root-ca-route-fix-2.4.2
+          path: DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip
+          if-no-files-found: error
+          retention-days: 30
