@@ -7525,9 +7525,10 @@ def _dashbird_update_service_restart(services):
             raise RuntimeError(service + " restart failed: " + detail[:400])
 
 
-def _dashbird_update_backup(path, existed, contents):
+def _dashbird_update_backup(path, existed, contents, modes=None):
     path.parent.mkdir(parents=True, exist_ok=True)
-    manifest = {"schema_version": 1, "existed": sorted(existed)}
+    manifest = {"schema_version": 1, "existed": sorted(existed),
+                "modes": {name: int(mode) for name, mode in (modes or {}).items()}}
     temporary = path.with_suffix(path.suffix + ".tmp")
     with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
                          compresslevel=6) as archive:
@@ -7549,6 +7550,8 @@ def _dashbird_update_restore_backup(backup_path, file_paths):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 temporary = target.with_name(target.name + ".dashbird-restore.tmp")
                 temporary.write_bytes(data)
+                mode = int((manifest.get("modes") or {}).get(name, 0o644))
+                os.chmod(temporary, mode & 0o777)
                 os.replace(temporary, target)
             else:
                 target.unlink(missing_ok=True)
@@ -7556,10 +7559,12 @@ def _dashbird_update_restore_backup(backup_path, file_paths):
     return changed
 
 
-def _dashbird_update_atomic_write(path, data):
+def _dashbird_update_atomic_write(path, data, mode=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".dashbird-update.tmp")
     temporary.write_bytes(data)
+    if mode is not None:
+        os.chmod(temporary, int(mode) & 0o777)
     os.replace(temporary, path)
 
 
@@ -7601,6 +7606,7 @@ def _dashbird_update_worker(job_id, action, version=None):
             transaction_paths = paths
             contents = {}
             existed = []
+            modes = {}
             for name in paths:
                 target = ROOT / name
                 if target.is_symlink():
@@ -7608,9 +7614,10 @@ def _dashbird_update_worker(job_id, action, version=None):
                 if target.is_file():
                     existed.append(name)
                     contents[name] = target.read_bytes()
+                    modes[name] = target.stat().st_mode & 0o777
             backup_rel = "database/dashbird-update-backups/" + job_id + ".zip"
             backup_path = ROOT / backup_rel
-            _dashbird_update_backup(backup_path, existed, contents)
+            _dashbird_update_backup(backup_path, existed, contents, modes)
             job.update(progress=32, message="Backup created; applying verified files…")
             _dashbird_update_write_job(job)
             for name, data in files.items():
@@ -7623,7 +7630,8 @@ def _dashbird_update_worker(job_id, action, version=None):
                     if parent.is_symlink():
                         raise RuntimeError("Refusing to write through a symbolic-link directory: " + name)
                     parent = parent.parent
-                _dashbird_update_atomic_write(target, data)
+                file_mode = (target.stat().st_mode & 0o777) if target.is_file() else (0o755 if target.suffix.lower() == ".sh" else 0o644)
+                _dashbird_update_atomic_write(target, data, file_mode)
                 changed_paths.append(target)
             _dashbird_update_sync_systemd_units(paths)
             release = {
@@ -7667,7 +7675,8 @@ def _dashbird_update_worker(job_id, action, version=None):
             rollback_backup_path = ROOT / rollback_rel
             rollback_contents = {name: (ROOT / name).read_bytes() for name in file_paths if (ROOT / name).is_file()}
             rollback_existed = list(rollback_contents)
-            _dashbird_update_backup(rollback_backup_path, rollback_existed, rollback_contents)
+            rollback_modes = {name: (ROOT / name).stat().st_mode & 0o777 for name in rollback_existed}
+            _dashbird_update_backup(rollback_backup_path, rollback_existed, rollback_contents, rollback_modes)
             release["rollback_backup"] = rollback_rel
             job.update(progress=28, message="Restoring the exact pre-update file versions…",
                        version=release["version"], title=release.get("title", ""))
