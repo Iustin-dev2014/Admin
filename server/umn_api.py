@@ -6922,6 +6922,9 @@ function renderDashbirdUpdateHistory(data){
   head.append(left);head.append(node('span','badge '+(item.active?'online':'offline'),item.active?'INSTALLED':'RESTORED'));card.append(head);
   card.append(node('p','muted',item.summary||''));
   const details=node('div','muted');(item.improvements||[]).forEach(x=>details.append(node('div','', '• '+x)));card.append(details);
+  const fileList=node('div','muted');fileList.append(node('strong','', 'Changed files:'));
+  Object.entries(item.files||{}).forEach(([path,meta])=>fileList.append(node('div','',path+' · '+String(meta.sha256||'').slice(0,16)+'…')));
+  card.append(fileList);
   card.append(node('div','muted','Services: '+((item.restart_services||[]).join(', ')||'none')));
   if(item.active){const b=node('button','danger','DOWNGRADE TO PREVIOUS VERSION');b.onclick=()=>showDashbirdUpdateWarning('downgrade','',item.version,item.title);card.append(b);}
   root.append(card);
@@ -7592,8 +7595,8 @@ def _dashbird_update_worker(job_id, action, version=None):
             job.update(progress=18, message="Validating every file and SHA-256 checksum…",
                        version=manifest["version"], title=manifest["title"])
             _dashbird_update_write_job(job)
-            if any(item.get("version") == manifest["version"] and item.get("active") for item in history["updates"]):
-                raise RuntimeError("This update version is already installed.")
+            if any(item.get("version") == manifest["version"] for item in history["updates"]):
+                raise RuntimeError("This update version already exists in update history; publish a new version number.")
             paths = sorted(files)
             transaction_paths = paths
             contents = {}
@@ -7748,6 +7751,9 @@ def dashboard_update_center_upload():
         abort(401)
     if not dashboard_csrf_ok():
         abort(403)
+    current_job = _dashbird_update_read_job()
+    if current_job.get("state") in {"queued", "applying", "downgrading", "restarting"}:
+        return jsonify(ok=False, error="A DASHBIRD update operation is already running."), 409
     upload = request.files.get("package")
     if upload is None:
         return jsonify(ok=False, error="Choose a DASHBIRD update ZIP."), 400
@@ -7759,7 +7765,7 @@ def dashboard_update_center_upload():
         DASHBIRD_UPDATE_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
         job_id = secrets.token_hex(12)
         pending = DASHBIRD_UPDATE_RUNTIME_DIR / (job_id + ".pending.zip")
-        pending.write_bytes(raw)
+        _dashbird_update_atomic_write(pending, raw)
         manifest = inspected["manifest"]
         job = {
             "job_id": job_id, "state": "validated", "action": "apply",
