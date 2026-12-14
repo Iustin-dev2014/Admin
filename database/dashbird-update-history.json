@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T18:49:43+00:00",
+  "updated_at": "2026-12-14T19:31:19+00:00",
   "updates": [
     {
       "active": true,
@@ -130,6 +130,30 @@
       "summary": "Uses the existing Admin OAuth tag explicitly when requesting an auth_keys token, keeps GPU workers on their dedicated tag, and reports Tailscale's actual rejection reason.",
       "title": "Fix Tailscale OAuth tag scoping for private GPU pairing",
       "version": "2.4.1"
+    },
+    {
+      "active": true,
+      "archive_sha256": "c74fb3cb0258342fcc7d116cacd09d7e7478843de8cc7276220e5c02b9b84bbf",
+      "backup": "database/dashbird-update-backups/f010d5234dd301f7c5a6db66.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "1224d3a08f3b08c66769f8c4b6421042da18546f9965ccc169338c723b9cbe30",
+          "size": 64258
+        }
+      },
+      "improvements": [
+        "Uses https://api.umn.internal:8443 for generated Colab/Kaggle pairing URLs, including normalization of older environment values without a port.",
+        "Waits for a real 100.64.0.0/10 Tailscale address, checks the local SOCKS5 listener, and preflights the private API through that tunnel before starting the worker.",
+        "Sets upper- and lower-case proxy variables consistently and emits specific diagnostics when the tunnel or API endpoint is unreachable; TLS verification remains enabled."
+      ],
+      "installed_at": "2026-12-14T19:31:19+00:00",
+      "job_id": "f010d5234dd301f7c5a6db66",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
+      "title": "Fix Kaggle Tailscale tunnel and private API port",
+      "version": "2.4.3"
     }
   ]
 }
