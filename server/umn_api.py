@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import io
+import zipfile
 import base64
 import pty
 import select
