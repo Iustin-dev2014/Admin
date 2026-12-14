@@ -538,6 +538,35 @@ def _max_tool_support(model, account_id=None):
     return _llama_tool_template_supported("http://127.0.0.1:" + str(config["admin_port"]))
 
 
+def _tool_calls_to_answer(tool_calls):
+    """Translate native llama.cpp function calls into the validated UMN action envelope."""
+    allowed_actions = {
+        "server_start", "server_stop", "server_restart", "server_install",
+        "backup_create", "backup_restore", "mod_install", "addon_delete",
+        "account_user_create", "account_user_delete", "mailbox_create",
+        "mailbox_delete", "mail_alias_create", "mail_alias_delete",
+        "domain_update", "dashboard_url_update", "update_download",
+        "update_install", "player_action", "server_command", "file_save",
+        "send_email",
+    }
+    for call in (tool_calls if isinstance(tool_calls, list) else [])[:4]:
+        function = call.get("function") if isinstance(call, dict) else {}
+        function = function if isinstance(function, dict) else {}
+        name = str(function.get("name") or "")
+        arguments = function.get("arguments", {})
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except (TypeError, ValueError):
+                continue
+        if name in allowed_actions and isinstance(arguments, dict):
+            return {
+                "reply": "Am pregătit operațiunea solicitată. Verifică detaliile și confirmă explicit înainte de executare.",
+                "action": {"name": name, "args": arguments},
+            }
+    return None
+
+
 def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=None,
                              account_id=None, system_prompt=None, tools=None):
     """Execute one complete request on the owner-paired Colab worker using an outbound job pull."""
@@ -2472,36 +2501,9 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                         elif kind == "heartbeat":
                             yield "event: heartbeat\ndata: " + json.dumps(value or {}, ensure_ascii=True) + "\n\n"
                         elif kind == "tool_calls":
-                            # llama.cpp may return native OpenAI tool_calls with no
-                            # assistant content. Convert only registered UMN action
-                            # names into the same validated JSON envelope used by
-                            # the text/JSON response path; never silently drop them.
-                            calls = value if isinstance(value, list) else []
-                            allowed_actions = {
-                                "server_start", "server_stop", "server_restart",
-                                "server_install", "backup_create", "backup_restore",
-                                "mod_install", "addon_delete", "account_user_create",
-                                "account_user_delete", "mailbox_create", "mailbox_delete",
-                                "mail_alias_create", "mail_alias_delete", "domain_update",
-                                "dashboard_url_update", "update_download", "update_install",
-                                "player_action", "server_command", "file_save", "send_email",
-                            }
-                            for call in calls[:4]:
-                                function = call.get("function") if isinstance(call, dict) else {}
-                                function = function if isinstance(function, dict) else {}
-                                action_name = str(function.get("name") or "")
-                                arguments = function.get("arguments", {})
-                                if isinstance(arguments, str):
-                                    try:
-                                        arguments = json.loads(arguments)
-                                    except (TypeError, ValueError):
-                                        arguments = {}
-                                if action_name in allowed_actions and isinstance(arguments, dict):
-                                    raw = json.dumps({
-                                        "reply": "Am pregătit operațiunea solicitată. Verifică detaliile și confirmă explicit înainte de executare.",
-                                        "action": {"name": action_name, "args": arguments},
-                                    }, ensure_ascii=False)
-                                    break
+                            tool_answer = _tool_calls_to_answer(value)
+                            if tool_answer is not None:
+                                raw = json.dumps(tool_answer, ensure_ascii=False)
                         elif kind == "delta":
                             for event in stream_source([value], node):
                                 yield event
