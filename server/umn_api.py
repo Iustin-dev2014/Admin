@@ -988,7 +988,7 @@ def _read_vault_snapshot(headers):
             # 1 MiB. The Vault snapshot is expected to exceed that as state grows;
             # retrieve the exact Git blob by the SHA returned by Contents instead.
             blob_sha = str(document.get("sha") or "").strip().lower()
-            if not re.fullmatch(r"[0-9a-f]{40}", blob_sha):
+            if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", blob_sha):
                 raise RuntimeError("GitHub Contents omitted the snapshot body and returned no valid Git blob SHA.")
             blob_url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/git/blobs/{blob_sha}"
             blob_response = requests.get(blob_url, headers=headers, timeout=45)
