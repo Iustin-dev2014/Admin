@@ -29,6 +29,8 @@ name: UMN AI Gateway CI
       - feat/colab-t4-inference-worker
     paths:
       - server/umn_ai.py
+      - server/umn_dashbird_updates.py
+      - server/tests/test_umn_dashbird_updates.py
       - server/umn_ai_cache.py
       - server/umn_max_features.py
       - server/tests/test_umn_max_features.py
