@@ -1,0 +1,136 @@
+name: UMN GPU Assistant Combined Fix Package
+
+'on':
+  push:
+    branches:
+      - fix/gpu-progress-and-empty-action-response
+    paths:
+      - server/umn_ai.py
+      - server/tests/test_umn_ai.py
+      - scripts/umn-colab-t4-worker.py
+      - release-bundle/Minecraft-Hosting/scripts/umn_help_assistant.py
+      - .github/workflows/umn-gpu-assistant-combined-fix.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout Admin fix branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/gpu-progress-and-empty-action-response
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: python -m pip install --disable-pip-version-check flask requests cryptography
+
+      - name: Compile all changed Python sources
+        run: |
+          python -m py_compile server/umn_ai.py scripts/umn-colab-t4-worker.py
+          python -m py_compile release-bundle/Minecraft-Hosting/scripts/umn_help_assistant.py
+
+      - name: Run Admin AI regression tests
+        run: python -m unittest discover -s server/tests -p 'test_umn_ai.py' -v
+
+      - name: Build DASHBIRD Admin update ZIP
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.3.4 \
+            --title "GPU warm worker and native action response fix" \
+            --summary "Keeps the verified Colab model resident, preserves native GPU tool calls as validated UMN actions, and includes the three-field GPU event contract fix." \
+            --improvement "Retains the verified llama-server/model in VRAM after startup checks and reuses it for same-model inference." \
+            --improvement "Disables internal-only reasoning output where the model template supports it, reducing empty user-facing completions." \
+            --improvement "Converts native llama.cpp tool_calls into the validated UMN action envelope instead of dropping action-only results." \
+            --improvement "Includes the earlier Colab GPU three-field scheduler event fix." \
+            --file server/umn_ai.py \
+            --file scripts/umn-colab-t4-worker.py \
+            --output DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip
+
+      - name: Validate DASHBIRD update package
+        run: |
+          python - <<'PY'
+          import sys, zipfile
+          sys.path.insert(0, "server")
+          from umn_dashbird_updates import inspect_package
+          path = "DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip"
+          package = inspect_package(open(path, "rb").read())
+          assert package["manifest"]["version"] == "2.3.4"
+          assert set(package["files"]) == {"server/umn_ai.py", "scripts/umn-colab-t4-worker.py"}
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+          print("DASHBIRD update validated:", package["manifest"]["version"])
+          print("Files:", sorted(package["files"]))
+          print("Restart services:", package["manifest"]["restart_services"])
+          print("SHA-256:", package["archive_sha256"])
+          PY
+
+      - name: Build Minecraft Hosting patch ZIP
+        run: |
+          python - <<'PY'
+          import zipfile
+          source = "release-bundle/Minecraft-Hosting/scripts/umn_help_assistant.py"
+          with zipfile.ZipFile("Minecraft-Hosting-GPU-2.3.4-PATCH.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.write(source, "payload/scripts/umn_help_assistant.py")
+              archive.writestr("README-INSTALL.txt", """UMN Minecraft Hosting GPU assistant patch 2.3.4
+
+          Repository: Iustin-dev2014/Minecraft-Hosting
+          Target branch: fix/gpu-empty-action-response
+          Replace scripts/umn_help_assistant.py with payload/scripts/umn_help_assistant.py,
+          then deploy/restart the Minecraft Hosting workflow using the repository's normal
+          deployment process.
+
+          This patch accepts action-only final responses without misreporting them as empty,
+          displays an indeterminate GPU activity bar when token-level progress is unavailable,
+          and preserves the explicit approval popup before any write action.
+          """)
+          with zipfile.ZipFile("Minecraft-Hosting-GPU-2.3.4-PATCH.zip") as archive:
+              assert archive.testzip() is None
+              assert "payload/scripts/umn_help_assistant.py" in archive.namelist()
+          print("Minecraft Hosting patch ZIP validated")
+          PY
+
+      - name: Build combined delivery ZIP
+        run: |
+          python - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("UMN-GPU-Assistant-Combined-Fix-2.3.4.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.write("DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip", "DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip")
+              archive.write("Minecraft-Hosting-GPU-2.3.4-PATCH.zip", "Minecraft-Hosting-GPU-2.3.4-PATCH.zip")
+              archive.writestr("README-INSTALL.txt", """UMN GPU Assistant Combined Fix 2.3.4
+
+          1. Upload DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip in DASHBIRD -> Update DASHBIRD.
+             The package updates Admin's AI gateway and Colab worker and requests only the
+             Admin API restart allowed by the DASHBIRD updater.
+          2. Apply Minecraft-Hosting-GPU-2.3.4-PATCH.zip to the Minecraft-Hosting repository
+             by replacing scripts/umn_help_assistant.py, then run that repository's normal
+             deployment workflow.
+
+          Both inner ZIP files are separately validated. The combined ZIP is a delivery
+          bundle; do not upload the outer ZIP to the DASHBIRD updater.
+          """)
+          with zipfile.ZipFile("UMN-GPU-Assistant-Combined-Fix-2.3.4.zip") as archive:
+              assert archive.testzip() is None
+          print("Combined delivery ZIP validated")
+          PY
+
+      - name: Upload combined ZIP and installable packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-gpu-assistant-combined-fix-2.3.4
+          path: |
+            UMN-GPU-Assistant-Combined-Fix-2.3.4.zip
+            DASHBIRD-Admin-GPU-2.3.4-UPLOAD.zip
+            Minecraft-Hosting-GPU-2.3.4-PATCH.zip
+          if-no-files-found: error
+          retention-days: 30
+
+# Regression fixture corrected after the first validation attempt.

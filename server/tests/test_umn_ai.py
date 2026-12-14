@@ -19,6 +19,25 @@ class UmnAiGatewayTests(unittest.TestCase):
         self.assertEqual(result["reply"], "Salut!")
         self.assertIsNone(result["action"])
 
+    def test_native_gpu_tool_call_becomes_validated_send_email_action(self):
+        result = umn_ai._tool_calls_to_answer([{
+            "id": "call-1", "type": "function",
+            "function": {"name": "send_email", "arguments": json.dumps({
+                "to": "admin@admin.umn.internal", "subject": "salut", "body": "salut"
+            })},
+        }])
+        self.assertIsNotNone(result)
+        parsed = umn_ai._parse_answer(json.dumps(result))
+        self.assertEqual(parsed["action"]["name"], "send_email")
+        self.assertEqual(parsed["action"]["args"]["to"], "admin@admin.umn.internal")
+        self.assertIn("confirm", parsed["reply"].lower())
+
+    def test_unknown_native_tool_call_is_not_executed(self):
+        result = umn_ai._tool_calls_to_answer([{
+            "function": {"name": "run_shell", "arguments": "{}"},
+        }])
+        self.assertIsNone(result)
+
     def test_ai_streaming_uses_shared_thread_safe_keepalive_pool(self):
         self.assertIs(umn_ai._AI_HTTP_ADAPTER, umn_ai._AI_HTTP_ADAPTER)
         self.assertGreaterEqual(umn_ai._AI_HTTP_ADAPTER._pool_maxsize, 32)
@@ -415,8 +434,20 @@ class UmnAiGatewayTests(unittest.TestCase):
                 compute_device_id="gpu-colab-test",
                 allow_colab_gpu=True,
             ))
-        self.assertIn(("delta", "Colab T4 answer"), events)
+        # Every event from the GPU pull worker must match the scheduler's
+        # (kind, node, value) contract; the caller unpacks exactly three fields.
+        self.assertTrue(events)
+        self.assertTrue(all(len(event) == 3 for event in events), events)
+        delta_events = [event for event in events if event[0] == "delta"]
+        metrics_events = [event for event in events if event[0] == "metrics"]
+        self.assertEqual(len(delta_events), 1)
+        self.assertEqual(delta_events[0][2], "Colab T4 answer")
+        self.assertEqual(len(metrics_events), 1)
+        self.assertEqual(metrics_events[0][2]["predicted_per_second"], 31.2)
         self.assertTrue(any(event[0] == "done" for event in events))
+        # Exercise the exact three-variable unpack used by the Admin scheduler.
+        unpacked = [(kind, node, value) for kind, node, value in events]
+        self.assertEqual(len(unpacked), len(events))
         self.assertEqual(diagnostics["distributed_worker"]["device_id"], "gpu-colab-test")
         self.assertEqual(submit.call_args.args[0], "gpu-colab-test")
         self.assertEqual(submit.call_args.args[1], "owner-account")
