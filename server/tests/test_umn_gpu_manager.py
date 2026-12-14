@@ -129,7 +129,7 @@ class GpuTelemetryTests(unittest.TestCase):
         worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
         worker_path.parent.mkdir(parents=True, exist_ok=True)
         worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
-        base_url = "https://api.umn.internal/GPU/colab"
+        base_url = "https://api.umn.internal:8443/GPU/colab"
         ca_pem = "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----\n"
         code = gpu._colab_snippet(
             base_url, self.code, "colab", "python3", "tskey-test", ca_pem
@@ -143,9 +143,15 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("TAILSCALE_KEY = " + json.dumps("tskey-test"), bootstrap)
         self.assertIn("CA_PEM = " + json.dumps(ca_pem), bootstrap)
         self.assertIn("127.0.0.1:1055", bootstrap)
-        self.assertIn("socks5h://127.0.0.1:1055", bootstrap)
+        self.assertIn('"socks5://127.0.0.1:1055"', bootstrap)
+        self.assertNotIn("socks5h://", bootstrap)
+        self.assertIn("tag:umn-admin", bootstrap)
+        self.assertIn("admin_ip", bootstrap)
+        self.assertIn("_umn_local_private_dns", bootstrap)
+        self.assertIn("status --json", bootstrap)
         self.assertIn('"ip", "-4"', bootstrap)
         self.assertIn("Private API tunnel verified", bootstrap)
+        self.assertIn("peer routing, ACL/firewall, or Admin listener", bootstrap)
         self.assertIn("api.port != 8443", bootstrap)
         self.assertIn("tailscale", bootstrap.lower())
         self.assertNotIn("cloudflared", bootstrap.lower())
