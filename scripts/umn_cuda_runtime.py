@@ -32,7 +32,7 @@ def driver_library_dirs(ldconfig_output: str | None = None) -> list[str]:
 
 def _is_compat_path(value: str) -> bool:
     normalized = str(value or "").replace("\\", "/").lower().rstrip("/")
-    return "/compat" in normalized.split("/") or "/compat/" in normalized
+    return "compat" in normalized.split("/")
 
 
 def compose_cuda_library_path(
@@ -111,7 +111,7 @@ def parse_cuda_offload_evidence(log_text: str) -> dict:
     """Require both positive GPU-layer offload and a non-empty CUDA model buffer."""
     text = str(log_text or "")
     layer_pairs = re.findall(
-        r"offloaded\\s+(\\d+)\\s*/\\s*(\\d+)\\s+layers\\s+to\\s+GPU",
+        r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers\s+to\s+GPU",
         text, flags=re.IGNORECASE,
     )
     if layer_pairs:
@@ -119,14 +119,14 @@ def parse_cuda_offload_evidence(log_text: str) -> dict:
         total = max(int(pair[1]) for pair in layer_pairs)
     else:
         simple = re.findall(
-            r"offloaded\\s+(\\d+)\\s+layers\\s+to\\s+GPU",
+            r"offloaded\s+(\d+)\s+layers\s+to\s+GPU",
             text, flags=re.IGNORECASE,
         )
         offloaded = max((int(value) for value in simple), default=0)
         total = 0
     buffers = [
         float(value) for value in re.findall(
-            r"CUDA\\d+\\s+model\\s+buffer\\s+size\\s*=\\s*([0-9]+(?:\\.[0-9]+)?)\\s*MiB",
+            r"CUDA\d+\s+model\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB",
             text, flags=re.IGNORECASE,
         )
     ]
