@@ -1,4 +1,6 @@
+import ast
 import hashlib
+import re
 import io
 import json
 import pathlib
@@ -71,6 +73,26 @@ class DashbirdUpdatePackageTests(unittest.TestCase):
                 z.writestr("payload/" + path, data)
         with self.assertRaisesRegex(ValueError, "version is invalid"):
             inspect_package(out.getvalue())
+
+    def test_dashboard_inline_javascript_parses(self):
+        source = (SERVER / "umn_api.py").read_text(encoding="utf-8")
+        module = ast.parse(source)
+        page_node = next(
+            node.value for node in module.body
+            if isinstance(node, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "DASHBOARD_PAGE" for target in node.targets)
+        )
+        page = ast.literal_eval(page_node)
+        page = page.replace("{{csrf}}", "csrf-token").replace("{{csrf_json}}", '"csrf-token"')
+        scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
+        self.assertTrue(scripts, "DASHBOARD_PAGE must contain its inline JavaScript.")
+        with tempfile.TemporaryDirectory() as temporary:
+            script_path = pathlib.Path(temporary) / "dashboard.js"
+            script_path.write_text("\n".join(scripts), encoding="utf-8")
+            subprocess.run(
+                ["node", "--check", str(script_path)],
+                check=True, capture_output=True, text=True, timeout=30,
+            )
 
     def test_package_builder_creates_a_valid_real_zip(self):
         with tempfile.TemporaryDirectory() as temporary:
