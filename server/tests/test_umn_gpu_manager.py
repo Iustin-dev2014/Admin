@@ -114,15 +114,23 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(data["utilization_gpu_percent"], 0)
         self.assertEqual(data["temperature_c"], 0)
 
-    def test_colab_snippet_embeds_private_inference_worker(self):
+    def test_colab_snippet_supports_python_r_julia_and_private_tailscale(self):
         worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
         worker_path.parent.mkdir(parents=True, exist_ok=True)
         worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
-        code = gpu._colab_snippet("https://random.trycloudflare.com", self.code)
-        self.assertIn("DASHBIRD_BASE_URL", code)
-        self.assertIn("run_colab_worker", code)
-        self.assertIn("base64.b64decode", code)
-        self.assertIn("127.0.0.1", code)
+        base_url = "https://api.umn.internal/GPU/colab"
+        ca_pem = "-----BEGIN CERTIFICATE-----\nUMN-TEST-CA\n-----END CERTIFICATE-----"
+        python_code = gpu._colab_snippet(base_url, self.code, "colab", "python3", "tskey-test", ca_pem)
+        r_code = gpu._colab_snippet(base_url, self.code, "colab", "r", "tskey-test", ca_pem)
+        julia_code = gpu._colab_snippet(base_url, self.code, "colab", "julia", "tskey-test", ca_pem)
+        for code in (python_code, r_code, julia_code):
+            self.assertIn("tailscale", code.lower())
+            self.assertIn("api.umn.internal/GPU/colab", code)
+            self.assertIn("base64", code)
+            self.assertNotIn("trycloudflare", code)
+        self.assertIn("exec(compile", python_code)
+        self.assertIn("system(command", r_code)
+        self.assertIn("run(Cmd", julia_code)
 
     def test_colab_gpu_is_listed_only_after_model_inference_verification(self):
         gpu._STATE["devices"]["gpu-test"] = {
