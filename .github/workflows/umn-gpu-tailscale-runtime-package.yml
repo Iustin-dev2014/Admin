@@ -148,3 +148,5 @@ jobs:
           retention-days: 30
 
 # Re-run package validation after correcting generated R/Julia launch cells.
+
+# Revalidate the dashboard response contract for private_api.
