@@ -979,7 +979,32 @@ def _read_vault_snapshot(headers):
     if response.status_code != 200:
         raise RuntimeError(f"Admin Vault snapshot read failed (HTTP {response.status_code}).")
     try:
-        raw = base64.b64decode(response.json().get("content", ""), validate=False)
+        document = response.json()
+        encoded = str(document.get("content") or "").strip()
+        if encoded:
+            raw = base64.b64decode(encoded, validate=False)
+        else:
+            # GitHub's Contents API omits the content body for files larger than
+            # 1 MiB. The Vault snapshot is expected to exceed that as state grows;
+            # retrieve the exact Git blob by the SHA returned by Contents instead.
+            blob_sha = str(document.get("sha") or "").strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{40}", blob_sha):
+                raise RuntimeError("GitHub Contents omitted the snapshot body and returned no valid Git blob SHA.")
+            blob_url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/git/blobs/{blob_sha}"
+            blob_response = requests.get(blob_url, headers=headers, timeout=45)
+            if blob_response.status_code != 200:
+                raise RuntimeError(
+                    f"Admin Vault Git blob read failed (HTTP {blob_response.status_code})."
+                )
+            blob_document = blob_response.json()
+            if blob_document.get("sha") != blob_sha or blob_document.get("encoding") != "base64":
+                raise RuntimeError("Admin Vault Git blob metadata does not match the requested snapshot.")
+            raw = base64.b64decode(str(blob_document.get("content") or ""), validate=False)
+            expected_size = document.get("size")
+            if expected_size is not None and len(raw) != int(expected_size):
+                raise RuntimeError("Admin Vault Git blob size does not match the Contents metadata.")
+        if not raw or len(raw) > VAULT_SNAPSHOT_LIMIT:
+            raise RuntimeError("Admin Vault snapshot is empty or exceeds the safe 25 MiB limit.")
         snapshot = json.loads(raw.decode("utf-8"))
     except Exception as exc:
         raise RuntimeError("Admin Vault snapshot is unreadable; refusing to overwrite it.") from exc
@@ -6742,17 +6767,17 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Issued licenses</h2></div><div id="websiteLicenseList" class="runnerlist"><div class="empty">Loading…</div></div></section>
 </div></section>
 <section id="page-gpus" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">GPU INFERENCE WORKERS</div><h1>GPU Manager</h1><p class="sub">Associate Google Colab or Kaggle GPU runtimes, detect all visible NVIDIA devices (including Kaggle T4 x2), verify llama.cpp CUDA inference, and monitor model availability and worker health.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop tunnel</button></div></div>
+<div class="pagehead"><div><div class="eyebrow">GPU INFERENCE WORKERS</div><h1>GPU Manager</h1><p class="sub">Associate Google Colab or Kaggle GPU runtimes, detect all visible NVIDIA devices (including Kaggle T4 x2), verify llama.cpp CUDA inference, and monitor model availability and worker health.</p></div><div class="actions"><button class="ghost" onclick="loadGpuManager()">↻ Refresh</button><button onclick="startGpuPairing()">＋ Connect New GPU</button><button class="ghost" onclick="stopGpuPairing()">Stop GPU sessions</button></div></div>
 <div class="notice">🔒 Colab and Kaggle make outbound authenticated job-pull requests only. llama-server stays bound to 127.0.0.1 inside the notebook; no public inference server or remote shell is exposed. Only the verified Owner account can use this GPU.</div>
 <div class="panel"><div class="panelhead"><h2>New GPU session</h2><span class="badge online">Colab · Kaggle</span></div>
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px">
 <label>Provider<select id="gpuProvider"><option value="colab">Google Colab</option><option value="kaggle">Kaggle · NVIDIA T4 x2</option></select></label>
-<label>Environment<select id="gpuEnvironment"><option value="python3">Python 3 (supported)</option><option value="r" disabled>R (not supported by Colab runtime)</option><option value="julia" disabled>Julia (not supported by Colab runtime)</option></select></label>
-</div><p class="muted" style="font-size:12px">Choose the matching provider, enable Internet, select GPU T4 x2 in Kaggle (or GPU in Colab), then copy the generated cell into a Python notebook and run it. Pairing expires after 10 minutes.</p>
+<label>Environment<select id="gpuEnvironment"><option value="python3">Python 3</option><option value="r">R</option><option value="julia">Julia</option></select></label>
+</div><p class="muted" style="font-size:12px">Choose provider and notebook language (Python, R or Julia), enable Internet and select a T4 GPU. Run the generated cell in that language. The cell starts the same private Python CUDA worker in the background. Pairing expires after 10 minutes.</p>
 <div id="gpuPairingStatus" class="muted" role="status">No active pairing request.</div>
 <style>@keyframes gpu-pair-spin{to{transform:rotate(360deg)}}</style>
 <div id="gpuPairingWait" class="hidden" style="display:flex;align-items:center;gap:9px;margin-top:10px;color:#7fe4ff"><span aria-hidden="true" style="width:15px;height:15px;border:2px solid #35516e;border-top-color:#7fe4ff;border-radius:50%;animation:gpu-pair-spin .8s linear infinite"></span><strong>Waiting for pairing…</strong></div>
-<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Provider-specific Python 3 cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a id="gpuProviderLink" href="https://colab.research.google.com" target="_blank" rel="noopener">Open notebook provider ↗</a></div></div>
+<div id="gpuCodeWrap" class="hidden" style="margin-top:14px"><div class="panelhead"><h3 style="margin:0">Provider-specific runtime cell</h3><div class="actions"><button class="ghost" onclick="copyGpuCode()">Copy code</button><a id="gpuProviderLink" href="https://colab.research.google.com" target="_blank" rel="noopener">Open notebook provider ↗</a></div></div>
 <pre id="gpuPairCode" style="white-space:pre;overflow:auto;max-height:420px;padding:14px;background:#07101f;border:1px solid #263957;border-radius:12px;color:#b9f4d8;font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace"></pre>
 <div class="actions" style="margin-top:10px"><button onclick="gpuCopiedAndWait()">I copied the code · Wait for pairing</button><button class="ghost" onclick="stopGpuPairing()">Cancel pairing</button></div></div></div>
 <div class="panel" style="margin-top:16px"><div class="panelhead"><h2>Associated GPUs</h2><span id="gpuCount" class="badge">0 devices</span></div><div id="gpuDeviceList" class="runnerlist"><div class="empty">Loading GPU inventory…</div></div></div>
@@ -7300,13 +7325,13 @@ async function startGpuPairing(replaceId=''){
   const d=await gpuRequest('/dashboard/gpus/session/start',{provider,environment:document.getElementById('gpuEnvironment').value,replace_id:replaceId});
   gpuPairingCode=d.code;document.getElementById('gpuPairCode').textContent=d.code;
   document.getElementById('gpuCodeWrap').classList.remove('hidden');
-  document.getElementById('gpuPairingStatus').textContent='Quick Tunnel ready · '+d.tunnel_url+' · Pairing code expires in 10 minutes.';
+  document.getElementById('gpuPairingStatus').textContent='Private Tailscale route ready · '+d.private_api+' · Pairing code expires in 10 minutes.';
   gpuWaitingForPair=false;if(gpuPairingTimer)clearInterval(gpuPairingTimer);
-  toast('Temporary private GPU pairing tunnel created.');
+  toast('Private Tailscale GPU pairing created.');
  }catch(e){toast('GPU pairing could not start: '+e.message,true);document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function copyGpuCode(){
- try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('GPU worker cell copied. Paste it into the selected provider’s Python notebook.');}
+ try{await navigator.clipboard.writeText(document.getElementById('gpuPairCode').textContent);toast('GPU worker cell copied. Paste it into the selected provider’s Python, R or Julia notebook.');}
  catch(e){const el=document.getElementById('gpuPairCode');const range=document.createRange();range.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);toast('Select and copy the code manually.');}
 }
 function gpuCopiedAndWait(){
@@ -7323,7 +7348,7 @@ async function pollGpuPairing(){
  }catch(e){document.getElementById('gpuPairingStatus').textContent=e.message;}
 }
 async function stopGpuPairing(){
- try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Pairing tunnel stopped.';toast('GPU pairing tunnel stopped.');}
+ try{await gpuRequest('/dashboard/gpus/session/stop',{});gpuWaitingForPair=false;document.getElementById('gpuPairingWait').classList.add('hidden');if(gpuPairingTimer)clearInterval(gpuPairingTimer);gpuPairingTimer=null;gpuPairingCode='';document.getElementById('gpuCodeWrap').classList.add('hidden');document.getElementById('gpuPairingStatus').textContent='Private GPU pairing stopped.';toast('GPU pairing stopped.');}
  catch(e){toast(e.message,true);}
 }
 async function replaceGpu(deviceId){
@@ -7708,7 +7733,9 @@ def _dashbird_update_worker(job_id, action, version=None):
                        boot_id=DASHBIRD_PROCESS_BOOT_ID, updated_at=utc_now())
             _dashbird_update_write_job(job)
             time.sleep(0.5)
-            os.execv(sys.executable, [sys.executable, *sys.argv])
+            # Exit with a dedicated code. The workflow-owned supervisor starts a
+            # fresh interpreter after this process releases its listening sockets.
+            os._exit(75)
         job.update(state="completed", progress=100,
                    message="Update operation completed successfully.",
                    completed_at=utc_now(), updated_at=utc_now())
@@ -7788,7 +7815,10 @@ def dashboard_update_center_upload():
         _dashbird_update_write_job(job)
         return jsonify(ok=True, job=job)
     except Exception as exc:
-        app.logger.warning("Rejected DASHBIRD update ZIP: %s", type(exc).__name__)
+        app.logger.warning(
+            "Rejected DASHBIRD update ZIP (%s): %s",
+            type(exc).__name__, str(exc)[:240]
+        )
         return jsonify(ok=False, error=str(exc)[:400]), 400
 
 
