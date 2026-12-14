@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T14:06:49+00:00",
+  "updated_at": "2026-12-14T14:25:41+00:00",
   "updates": [
     {
       "active": true,
@@ -24,6 +24,29 @@
       "summary": "Fixes the stale CUDA compatibility driver selection and verifies actual llama.cpp GPU layer offload.",
       "title": "Kaggle Tesla T4 CUDA verification fix",
       "version": "2.3.1"
+    },
+    {
+      "active": true,
+      "archive_sha256": "d1f081e1e969f8b2c3282404fc57400229acd92ad251efb2dc5f280e0d24ef7e",
+      "backup": "database/dashbird-update-backups/9f5d659beda3b94dc53d8c34.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "e0f079b5a64f9844532db67ee2225a5c2c8816e673b4cfb377173e45a4326c1c",
+          "size": 47154
+        }
+      },
+      "improvements": [
+        "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims.",
+        "Runs cuInit and enumerates CUDA devices before launching llama.cpp.",
+        "Confirms GPU use through llama.cpp offload logs, server-process VRAM, or a measured >=512 MiB device-memory increase; waits for evidence instead of failing immediately when /health first responds.",
+        "Keeps strict GPU verification: a healthy HTTP response alone or a small unrelated VRAM change cannot pass."
+      ],
+      "installed_at": "2026-12-14T14:25:41+00:00",
+      "job_id": "9f5d659beda3b94dc53d8c34",
+      "restart_services": [],
+      "summary": "Fixes early CUDA verification rejection by checking actual T4 VRAM allocation as well as llama.cpp log evidence.",
+      "title": "Kaggle Tesla T4 CUDA verification fix",
+      "version": "2.3.2"
     }
   ]
 }

@@ -123,6 +123,37 @@ except Exception as exc:
     return payload
 
 
+def evaluate_cuda_usage_evidence(
+    offload: dict,
+    server_vram_mb: int | float = 0,
+    device_memory_delta_mb: int | float = 0,
+) -> dict:
+    """Accept independent, measured proof from llama.cpp logs or NVIDIA VRAM accounting."""
+    process_vram = max(0, int(server_vram_mb or 0))
+    device_delta = max(0, int(device_memory_delta_mb or 0))
+    log_verified = bool((offload or {}).get("verified"))
+    if log_verified:
+        method = "llama_cpp_cuda_offload"
+        verified_vram = int(round(float((offload or {}).get("cuda_buffer_mb", 0))))
+    elif process_vram > 0:
+        method = "process"
+        verified_vram = process_vram
+    elif device_delta >= 512:
+        method = "device_memory_delta"
+        verified_vram = device_delta
+    else:
+        method = ""
+        verified_vram = 0
+    return {
+        "verified": bool(method),
+        "method": method,
+        "verified_vram_mb": verified_vram,
+        "server_process_vram_mb": process_vram,
+        "device_memory_delta_mb": device_delta,
+        "log_verified": log_verified,
+    }
+
+
 def parse_cuda_offload_evidence(log_text: str) -> dict:
     """Require both positive GPU-layer offload and a non-empty CUDA model buffer."""
     text = str(log_text or "")
@@ -636,45 +667,68 @@ def _start_server(model):
         # llama.cpp's layer split distributes model layers across all visible CUDA devices.
         args.extend(["--split-mode", "layer"])
         print("[UMN GPU] Starting multi-GPU layer split across", visible_gpu_count, "visible devices.", flush=True)
+    # Capture VRAM before launch. Kaggle can hide per-process PIDs and llama.cpp
+    # log wording varies by build, but a >=512 MiB device-memory increase while
+    # this isolated model server loads is direct evidence of real GPU allocation.
+    gpu_before = _gpu_device_memory()
+    memory_before = sum(item["used_mb"] for item in gpu_before)
     log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
-    log = log_path.open("a", encoding="utf-8")
-    SERVER_PROCESS = subprocess.Popen(
-        args, stdout=log, stderr=subprocess.STDOUT,
-        start_new_session=True,
-    )
+    # Start a clean log for each launch; appending can mix evidence from old runs.
+    with log_path.open("w", encoding="utf-8") as log:
+        SERVER_PROCESS = subprocess.Popen(
+            args, stdout=log, stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
     SERVER_MODEL = model
     deadline = time.monotonic() + 240
+    health_seen = False
+    last_evidence = {}
     while time.monotonic() < deadline:
         if SERVER_PROCESS.poll() is not None:
             tail = log_path.read_text(encoding="utf-8", errors="replace")[-5000:]
-            raise RuntimeError("llama-server exited during startup: " + tail[-1200:])
+            raise RuntimeError("llama-server exited during startup: " + tail[-1800:])
         try:
             response = requests.get("http://127.0.0.1:" + str(MODEL_PORT) + "/health", timeout=3)
-            if response.ok:
-                offload = {}
-                for _ in range(6):
-                    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
-                    offload = parse_cuda_offload_evidence(log_text)
-                    if offload.get("verified"):
-                        break
-                    time.sleep(1)
-                if not offload.get("verified"):
-                    tail = log_text[-2600:] if log_text else "(llama-server log is empty)"
-                    _stop_server()
-                    raise RuntimeError(
-                        model + " server became healthy but did not prove CUDA layer offload"
-                        + "; offload_evidence=" + json.dumps(offload)
-                        + "; llama-server log tail: " + tail
-                    )
-                print("[UMN GPU] CUDA layer offload confirmed:", model, json.dumps(offload), flush=True)
-                return
+            health_seen = health_seen or response.ok
         except requests.RequestException:
             pass
-        elapsed=max(0.0,240-(deadline-time.monotonic()))
-        _set_progress(CURRENT_MODEL_RANGE[0]+12+min(9,elapsed/240*9),"Loading model into T4 VRAM",model+" · waiting for local llama-server health check.")
+
+        log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+        offload = parse_cuda_offload_evidence(log_text)
+        process_memory = _gpu_process_memory()
+        server_vram = max((memory for pid, memory in process_memory if pid == SERVER_PROCESS.pid), default=0)
+        gpu_after = _gpu_device_memory()
+        memory_delta = max(0, sum(item["used_mb"] for item in gpu_after) - memory_before)
+        last_evidence = evaluate_cuda_usage_evidence(offload, server_vram, memory_delta)
+
+        if health_seen and last_evidence["verified"]:
+            print(
+                "[UMN GPU] CUDA use confirmed during startup:", model,
+                json.dumps({**last_evidence, "offload": offload}, ensure_ascii=False),
+                flush=True,
+            )
+            return
+
+        elapsed = max(0.0, 240 - (deadline - time.monotonic()))
+        _set_progress(
+            CURRENT_MODEL_RANGE[0] + 12 + min(9, elapsed / 240 * 9),
+            "Loading model into T4 VRAM",
+            model + " · waiting for health plus measured CUDA/VRAM evidence.",
+        )
         time.sleep(2)
+
+    tail = log_path.read_text(encoding="utf-8", errors="replace")[-3500:] if log_path.is_file() else "(llama-server log is empty)"
     _stop_server()
-    raise RuntimeError("llama-server health check timed out for " + model)
+    raise RuntimeError(
+        model + (" server became healthy" if health_seen else " llama-server health check timed out")
+        + " but CUDA use was not verified"
+        + "; cuda_usage_evidence=" + json.dumps(last_evidence)
+        + "; offload_evidence=" + json.dumps(parse_cuda_offload_evidence(log_text))
+        + "; gpu_memory_before_mb=" + str(memory_before)
+        + "; gpu_memory_after_mb=" + str(sum(item["used_mb"] for item in gpu_after))
+        + "; gpu_process_memory=" + json.dumps(process_memory)
+        + "; llama-server log tail: " + tail
+    )
 
 
 def _gpu_process_memory():
@@ -795,10 +849,10 @@ def _probe_model(model):
     log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
     log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
     offload = parse_cuda_offload_evidence(log_text)
-    # nvidia-smi can hide compute PIDs and report no device-memory delta inside
-    # Kaggle's notebook container. llama.cpp's own successful CUDA layer
-    # offload + CUDA model-buffer allocation is independent proof of GPU use.
-    if server_vram <= 0 and memory_delta < 512 and not offload.get("verified"):
+    # Use the same independent proof policy as startup: parsed llama.cpp
+    # offload, the server PID's VRAM, or a >=512 MiB device-memory increase.
+    cuda_evidence = evaluate_cuda_usage_evidence(offload, server_vram, memory_delta)
+    if not cuda_evidence["verified"]:
         raise RuntimeError(
             model + " answered, but GPU usage could not be verified"
             + "; server_pid=" + str(server_pid)
@@ -807,17 +861,11 @@ def _probe_model(model):
             + "; gpu_memory_by_device_after=" + json.dumps(gpu_after)
             + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after)
             + "; cuda_offload_evidence=" + json.dumps(offload)
+            + "; cuda_usage_evidence=" + json.dumps(cuda_evidence)
             + "; required_memory_delta_mb=512"
         )
-    if server_vram > 0:
-        verified_vram = server_vram
-        verification_method = "process"
-    elif memory_delta >= 512:
-        verified_vram = memory_delta
-        verification_method = "device_memory_delta"
-    else:
-        verified_vram = int(round(float(offload.get("cuda_buffer_mb", 0))))
-        verification_method = "llama_cpp_cuda_offload"
+    verified_vram = cuda_evidence["verified_vram_mb"]
+    verification_method = cuda_evidence["method"]
     elapsed = round(time.monotonic() - test_started, 2)
     test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
                    "response": content[:120], "gpu_process_memory_mb": verified_vram,
