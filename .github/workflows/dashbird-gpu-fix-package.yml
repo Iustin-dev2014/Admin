@@ -6,7 +6,6 @@ on:
       - fix/kaggle-t4-cuda-runtime-verify
     paths:
       - "scripts/umn-colab-t4-worker.py"
-      - "scripts/umn_cuda_runtime.py"
       - "tests/test_umn_cuda_runtime.py"
 
 permissions:
@@ -27,7 +26,7 @@ jobs:
       - name: Run CUDA evidence tests
         run: python -m unittest discover -s tests -p "test_umn_cuda_runtime.py" -v
       - name: Compile worker and helper
-        run: python -m py_compile scripts/umn-colab-t4-worker.py scripts/umn_cuda_runtime.py
+        run: python -m py_compile scripts/umn-colab-t4-worker.py
       - name: Build DASHBIRD update ZIP
         run: |
           mkdir -p dist
@@ -40,7 +39,6 @@ jobs:
             --improvement "Confirms non-zero offloaded model layers and CUDA model-buffer allocation from llama-server logs when Kaggle hides nvidia-smi process accounting." \
             --improvement "Keeps strict GPU verification: CPU-only responses and zero-layer offload still fail." \
             --file scripts/umn-colab-t4-worker.py \
-            --file scripts/umn_cuda_runtime.py \
             --output dist/dashbird-update-2.3.1.zip
           python - <<'PY'
           import sys
@@ -49,7 +47,7 @@ jobs:
           from umn_dashbird_updates import inspect_package
           package = inspect_package(Path("dist/dashbird-update-2.3.1.zip").read_bytes())
           assert package["manifest"]["version"] == "2.3.1"
-          assert len(package["files"]) == 2
+          assert len(package["files"]) == 1
           assert package["manifest"]["restart_services"] == []
           print("DASHBIRD package validation passed:", package["manifest"]["version"], list(package["files"]))
           PY
