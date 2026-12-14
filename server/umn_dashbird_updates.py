@@ -18,8 +18,8 @@ MAX_ARCHIVE = 128 * 1024 * 1024
 MAX_FILES = 500
 MAX_UNPACKED = 256 * 1024 * 1024
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
-ROOTS = ("server/", "scripts/", "systemd/", "config/")
-EXACT_PATHS = {"database/ai-capabilities.json", "config/Corefile", "config/coredns/Corefile"}
+ROOTS = ("server/", "scripts/", "systemd/", "config/", "coredns/")
+EXACT_PATHS = {"database/ai-capabilities.json", "database/hosts.umn.internal", "config/Corefile", "config/coredns/Corefile", "coredns/Corefile"}
 SERVICE_IDS = {"admin_api", "umn-llama", "umn-coredns"}
 
 
@@ -32,7 +32,7 @@ def _safe_repo_path(value):
             or not (name in EXACT_PATHS or name.startswith(ROOTS))):
         raise ValueError("Unsafe or unsupported repository path: " + name[:120])
     suffix = path.suffix.lower()
-    if suffix not in {".py", ".sh", ".service", ".conf", ".json", ".toml", ".yaml", ".yml"} and name not in {"config/Corefile", "config/coredns/Corefile"}:
+    if suffix not in {".py", ".sh", ".service", ".conf", ".json", ".toml", ".yaml", ".yml"} and name not in {"config/Corefile", "config/coredns/Corefile", "coredns/Corefile", "database/hosts.umn.internal"}:
         raise ValueError("Unsupported update file type: " + name)
     if name.startswith("systemd/") and suffix != ".service":
         raise ValueError("Only systemd service unit files can be updated under systemd/.")
@@ -50,8 +50,16 @@ def services_for_files(paths):
             services.add("admin_api")
         elif name == "systemd/umn-llama.service":
             services.add("umn-llama")
-        elif name in {"config/Corefile", "config/coredns/Corefile"}:
+        elif name in {"config/Corefile", "config/coredns/Corefile", "coredns/Corefile", "database/hosts.umn.internal"}:
             services.add("umn-coredns")
+        elif name == "scripts/umn-ai-performance.py":
+            services.update({"umn-llama", "umn-llama-gemma"})
+        elif name == "systemd/umn-llama-gemma.service":
+            services.add("umn-llama-gemma")
+        elif name == "systemd/postgresql.service":
+            services.add("postgresql")
+        elif name == "systemd/stalwart.service":
+            services.add("stalwart")
     return sorted(services)
 
 
