@@ -1,4 +1,4 @@
-name: DASHBIRD GPU Root CA Route Fix 2.4.2
+name: DASHBIRD GPU Tailscale Tunnel + Port Fix 2.4.3
 
 on:
   push:
@@ -31,14 +31,14 @@ jobs:
       - name: Build DASHBIRD update ZIP
         run: |
           python scripts/build-dashbird-update.py \
-            --version 2.4.2 \
-            --title "Fix effective GPU pairing route Root CA lookup" \
-            --summary "Fixes the duplicate route-definition bug: the last-defined GPU pairing route now loads and validates the public UMN Root CA from the persistent Admin database instead of requiring UMN_GPU_CA_CERT_PEM." \
-            --improvement "Fixes the effective duplicate register_gpu_manager_routes definition that previously overrode the corrected route." \
-            --improvement "Loads the public certificate_pem from database/umn-root-ca.json and validates its CA constraints and validity period." \
-            --improvement "Checks the trust anchor before creating an ephemeral Tailscale key; TLS verification remains enabled." \
+            --version 2.4.3 \
+            --title "Fix Kaggle Tailscale tunnel and private API port" \
+            --summary "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing." \
+            --improvement "Uses https://api.umn.internal:8443 for generated Colab/Kaggle pairing URLs, including normalization of older environment values without a port." \
+            --improvement "Waits for a real 100.64.0.0/10 Tailscale address, checks the local SOCKS5 listener, and preflights the private API through that tunnel before starting the worker." \
+            --improvement "Sets upper- and lower-case proxy variables consistently and emits specific diagnostics when the tunnel or API endpoint is unreachable; TLS verification remains enabled." \
             --file server/umn_gpu_manager.py \
-            --output DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip
+            --output DASHBIRD-GPU-Tailscale-Tunnel-Port-Fix-2.4.3-UPLOAD.zip
       - name: Validate installer package
         run: |
           python - <<'PY'
@@ -57,7 +57,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: dashbird-gpu-root-ca-route-fix-2.4.2
+          name: dashbird-gpu-tailscale-tunnel-port-fix-2.4.3
           path: DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
