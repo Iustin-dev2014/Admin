@@ -341,33 +341,65 @@ def _ingress_app() -> Flask:
 
 
 def _make_tailscale_authkey(provider: str) -> str:
-    """Mint a one-use, pre-authorized ephemeral Tailscale key; never persist it."""
-    api_key = os.environ.get("UMN_GPU_TAILSCALE_API_KEY", "").strip()
-    tailnet = os.environ.get("UMN_GPU_TAILSCALE_TAILNET", "").strip()
-    if not api_key or not tailnet:
+    """Mint a one-use, pre-authorized ephemeral key with the existing UMN OAuth client."""
+    client_id = os.environ.get("UMN_TS_ADMIN_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
         raise RuntimeError(
-            "Automatic private GPU pairing is not configured. Set "
-            "UMN_GPU_TAILSCALE_API_KEY and UMN_GPU_TAILSCALE_TAILNET on Admin."
+            "Automatic private GPU pairing is not configured. The existing "
+            "UMN_TS_ADMIN_CLIENT_ID / UMN_TS_ADMIN_CLIENT_SECRET OAuth credentials "
+            "are not available to the Admin API process."
         )
+
+    # Tailscale's auth_keys OAuth scope is tag-scoped. Keep the existing UMN GPU
+    # tag convention; it must be enabled on this OAuth client in Tailscale.
     tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
+    if not tag.startswith("tag:"):
+        raise RuntimeError("UMN_GPU_TAILSCALE_TAG must be a Tailscale tag (tag:name).")
+
+    token_response = requests.post(
+        "https://api.tailscale.com/api/v2/oauth/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "grant_type": "client_credentials",
+            "scope": "auth_keys",
+        },
+        timeout=15,
+    )
+    if not token_response.ok:
+        raise RuntimeError(
+            "Tailscale OAuth could not grant the auth_keys scope (HTTP "
+            + str(token_response.status_code)
+            + "). Verify that the existing UMN OAuth client has auth_keys "
+              "write permission and owns " + tag + "."
+        )
+    access_token = str(token_response.json().get("access_token") or "").strip()
+    if not access_token:
+        raise RuntimeError("Tailscale OAuth returned no access token for auth_keys.")
+
     payload = {
         "capabilities": {"devices": {"create": {
             "reusable": False, "ephemeral": True, "preauthorized": True,
-            "tags": [tag] if tag else [],
+            "tags": [tag],
         }}},
         "expirySeconds": 3600,
         "description": "UMN " + provider + " GPU runtime",
     }
     response = requests.post(
-        "https://api.tailscale.com/api/v2/tailnet/"
-        + requests.utils.quote(tailnet, safe="@") + "/keys",
-        auth=(api_key, ""), json=payload, timeout=15,
+        "https://api.tailscale.com/api/v2/tailnet/-/keys",
+        headers={"Authorization": "Bearer " + access_token},
+        json=payload,
+        timeout=15,
     )
+    access_token = ""
     if not response.ok:
-        raise RuntimeError("Tailscale could not issue an ephemeral GPU key (HTTP "
-                           + str(response.status_code) + "): " + response.text[:500])
-    data = response.json()
-    key = str(data.get("key") or "").strip()
+        raise RuntimeError(
+            "Tailscale OAuth could not issue an ephemeral GPU auth key (HTTP "
+            + str(response.status_code)
+            + "). Verify auth_keys write permission and ownership of " + tag + "."
+        )
+    key = str(response.json().get("key") or "").strip()
     if not key.startswith("tskey-"):
         raise RuntimeError("Tailscale returned no valid ephemeral auth key.")
     return key
