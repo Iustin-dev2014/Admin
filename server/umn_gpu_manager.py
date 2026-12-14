@@ -767,7 +767,7 @@ subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_
                 "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
 # Do not proceed merely because "tailscale up" returned zero: require a live
 # Tailscale IPv4 identity and a listening local SOCKS5 endpoint first.
-import ipaddress, socket, ssl, urllib.parse
+import ipaddress, json, socket, ssl, urllib.parse
 tailscale_ip = ""
 for attempt in range(30):
     candidate = subprocess.run(
