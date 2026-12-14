@@ -682,12 +682,7 @@ namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
         return (
             "# UMN DASHBIRD · Julia runtime · GPU inference uses the same verified Python CUDA worker\n"
             "command = " + json.dumps(python_command) + "\n"
-            "run(Cmd(["bash", "-lc", command]))\n"
-        )
-    return (
-            "# UMN DASHBIRD · Julia runtime · GPU inference uses the same verified Python CUDA worker\n"
-            "cmd = Cmd(split(" + json.dumps(python_command) + "))\n"
-            "run(cmd)\n"
+            "run(Cmd([\"bash\", \"-lc\", command]))\n"
         )
     return (
         "# UMN DASHBIRD · Python 3 runtime · private Tailscale GPU worker\n"
