@@ -686,7 +686,11 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                 _PAIRING["account_id"] = owner_account
         except RuntimeError as exc:
             return jsonify(ok=False, error=str(exc)), 503
-        api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal").rstrip("/")
+        api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal:8443").rstrip("/")
+        # The private UMN HTTPS listener is bound to 8443, not the public/default 443.
+        # Normalize the canonical hostname even when an older environment variable omits the port.
+        if re.match(r"^https://api\\.umn\\.internal(?=/|$)", api_base):
+            api_base = re.sub(r"^https://api\\.umn\\.internal(?=/|$)", "https://api.umn.internal:8443", api_base)
         snippet = _colab_snippet(api_base + "/GPU/" + provider, code, provider, environment,
                                  tailscale_key, ca_pem)
         return jsonify(ok=True, private_api=api_base + "/GPU/" + provider,
@@ -761,10 +765,56 @@ for _ in range(40):
     time.sleep(0.5)
 subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_KEY,
                 "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
+# Do not proceed merely because "tailscale up" returned zero: require a live
+# Tailscale IPv4 identity and a listening local SOCKS5 endpoint first.
+import ipaddress, socket, ssl, urllib.parse
+tailscale_ip = ""
+for attempt in range(30):
+    candidate = subprocess.run(
+        ["tailscale", "--socket=" + sock, "ip", "-4"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+    ).stdout.strip().splitlines()
+    for value in candidate:
+        try:
+            address = ipaddress.ip_address(value.strip())
+            if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
+                tailscale_ip = str(address)
+                break
+        except ValueError:
+            pass
+    if tailscale_ip:
+        break
+    if daemon.poll() is not None:
+        raise RuntimeError("Tailscale daemon exited before obtaining a 100.x.y.z address.")
+    time.sleep(1)
+if not tailscale_ip:
+    status = subprocess.run(
+        ["tailscale", "--socket=" + sock, "status"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+    ).stdout[-2500:]
+    raise RuntimeError("Tailscale did not obtain a private 100.64.0.0/10 address. Status: " + status)
+try:
+    with socket.create_connection(("127.0.0.1", 1055), timeout=5):
+        pass
+except OSError as exc:
+    raise RuntimeError("Tailscale SOCKS5 listener 127.0.0.1:1055 is not accepting connections: " + str(exc))
+print("[UMN GPU] Tailscale connected:", tailscale_ip, "| userspace SOCKS5: 127.0.0.1:1055", flush=True)
 # Userspace Tailscale networking exposes tailnet destinations through SOCKS5.
 subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
-os.environ["HTTPS_PROXY"] = "socks5h://127.0.0.1:1055"
-os.environ["HTTP_PROXY"] = "socks5h://127.0.0.1:1055"
+proxy = "socks5h://127.0.0.1:1055"
+for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
+    os.environ[key] = proxy
+# Verify the exact private API host/port through the SOCKS tunnel before pairing.
+api = urllib.parse.urlsplit(BASE_URL)
+if api.scheme != "https" or api.hostname != "api.umn.internal" or api.port != 8443:
+    raise RuntimeError("UMN private API endpoint must be https://api.umn.internal:8443; received " + BASE_URL)
+try:
+    probe = requests.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
+    if probe.status_code not in (404, 405):
+        raise RuntimeError("Unexpected private API preflight HTTP " + str(probe.status_code))
+    print("[UMN GPU] Private API tunnel verified:", api.hostname + ":" + str(api.port), "| HTTP", probe.status_code, flush=True)
+except Exception as exc:
+    raise RuntimeError("Tailscale is connected (" + tailscale_ip + "), but the private UMN API is unreachable through SOCKS5 at " + api.hostname + ":" + str(api.port) + ": " + repr(exc)) from exc
 worker = base64.b64decode(WORKER_B64)
 namespace = {"__name__": "umn_gpu_worker"}
 exec(compile(worker, "umn-colab-t4-worker.py", "exec"), namespace)
