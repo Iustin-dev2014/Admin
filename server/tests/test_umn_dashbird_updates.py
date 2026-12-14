@@ -55,6 +55,20 @@ class DashbirdUpdatePackageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     _safe_repo_path(path)
 
+    def test_rejects_non_semantic_release_version(self):
+        raw = make_package({"server/example.py": b"VALUE = 42\n"})
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as original:
+            manifest = json.loads(original.read(MARKER))
+            files = {"server/example.py": original.read("payload/server/example.py")}
+        manifest["version"] = "latest"
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(MARKER, json.dumps(manifest))
+            for path, data in files.items():
+                z.writestr("payload/" + path, data)
+        with self.assertRaisesRegex(ValueError, "version is invalid"):
+            inspect_package(out.getvalue())
+
     def test_corefile_maps_only_to_coredns(self):
         self.assertEqual(services_for_files(["coredns/Corefile"]), ["umn-coredns"])
 
