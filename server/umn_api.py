@@ -5,6 +5,7 @@ import base64
 import pty
 import select
 import signal
+import sys
 import copy
 import hashlib
 import hmac
@@ -41,6 +42,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 from cryptography import x509
 from umn_v2_updates import build_release, version_tuple, public_key_pem
+from umn_dashbird_updates import inspect_package as inspect_dashbird_update_package
 from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
@@ -7244,6 +7246,330 @@ def dashboard_security_approve():
     persist_paths([APPROVED_WORKFLOW_SHAS_PATH, SECURITY_STATE_PATH], "DASHBIRD owner approved UMN security recovery")
     return jsonify(ok=True, state=state)
 
+
+
+# DASHBIRD self-update center. Update packages contain real repository-relative
+# files; ZIP paths and file hashes are checked before any write is made.
+DASHBIRD_UPDATE_HISTORY_PATH = ROOT / "database" / "dashbird-update-history.json"
+DASHBIRD_UPDATE_RUNTIME_DIR = ROOT / "runtime" / "dashbird-updates"
+DASHBIRD_UPDATE_JOB_PATH = DASHBIRD_UPDATE_RUNTIME_DIR / "active-job.json"
+DASHBIRD_UPDATE_LOCK = threading.RLock()
+DASHBIRD_PROCESS_BOOT_ID = secrets.token_hex(12)
+DASHBIRD_UPDATE_MIN_SECONDS = 10
+
+
+def _dashbird_update_read_job():
+    try:
+        return read_json(DASHBIRD_UPDATE_JOB_PATH, {})
+    except Exception:
+        return {}
+
+
+def _dashbird_update_write_job(job):
+    DASHBIRD_UPDATE_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    atomic_json(DASHBIRD_UPDATE_JOB_PATH, job)
+
+
+def _dashbird_update_history():
+    data = read_json(DASHBIRD_UPDATE_HISTORY_PATH, {"schema_version": 1, "updates": []})
+    if data.get("schema_version") != 1 or not isinstance(data.get("updates"), list):
+        raise RuntimeError("DASHBIRD update history is invalid.")
+    return data
+
+
+def _dashbird_update_service_restart(services):
+    for service in services:
+        if service == "admin_api":
+            continue
+        if service == "umn-llama":
+            command = ["sudo", "-n", "systemctl", "restart", "umn-llama.service"]
+        elif service == "umn-coredns":
+            command = ["sudo", "-n", "docker", "restart", "umn-coredns"]
+        else:
+            raise RuntimeError("Unrecognized service restart target: " + str(service))
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, timeout=90, check=False)
+        if result.returncode:
+            detail = (result.stderr or result.stdout or "service restart failed").strip()
+            raise RuntimeError(service + " restart failed: " + detail[:400])
+
+
+def _dashbird_update_backup(path, existed, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    manifest = {"schema_version": 1, "existed": sorted(existed)}
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED,
+                         compresslevel=6) as archive:
+        archive.writestr("backup-manifest.json", json.dumps(manifest, sort_keys=True))
+        for name, data in contents.items():
+            archive.writestr("payload/" + name, data)
+    os.replace(temporary, path)
+
+
+def _dashbird_update_restore_backup(backup_path, file_paths):
+    with zipfile.ZipFile(backup_path, "r") as archive:
+        manifest = json.loads(archive.read("backup-manifest.json").decode("utf-8"))
+        existed = set(manifest.get("existed") or [])
+        changed = []
+        for name in file_paths:
+            target = ROOT / name
+            if name in existed:
+                data = archive.read("payload/" + name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                temporary = target.with_name(target.name + ".dashbird-restore.tmp")
+                temporary.write_bytes(data)
+                os.replace(temporary, target)
+            else:
+                target.unlink(missing_ok=True)
+            changed.append(target)
+    return changed
+
+
+def _dashbird_update_atomic_write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".dashbird-update.tmp")
+    temporary.write_bytes(data)
+    os.replace(temporary, path)
+
+
+def _dashbird_update_worker(job_id, action, version=None):
+    started = time.monotonic()
+    backup_path = None
+    changed_paths = []
+    services = []
+    history = None
+    release = None
+    try:
+        with DASHBIRD_UPDATE_LOCK:
+            job = _dashbird_update_read_job()
+            if job.get("job_id") != job_id:
+                return
+            job.update(state="applying" if action == "apply" else "downgrading",
+                       action=action, progress=8, message="Preparing a transactional backup…",
+                       boot_id=DASHBIRD_PROCESS_BOOT_ID, updated_at=utc_now())
+            _dashbird_update_write_job(job)
+
+        history = _dashbird_update_history()
+        if action == "apply":
+            pending = DASHBIRD_UPDATE_RUNTIME_DIR / (job_id + ".pending.zip")
+            raw = pending.read_bytes()
+            inspected = inspect_dashbird_update_package(raw)
+            manifest = inspected["manifest"]
+            files = inspected["files"]
+            services = manifest["restart_services"]
+            job.update(progress=18, message="Validating every file and SHA-256 checksum…",
+                       version=manifest["version"], title=manifest["title"])
+            _dashbird_update_write_job(job)
+            if any(item.get("version") == manifest["version"] and item.get("active") for item in history["updates"]):
+                raise RuntimeError("This update version is already installed.")
+            paths = sorted(files)
+            contents = {}
+            existed = []
+            for name in paths:
+                target = ROOT / name
+                if target.is_symlink():
+                    raise RuntimeError("Refusing to overwrite a symbolic link: " + name)
+                if target.is_file():
+                    existed.append(name)
+                    contents[name] = target.read_bytes()
+            backup_rel = "database/dashbird-update-backups/" + job_id + ".zip"
+            backup_path = ROOT / backup_rel
+            _dashbird_update_backup(backup_path, existed, contents)
+            job.update(progress=32, message="Backup created; applying verified files…")
+            _dashbird_update_write_job(job)
+            for name, data in files.items():
+                target = ROOT / name
+                _dashbird_update_atomic_write(target, data)
+                changed_paths.append(target)
+            release = {
+                "job_id": job_id, "version": manifest["version"],
+                "title": manifest["title"], "summary": manifest["summary"],
+                "improvements": manifest["improvements"], "files": manifest["files"],
+                "restart_services": services, "backup": backup_rel,
+                "installed_at": utc_now(), "active": True,
+                "archive_sha256": inspected["archive_sha256"],
+            }
+            history["updates"].append(release)
+            history["updated_at"] = utc_now()
+            history_path = DASHBIRD_UPDATE_HISTORY_PATH
+            atomic_json(history_path, history)
+            changed_paths.extend([backup_path, history_path])
+            job.update(progress=56, message="Committing only changed files and rollback backup to Admin/main…")
+            _dashbird_update_write_job(job)
+            persist_paths(changed_paths, "DASHBIRD: install " + manifest["version"] + " · " + manifest["title"])
+            pending.unlink(missing_ok=True)
+        elif action == "downgrade":
+            release = next((item for item in history["updates"]
+                            if item.get("version") == version and item.get("active")), None)
+            if release is None:
+                raise RuntimeError("The selected active update was not found.")
+            backup_path = ROOT / str(release.get("backup") or "")
+            if not backup_path.is_file() or backup_path.resolve().parent != (ROOT / "database" / "dashbird-update-backups").resolve():
+                raise RuntimeError("The verified rollback archive is missing or unsafe.")
+            file_paths = sorted((release.get("files") or {}).keys())
+            for name in file_paths:
+                current = ROOT / name
+                if current.is_symlink():
+                    raise RuntimeError("Refusing to downgrade a symbolic link: " + name)
+                if current.is_file():
+                    digest = hashlib.sha256(current.read_bytes()).hexdigest()
+                    expected = str((release["files"].get(name) or {}).get("sha256") or "")
+                    if digest != expected:
+                        raise RuntimeError("Downgrade conflict: " + name + " changed after this update. Downgrade newer updates first.")
+            services = list(release.get("restart_services") or [])
+            job.update(progress=28, message="Restoring the exact pre-update file versions…",
+                       version=release["version"], title=release.get("title", ""))
+            _dashbird_update_write_job(job)
+            changed_paths = _dashbird_update_restore_backup(backup_path, file_paths)
+            release["active"] = False
+            release["downgraded_at"] = utc_now()
+            history["updated_at"] = utc_now()
+            atomic_json(DASHBIRD_UPDATE_HISTORY_PATH, history)
+            changed_paths.append(DASHBIRD_UPDATE_HISTORY_PATH)
+            job.update(progress=58, message="Committing restored files and downgrade history to Admin/main…")
+            _dashbird_update_write_job(job)
+            persist_paths(changed_paths, "DASHBIRD: downgrade " + str(release["version"]))
+        else:
+            raise RuntimeError("Unknown update operation.")
+
+        job.update(progress=72, message="Restarting only affected services…")
+        _dashbird_update_write_job(job)
+        _dashbird_update_service_restart(services)
+        minimum_wait = DASHBIRD_UPDATE_MIN_SECONDS - (time.monotonic() - started)
+        if minimum_wait > 0:
+            job.update(progress=88, message="Finalizing update safely…")
+            _dashbird_update_write_job(job)
+            time.sleep(minimum_wait)
+        if "admin_api" in services:
+            job.update(state="restarting", progress=96,
+                       message="Restarting DASHBIRD API with the newly installed code…",
+                       boot_id=DASHBIRD_PROCESS_BOOT_ID, updated_at=utc_now())
+            _dashbird_update_write_job(job)
+            time.sleep(0.5)
+            os.execv(sys.executable, [sys.executable, *sys.argv])
+        job.update(state="completed", progress=100,
+                   message="Update operation completed successfully.",
+                   completed_at=utc_now(), updated_at=utc_now())
+        _dashbird_update_write_job(job)
+    except Exception as exc:
+        app.logger.exception("DASHBIRD update transaction %s failed.", job_id)
+        try:
+            if action == "apply" and backup_path and backup_path.is_file() and changed_paths:
+                restore_paths = _dashbird_update_restore_backup(
+                    backup_path, [p.relative_to(ROOT).as_posix() for p in changed_paths if p != DASHBIRD_UPDATE_HISTORY_PATH and p != backup_path]
+                )
+                if restore_paths:
+                    persist_paths(restore_paths, "DASHBIRD: rollback failed update transaction " + job_id)
+                _dashbird_update_service_restart(services)
+        except Exception:
+            app.logger.exception("Automatic rollback for DASHBIRD update %s also failed.", job_id)
+        job = _dashbird_update_read_job()
+        job.update(state="failed", progress=100,
+                   message="Update failed: " + str(exc)[:500],
+                   error=str(exc)[:500], updated_at=utc_now())
+        try:
+            _dashbird_update_write_job(job)
+        except Exception:
+            app.logger.exception("Unable to persist DASHBIRD update failure state.")
+
+
+@app.get("/dashboard/update-center/status")
+def dashboard_update_center_status():
+    if not dashboard_authenticated():
+        abort(401)
+    job = _dashbird_update_read_job()
+    if job.get("state") == "restarting" and job.get("boot_id") != DASHBIRD_PROCESS_BOOT_ID:
+        job.update(state="completed", progress=100,
+                   message="DASHBIRD restarted successfully with the new version.",
+                   completed_at=utc_now(), boot_id=DASHBIRD_PROCESS_BOOT_ID)
+        _dashbird_update_write_job(job)
+    history = _dashbird_update_history()
+    active = [item for item in history["updates"] if item.get("active")]
+    current_version = active[-1]["version"] if active else "base"
+    return jsonify(ok=True, current_version=current_version, job=job,
+                   updates=history["updates"])
+
+
+@app.post("/dashboard/update-center/upload")
+def dashboard_update_center_upload():
+    if not dashboard_authenticated():
+        abort(401)
+    if not dashboard_csrf_ok():
+        abort(403)
+    upload = request.files.get("package")
+    if upload is None:
+        return jsonify(ok=False, error="Choose a DASHBIRD update ZIP."), 400
+    raw = upload.stream.read(128 * 1024 * 1024 + 1)
+    if len(raw) > 128 * 1024 * 1024:
+        return jsonify(ok=False, error="Update ZIP exceeds 128 MiB."), 413
+    try:
+        inspected = inspect_dashbird_update_package(raw)
+        DASHBIRD_UPDATE_RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+        job_id = secrets.token_hex(12)
+        pending = DASHBIRD_UPDATE_RUNTIME_DIR / (job_id + ".pending.zip")
+        pending.write_bytes(raw)
+        manifest = inspected["manifest"]
+        job = {
+            "job_id": job_id, "state": "validated", "action": "apply",
+            "progress": 0, "message": "ZIP validated. Waiting for owner approval.",
+            "version": manifest["version"], "title": manifest["title"],
+            "summary": manifest["summary"], "improvements": manifest["improvements"],
+            "files": manifest["files"], "restart_services": manifest["restart_services"],
+            "archive_sha256": inspected["archive_sha256"], "updated_at": utc_now(),
+            "boot_id": DASHBIRD_PROCESS_BOOT_ID,
+        }
+        _dashbird_update_write_job(job)
+        return jsonify(ok=True, job=job)
+    except Exception as exc:
+        app.logger.warning("Rejected DASHBIRD update ZIP: %s", type(exc).__name__)
+        return jsonify(ok=False, error=str(exc)[:400]), 400
+
+
+@app.post("/dashboard/update-center/<job_id>/apply")
+def dashboard_update_center_apply(job_id):
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    job = _dashbird_update_read_job()
+    if job.get("job_id") != job_id or job.get("state") != "validated":
+        return jsonify(ok=False, error="The validated update package is no longer available."), 409
+    job.update(state="queued", action="apply", progress=1,
+               message="Owner approved update. Preparing installation…", updated_at=utc_now())
+    _dashbird_update_write_job(job)
+    threading.Thread(target=_dashbird_update_worker, args=(job_id, "apply"),
+                     daemon=True, name="dashbird-update-" + job_id).start()
+    return jsonify(ok=True, job=job)
+
+
+@app.post("/dashboard/update-center/downgrade")
+def dashboard_update_center_downgrade():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    version = str(payload.get("version") or "").strip()
+    if not version:
+        return jsonify(ok=False, error="Select an update version to downgrade."), 400
+    job = _dashbird_update_read_job()
+    if job.get("state") in {"queued", "applying", "downgrading", "restarting"}:
+        return jsonify(ok=False, error="Another DASHBIRD update operation is already running."), 409
+    history = _dashbird_update_history()
+    release = next((item for item in history["updates"]
+                    if item.get("version") == version and item.get("active")), None)
+    if release is None:
+        return jsonify(ok=False, error="The selected active update was not found."), 404
+    job_id = secrets.token_hex(12)
+    job = {"job_id": job_id, "state": "queued", "action": "downgrade",
+           "version": version, "title": release.get("title", ""),
+           "progress": 1, "message": "Owner approved downgrade. Preparing rollback…",
+           "updated_at": utc_now(), "boot_id": DASHBIRD_PROCESS_BOOT_ID}
+    _dashbird_update_write_job(job)
+    threading.Thread(target=_dashbird_update_worker, args=(job_id, "downgrade", version),
+                     daemon=True, name="dashbird-downgrade-" + job_id).start()
+    return jsonify(ok=True, job=job)
 
 @app.get("/dashboard/updates")
 def dashboard_updates():
