@@ -674,6 +674,7 @@ namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
     if environment == "r":
         return (
             "# UMN DASHBIRD · R runtime · GPU inference uses the same verified Python CUDA worker\n"
+            "# Private API: " + base_url + "\n"
             "command <- " + json.dumps(python_command) + "\n"
             "status <- system(command, wait=TRUE)\n"
             "if (status != 0) stop('UMN GPU worker exited with status ', status)\n"
@@ -681,11 +682,13 @@ namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
     if environment == "julia":
         return (
             "# UMN DASHBIRD · Julia runtime · GPU inference uses the same verified Python CUDA worker\n"
+            "# Private API: " + base_url + "\n"
             "command = " + json.dumps(python_command) + "\n"
             "run(Cmd([\"bash\", \"-lc\", command]))\n"
         )
     return (
         "# UMN DASHBIRD · Python 3 runtime · private Tailscale GPU worker\n"
+        "# Private API: " + base_url + "\n"
         "import base64\n"
         "_umn_bootstrap = base64.b64decode(" + json.dumps(encoded_bootstrap) + ")\n"
         "exec(compile(_umn_bootstrap, '<umn-gpu-bootstrap>', 'exec'))\n"
