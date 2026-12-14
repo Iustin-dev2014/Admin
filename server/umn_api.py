@@ -7473,6 +7473,38 @@ def _dashbird_update_persist(paths, message):
             BRANCH = previous_branch
 
 
+
+def _dashbird_update_sync_systemd_units(paths):
+    units = [str(path) for path in paths if str(path).startswith("systemd/")]
+    if not units:
+        return
+    for relative in units:
+        name = Path(relative).name
+        if name not in {"umn-llama.service", "umn-llama-gemma.service", "postgresql.service", "stalwart.service"}:
+            raise RuntimeError("Unsupported systemd unit installation target.")
+        source = ROOT / relative
+        target = "/etc/systemd/system/" + name
+        if source.is_file():
+            result = subprocess.run(
+                ["sudo", "-n", "install", "-m", "0644", str(source), target],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30, check=False,
+            )
+        else:
+            result = subprocess.run(
+                ["sudo", "-n", "rm", "-f", target],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30, check=False,
+            )
+        if result.returncode:
+            raise RuntimeError("Unable to install updated service unit " + name + ": " +
+                               (result.stderr or result.stdout or "install failed")[:300])
+    result = subprocess.run(["sudo", "-n", "systemctl", "daemon-reload"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, timeout=30, check=False)
+    if result.returncode:
+        raise RuntimeError("systemd daemon-reload failed: " +
+                           (result.stderr or result.stdout or "")[:300])
+
+
 def _dashbird_update_service_restart(services):
     for service in services:
         if service == "admin_api":
@@ -7580,8 +7612,17 @@ def _dashbird_update_worker(job_id, action, version=None):
             _dashbird_update_write_job(job)
             for name, data in files.items():
                 target = ROOT / name
+                resolved = target.resolve()
+                if ROOT.resolve() not in resolved.parents:
+                    raise RuntimeError("Update target resolves outside the Admin repository: " + name)
+                parent = target.parent
+                while parent != ROOT and parent != parent.parent:
+                    if parent.is_symlink():
+                        raise RuntimeError("Refusing to write through a symbolic-link directory: " + name)
+                    parent = parent.parent
                 _dashbird_update_atomic_write(target, data)
                 changed_paths.append(target)
+            _dashbird_update_sync_systemd_units(paths)
             release = {
                 "job_id": job_id, "version": manifest["version"],
                 "title": manifest["title"], "summary": manifest["summary"],
@@ -7629,6 +7670,7 @@ def _dashbird_update_worker(job_id, action, version=None):
                        version=release["version"], title=release.get("title", ""))
             _dashbird_update_write_job(job)
             changed_paths = _dashbird_update_restore_backup(backup_path, file_paths)
+            _dashbird_update_sync_systemd_units(file_paths)
             release["active"] = False
             release["downgraded_at"] = utc_now()
             history["updated_at"] = utc_now()
@@ -7665,6 +7707,7 @@ def _dashbird_update_worker(job_id, action, version=None):
             restore_archive = backup_path if action == "apply" else rollback_backup_path
             if restore_archive and restore_archive.is_file() and transaction_paths:
                 restore_paths = _dashbird_update_restore_backup(restore_archive, transaction_paths)
+                _dashbird_update_sync_systemd_units(transaction_paths)
                 if history_before is not None:
                     atomic_json(DASHBIRD_UPDATE_HISTORY_PATH, history_before)
                     restore_paths.append(DASHBIRD_UPDATE_HISTORY_PATH)
