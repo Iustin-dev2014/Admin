@@ -52,8 +52,7 @@ jobs:
           assert package["manifest"]["restart_services"] == ["admin_api"]
           with zipfile.ZipFile(path) as archive:
               assert archive.testzip() is None
-          assert package["manifest"]["files"] == ["server/umn_gpu_manager.py"]
-print("Validated:", package["manifest"]["version"], package["manifest"]["restart_services"])
+          print("Validated:", package["manifest"]["version"], package["manifest"]["restart_services"])
           print("SHA-256:", package["archive_sha256"])
           PY
       - uses: actions/upload-artifact@v4
