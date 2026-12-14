@@ -35,7 +35,7 @@ The manifest is JSON:
       }
     }
 
-The restart_services list must exactly match the services derived by the server from the listed repository paths. A package cannot request an arbitrary command or service.
+Versions use semantic syntax such as 2.3.0, v2.3.0, or 2.3.0-beta.1; each version number is unique in the update history. The restart_services list must exactly match the services derived by the server from the listed repository paths. A package cannot request an arbitrary command or service.
 
 ## Supported paths and restart policy
 
