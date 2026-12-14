@@ -34,6 +34,45 @@ class GpuTelemetryTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    @unittest.mock.patch.dict("os.environ", {
+        "UMN_TS_ADMIN_CLIENT_ID": "client-id",
+        "UMN_TS_ADMIN_CLIENT_SECRET": "client-secret",
+        "UMN_GPU_TAILSCALE_OAUTH_TAG": "tag:umn-admin",
+        "UMN_GPU_TAILSCALE_TAG": "tag:umn-gpu",
+    })
+    @unittest.mock.patch("umn_gpu_manager.requests.post")
+    def test_authkey_uses_existing_oauth_tag_and_dedicated_gpu_tag(self, post):
+        token = unittest.mock.Mock(ok=True)
+        token.json.return_value = {"access_token": "tskey-api-token"}
+        key_response = unittest.mock.Mock(ok=True)
+        key_response.json.return_value = {"key": "tskey-auth-one-use"}
+        post.side_effect = [token, key_response]
+
+        key = gpu._make_tailscale_authkey("colab")
+
+        self.assertEqual(key, "tskey-auth-one-use")
+        token_call, key_call = post.call_args_list
+        self.assertEqual(token_call.kwargs["data"]["scope"], "auth_keys")
+        self.assertEqual(token_call.kwargs["data"]["tags"], "tag:umn-admin")
+        self.assertEqual(key_call.kwargs["json"]["capabilities"]["devices"]["create"]["tags"], ["tag:umn-gpu"])
+        self.assertEqual(key_call.kwargs["headers"]["Authorization"], "Bearer tskey-api-token")
+
+    @unittest.mock.patch.dict("os.environ", {
+        "UMN_TS_ADMIN_CLIENT_ID": "client-id",
+        "UMN_TS_ADMIN_CLIENT_SECRET": "client-secret",
+        "UMN_GPU_TAILSCALE_OAUTH_TAG": "tag:umn-admin",
+        "UMN_GPU_TAILSCALE_TAG": "tag:umn-gpu",
+    })
+    @unittest.mock.patch("umn_gpu_manager.requests.post")
+    def test_authkey_error_includes_tailscale_response_body(self, post):
+        token = unittest.mock.Mock(ok=True)
+        token.json.return_value = {"access_token": "tskey-api-token"}
+        rejected = unittest.mock.Mock(ok=False, status_code=400, text='{"message":"tag not owned"}')
+        post.side_effect = [token, rejected]
+
+        with self.assertRaisesRegex(RuntimeError, "tag not owned"):
+            gpu._make_tailscale_authkey("colab")
+
     def test_pair_and_authenticated_heartbeat(self):
         metrics = {
             "gpu_count": 1,
