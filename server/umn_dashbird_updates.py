@@ -28,7 +28,7 @@ def _safe_repo_path(value):
     path = PurePosixPath(name)
     if (not name or name.startswith("/") or "\\" in name
             or re.match(r"^[A-Za-z]:", name)
-            or any(part in ("", ".", "..") for part in path.parts)
+            or any(part in ("", ".", "..") for part in name.split("/"))
             or not (name in EXACT_PATHS or name.startswith(ROOTS))):
         raise ValueError("Unsafe or unsupported repository path: " + name[:120])
     suffix = path.suffix.lower()
