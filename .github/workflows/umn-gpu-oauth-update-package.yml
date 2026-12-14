@@ -1,0 +1,80 @@
+name: DASHBIRD GPU OAuth tag fix 2.4.1
+
+on:
+  push:
+    branches:
+      - fix/gpu-oauth-tags-2.4.1
+    paths:
+      - server/umn_gpu_manager.py
+      - server/tests/test_umn_gpu_manager.py
+      - server/umn_dashbird_updates.py
+      - scripts/build-dashbird-update.py
+      - .github/workflows/umn-gpu-oauth-update-package.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout fix branch
+        uses: actions/checkout@v4
+        with:
+          ref: fix/gpu-oauth-tags-2.4.1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install runtime dependencies
+        run: python -m pip install --disable-pip-version-check flask requests cryptography
+
+      - name: Compile GPU Manager
+        run: python -m py_compile server/umn_gpu_manager.py
+
+      - name: Run GPU Manager regression tests
+        run: python -m unittest server.tests.test_umn_gpu_manager -v
+
+      - name: Build direct DASHBIRD update ZIP
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.4.1 \
+            --title "Fix Tailscale OAuth tag scoping for private GPU pairing" \
+            --summary "Uses the existing Admin OAuth tag explicitly when requesting an auth_keys token, keeps GPU workers on their dedicated tag, and reports Tailscale's actual rejection reason." \
+            --improvement "Requests the auth_keys OAuth token with the existing Admin OAuth tag tag:umn-admin." \
+            --improvement "Keeps GPU devices on the dedicated tag tag:umn-gpu instead of granting them the privileged Admin tag." \
+            --improvement "Returns the bounded Tailscale API error body when auth-key creation is rejected, so tag ownership or scope errors are visible." \
+            --file server/umn_gpu_manager.py \
+            --output DASHBIRD-GPU-OAuth-Tag-Fix-2.4.1-UPLOAD.zip
+
+      - name: Validate direct update ZIP
+        run: |
+          python - <<'PY'
+          import sys, zipfile
+          sys.path.insert(0, "server")
+          from umn_dashbird_updates import inspect_package
+          path = "DASHBIRD-GPU-OAuth-Tag-Fix-2.4.1-UPLOAD.zip"
+          package = inspect_package(open(path, "rb").read())
+          assert package["manifest"]["version"] == "2.4.1"
+          assert set(package["files"]) == {"server/umn_gpu_manager.py"}
+          assert package["manifest"]["restart_services"] == ["admin_api"]
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+              assert "dashbird-update.json" in archive.namelist()
+          print("DASHBIRD direct-update ZIP validated.")
+          print("Version:", package["manifest"]["version"])
+          print("Files:", sorted(package["files"]))
+          print("Restart services:", package["manifest"]["restart_services"])
+          print("SHA-256:", package["archive_sha256"])
+          PY
+
+      - name: Upload installable ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashbird-gpu-oauth-tag-fix-2.4.1
+          path: DASHBIRD-GPU-OAuth-Tag-Fix-2.4.1-UPLOAD.zip
+          if-no-files-found: error
+          retention-days: 30
