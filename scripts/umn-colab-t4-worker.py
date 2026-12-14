@@ -23,6 +23,7 @@ import tarfile
 from pathlib import Path
 
 import requests
+from umn_cuda_runtime import compose_cuda_library_path, parse_cuda_offload_evidence, probe_cuda_driver
 
 MODEL_CONFIGS = {
     "qwen3:4b": {
@@ -326,10 +327,7 @@ def _ensure_cuda_runtime_libraries():
             + ". Python paths checked: " + "; ".join(package_roots[-8:])
         )
 
-    existing = os.environ.get("LD_LIBRARY_PATH", "")
-    os.environ["LD_LIBRARY_PATH"] = ":".join(
-        dict.fromkeys(library_dirs + ([existing] if existing else []))
-    )
+    os.environ["LD_LIBRARY_PATH"] = compose_cuda_library_path(library_dirs)
     print("[UMN GPU] CUDA 12 runtime libraries resolved:", ", ".join(library_dirs), flush=True)
     return library_dirs
 
@@ -375,12 +373,18 @@ def _install_prebuilt_cuda():
         if path.is_dir() and any(path.glob("*.so*"))
     )
     library_dirs.extend([
-        "/usr/local/cuda/compat",
         "/usr/lib/x86_64-linux-gnu",
+        "/usr/lib64-nvidia",
+        "/usr/local/nvidia/lib64",
+        "/usr/local/nvidia/lib",
     ])
-    existing = os.environ.get("LD_LIBRARY_PATH", "")
     library_dirs = [path for path in library_dirs if os.path.isdir(path)]
-    os.environ["LD_LIBRARY_PATH"] = ":".join(dict.fromkeys(library_dirs + ([existing] if existing else [])))
+    # Never load the stale CUDA compatibility libcuda ahead of the active
+    # host driver. Kaggle can expose driver 580.178 while cuda/compat contains
+    # an older 580.126 shim, which makes llama.cpp silently lose CUDA.
+    os.environ["LD_LIBRARY_PATH"] = compose_cuda_library_path(library_dirs)
+    driver_probe = probe_cuda_driver(os.environ.copy())
+    print("[UMN GPU] CUDA driver API initialized:", json.dumps(driver_probe), flush=True)
 
     # Diagnose missing shared objects before starting the binary. This gives
     # DASHBIRD the actual missing library instead of the opaque exit code 127.
@@ -389,6 +393,13 @@ def _install_prebuilt_cuda():
         stderr=subprocess.STDOUT, text=True, timeout=20,
     )
     ldd_report = (ldd.stdout or "").strip()
+    driver_link = next((line for line in ldd_report.splitlines()
+                        if "libcuda.so.1" in line and "=>" in line), "")
+    if driver_link:
+        resolved_driver = driver_link.split("=>", 1)[1].strip().split()[0]
+        if "/compat/" in resolved_driver.lower():
+            raise RuntimeError("Refusing stale CUDA compatibility driver library: " + resolved_driver
+                               + " | active driver must come from the host NVIDIA driver package.")
     missing = [line.strip() for line in ldd_report.splitlines() if "not found" in line]
     if missing:
         raise RuntimeError(
@@ -509,6 +520,22 @@ def _start_server(model):
         try:
             response = requests.get("http://127.0.0.1:" + str(MODEL_PORT) + "/health", timeout=3)
             if response.ok:
+                offload = {}
+                for _ in range(6):
+                    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+                    offload = parse_cuda_offload_evidence(log_text)
+                    if offload.get("verified"):
+                        break
+                    time.sleep(1)
+                if not offload.get("verified"):
+                    tail = log_text[-2600:] if log_text else "(llama-server log is empty)"
+                    _stop_server()
+                    raise RuntimeError(
+                        model + " server became healthy but did not prove CUDA layer offload"
+                        + "; offload_evidence=" + json.dumps(offload)
+                        + "; llama-server log tail: " + tail
+                    )
+                print("[UMN GPU] CUDA layer offload confirmed:", model, json.dumps(offload), flush=True)
                 return
         except requests.RequestException:
             pass
@@ -634,10 +661,13 @@ def _probe_model(model):
     after = sum(item["used_mb"] for item in gpu_after)
     server_vram = max((memory for pid, memory in process_memory if pid == server_pid), default=0)
     memory_delta = max(0, after - before)
-    # Kaggle may expose device-level CUDA memory but suppress per-process
-    # accounting in nvidia-smi. Accept a substantial model-load delta on any
-    # visible T4 as corroborating evidence; never accept an answer alone.
-    if server_vram <= 0 and memory_delta < 512:
+    log_path = ROOT / ("llama-" + model.replace(":", "-") + ".log")
+    log_text = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    offload = parse_cuda_offload_evidence(log_text)
+    # nvidia-smi can hide compute PIDs and report no device-memory delta inside
+    # Kaggle's notebook container. llama.cpp's own successful CUDA layer
+    # offload + CUDA model-buffer allocation is independent proof of GPU use.
+    if server_vram <= 0 and memory_delta < 512 and not offload.get("verified"):
         raise RuntimeError(
             model + " answered, but GPU usage could not be verified"
             + "; server_pid=" + str(server_pid)
@@ -645,13 +675,22 @@ def _probe_model(model):
             + "; gpu_memory_by_device_before=" + json.dumps(gpu_before)
             + "; gpu_memory_by_device_after=" + json.dumps(gpu_after)
             + "; gpu_memory_used_before_after_mb=" + str(before) + "/" + str(after)
+            + "; cuda_offload_evidence=" + json.dumps(offload)
             + "; required_memory_delta_mb=512"
         )
-    verified_vram = server_vram if server_vram > 0 else memory_delta
+    if server_vram > 0:
+        verified_vram = server_vram
+        verification_method = "process"
+    elif memory_delta >= 512:
+        verified_vram = memory_delta
+        verification_method = "device_memory_delta"
+    else:
+        verified_vram = int(round(float(offload.get("cuda_buffer_mb", 0))))
+        verification_method = "llama_cpp_cuda_offload"
     elapsed = round(time.monotonic() - test_started, 2)
     test_record = {"model": model, "status": "passed", "elapsed_seconds": elapsed,
                    "response": content[:120], "gpu_process_memory_mb": verified_vram,
-                   "gpu_verification_method": "process" if server_vram > 0 else "device_memory_delta",
+                   "gpu_verification_method": verification_method,
                    "gpu_memory_delta_mb": memory_delta,
                    "gpu_count": len(gpu_after),
                    "tested_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
