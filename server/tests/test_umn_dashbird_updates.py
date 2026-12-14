@@ -43,20 +43,20 @@ class DashbirdUpdatePackageTests(unittest.TestCase):
         self.assertEqual(result["files"]["server/example.py"], source)
 
     def test_accepts_outer_delivery_zip(self):
-        inner = make_package({"server/example.py": b"VALUE = 42\\n"})
+        inner = make_package({"server/example.py": b"VALUE = 42\n"})
         outer = io.BytesIO()
         with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("README-INSTALL.txt", "Upload the included installer ZIP.\\n")
+            archive.writestr("README-INSTALL.txt", "Upload the included installer ZIP.\n")
             archive.writestr("DASHBIRD-Admin-2.3.0-UPLOAD.zip", inner)
         result = inspect_package(outer.getvalue())
         self.assertEqual(result["manifest"]["version"], "2.3.0")
-        self.assertEqual(result["files"]["server/example.py"], b"VALUE = 42\\n")
+        self.assertEqual(result["files"]["server/example.py"], b"VALUE = 42\n")
 
     def test_rejects_unexpected_outer_delivery_entries(self):
-        inner = make_package({"server/example.py": b"VALUE = 42\\n"})
+        inner = make_package({"server/example.py": b"VALUE = 42\n"})
         outer = io.BytesIO()
         with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("README-INSTALL.txt", "Read me.\\n")
+            archive.writestr("README-INSTALL.txt", "Read me.\n")
             archive.writestr("DASHBIRD-Admin-2.3.0-UPLOAD.zip", inner)
             archive.writestr("unexpected.txt", "not allowed")
         with self.assertRaisesRegex(ValueError, "Missing dashbird-update.json"):
