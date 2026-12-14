@@ -34,8 +34,11 @@ def _safe_repo_path(value):
     suffix = path.suffix.lower()
     if suffix not in {".py", ".sh", ".service", ".conf", ".json", ".toml", ".yaml", ".yml"} and name not in {"config/Corefile", "config/coredns/Corefile", "coredns/Corefile", "database/hosts.umn.internal"}:
         raise ValueError("Unsupported update file type: " + name)
-    if name.startswith("systemd/") and suffix != ".service":
-        raise ValueError("Only systemd service unit files can be updated under systemd/.")
+    if name.startswith("systemd/") and name not in {
+        "systemd/umn-llama.service", "systemd/umn-llama-gemma.service",
+        "systemd/postgresql.service", "systemd/stalwart.service",
+    }:
+        raise ValueError("Only explicitly supported UMN service unit files can be updated.")
     if name.startswith("server/") and suffix != ".py":
         raise ValueError("Only Python source files can be updated under server/.")
     if name.startswith("scripts/") and suffix not in {".py", ".sh"}:
