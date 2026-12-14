@@ -1,0 +1,69 @@
+import hashlib
+import io
+import json
+import pathlib
+import sys
+import unittest
+import zipfile
+
+SERVER = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVER))
+from umn_dashbird_updates import FORMAT, MARKER, inspect_package, services_for_files, _safe_repo_path
+
+
+def make_package(files, extra_entries=None):
+    manifest = {
+        "format": FORMAT, "schema_version": 1, "version": "2.3.0",
+        "title": "Test update", "summary": "A test package.",
+        "improvements": ["Adds a tested change."],
+        "restart_services": services_for_files(files),
+        "files": {p: {"sha256": hashlib.sha256(v).hexdigest(), "size": len(v)} for p, v in files.items()},
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(MARKER, json.dumps(manifest))
+        for p, data in files.items():
+            z.writestr("payload/" + p, data)
+        for name, data in (extra_entries or {}).items():
+            z.writestr(name, data)
+    return out.getvalue()
+
+
+class DashbirdUpdatePackageTests(unittest.TestCase):
+    def test_valid_python_update_package(self):
+        source = b"VALUE = 42\n"
+        result = inspect_package(make_package({"server/example.py": source}))
+        self.assertEqual(result["manifest"]["version"], "2.3.0")
+        self.assertEqual(result["manifest"]["restart_services"], ["admin_api"])
+        self.assertEqual(result["files"]["server/example.py"], source)
+
+    def test_rejects_zip_slip(self):
+        raw = make_package(
+            {"server/example.py": b"VALUE = 42\n"},
+            {"payload/../../evil.py": b"pass\n"},
+        )
+        with self.assertRaisesRegex(ValueError, "unsafe path"):
+            inspect_package(raw)
+
+    def test_rejects_python_syntax_error(self):
+        with self.assertRaises(SyntaxError):
+            inspect_package(make_package({"server/example.py": b"def broken(:\n"}))
+
+    def test_rejects_unapproved_repository_paths(self):
+        for path in ("../secrets.txt", ".github/workflows/evil.yml", "database/instances.json"):
+            with self.subTest(path=path):
+                with self.assertRaises(ValueError):
+                    _safe_repo_path(path)
+
+    def test_corefile_maps_only_to_coredns(self):
+        self.assertEqual(services_for_files(["coredns/Corefile"]), ["umn-coredns"])
+
+    def test_ai_performance_script_maps_to_both_model_services(self):
+        self.assertEqual(
+            services_for_files(["scripts/umn-ai-performance.py"]),
+            ["umn-llama", "umn-llama-gemma"],
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
