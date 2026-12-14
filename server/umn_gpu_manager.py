@@ -853,6 +853,8 @@ if api.scheme != "https" or api.hostname != "api.umn.internal" or api.port != 84
     raise RuntimeError("UMN private API endpoint must be https://api.umn.internal:8443; received " + BASE_URL)
 session = requests.Session()
 session.trust_env = False
+# trust_env=False also disables REQUESTS_CA_BUNDLE; set the UMN CA explicitly.
+session.verify = ca_path
 session.proxies = {"http": proxy, "https": proxy}
 try:
     probe = session.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
@@ -1351,6 +1353,8 @@ if api.scheme != "https" or api.hostname != "api.umn.internal" or api.port != 84
     raise RuntimeError("UMN private API endpoint must be https://api.umn.internal:8443; received " + BASE_URL)
 session = requests.Session()
 session.trust_env = False
+# trust_env=False also disables REQUESTS_CA_BUNDLE; set the UMN CA explicitly.
+session.verify = ca_path
 session.proxies = {"http": proxy, "https": proxy}
 try:
     probe = session.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
