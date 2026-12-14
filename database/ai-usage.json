@@ -32,9 +32,9 @@
               "tokens": 4077
             },
             "2026-12-14": {
-              "messages": 1,
+              "messages": 2,
               "processing_seconds": 19.84,
-              "tokens": 103
+              "tokens": 207
             }
           },
           "events": [
@@ -7541,10 +7541,23 @@
               "reserved_tokens": 0,
               "runner": "Unavailable",
               "status": "failed"
+            },
+            {
+              "at": "2026-12-14T15:16:35Z",
+              "id": "f410d300e29ce69c3c039144",
+              "input_tokens": 104,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 15,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 165888,
-          "messages": 177,
+          "input_tokens": 165992,
+          "messages": 178,
           "output_tokens": 5306,
           "paid_credit_spent_minor": 1679,
           "premium_covered_messages": 30,
@@ -7555,10 +7568,10 @@
           "premium_reserved_tokens": 0,
           "processing_seconds": 5950.49,
           "ram_peak_mb": 174.4,
-          "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 171194
+          "reserved_credits_minor": 15,
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 171298
         }
       }
     }
