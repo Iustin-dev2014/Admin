@@ -1075,6 +1075,11 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
                 target = _STATE.get("devices", {}).get(replace_id)
                 if not isinstance(target, dict) or _online(target):
                     return jsonify(ok=False, error="replacement_target_must_be_offline"), 409
+        # The effective (last-defined) route must load the CA from Admin's persistent record.
+        try:
+            ca_pem = _load_gpu_ca_certificate()
+        except RuntimeError as exc:
+            return jsonify(ok=False, error=str(exc)), 503
         try:
             tailscale_key, code = _start_private_session(replace_id, provider)
             with _LOCK:
@@ -1082,9 +1087,6 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
         except RuntimeError as exc:
             return jsonify(ok=False, error=str(exc)), 503
         api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal").rstrip("/")
-        ca_pem = os.environ.get("UMN_GPU_CA_CERT_PEM", "")
-        if not ca_pem:
-            return jsonify(ok=False, error="UMN_GPU_CA_CERT_PEM is required to verify the private UMN API certificate on external GPU runtimes."), 503
         snippet = _colab_snippet(api_base + "/GPU/" + provider, code, provider, environment,
                                  tailscale_key, ca_pem)
         return jsonify(ok=True, private_api=api_base + "/GPU/" + provider,
