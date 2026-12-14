@@ -31,22 +31,22 @@ jobs:
         run: |
           mkdir -p dist
           python scripts/build-dashbird-update.py \
-            --version 2.3.1 \
+            --version 2.3.2 \
             --title "Kaggle Tesla T4 CUDA verification fix" \
-            --summary "Fixes the stale CUDA compatibility driver selection and verifies actual llama.cpp GPU layer offload." \
+            --summary "Fixes early CUDA verification rejection by checking actual T4 VRAM allocation as well as llama.cpp log evidence." \
             --improvement "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims." \
             --improvement "Runs cuInit and enumerates CUDA devices before launching llama.cpp." \
-            --improvement "Confirms non-zero offloaded model layers and CUDA model-buffer allocation from llama-server logs when Kaggle hides nvidia-smi process accounting." \
-            --improvement "Keeps strict GPU verification: CPU-only responses and zero-layer offload still fail." \
+            --improvement "Confirms GPU use through llama.cpp offload logs, server-process VRAM, or a measured >=512 MiB device-memory increase; waits for evidence instead of failing immediately when /health first responds." \
+            --improvement "Keeps strict GPU verification: a healthy HTTP response alone or a small unrelated VRAM change cannot pass." \
             --file scripts/umn-colab-t4-worker.py \
-            --output dist/dashbird-update-2.3.1.zip
+            --output dist/dashbird-update-2.3.2.zip
           python - <<'PY'
           import sys
           from pathlib import Path
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          package = inspect_package(Path("dist/dashbird-update-2.3.1.zip").read_bytes())
-          assert package["manifest"]["version"] == "2.3.1"
+          package = inspect_package(Path("dist/dashbird-update-2.3.2.zip").read_bytes())
+          assert package["manifest"]["version"] == "2.3.2"
           assert len(package["files"]) == 1
           assert package["manifest"]["restart_services"] == []
           print("DASHBIRD package validation passed:", package["manifest"]["version"], list(package["files"]))
@@ -54,7 +54,7 @@ jobs:
       - name: Upload DASHBIRD update ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: dashbird-gpu-fix-2.3.1
-          path: dist/dashbird-update-2.3.1.zip
+          name: dashbird-gpu-fix-2.3.2
+          path: dist/dashbird-update-2.3.2.zip
           if-no-files-found: error
           retention-days: 30
