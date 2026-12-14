@@ -153,6 +153,8 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("Private API tunnel verified", bootstrap)
         self.assertIn("peer routing, ACL/firewall, or Admin listener", bootstrap)
         self.assertIn("api.port != 8443", bootstrap)
+        self.assertIn("session.verify = ca_path", bootstrap)
+        self.assertIn("trust_env=False also disables REQUESTS_CA_BUNDLE", bootstrap)
         self.assertIn("tailscale", bootstrap.lower())
         self.assertNotIn("cloudflared", bootstrap.lower())
 
