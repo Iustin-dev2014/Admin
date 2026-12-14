@@ -1,0 +1,148 @@
+name: UMN GPU Tailscale Runtime 2.4.0 Package
+
+on:
+  push:
+    branches:
+      - feat/gpu-tailscale-runtime-v2.4.0
+    paths:
+      - server/umn_gpu_manager.py
+      - server/umn_api.py
+      - server/tests/test_umn_gpu_manager.py
+      - scripts/umn-colab-t4-worker.py
+      - .github/workflows/umn-gpu-tailscale-runtime-package.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout GPU runtime branch
+        uses: actions/checkout@v4
+        with:
+          ref: feat/gpu-tailscale-runtime-v2.4.0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: python -m pip install --disable-pip-version-check flask requests cryptography
+
+      - name: Compile updated Admin and GPU worker code
+        run: |
+          python -m py_compile server/umn_gpu_manager.py server/umn_api.py scripts/umn-colab-t4-worker.py
+
+      - name: Run GPU Manager regression tests
+        run: python -m unittest server.tests.test_umn_gpu_manager -v
+
+      - name: Verify resource guards and transport policy
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          manager = Path("server/umn_gpu_manager.py").read_text()
+          worker = Path("scripts/umn-colab-t4-worker.py").read_text()
+          ui = Path("server/umn_api.py").read_text()
+          assert "cloudflared" not in manager
+          assert "UMN_GPU_TAILSCALE_API_KEY" in manager
+          assert '"/GPU/<provider>/" + endpoint' in manager
+          assert "IDLE_SHUTDOWN_SECONDS = 270" in worker
+          assert "API_FAILURE_GRACE_SECONDS = 30" in worker
+          assert '<option value="r">R</option>' in ui
+          assert '<option value="julia">Julia</option>' in ui
+          print("Tailscale-only transport, 30s outage guard, 270s idle shutdown and R/Julia launch verified.")
+          PY
+
+      - name: Build signed-manifest DASHBIRD update
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.4.0 \
+            --title "Private Tailscale GPU transport and runtime auto-shutdown" \
+            --summary "Removes Cloudflare Quick Tunnels, uses one-use ephemeral Tailscale auth keys and private UMN API routes, adds R and Julia notebook launch cells, and releases GPU resources after outages or idle periods." \
+            --improvement "Removes cloudflared Quick Tunnel and routes provider traffic through /GPU/{provider}/... on the private UMN API over Tailscale." \
+            --improvement "Mints one-use, pre-authorized ephemeral Tailscale auth keys from Admin-held API credentials; no reusable key is embedded in the notebook." \
+            --improvement "Requires the UMN private CA certificate and keeps TLS verification enabled for api.umn.internal." \
+            --improvement "Enables Python 3, R and Julia notebook cells; R and Julia launch the same verified Python CUDA inference worker on the same GPU runtime." \
+            --improvement "Stops the worker and llama-server after 30 seconds of continuous GPU API errors." \
+            --improvement "Stops the worker and releases llama-server/VRAM after 270 seconds without an Admin or Minecraft Hosting inference job." \
+            --file server/umn_gpu_manager.py \
+            --file server/umn_api.py \
+            --file scripts/umn-colab-t4-worker.py \
+            --output DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip
+
+      - name: Validate update package
+        run: |
+          python - <<'PY'
+          import sys, zipfile
+          sys.path.insert(0, "server")
+          from umn_dashbird_updates import inspect_package
+          path = "DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip"
+          package = inspect_package(open(path, "rb").read())
+          assert package["manifest"]["version"] == "2.4.0"
+          assert set(package["files"]) == {
+              "server/umn_gpu_manager.py", "server/umn_api.py",
+              "scripts/umn-colab-t4-worker.py",
+          }
+          with zipfile.ZipFile(path) as archive:
+              assert archive.testzip() is None
+          print("Validated:", package["manifest"]["version"])
+          print("Files:", sorted(package["files"]))
+          print("Restart services:", package["manifest"]["restart_services"])
+          print("SHA-256:", package["archive_sha256"])
+          PY
+
+      - name: Build user delivery bundle
+        run: |
+          python - <<'PY'
+          import zipfile
+          readme = """UMN GPU Tailscale Runtime 2.4.0
+
+          INSTALL
+          1. Extract this delivery ZIP.
+          2. Upload DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip in DASHBIRD -> Update DASHBIRD.
+          3. Restart the Admin API when the updater completes.
+          4. Set these server-side environment variables before starting a new GPU pairing:
+             UMN_GPU_TAILSCALE_API_KEY = Tailscale API key with permission to create auth keys
+             UMN_GPU_TAILSCALE_TAILNET = your Tailscale tailnet name (or - for the account tailnet)
+             UMN_GPU_CA_CERT_PEM = PEM text of the UMN root/intermediate CA that signs api.umn.internal
+             UMN_GPU_API_BASE_URL = https://api.umn.internal (optional; this is the default)
+             UMN_GPU_TAILSCALE_TAG = tag:umn-gpu (optional; only if this tag exists in your Tailscale ACL)
+          5. Keep the Tailscale API key and CA configuration on Admin only. Never paste them into a notebook.
+          6. In GPU Manager, select Colab/Kaggle and Python, R or Julia. Run the generated cell.
+          
+          SECURITY / OPERATION
+          - Each session gets a one-use, pre-authorized, ephemeral Tailscale key.
+          - No Cloudflare Quick Tunnel or public GPU endpoint is used.
+          - llama-server remains bound to 127.0.0.1 inside the provider runtime.
+          - TLS certificate verification remains enabled using the supplied UMN CA.
+          - 30 seconds of continuous API errors stops the worker and llama-server.
+          - 270 seconds without an inference job stops the worker and releases model VRAM.
+          - R and Julia cells start the same Python CUDA worker as a child process on the selected GPU runtime.
+          - The worker process exits automatically; the provider may retain the notebook VM until its own idle-session reclamation policy expires.
+          
+          IMPORTANT
+          Tailscale must permit the generated ephemeral device to reach api.umn.internal on the tailnet.
+          If using a tag, define tag:umn-gpu in the Tailscale ACL and allow it to reach the Admin API.
+          """
+          with zipfile.ZipFile("UMN-GPU-Tailscale-Runtime-2.4.0.zip", "w", zipfile.ZIP_DEFLATED) as z:
+              z.write("DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip",
+                      "DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip")
+              z.writestr("README-INSTALL.txt", readme)
+          with zipfile.ZipFile("UMN-GPU-Tailscale-Runtime-2.4.0.zip") as z:
+              assert z.testzip() is None
+          print("Outer delivery ZIP validated.")
+          PY
+
+      - name: Upload installable package and delivery ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-gpu-tailscale-runtime-2.4.0
+          path: |
+            UMN-GPU-Tailscale-Runtime-2.4.0.zip
+            DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip
+          if-no-files-found: error
+          retention-days: 30
