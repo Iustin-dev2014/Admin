@@ -10,6 +10,11 @@ SPEC.loader.exec_module(WORKER)
 
 
 class CudaRuntimeTests(unittest.TestCase):
+    def test_compat_path_detection_catches_directory_and_nested_library(self):
+        self.assertTrue(WORKER._is_compat_path("/usr/local/cuda/compat"))
+        self.assertTrue(WORKER._is_compat_path("/usr/local/cuda/compat/lib64"))
+        self.assertFalse(WORKER._is_compat_path("/usr/lib/x86_64-linux-gnu"))
+
     def test_stale_compat_driver_is_removed_and_host_driver_is_first(self):
         value = WORKER.compose_cuda_library_path(
             ["/opt/nvidia/cublas/lib"],
