@@ -1,0 +1,30 @@
+name: Admin restart and update regression
+
+'on':
+  push:
+    branches:
+      - fix/admin-restart-vault-update-2.4.1
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile changed Python modules
+        run: |
+          python -m py_compile server/umn_api.py server/umn_dashbird_updates.py
+      - name: Validate API supervisor shell syntax
+        run: bash -n scripts/umn-api-supervisor.sh
+      - name: Run DASHBIRD update package regression tests
+        run: python -m unittest server.tests.test_umn_dashbird_updates -v
+      - name: Run GPU manager regression tests
+        run: python -m unittest server.tests.test_umn_gpu_manager -v
