@@ -23,6 +23,10 @@ on:
       - "server/tests/test_website_feature_catalog.py"
       - "server/tests/test_umn_finance_reauth_origins.py"
       - "server/tests/test_umn_admin_shop_tls.py"
+      - "server/umn_gpu_manager.py"
+      - "server/tests/test_umn_gpu_manager.py"
+      - "server/umn_dashbird_updates.py"
+      - "server/tests/test_umn_dashbird_updates.py"
       - ".github/workflows/website-hosting-admin-ci.yml"
 
 permissions:
