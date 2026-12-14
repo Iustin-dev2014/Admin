@@ -351,11 +351,20 @@ def _make_tailscale_authkey(provider: str) -> str:
             "are not available to the Admin API process."
         )
 
-    # Tailscale's auth_keys OAuth scope is tag-scoped. Keep the existing UMN GPU
-    # tag convention; it must be enabled on this OAuth client in Tailscale.
-    tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
-    if not tag.startswith("tag:"):
-        raise RuntimeError("UMN_GPU_TAILSCALE_TAG must be a Tailscale tag (tag:name).")
+    # The existing OAuth credential registers the Admin node with tag:umn-admin.
+    # It may mint a distinct GPU tag only when the tailnet policy grants tag:umn-admin
+    # ownership of tag:umn-gpu (or the OAuth client is explicitly allowed that tag).
+    oauth_tag = os.environ.get("UMN_GPU_TAILSCALE_OAUTH_TAG", "tag:umn-admin").strip()
+    gpu_tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
+    if not oauth_tag.startswith("tag:") or not gpu_tag.startswith("tag:"):
+        raise RuntimeError(
+            "UMN_GPU_TAILSCALE_OAUTH_TAG and UMN_GPU_TAILSCALE_TAG must be valid Tailscale tags."
+        )
+    if oauth_tag == gpu_tag:
+        raise RuntimeError(
+            "GPU workers must use a dedicated tag, not the privileged Admin tag. "
+            "Set UMN_GPU_TAILSCALE_TAG to a separate tag such as tag:umn-gpu."
+        )
 
     token_response = requests.post(
         "https://api.tailscale.com/api/v2/oauth/token",
@@ -364,15 +373,18 @@ def _make_tailscale_authkey(provider: str) -> str:
             "client_secret": client_secret,
             "grant_type": "client_credentials",
             "scope": "auth_keys",
+            # Restrict the token to the tag assigned to the existing OAuth client.
+            "tags": oauth_tag,
         },
         timeout=15,
     )
     if not token_response.ok:
+        detail = str(getattr(token_response, "text", "") or "").strip()[:700]
         raise RuntimeError(
-            "Tailscale OAuth could not grant the auth_keys scope (HTTP "
-            + str(token_response.status_code)
-            + "). Verify that the existing UMN OAuth client has auth_keys "
-              "write permission and owns " + tag + "."
+            "Tailscale OAuth could not grant auth_keys for " + oauth_tag
+            + " (HTTP " + str(token_response.status_code) + "). "
+            + ("Tailscale response: " + detail if detail else
+               "Verify the existing OAuth client's auth_keys write permission and tag assignment.")
         )
     access_token = str(token_response.json().get("access_token") or "").strip()
     if not access_token:
@@ -381,10 +393,10 @@ def _make_tailscale_authkey(provider: str) -> str:
     payload = {
         "capabilities": {"devices": {"create": {
             "reusable": False, "ephemeral": True, "preauthorized": True,
-            "tags": [tag],
+            "tags": [gpu_tag],
         }}},
         "expirySeconds": 3600,
-        "description": "UMN " + provider + " GPU runtime",
+        "description": ("UMN " + provider + " GPU runtime")[:50],
     }
     response = requests.post(
         "https://api.tailscale.com/api/v2/tailnet/-/keys",
@@ -394,17 +406,19 @@ def _make_tailscale_authkey(provider: str) -> str:
     )
     access_token = ""
     if not response.ok:
+        detail = str(getattr(response, "text", "") or "").strip()[:700]
         raise RuntimeError(
-            "Tailscale OAuth could not issue an ephemeral GPU auth key (HTTP "
-            + str(response.status_code)
-            + "). Verify auth_keys write permission and ownership of " + tag + "."
+            "Tailscale OAuth could not issue an ephemeral GPU auth key for "
+            + gpu_tag + " using OAuth tag " + oauth_tag + " (HTTP "
+            + str(response.status_code) + "). "
+            + ("Tailscale response: " + detail if detail else
+               "The OAuth tag must own the GPU tag in the tailnet tagOwners policy, "
+               "or the GPU tag must be explicitly assigned to this OAuth client.")
         )
     key = str(response.json().get("key") or "").strip()
     if not key.startswith("tskey-"):
         raise RuntimeError("Tailscale returned no valid ephemeral auth key.")
     return key
-
-
 def _start_private_session(replace_id: str = "", provider: str = "colab") -> tuple[str, str]:
     """Create a short-lived pairing code and one-use Tailscale key; no public tunnel."""
     global _PAIRING

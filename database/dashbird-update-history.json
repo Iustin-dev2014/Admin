@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T17:59:32+00:00",
+  "updated_at": "2026-12-14T18:49:43+00:00",
   "updates": [
     {
       "active": true,
@@ -106,6 +106,30 @@
       "summary": "Removes Cloudflare Quick Tunnels, uses one-use ephemeral Tailscale auth keys and private UMN API routes, adds R and Julia notebook launch cells, and releases GPU resources after outages or idle periods.",
       "title": "Private Tailscale GPU transport and runtime auto-shutdown",
       "version": "2.4.0"
+    },
+    {
+      "active": true,
+      "archive_sha256": "07e9d99d3dd3f3918f23b8eb706e26f7c99d879bbf4f81141f4a76cf11fa68f1",
+      "backup": "database/dashbird-update-backups/a0779deb38d2242573d4c8f6.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "4ec8039f00754aea2aa8b091aa3225c0101c9c598779b0ae876d857eb71b4c1a",
+          "size": 35642
+        }
+      },
+      "improvements": [
+        "Requests the auth_keys OAuth token with the existing Admin OAuth tag tag:umn-admin.",
+        "Keeps GPU devices on the dedicated tag tag:umn-gpu instead of granting them the privileged Admin tag.",
+        "Returns the bounded Tailscale API error body when auth-key creation is rejected, so tag ownership or scope errors are visible."
+      ],
+      "installed_at": "2026-12-14T18:49:43+00:00",
+      "job_id": "a0779deb38d2242573d4c8f6",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Uses the existing Admin OAuth tag explicitly when requesting an auth_keys token, keeps GPU workers on their dedicated tag, and reports Tailscale's actual rejection reason.",
+      "title": "Fix Tailscale OAuth tag scoping for private GPU pairing",
+      "version": "2.4.1"
     }
   ]
 }
