@@ -226,6 +226,8 @@ PROGRESS_LOCK = threading.RLock()
 PROGRESS = {"progress_percent": 0, "progress_step": "Starting worker", "progress_detail": "Preparing the Colab runtime.", "progress_status": "running", "progress_error": "", "progress_updated_at": time.time()}
 CPU_PREV = None
 CURRENT_MODEL_RANGE = (20, 45)
+API_FAILURE_GRACE_SECONDS = 30
+IDLE_SHUTDOWN_SECONDS = 270
 
 
 def _set_progress(percent, step, detail, status="running", error=""):
@@ -367,11 +369,21 @@ def _heartbeat(models, state):
 
 
 def _heartbeat_loop(models, state_getter):
+    failure_since = None
     while not STOP.wait(5):
         try:
             _heartbeat(models, state_getter())
+            failure_since = None
         except Exception as exc:
-            print("[DASHBIRD] Heartbeat error:", str(exc)[:180], flush=True)
+            if failure_since is None:
+                failure_since = time.monotonic()
+            elapsed = time.monotonic() - failure_since
+            print("[DASHBIRD] Heartbeat error ({:.1f}s/{}s):".format(
+                elapsed, API_FAILURE_GRACE_SECONDS), str(exc)[:180], flush=True)
+            if elapsed >= API_FAILURE_GRACE_SECONDS:
+                print("[DASHBIRD] API unreachable for 30 seconds; shutting down GPU worker.", flush=True)
+                STOP.set()
+                return
 
 
 def _sha256(path):
@@ -968,13 +980,22 @@ def run_colab_worker(base_url, pairing_code):
         worker_state["value"] = "ready"
         _heartbeat(supported, "ready")
         print("[DASHBIRD] OPERATIONAL — models verified:", ", ".join(supported), flush=True)
-        print("[DASHBIRD] Worker pulls private jobs; llama-server remains bound to 127.0.0.1.", flush=True)
+        print("[DASHBIRD] Worker pulls private Tailscale jobs; llama-server remains bound to 127.0.0.1.", flush=True)
 
+        last_job_activity = time.monotonic()
+        poll_failure_since = None
         while not STOP.is_set():
             try:
                 job = _pull_job()
+                poll_failure_since = None
                 if not job:
+                    idle_for = time.monotonic() - last_job_activity
+                    if idle_for >= IDLE_SHUTDOWN_SECONDS:
+                        print("[DASHBIRD] No Admin/Hosting GPU jobs for {:.0f}s; releasing GPU resources.".format(idle_for), flush=True)
+                        STOP.set()
+                        break
                     continue
+                last_job_activity = time.monotonic()
                 job_id = str(job.get("job_id") or "")
                 payload = job.get("payload") or {}
                 model = str(payload.get("model") or "")
@@ -1012,8 +1033,16 @@ def run_colab_worker(base_url, pairing_code):
             except KeyboardInterrupt:
                 break
             except Exception as exc:
-                print("[DASHBIRD] Job polling error:", str(exc)[:240], flush=True)
-                time.sleep(3)
+                if poll_failure_since is None:
+                    poll_failure_since = time.monotonic()
+                elapsed = time.monotonic() - poll_failure_since
+                print("[DASHBIRD] Job polling error ({:.1f}s/{}s):".format(
+                    elapsed, API_FAILURE_GRACE_SECONDS), str(exc)[:240], flush=True)
+                if elapsed >= API_FAILURE_GRACE_SECONDS:
+                    print("[DASHBIRD] GPU API unavailable for 30 seconds; terminating this worker session.", flush=True)
+                    STOP.set()
+                    break
+                time.sleep(2)
     finally:
         STOP.set()
         _stop_server()
