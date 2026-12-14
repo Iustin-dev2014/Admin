@@ -120,16 +120,16 @@ class GpuTelemetryTests(unittest.TestCase):
     def test_colab_snippet_embeds_private_inference_worker(self):
         worker_path = Path(self.temp.name) / "scripts" / "umn-colab-t4-worker.py"
         worker_path.parent.mkdir(parents=True, exist_ok=True)
-        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\\n", encoding="utf-8")
+        worker_path.write_text("def run_colab_worker(base_url, pairing_code): pass\n", encoding="utf-8")
         base_url = "https://api.umn.internal/GPU/colab"
-        ca_pem = "-----BEGIN CERTIFICATE-----\\nTEST-CA\\n-----END CERTIFICATE-----\\n"
+        ca_pem = "-----BEGIN CERTIFICATE-----\nTEST-CA\n-----END CERTIFICATE-----\n"
         code = gpu._colab_snippet(
             base_url, self.code, "colab", "python3", "tskey-test", ca_pem
         )
         self.assertIn(base_url, code)
         self.assertIn("base64.b64decode", code)
         self.assertIn("127.0.0.1", code)
-        match = re.search(r"_umn_bootstrap = base64\\.b64decode\\((.+)\\)", code)
+        match = re.search(r"_umn_bootstrap = base64\.b64decode\((.+)\)", code)
         self.assertIsNotNone(match, "Python cell must contain its encoded private bootstrap.")
         bootstrap = base64.b64decode(json.loads(match.group(1))).decode("utf-8")
         self.assertIn("BASE_URL = " + json.dumps(base_url), bootstrap)
