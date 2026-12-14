@@ -1,0 +1,62 @@
+name: DASHBIRD GPU fix package
+
+on:
+  push:
+    branches:
+      - fix/kaggle-t4-cuda-runtime-verify
+    paths:
+      - "scripts/umn-colab-t4-worker.py"
+      - "scripts/umn_cuda_runtime.py"
+      - "tests/test_umn_cuda_runtime.py"
+
+permissions:
+  contents: read
+
+jobs:
+  build-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Admin repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install worker dependencies
+        run: python -m pip install --upgrade pip requests
+      - name: Run CUDA evidence tests
+        run: python -m unittest discover -s tests -p "test_umn_cuda_runtime.py" -v
+      - name: Compile worker and helper
+        run: python -m py_compile scripts/umn-colab-t4-worker.py scripts/umn_cuda_runtime.py
+      - name: Build DASHBIRD update ZIP
+        run: |
+          mkdir -p dist
+          python scripts/build-dashbird-update.py \
+            --version 2.3.1 \
+            --title "Kaggle Tesla T4 CUDA verification fix" \
+            --summary "Fixes the stale CUDA compatibility driver selection and verifies actual llama.cpp GPU layer offload." \
+            --improvement "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims." \
+            --improvement "Runs cuInit and enumerates CUDA devices before launching llama.cpp." \
+            --improvement "Confirms non-zero offloaded model layers and CUDA model-buffer allocation from llama-server logs when Kaggle hides nvidia-smi process accounting." \
+            --improvement "Keeps strict GPU verification: CPU-only responses and zero-layer offload still fail." \
+            --file scripts/umn-colab-t4-worker.py \
+            --file scripts/umn_cuda_runtime.py \
+            --output dist/dashbird-update-2.3.1.zip
+          python - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "server")
+          from umn_dashbird_updates import inspect_package
+          package = inspect_package(Path("dist/dashbird-update-2.3.1.zip").read_bytes())
+          assert package["manifest"]["version"] == "2.3.1"
+          assert len(package["files"]) == 2
+          assert package["manifest"]["restart_services"] == []
+          print("DASHBIRD package validation passed:", package["manifest"]["version"], list(package["files"]))
+          PY
+      - name: Upload DASHBIRD update ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashbird-gpu-fix-2.3.1
+          path: dist/dashbird-update-2.3.1.zip
+          if-no-files-found: error
+          retention-days: 30
