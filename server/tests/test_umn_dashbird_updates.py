@@ -5,8 +5,11 @@ import pathlib
 import sys
 import unittest
 import zipfile
+import subprocess
+import tempfile
 
 SERVER = pathlib.Path(__file__).resolve().parents[1]
+ROOT = SERVER.parent
 sys.path.insert(0, str(SERVER))
 from umn_dashbird_updates import FORMAT, MARKER, inspect_package, services_for_files, _safe_repo_path
 
@@ -68,6 +71,25 @@ class DashbirdUpdatePackageTests(unittest.TestCase):
                 z.writestr("payload/" + path, data)
         with self.assertRaisesRegex(ValueError, "version is invalid"):
             inspect_package(out.getvalue())
+
+    def test_package_builder_creates_a_valid_real_zip(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = pathlib.Path(temporary) / "dashbird-update.zip"
+            subprocess.run(
+                [
+                    sys.executable, str(ROOT / "scripts" / "build-dashbird-update.py"),
+                    "--version", "2.4.0",
+                    "--title", "Builder test",
+                    "--summary", "Verifies the real package builder.",
+                    "--improvement", "Creates a manifest and hashes the exact file bytes.",
+                    "--file", "server/umn_dashbird_updates.py",
+                    "--output", str(output),
+                ],
+                cwd=ROOT, check=True, capture_output=True, text=True, timeout=30,
+            )
+            result = inspect_package(output.read_bytes())
+            self.assertEqual(result["manifest"]["version"], "2.4.0")
+            self.assertIn("server/umn_dashbird_updates.py", result["files"])
 
     def test_corefile_maps_only_to_coredns(self):
         self.assertEqual(services_for_files(["coredns/Corefile"]), ["umn-coredns"])
