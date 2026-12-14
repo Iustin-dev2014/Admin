@@ -607,9 +607,9 @@ def _stream_colab_pull_worker(device, model, messages, deadline, diagnostics=Non
                 yield ("tool_calls", name, parsed_calls)
         content = message.get("content") or ""
         if content:
-            yield ("delta", str(content))
+            yield ("delta", name, str(content))
         if diagnostics is not None and timings:
-            yield ("metrics", dict(diagnostics["llama_timings"]))
+            yield ("metrics", name, dict(diagnostics["llama_timings"]))
         yield ("done", name, None)
     except Exception as exc:
         _LOGGER.warning("UMN Colab GPU %s (%s) failed: %s", device_id, model, str(exc)[:300])

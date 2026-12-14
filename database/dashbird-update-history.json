@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T14:25:41+00:00",
+  "updated_at": "2026-12-14T15:08:32+00:00",
   "updates": [
     {
       "active": true,
@@ -47,6 +47,30 @@
       "summary": "Fixes early CUDA verification rejection by checking actual T4 VRAM allocation as well as llama.cpp log evidence.",
       "title": "Kaggle Tesla T4 CUDA verification fix",
       "version": "2.3.2"
+    },
+    {
+      "active": true,
+      "archive_sha256": "d42e0031902b8e90b6deb55eb746fc44486e565c47fd2876ecca38bde8662aed",
+      "backup": "database/dashbird-update-backups/e7aa8758c529367794955d17.zip",
+      "files": {
+        "server/umn_ai.py": {
+          "sha256": "4c331423b154b8e56aeea94196565bd15fdee416aa8b0e24c8b35d18a9ceb0ff",
+          "size": 178485
+        }
+      },
+      "improvements": [
+        "Colab and Kaggle GPU text deltas now include the scheduler node field.",
+        "GPU timing metrics now use the same three-field event contract as all other scheduler events.",
+        "Adds a regression test that unpacks every GPU event using the exact Admin scheduler contract."
+      ],
+      "installed_at": "2026-12-14T15:08:32+00:00",
+      "job_id": "e7aa8758c529367794955d17",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Fixes the GPU inference stream event shape so Admin can consume text and metrics events without tuple-unpacking errors.",
+      "title": "Colab GPU stream event fix",
+      "version": "2.3.3"
     }
   ]
 }
