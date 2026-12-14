@@ -363,10 +363,18 @@
         {
           "content": "Bun\u0103! Ce ai nevoie de ajutor?",
           "role": "assistant"
+        },
+        {
+          "content": "Ce faci?",
+          "role": "user"
+        },
+        {
+          "content": "Sunt asistentul pentru gestionarea serverului Minecraft \u0219i a platformei DASHBIRD. Pot verifica starea serverului, gestiona utilizatori, backupuri, domenii, email, actualiz\u0103ri, \u0219i alte func\u021bii. Dac\u0103 ai nevoie de ajutor cu ceva anume, spune-mi!",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-14T15:25:28Z"
+      "updated_at": "2026-12-14T15:26:09Z"
     },
     "ff2c070551b548a58aa82a5153fe6b47": {
       "messages": [
