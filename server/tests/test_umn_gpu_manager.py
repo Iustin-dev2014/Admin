@@ -148,7 +148,7 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("tag:umn-admin", bootstrap)
         self.assertIn("admin_ip", bootstrap)
         self.assertIn("_umn_local_private_dns", bootstrap)
-        self.assertIn("status --json", bootstrap)
+        self.assertIn('"status", "--json"', bootstrap)
         self.assertIn('"ip", "-4"', bootstrap)
         self.assertIn("Private API tunnel verified", bootstrap)
         self.assertIn("peer routing, ACL/firewall, or Admin listener", bootstrap)
