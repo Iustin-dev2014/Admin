@@ -144,6 +144,9 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("CA_PEM = " + json.dumps(ca_pem), bootstrap)
         self.assertIn("127.0.0.1:1055", bootstrap)
         self.assertIn("socks5h://127.0.0.1:1055", bootstrap)
+        self.assertIn("tailscale ip", bootstrap)
+        self.assertIn("Private API tunnel verified", bootstrap)
+        self.assertIn("api.port != 8443", bootstrap)
         self.assertIn("tailscale", bootstrap.lower())
         self.assertNotIn("cloudflared", bootstrap.lower())
 
@@ -311,6 +314,7 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertTrue(response.get_json()["ok"])
         self.assertNotIn("UMN_GPU_CA_CERT_PEM is required", str(response.get_json()))
         self.assertIn("_umn_bootstrap", response.get_json()["code"])
+        self.assertEqual(response.get_json()["private_api"], "https://api.umn.internal:8443/GPU/colab")
 
 
 
