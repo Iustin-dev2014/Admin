@@ -340,7 +340,469 @@ def _ingress_app() -> Flask:
     return ingress
 
 
-def _make_tailscale_authkey(provider: str) -> str:
+def _validate_gpu_ca_pem(pem: str) -> str:
+    """Validate a PEM CA certificate before embedding it in an external GPU runtime."""
+    value = str(pem or "").strip()
+    if not value.startswith("-----BEGIN CERTIFICATE-----") or "-----END CERTIFICATE-----" not in value:
+        raise RuntimeError("UMN GPU Root CA certificate is missing or is not valid PEM.")
+    try:
+        from cryptography import x509
+        from cryptography.x509.oid import ExtensionOID
+        certificate = x509.load_pem_x509_certificate(value.encode("ascii"))
+        constraints = certificate.extensions.get_extension_for_oid(
+            ExtensionOID.BASIC_CONSTRAINTS
+        ).value
+        if not constraints.ca:
+            raise ValueError("certificate is not a CA")
+        now = datetime.now(timezone.utc)
+        not_before = certificate.not_valid_before.replace(tzinfo=timezone.utc)
+        not_after = certificate.not_valid_after.replace(tzinfo=timezone.utc)
+        if now < not_before or now > not_after:
+            raise ValueError("certificate is outside its validity period")
+    except Exception as exc:
+        raise RuntimeError(
+            "UMN GPU Root CA certificate failed validation; refusing to disable TLS verification."
+        ) from exc
+    return value + "\\n" if not value.endswith("\\n") else value
+
+
+def _load_gpu_ca_certificate() -> str:
+    """Load the public UMN Root CA from explicit config or the persistent Admin CA record."""
+    configured = os.environ.get("UMN_GPU_CA_CERT_PEM", "").strip()
+    if configured:
+        return _validate_gpu_ca_pem(configured)
+
+    if _ROOT is None:
+        raise RuntimeError("UMN Admin data root is unavailable; cannot load the UMN GPU Root CA.")
+    database_record = _ROOT / "database" / "umn-root-ca.json"
+    try:
+        record = json.loads(database_record.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        record = {}
+    except Exception as exc:
+        raise RuntimeError("Persistent UMN Root CA database record is unreadable.") from exc
+
+    if record:
+        if record.get("schema_version") != 1 or record.get("state") != "created":
+            raise RuntimeError("Persistent UMN Root CA record is not in the created state.")
+        pem = str(record.get("certificate_pem") or "")
+        if not pem:
+            raise RuntimeError("Persistent UMN Root CA record contains no public certificate.")
+        return _validate_gpu_ca_pem(pem)
+
+    runtime_certificate = _ROOT / "runtime" / "umn-root-ca.crt"
+    try:
+        pem = runtime_certificate.read_text(encoding="ascii")
+    except FileNotFoundError as exc:
+        raise RuntimeError(
+            "UMN Root CA certificate is unavailable. Expected database/umn-root-ca.json "
+            "or runtime/umn-root-ca.crt; refusing to disable TLS verification."
+        ) from exc
+    except Exception as exc:
+        raise RuntimeError("Installed UMN Root CA certificate is unreadable.") from exc
+    return _validate_gpu_ca_pem(pem)
+
+
+    """Mint a one-use, pre-authorized ephemeral key with the existing UMN OAuth client."""
+    client_id = os.environ.get("UMN_TS_ADMIN_CLIENT_ID", "").strip()
+    client_secret = os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise RuntimeError(
+            "Automatic private GPU pairing is not configured. The existing "
+            "UMN_TS_ADMIN_CLIENT_ID / UMN_TS_ADMIN_CLIENT_SECRET OAuth credentials "
+            "are not available to the Admin API process."
+        )
+
+    # The existing OAuth credential registers the Admin node with tag:umn-admin.
+    # It may mint a distinct GPU tag only when the tailnet policy grants tag:umn-admin
+    # ownership of tag:umn-gpu (or the OAuth client is explicitly allowed that tag).
+    oauth_tag = os.environ.get("UMN_GPU_TAILSCALE_OAUTH_TAG", "tag:umn-admin").strip()
+    gpu_tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
+    if not oauth_tag.startswith("tag:") or not gpu_tag.startswith("tag:"):
+        raise RuntimeError(
+            "UMN_GPU_TAILSCALE_OAUTH_TAG and UMN_GPU_TAILSCALE_TAG must be valid Tailscale tags."
+        )
+    if oauth_tag == gpu_tag:
+        raise RuntimeError(
+            "GPU workers must use a dedicated tag, not the privileged Admin tag. "
+            "Set UMN_GPU_TAILSCALE_TAG to a separate tag such as tag:umn-gpu."
+        )
+
+    token_response = requests.post(
+        "https://api.tailscale.com/api/v2/oauth/token",
+        data={
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "grant_type": "client_credentials",
+            "scope": "auth_keys",
+            # Restrict the token to the tag assigned to the existing OAuth client.
+            "tags": oauth_tag,
+        },
+        timeout=15,
+    )
+    if not token_response.ok:
+        detail = str(getattr(token_response, "text", "") or "").strip()[:700]
+        raise RuntimeError(
+            "Tailscale OAuth could not grant auth_keys for " + oauth_tag
+            + " (HTTP " + str(token_response.status_code) + "). "
+            + ("Tailscale response: " + detail if detail else
+               "Verify the existing OAuth client's auth_keys write permission and tag assignment.")
+        )
+    access_token = str(token_response.json().get("access_token") or "").strip()
+    if not access_token:
+        raise RuntimeError("Tailscale OAuth returned no access token for auth_keys.")
+
+    payload = {
+        "capabilities": {"devices": {"create": {
+            "reusable": False, "ephemeral": True, "preauthorized": True,
+            "tags": [gpu_tag],
+        }}},
+        "expirySeconds": 3600,
+        "description": ("UMN " + provider + " GPU runtime")[:50],
+    }
+    response = requests.post(
+        "https://api.tailscale.com/api/v2/tailnet/-/keys",
+        headers={"Authorization": "Bearer " + access_token},
+        json=payload,
+        timeout=15,
+    )
+    access_token = ""
+    if not response.ok:
+        detail = str(getattr(response, "text", "") or "").strip()[:700]
+        raise RuntimeError(
+            "Tailscale OAuth could not issue an ephemeral GPU auth key for "
+            + gpu_tag + " using OAuth tag " + oauth_tag + " (HTTP "
+            + str(response.status_code) + "). "
+            + ("Tailscale response: " + detail if detail else
+               "The OAuth tag must own the GPU tag in the tailnet tagOwners policy, "
+               "or the GPU tag must be explicitly assigned to this OAuth client.")
+        )
+    key = str(response.json().get("key") or "").strip()
+    if not key.startswith("tskey-"):
+        raise RuntimeError("Tailscale returned no valid ephemeral auth key.")
+    return key
+def _start_private_session(replace_id: str = "", provider: str = "colab") -> tuple[str, str]:
+    """Create a short-lived pairing code and one-use Tailscale key; no public tunnel."""
+    global _PAIRING
+    tailscale_key = _make_tailscale_authkey(provider)
+    code = secrets.token_hex(4).upper()
+    with _LOCK:
+        _PAIRING.clear()
+        _PAIRING.update({
+            "code_hash": hashlib.sha256(code.encode()).hexdigest(),
+            "expires_at": time.time() + _PAIR_TTL,
+            "replace_id": replace_id,
+            "provider": provider,
+            "used": False,
+            "attempts": 0,
+            "tailscale_key_issued": True,
+        })
+    return tailscale_key, code
+
+
+def _stop_private_sessions(mark_devices_offline: bool = True) -> None:
+    """Revoke all current worker leases; ephemeral Tailscale nodes expire independently."""
+    global _PAIRING
+    with _LOCK:
+        _PAIRING = {}
+        if mark_devices_offline:
+            changed = False
+            for item in _STATE.get("devices", {}).values():
+                if item.get("session_active"):
+                    item["session_active"] = False
+                    item["token_hash"] = ""
+                    changed = True
+            if changed:
+                _save("DASHBIRD GPU Manager: private GPU sessions stopped")
+
+def get_colab_gpu_inventory(account_id: str | None = None) -> list[dict[str, Any]]:
+    """Return owner-scoped Colab devices, including offline/verifying entries for UI status."""
+    with _LOCK:
+        result = []
+        for device_id, item in _STATE.get("devices", {}).items():
+            if account_id is not None and str(item.get("account_id") or "") != str(account_id):
+                continue
+            online = _online(item)
+            models = [model for model in item.get("models_supported", []) if model in _ALLOWED_MODELS]
+            verified = bool(online and item.get("inference_verified") is True and models)
+            result.append({
+                "device_id": device_id,
+                "provider": str(item.get("provider") or item.get("runtime") or "GPU provider"),
+                "runtime": str(item.get("runtime") or ""),
+                "gpu_count": int(item.get("gpu_count") or 1),
+                "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
+                "gpu_backend": "cuda" if item.get("gpu_backend") == "cuda" else "none",
+                "models": models,
+                "online": online,
+                "inference_ready": verified,
+                "worker_state": (str(item.get("worker_state") or "verifying") if online else "offline"),
+            })
+        return result
+
+
+def get_colab_gpu_workers(account_id: str | None = None) -> list[dict[str, Any]]:
+    """Return only fresh Colab GPUs that passed real CUDA inference verification."""
+    with _LOCK:
+        result = []
+        for device_id, item in _STATE.get("devices", {}).items():
+            if not _online(item) or item.get("inference_verified") is not True:
+                continue
+            if account_id is not None and str(item.get("account_id") or "") != str(account_id):
+                continue
+            models = [model for model in item.get("models_supported", []) if model in _ALLOWED_MODELS]
+            if not models:
+                continue
+            result.append({
+                "device_id": device_id,
+                "account_id": str(item.get("account_id") or ""),
+                "provider": str(item.get("provider") or item.get("runtime") or "GPU provider"),
+                "runtime": str(item.get("runtime") or ""),
+                "gpu_count": int(item.get("gpu_count") or 1),
+                "gpu_name": str(item.get("gpu_name") or "NVIDIA GPU"),
+                "gpu_backend": "cuda",
+                "models": models,
+                "online": True,
+                "worker_state": str(item.get("worker_state") or "ready"),
+                "last_seen": item.get("last_seen"),
+            })
+        return result
+
+
+def submit_colab_inference(device_id: str, account_id: str, model: str,
+                           payload: dict[str, Any], timeout: float = 240) -> dict[str, Any]:
+    """Queue one private inference request for the Colab worker to pull and execute."""
+    if model not in _ALLOWED_MODELS or not isinstance(payload, dict):
+        raise RuntimeError("Invalid Colab inference request.")
+    with _LOCK:
+        device = _STATE.get("devices", {}).get(device_id)
+        if (not isinstance(device, dict) or not _online(device)
+                or device.get("inference_verified") is not True
+                or str(device.get("account_id") or "") != str(account_id)
+                or model not in device.get("models_supported", [])):
+            raise RuntimeError("The selected Colab GPU is offline or not verified for this model.")
+    job_id = secrets.token_urlsafe(24)
+    job = {"job_id": job_id, "device_id": device_id, "payload": dict(payload),
+           "event": threading.Event(), "result": None, "error": ""}
+    with _JOB_LOCK:
+        jobs = _JOB_QUEUES.setdefault(device_id, queue.Queue(maxsize=8))
+        _JOBS[job_id] = job
+        try:
+            jobs.put(job, timeout=2)
+        except queue.Full:
+            _JOBS.pop(job_id, None)
+            raise RuntimeError("The selected Colab GPU job queue is full.")
+    try:
+        if not job["event"].wait(max(1, min(float(timeout), 300))):
+            raise TimeoutError("The Colab GPU did not return an inference result before timeout.")
+        if job.get("error"):
+            raise RuntimeError(job["error"])
+        result = job.get("result")
+        if not isinstance(result, dict) or not result.get("choices"):
+            raise RuntimeError("The Colab GPU returned an invalid inference response.")
+        return result
+    finally:
+        with _JOB_LOCK:
+            _JOBS.pop(job_id, None)
+
+
+def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashboard_csrf_ok,
+                                persist_paths, owner_account_provider=None):
+    global _ROOT, _PERSIST
+    _ROOT = Path(root)
+    _PERSIST = persist_paths
+    with _LOCK:
+        _load()
+        for item in _STATE.get("devices", {}).values():
+            item["session_active"] = False
+            item["token_hash"] = ""
+        if _STATE.get("devices"):
+            _save("DASHBIRD GPU Manager: Admin restarted; prior telemetry sessions marked offline", persist=False)
+
+    ingress = _ingress_app()
+    ingress_client = ingress.test_client()
+
+    def forward_gpu_request(provider: str, endpoint: str):
+        if provider not in {"colab", "kaggle"}:
+            return jsonify(ok=False, error="unsupported_gpu_provider"), 404
+        response = ingress_client.open(
+            "/" + endpoint, method=request.method,
+            headers={key: value for key, value in request.headers
+                     if key.lower() in {"authorization", "content-type"}},
+            data=request.get_data(), content_type=request.content_type,
+        )
+        return app.response_class(
+            response.get_data(), status=response.status_code,
+            content_type=response.content_type,
+        )
+
+    for endpoint in ("pair", "heartbeat", "stop", "job/next", "job/result"):
+        def _make_proxy(path):
+            def _proxy(provider):
+                return forward_gpu_request(provider, path)
+            return _proxy
+        app.add_url_rule(
+            "/GPU/<provider>/" + endpoint, "umn_gpu_private_" + endpoint.replace("/", "_"),
+            _make_proxy(endpoint), methods=["POST"],
+        )
+
+    @app.get("/dashboard/gpus/data")
+    def dashboard_gpus_data():
+        if not dashboard_authenticated():
+            return jsonify(ok=False, error="authentication_required"), 401
+        with _LOCK:
+            devices = [_public_device(k, v) for k, v in _STATE.get("devices", {}).items()]
+            devices.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        return jsonify(ok=True, devices=devices, private_transport="tailscale")
+
+    @app.post("/dashboard/gpus/session/start")
+    def dashboard_gpus_start():
+        if not dashboard_authenticated():
+            return jsonify(ok=False, error="authentication_required"), 401
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            return jsonify(ok=False, error="csrf_validation_failed"), 403
+        provider = str(payload.get("provider") or "").strip().lower()
+        environment = str(payload.get("environment") or "python3").strip().lower()
+        if provider not in {"colab", "kaggle"} or environment not in {"python3", "r", "julia"}:
+            return jsonify(ok=False, error="unsupported_provider_or_environment"), 400
+        owner_account = str(owner_account_provider() if callable(owner_account_provider) else "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", owner_account):
+            return jsonify(ok=False, error="A single verified Owner account is required for private Colab GPU pairing."), 403
+        replace_id = str(payload.get("replace_id") or "")
+        if replace_id:
+            with _LOCK:
+                target = _STATE.get("devices", {}).get(replace_id)
+                if not isinstance(target, dict) or _online(target):
+                    return jsonify(ok=False, error="replacement_target_must_be_offline"), 409
+        # Resolve and validate the trust anchor BEFORE minting a Tailscale key or pairing code.
+        try:
+            ca_pem = _load_gpu_ca_certificate()
+        except RuntimeError as exc:
+            return jsonify(ok=False, error=str(exc)), 503
+        try:
+            tailscale_key, code = _start_private_session(replace_id, provider)
+            with _LOCK:
+                _PAIRING["account_id"] = owner_account
+        except RuntimeError as exc:
+            return jsonify(ok=False, error=str(exc)), 503
+        api_base = os.environ.get("UMN_GPU_API_BASE_URL", "https://api.umn.internal").rstrip("/")
+        snippet = _colab_snippet(api_base + "/GPU/" + provider, code, provider, environment,
+                                 tailscale_key, ca_pem)
+        return jsonify(ok=True, private_api=api_base + "/GPU/" + provider,
+                       pairing_code=code, code=snippet, provider=provider,
+                       environment=environment, expires_in_seconds=_PAIR_TTL,
+                       inference_worker=True, owner_only=True, public_colab_server=False,
+                       transport="tailscale_ephemeral")
+
+    @app.post("/dashboard/gpus/session/stop")
+    def dashboard_gpus_stop():
+        if not dashboard_authenticated():
+            return jsonify(ok=False, error="authentication_required"), 401
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            return jsonify(ok=False, error="csrf_validation_failed"), 403
+        _stop_private_sessions(mark_devices_offline=True)
+        return jsonify(ok=True, stopped=True)
+
+    @app.post("/dashboard/gpus/delete")
+    def dashboard_gpus_delete():
+        if not dashboard_authenticated():
+            return jsonify(ok=False, error="authentication_required"), 401
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            return jsonify(ok=False, error="csrf_validation_failed"), 403
+        device_id = str(payload.get("device_id") or "")
+        with _LOCK:
+            if device_id not in _STATE.get("devices", {}):
+                return jsonify(ok=False, error="gpu_not_found"), 404
+            _STATE["devices"].pop(device_id, None)
+            _save("DASHBIRD GPU Manager: deleted " + device_id)
+        return jsonify(ok=True, deleted=True)
+
+    @app.get("/dashboard/gpus/pairing")
+    def dashboard_gpus_pairing_status():
+        if not dashboard_authenticated():
+            return jsonify(ok=False, error="authentication_required"), 401
+        with _LOCK:
+            pending = bool(_PAIRING and not _PAIRING.get("used") and _PAIRING.get("expires_at", 0) > time.time())
+            return jsonify(ok=True, waiting=pending, paired=bool(_PAIRING.get("used")),
+                           expires_at=int(_PAIRING.get("expires_at", 0)) if _PAIRING else 0)
+
+
+def _colab_snippet(base_url: str, pairing_code: str, provider: str = "colab",
+                   environment: str = "python3", tailscale_key: str = "",
+                   ca_pem: str = "") -> str:
+    """Generate Python/R/Julia launch cells; each uses the same Python GPU worker process."""
+    worker_path = (_ROOT / "scripts" / "umn-colab-t4-worker.py") if _ROOT else None
+    if not worker_path or not worker_path.is_file():
+        raise RuntimeError("The Colab T4 inference worker script is missing from this Admin release.")
+    source = base64.b64encode(worker_path.read_bytes()).decode("ascii")
+    bootstrap = r'''import base64, os, pathlib, subprocess, sys, time
+BASE_URL = __BASE_URL__
+PAIR_CODE = __PAIR_CODE__
+TAILSCALE_KEY = __TAILSCALE_KEY__
+CA_PEM = __CA_PEM__
+WORKER_B64 = __WORKER_B64__
+ca_path = "/tmp/umn-private-ca.pem"
+pathlib.Path(ca_path).write_text(CA_PEM, encoding="utf-8")
+os.environ["REQUESTS_CA_BUNDLE"] = ca_path
+os.environ["CURL_CA_BUNDLE"] = ca_path
+if not pathlib.Path("/usr/bin/tailscaled").exists():
+    subprocess.run(["bash", "-lc", "curl -fsSL https://tailscale.com/install.sh | sh"], check=True)
+sock = "/tmp/umn-tailscaled.sock"
+daemon = subprocess.Popen(["tailscaled", "--tun=userspace-networking",
+                            "--socks5-server=127.0.0.1:1055",
+                            "--socket=" + sock, "--state=/tmp/umn-tailscale.state"],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
+for _ in range(40):
+    if pathlib.Path(sock).exists(): break
+    if daemon.poll() is not None: raise RuntimeError("Tailscale daemon exited.")
+    time.sleep(0.5)
+subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_KEY,
+                "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
+# Userspace Tailscale networking exposes tailnet destinations through SOCKS5.
+subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
+os.environ["HTTPS_PROXY"] = "socks5h://127.0.0.1:1055"
+os.environ["HTTP_PROXY"] = "socks5h://127.0.0.1:1055"
+worker = base64.b64decode(WORKER_B64)
+namespace = {"__name__": "umn_gpu_worker"}
+exec(compile(worker, "umn-colab-t4-worker.py", "exec"), namespace)
+namespace["run_colab_worker"](BASE_URL, PAIR_CODE)
+'''
+    replacements = {
+        "__BASE_URL__": json.dumps(base_url),
+        "__PAIR_CODE__": json.dumps(pairing_code),
+        "__TAILSCALE_KEY__": json.dumps(tailscale_key),
+        "__CA_PEM__": json.dumps(ca_pem),
+        "__WORKER_B64__": json.dumps(source),
+        "__PROVIDER__": json.dumps(provider),
+    }
+    for key, value in replacements.items():
+        bootstrap = bootstrap.replace(key, value)
+    encoded_bootstrap = base64.b64encode(bootstrap.encode("utf-8")).decode("ascii")
+    python_command = "python3 -c 'import base64;exec(compile(base64.b64decode(\"" + encoded_bootstrap + "\"),\"<umn-gpu-bootstrap>\",\"exec\"))'"
+    if environment == "r":
+        return (
+            "# UMN DASHBIRD · R runtime · private Tailscale GPU worker; same verified Python CUDA engine\n"
+            "# Private API: " + base_url + "\n"
+            "command <- " + json.dumps(python_command) + "\n"
+            "status <- system(command, wait=TRUE)\n"
+            "if (status != 0) stop('UMN GPU worker exited with status ', status)\n"
+        )
+    if environment == "julia":
+        return (
+            "# UMN DASHBIRD · Julia runtime · private Tailscale GPU worker; same verified Python CUDA engine\n"
+            "# Private API: " + base_url + "\n"
+            "command = " + json.dumps(python_command) + "\n"
+            "run(Cmd([\"bash\", \"-lc\", command]))\n"
+        )
+    return (
+        "# UMN DASHBIRD · Python 3 runtime · private Tailscale GPU worker\n"
+        "# Private API: " + base_url + "\n"
+        "import base64\n"
+        "_umn_bootstrap = base64.b64decode(" + json.dumps(encoded_bootstrap) + ")\n"
+        "exec(compile(_umn_bootstrap, '<umn-gpu-bootstrap>', 'exec'))\n"
+    )
     """Mint a one-use, pre-authorized ephemeral key with the existing UMN OAuth client."""
     client_id = os.environ.get("UMN_TS_ADMIN_CLIENT_ID", "").strip()
     client_secret = os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET", "").strip()
