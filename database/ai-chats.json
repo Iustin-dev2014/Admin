@@ -411,10 +411,18 @@
         {
           "content": "Adresa po\u0219tal\u0103 a c\u0103su\u021bei dumneavoastr\u0103 este iustin@mail.umn.internal.",
           "role": "assistant"
+        },
+        {
+          "content": "Ok! Te rog trimite un mail c\u0103tre admin@admin.umn.internal cu MESJAUK salut",
+          "role": "user"
+        },
+        {
+          "content": "{\"action\":{\"name\":\"send_email\",\"args\":{\"to\":\"admin@admin.umn.internal\",\"subject\":\"salut\",\"body\":\"salut\"}}",
+          "role": "assistant"
         }
       ],
       "title": "Bun\u0103",
-      "updated_at": "2026-12-14T15:30:19Z"
+      "updated_at": "2026-12-14T15:31:19Z"
     },
     "ff2c070551b548a58aa82a5153fe6b47": {
       "messages": [
