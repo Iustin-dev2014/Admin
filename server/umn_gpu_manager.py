@@ -799,23 +799,70 @@ try:
 except OSError as exc:
     raise RuntimeError("Tailscale SOCKS5 listener 127.0.0.1:1055 is not accepting connections: " + str(exc))
 print("[UMN GPU] Tailscale connected:", tailscale_ip, "| userspace SOCKS5: 127.0.0.1:1055", flush=True)
-# Userspace Tailscale networking exposes tailnet destinations through SOCKS5.
+# In Tailscale userspace mode, --accept-dns does not install UMN split DNS
+# into Kaggle/Colab's system resolver. Discover the tagged Admin peer from the
+# authenticated tailnet status and resolve the private API name locally.
+status_result = subprocess.run(
+    ["tailscale", "--socket=" + sock, "status", "--json"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+)
+if status_result.returncode != 0:
+    raise RuntimeError("Tailscale status --json failed: " + status_result.stdout[-1600:])
+try:
+    tailnet_status = json.loads(status_result.stdout)
+except Exception as exc:
+    raise RuntimeError("Tailscale returned invalid peer status JSON: " + repr(exc))
+admin_peers = []
+for peer in (tailnet_status.get("Peer") or {}).values():
+    peer_tags = set(peer.get("Tags") or [])
+    peer_name = str(peer.get("HostName") or "").split(".")[0].lower()
+    if "tag:umn-admin" in peer_tags or peer_name == "umn-admin":
+        for candidate in peer.get("TailscaleIPs") or []:
+            try:
+                address = ipaddress.ip_address(str(candidate))
+                if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
+                    admin_peers.append((str(address), peer_name, bool(peer.get("Online", False)), sorted(peer_tags)))
+            except ValueError:
+                pass
+if not admin_peers:
+    raise RuntimeError("Tailscale is connected, but the Admin peer (tag:umn-admin / hostname umn-admin) is not visible in tailscale status. Check tailnet peer visibility and Admin node status.")
+online_admins = [item for item in admin_peers if item[2]]
+if len(online_admins) != 1:
+    raise RuntimeError("Expected exactly one online UMN Admin peer; found " + repr(admin_peers))
+admin_ip, admin_name, _, admin_tags = online_admins[0]
+print("[UMN GPU] Admin peer discovered:", admin_name, admin_ip, "| tags:", admin_tags, flush=True)
+
 subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
 import requests
-proxy = "socks5h://127.0.0.1:1055"
+# socks5 (not socks5h) makes the notebook resolve locally. Pin only the
+# private UMN API hostname to the verified Admin tailnet IP; HTTPS still uses
+# api.umn.internal as the URL/SNI and validates the real UMN CA certificate.
+proxy = "socks5://127.0.0.1:1055"
+original_getaddrinfo = socket.getaddrinfo
+def _umn_local_private_dns(host, port, *args, **kwargs):
+    if str(host).lower().rstrip(".") == "api.umn.internal":
+        host = admin_ip
+    return original_getaddrinfo(host, port, *args, **kwargs)
+socket.getaddrinfo = _umn_local_private_dns
 for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
     os.environ[key] = proxy
-# Verify the exact private API host/port through the SOCKS tunnel before pairing.
+os.environ.pop("NO_PROXY", None)
+os.environ.pop("no_proxy", None)
 api = urllib.parse.urlsplit(BASE_URL)
 if api.scheme != "https" or api.hostname != "api.umn.internal" or api.port != 8443:
     raise RuntimeError("UMN private API endpoint must be https://api.umn.internal:8443; received " + BASE_URL)
+session = requests.Session()
+session.trust_env = False
+session.proxies = {"http": proxy, "https": proxy}
 try:
-    probe = requests.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
+    probe = session.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
     if probe.status_code not in (404, 405):
-        raise RuntimeError("Unexpected private API preflight HTTP " + str(probe.status_code))
-    print("[UMN GPU] Private API tunnel verified:", api.hostname + ":" + str(api.port), "| HTTP", probe.status_code, flush=True)
+        raise RuntimeError("Unexpected private API preflight HTTP " + str(probe.status_code) + ": " + probe.text[:300])
+    print("[UMN GPU] Private API tunnel verified:", api.hostname + ":" + str(api.port), "->", admin_ip, "| HTTP", probe.status_code, flush=True)
 except Exception as exc:
-    raise RuntimeError("Tailscale is connected (" + tailscale_ip + "), but the private UMN API is unreachable through SOCKS5 at " + api.hostname + ":" + str(api.port) + ": " + repr(exc)) from exc
+    raise RuntimeError("Tailscale is connected (" + tailscale_ip + ") and Admin peer " + admin_ip + " is visible, but HTTPS to api.umn.internal:8443 failed through SOCKS5. This now isolates the fault to peer routing, ACL/firewall, or Admin listener: " + repr(exc)) from exc
+finally:
+    session.close()
 worker = base64.b64decode(WORKER_B64)
 namespace = {"__name__": "umn_gpu_worker"}
 exec(compile(worker, "umn-colab-t4-worker.py", "exec"), namespace)
@@ -1218,7 +1265,7 @@ subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_
                 "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
 # Do not proceed merely because "tailscale up" returned zero: require a live
 # Tailscale IPv4 identity and a listening local SOCKS5 endpoint first.
-import ipaddress, socket, urllib.parse
+import ipaddress, json, socket, urllib.parse
 tailscale_ip = ""
 for attempt in range(30):
     candidate = subprocess.run(
@@ -1250,24 +1297,70 @@ try:
 except OSError as exc:
     raise RuntimeError("Tailscale SOCKS5 listener 127.0.0.1:1055 is not accepting connections: " + str(exc))
 print("[UMN GPU] Tailscale connected:", tailscale_ip, "| userspace SOCKS5: 127.0.0.1:1055", flush=True)
+# In Tailscale userspace mode, --accept-dns does not install UMN split DNS
+# into Kaggle/Colab's system resolver. Discover the tagged Admin peer from the
+# authenticated tailnet status and resolve the private API name locally.
+status_result = subprocess.run(
+    ["tailscale", "--socket=" + sock, "status", "--json"],
+    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+)
+if status_result.returncode != 0:
+    raise RuntimeError("Tailscale status --json failed: " + status_result.stdout[-1600:])
+try:
+    tailnet_status = json.loads(status_result.stdout)
+except Exception as exc:
+    raise RuntimeError("Tailscale returned invalid peer status JSON: " + repr(exc))
+admin_peers = []
+for peer in (tailnet_status.get("Peer") or {}).values():
+    peer_tags = set(peer.get("Tags") or [])
+    peer_name = str(peer.get("HostName") or "").split(".")[0].lower()
+    if "tag:umn-admin" in peer_tags or peer_name == "umn-admin":
+        for candidate in peer.get("TailscaleIPs") or []:
+            try:
+                address = ipaddress.ip_address(str(candidate))
+                if address.version == 4 and address in ipaddress.ip_network("100.64.0.0/10"):
+                    admin_peers.append((str(address), peer_name, bool(peer.get("Online", False)), sorted(peer_tags)))
+            except ValueError:
+                pass
+if not admin_peers:
+    raise RuntimeError("Tailscale is connected, but the Admin peer (tag:umn-admin / hostname umn-admin) is not visible in tailscale status. Check tailnet peer visibility and Admin node status.")
+online_admins = [item for item in admin_peers if item[2]]
+if len(online_admins) != 1:
+    raise RuntimeError("Expected exactly one online UMN Admin peer; found " + repr(admin_peers))
+admin_ip, admin_name, _, admin_tags = online_admins[0]
+print("[UMN GPU] Admin peer discovered:", admin_name, admin_ip, "| tags:", admin_tags, flush=True)
+
 subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "PySocks"], check=True)
 import requests
-proxy = "socks5h://127.0.0.1:1055"
+# socks5 (not socks5h) makes the notebook resolve locally. Pin only the
+# private UMN API hostname to the verified Admin tailnet IP; HTTPS still uses
+# api.umn.internal as the URL/SNI and validates the real UMN CA certificate.
+proxy = "socks5://127.0.0.1:1055"
+original_getaddrinfo = socket.getaddrinfo
+def _umn_local_private_dns(host, port, *args, **kwargs):
+    if str(host).lower().rstrip(".") == "api.umn.internal":
+        host = admin_ip
+    return original_getaddrinfo(host, port, *args, **kwargs)
+socket.getaddrinfo = _umn_local_private_dns
 for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy"):
     os.environ[key] = proxy
 os.environ.pop("NO_PROXY", None)
 os.environ.pop("no_proxy", None)
-# Verify the exact private API host/port through the SOCKS tunnel before pairing.
 api = urllib.parse.urlsplit(BASE_URL)
 if api.scheme != "https" or api.hostname != "api.umn.internal" or api.port != 8443:
     raise RuntimeError("UMN private API endpoint must be https://api.umn.internal:8443; received " + BASE_URL)
+session = requests.Session()
+session.trust_env = False
+session.proxies = {"http": proxy, "https": proxy}
 try:
-    probe = requests.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
+    probe = session.get(BASE_URL + "/pair", timeout=(10, 15), allow_redirects=False)
     if probe.status_code not in (404, 405):
-        raise RuntimeError("Unexpected private API preflight HTTP " + str(probe.status_code))
-    print("[UMN GPU] Private API tunnel verified:", api.hostname + ":" + str(api.port), "| HTTP", probe.status_code, flush=True)
+        raise RuntimeError("Unexpected private API preflight HTTP " + str(probe.status_code) + ": " + probe.text[:300])
+    print("[UMN GPU] Private API tunnel verified:", api.hostname + ":" + str(api.port), "->", admin_ip, "| HTTP", probe.status_code, flush=True)
 except Exception as exc:
-    raise RuntimeError("Tailscale is connected (" + tailscale_ip + "), but the private UMN API is unreachable through SOCKS5 at " + api.hostname + ":" + str(api.port) + ": " + repr(exc)) from exc
+    raise RuntimeError("Tailscale is connected (" + tailscale_ip + ") and Admin peer " + admin_ip + " is visible, but HTTPS to api.umn.internal:8443 failed through SOCKS5. This now isolates the fault to peer routing, ACL/firewall, or Admin listener: " + repr(exc)) from exc
+finally:
+    session.close()
 worker = base64.b64decode(WORKER_B64)
 namespace = {"__name__": "umn_gpu_worker"}
 exec(compile(worker, "umn-colab-t4-worker.py", "exec"), namespace)
