@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import re
 import tempfile
 import time
@@ -309,7 +310,7 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.get_json())
         self.assertTrue(response.get_json()["ok"])
         self.assertNotIn("UMN_GPU_CA_CERT_PEM is required", str(response.get_json()))
-        self.assertIn("-----BEGIN CERTIFICATE-----", response.get_json()["code"])
+        self.assertIn("_umn_bootstrap", response.get_json()["code"])
 
 
 
