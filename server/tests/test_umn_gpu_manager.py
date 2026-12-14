@@ -7,6 +7,12 @@ import time
 import unittest
 import sys
 from pathlib import Path
+from datetime import datetime, timedelta, timezone
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import umn_gpu_manager as gpu
@@ -216,6 +222,59 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertFalse(inventory[0]["online"])
         self.assertFalse(inventory[0]["inference_ready"])
         self.assertEqual(inventory[0]["models"], ["gemma4:e2b"])
+
+
+    def _make_test_ca(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "UMN Test Root CA")])
+        now = datetime.now(timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5))
+            .not_valid_after(now + timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+            .sign(key, hashes.SHA256())
+        )
+        return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+    def test_gpu_ca_loads_from_persistent_admin_database_record(self):
+        pem = self._make_test_ca()
+        record_path = Path(self.temp.name) / "database" / "umn-root-ca.json"
+        record_path.parent.mkdir(parents=True, exist_ok=True)
+        record_path.write_text(json.dumps({
+            "schema_version": 1,
+            "state": "created",
+            "certificate_pem": pem,
+            "encrypted_private_key": {"algorithm": "AES-256-GCM + RSA-OAEP-SHA256"},
+        }), encoding="utf-8")
+        self.assertEqual(gpu._load_gpu_ca_certificate().strip(), pem.strip())
+
+    def test_gpu_ca_rejects_non_ca_certificate(self):
+        key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Not a CA")])
+        now = datetime.now(timezone.utc)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - timedelta(minutes=5))
+            .not_valid_after(now + timedelta(days=30))
+            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+            .sign(key, hashes.SHA256())
+        )
+        with self.assertRaisesRegex(RuntimeError, "failed validation"):
+            gpu._validate_gpu_ca_pem(cert.public_bytes(serialization.Encoding.PEM).decode("ascii"))
+
+    def test_gpu_ca_missing_fails_closed(self):
+        with self.assertRaisesRegex(RuntimeError, "Root CA certificate is unavailable"):
+            gpu._load_gpu_ca_certificate()
+
 
 
 if __name__ == "__main__":
