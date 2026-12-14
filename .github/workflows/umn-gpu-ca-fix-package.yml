@@ -45,19 +45,20 @@ jobs:
           import sys, zipfile
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          path = "DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip"
+          path = "DASHBIRD-GPU-Tailscale-Tunnel-Port-Fix-2.4.3-UPLOAD.zip"
           package = inspect_package(open(path, "rb").read())
-          assert package["manifest"]["version"] == "2.4.2"
+          assert package["manifest"]["version"] == "2.4.3"
           assert set(package["files"]) == {"server/umn_gpu_manager.py"}
           assert package["manifest"]["restart_services"] == ["admin_api"]
           with zipfile.ZipFile(path) as archive:
               assert archive.testzip() is None
-          print("Validated:", package["manifest"]["version"], package["manifest"]["restart_services"])
+          assert package["manifest"]["files"] == ["server/umn_gpu_manager.py"]
+print("Validated:", package["manifest"]["version"], package["manifest"]["restart_services"])
           print("SHA-256:", package["archive_sha256"])
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: dashbird-gpu-tailscale-tunnel-port-fix-2.4.3
-          path: DASHBIRD-GPU-Root-CA-Route-Fix-2.4.2-UPLOAD.zip
+          path: DASHBIRD-GPU-Tailscale-Tunnel-Port-Fix-2.4.3-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
