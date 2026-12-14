@@ -979,7 +979,32 @@ def _read_vault_snapshot(headers):
     if response.status_code != 200:
         raise RuntimeError(f"Admin Vault snapshot read failed (HTTP {response.status_code}).")
     try:
-        raw = base64.b64decode(response.json().get("content", ""), validate=False)
+        document = response.json()
+        encoded = str(document.get("content") or "").strip()
+        if encoded:
+            raw = base64.b64decode(encoded, validate=False)
+        else:
+            # GitHub's Contents API omits the content body for files larger than
+            # 1 MiB. The Vault snapshot is expected to exceed that as state grows;
+            # retrieve the exact Git blob by the SHA returned by Contents instead.
+            blob_sha = str(document.get("sha") or "").strip().lower()
+            if not re.fullmatch(r"[0-9a-f]{40}", blob_sha):
+                raise RuntimeError("GitHub Contents omitted the snapshot body and returned no valid Git blob SHA.")
+            blob_url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/git/blobs/{blob_sha}"
+            blob_response = requests.get(blob_url, headers=headers, timeout=45)
+            if blob_response.status_code != 200:
+                raise RuntimeError(
+                    f"Admin Vault Git blob read failed (HTTP {blob_response.status_code})."
+                )
+            blob_document = blob_response.json()
+            if blob_document.get("sha") != blob_sha or blob_document.get("encoding") != "base64":
+                raise RuntimeError("Admin Vault Git blob metadata does not match the requested snapshot.")
+            raw = base64.b64decode(str(blob_document.get("content") or ""), validate=False)
+            expected_size = document.get("size")
+            if expected_size is not None and len(raw) != int(expected_size):
+                raise RuntimeError("Admin Vault Git blob size does not match the Contents metadata.")
+        if not raw or len(raw) > VAULT_SNAPSHOT_LIMIT:
+            raise RuntimeError("Admin Vault snapshot is empty or exceeds the safe 25 MiB limit.")
         snapshot = json.loads(raw.decode("utf-8"))
     except Exception as exc:
         raise RuntimeError("Admin Vault snapshot is unreadable; refusing to overwrite it.") from exc
@@ -7708,7 +7733,9 @@ def _dashbird_update_worker(job_id, action, version=None):
                        boot_id=DASHBIRD_PROCESS_BOOT_ID, updated_at=utc_now())
             _dashbird_update_write_job(job)
             time.sleep(0.5)
-            os.execv(sys.executable, [sys.executable, *sys.argv])
+            # Exit with a dedicated code. The workflow-owned supervisor starts a
+            # fresh interpreter after this process releases its listening sockets.
+            os._exit(75)
         job.update(state="completed", progress=100,
                    message="Update operation completed successfully.",
                    completed_at=utc_now(), updated_at=utc_now())
@@ -7788,7 +7815,10 @@ def dashboard_update_center_upload():
         _dashbird_update_write_job(job)
         return jsonify(ok=True, job=job)
     except Exception as exc:
-        app.logger.warning("Rejected DASHBIRD update ZIP: %s", type(exc).__name__)
+        app.logger.warning(
+            "Rejected DASHBIRD update ZIP (%s): %s",
+            type(exc).__name__, str(exc)[:240]
+        )
         return jsonify(ok=False, error=str(exc)[:400]), 400
 
 
