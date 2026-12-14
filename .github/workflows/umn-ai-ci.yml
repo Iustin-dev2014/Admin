@@ -4,6 +4,8 @@ name: UMN AI Gateway CI
   pull_request:
     paths:
       - server/umn_ai.py
+      - server/umn_dashbird_updates.py
+      - server/tests/test_umn_dashbird_updates.py
       - server/umn_ai_cache.py
       - server/umn_max_features.py
       - server/umn_finance_email_templates.py
@@ -66,6 +68,7 @@ jobs:
       - name: Run UMN AI gateway tests
         run: |
           python -m unittest discover -s server/tests -p 'test_umn_gpu_manager.py' -v
+          python -m unittest discover -s server/tests -p 'test_umn_dashbird_updates.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_ai*.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_max_features.py' -v
           python -m unittest discover -s server/tests -p 'test_umn_finance_email_templates.py' -v
