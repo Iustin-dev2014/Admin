@@ -146,3 +146,5 @@ jobs:
             DASHBIRD-Admin-GPU-Tailscale-2.4.0-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
+
+# Re-run package validation after correcting generated R/Julia launch cells.
