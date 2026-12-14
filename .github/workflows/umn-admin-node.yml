@@ -91,6 +91,9 @@ jobs:
       UMN_DOMAIN: umn.internal
       UMN_ADMIN_API_TAILSCALE_PORT: '8787'
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
+      # Existing OAuth client is inherited by the Admin API for private GPU auth-key minting.
+      UMN_TS_ADMIN_CLIENT_ID: ${{ secrets.UMN_TS_ADMIN_CLIENT_ID }}
+      UMN_TS_ADMIN_CLIENT_SECRET: ${{ secrets.UMN_TS_ADMIN_CLIENT_SECRET }}
       UMN_AI_API_PROVIDER: ${{ secrets.UMN_AI_API_PROVIDER }}
       UMN_AI_API_KEY: ${{ secrets.UMN_AI_API_KEY }}
       UMN_AI_PROVIDERS_JSON: ${{ secrets.UMN_AI_PROVIDERS_JSON }}
