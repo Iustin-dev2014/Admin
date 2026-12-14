@@ -34,7 +34,7 @@ class UmnAiGatewayTests(unittest.TestCase):
 
     def test_unknown_native_tool_call_is_not_executed(self):
         result = umn_ai._tool_calls_to_answer([{
-            "function": {"name": "run_shell", "arguments": "{\\"command\\":\\"id\\"}"},
+            "function": {"name": "run_shell", "arguments": "{}"},
         }])
         self.assertIsNone(result)
 
