@@ -20,7 +20,7 @@ MAX_UNPACKED = 256 * 1024 * 1024
 VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
 ROOTS = ("server/", "scripts/", "systemd/", "config/", "coredns/")
 EXACT_PATHS = {"database/ai-capabilities.json", "database/hosts.umn.internal", "config/Corefile", "config/coredns/Corefile", "coredns/Corefile"}
-SERVICE_IDS = {"admin_api", "umn-llama", "umn-coredns"}
+SERVICE_IDS = {"admin_api", "umn-llama", "umn-llama-gemma", "umn-coredns", "postgresql", "stalwart"}
 
 
 def _safe_repo_path(value):
@@ -114,7 +114,7 @@ def inspect_package(raw):
         mode = (entry.external_attr >> 16) & 0xFFFF
         if (not name or name.startswith("/") or "\\" in name
                 or re.match(r"^[A-Za-z]:", name)
-                or any(part in ("", ".", "..") for part in path.parts)
+                or any(part in ("", ".", "..") for part in name.split("/"))
                 or stat.S_ISLNK(mode)):
             raise ValueError("ZIP contains an unsafe path or symbolic link.")
         if name in names:
