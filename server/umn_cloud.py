@@ -555,7 +555,8 @@ def _webdav_xml(user, relative, depth):
         if item.is_dir():
             ET.SubElement(resource_type, "{DAV:}collection")
         stat = item.stat()
-        ET.SubElement(prop, "{DAV:}getcontentlength").text = str(stat.st_size if item.is_file() else 0)
+        plain_size = len(_decrypt_file(user["user_id"], item.read_bytes())) if item.is_file() else 0
+        ET.SubElement(prop, "{DAV:}getcontentlength").text = str(plain_size)
         ET.SubElement(prop, "{DAV:}getlastmodified").text = datetime.fromtimestamp(
             stat.st_mtime, timezone.utc
         ).strftime("%a, %d %b %Y %H:%M:%S GMT")
