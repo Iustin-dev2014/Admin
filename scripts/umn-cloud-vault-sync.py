@@ -181,7 +181,9 @@ def restore():
         # branch is known. Remove only those untracked bootstrap copies so Git
         # can safely check out their tracked versions from Admin-Vault.
         remove_untracked_bootstrap_markers(env)
-        run(["git", "-C", DATA_DIR, "fetch", "--depth=1", "origin",
+        # Fetch the complete branch history: Cloud exposes per-file version
+        # history and restore, so a shallow checkout would silently hide old versions.
+        run(["git", "-C", DATA_DIR, "fetch", "origin",
              f"refs/heads/{VAULT_BRANCH}"], env=env)
         run(["git", "-C", DATA_DIR, "checkout", "-B", VAULT_BRANCH, "FETCH_HEAD"], env=env)
         log("Restored user files, versions and recycle-bin data from private Admin-Vault.")
