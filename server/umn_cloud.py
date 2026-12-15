@@ -396,6 +396,8 @@ def _send_verification(send_email, recipient, code, username):
 
 
 def register_cloud_routes(app, send_email):
+    global bp
+    bp = Blueprint("umn_cloud", __name__)
     init_db()
     app.config.setdefault("PERMANENT_SESSION_LIFETIME", 60 * 60 * 24 * 30)
 
