@@ -1481,6 +1481,7 @@ jobs:
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
+          UMN_CLOUD_WEBDAV_INTERNAL_URL: http://${{ env.UMN_ADMIN_TAILSCALE_IP }}:8787/cloud/webdav/
           UMN_CLOUD_FILESTASH_STATE_DIR: ${{ github.workspace }}/runtime/umn-filestash/state
         run: |
           set -euo pipefail
