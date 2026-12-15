@@ -184,6 +184,14 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn(response.status_code, (400, 404))
         self.assertEqual(client.get("/cloud/api/list", base_url="https://signup.test").status_code, 404)
 
+    def test_cloud_and_signup_hosts_force_https(self):
+        cloud = self.cloud_client.get("/", base_url="http://cloud.test")
+        self.assertEqual(cloud.status_code, 308)
+        self.assertEqual(cloud.headers["Location"], "https://cloud.test/")
+        signup = self.signup_client.get("/cloud/sign-up", base_url="http://signup.test")
+        self.assertEqual(signup.status_code, 308)
+        self.assertEqual(signup.headers["Location"], "https://signup.test/cloud/sign-up")
+
     def test_signup_rejects_non_umn_email(self):
         page = self.signup_client.get("/cloud/sign-up", base_url="https://signup.test")
         csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
