@@ -131,7 +131,8 @@ class UmnCloudTests(unittest.TestCase):
         connection.executemany(
             "INSERT INTO subscriptions VALUES(?,?,?,?,?)",
             [("premiumuser", "annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()),
-             ("maxuser", "max_annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now())],
+             ("maxuser", "max_annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()),
+             ("clouduser@mail.umn.internal", "max_annual", "active", umn_cloud.now()+86400, umn_cloud.now())],
         )
         connection.commit()
         connection.close()
@@ -139,6 +140,8 @@ class UmnCloudTests(unittest.TestCase):
             self.assertEqual(umn_cloud._account_entitlement("premiumuser", "premiumuser@mail.umn.internal")[1:],
                              ("premium", 500 * 1024 * 1024))
             self.assertEqual(umn_cloud._account_entitlement("maxuser", "maxuser@mail.umn.internal")[1:],
+                             ("max", 1024 * 1024 * 1024))
+            self.assertEqual(umn_cloud._account_entitlement("clouduser", "clouduser@mail.umn.internal")[1:],
                              ("max", 1024 * 1024 * 1024))
             self.assertEqual(umn_cloud._account_entitlement("freeuser", "freeuser@mail.umn.internal")[1:],
                              ("free", 100 * 1024 * 1024))
