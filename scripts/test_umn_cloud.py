@@ -149,6 +149,28 @@ class UmnCloudTests(unittest.TestCase):
         downloaded = client.get("/cloud/download?path=secret.txt", base_url="https://cloud.test")
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(downloaded.data, b"private user file")
+        data_root = Path(umn_cloud.DATA_ROOT)
+        subprocess.run(["git", "init", "--quiet", "--object-format=sha256", str(data_root)], check=True)
+        subprocess.run(["git", "-C", str(data_root), "config", "user.name", "UMN Cloud Test"], check=True)
+        subprocess.run(["git", "-C", str(data_root), "config", "user.email", "umn-cloud-test@example.invalid"], check=True)
+        subprocess.run(["git", "-C", str(data_root), "add", "--all"], check=True)
+        subprocess.run(["git", "-C", str(data_root), "commit", "--quiet", "-m", "first encrypted version"], check=True)
+        first_commit = subprocess.check_output(["git", "-C", str(data_root), "rev-parse", "HEAD"], text=True).strip()
+        with umn_cloud.db() as conn:
+            user_id = conn.execute("SELECT user_id FROM accounts WHERE username='clouduser'").fetchone()["user_id"]
+        stored.write_bytes(umn_cloud._encrypt_file(user_id, b"second version"))
+        subprocess.run(["git", "-C", str(data_root), "add", "--all"], check=True)
+        subprocess.run(["git", "-C", str(data_root), "commit", "--quiet", "-m", "second encrypted version"], check=True)
+        history = client.get("/cloud/api/history?path=secret.txt", base_url="https://cloud.test")
+        self.assertEqual(history.status_code, 200)
+        self.assertEqual(len(history.get_json()["items"]), 2)
+        restored = client.post(
+            "/cloud/api/history/restore", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf}, json={"path": "secret.txt", "commit": first_commit},
+        )
+        self.assertEqual(restored.status_code, 200)
+        restored_download = client.get("/cloud/download?path=secret.txt", base_url="https://cloud.test")
+        self.assertEqual(restored_download.data, b"private user file")
 
     def test_dashboard_can_manage_sharing_permission_and_global_file_inventory(self):
         client = self.create_account()
