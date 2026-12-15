@@ -116,8 +116,8 @@
       "activations": [
         "umn-1473573546"
       ],
-      "created_at": 1797262899,
-      "expires_at": 1797345809,
+      "created_at": 1797345812,
+      "expires_at": 1828702772,
       "features": [
         "custom_title",
         "custom_description",
@@ -176,7 +176,7 @@
       "max_activations": 1,
       "recipient": "",
       "source": "umn-premium",
-      "status": "revoked",
+      "status": "active",
       "subscription_id": "UMN-MAX-7A7B790EF2AB9C9A89B4"
     },
     "66b0bd872eafed3bfbd91ad99f2c9f38ac231e6f0a65d1889ae1049cfd2f2ea3": {
