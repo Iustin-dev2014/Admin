@@ -17,7 +17,6 @@ import uuid
 import io
 import sys
 import json
-import tempfile
 import zipfile
 import requests
 import xml.etree.ElementTree as ET
@@ -51,6 +50,7 @@ DEFAULT_QUOTA = FREE_QUOTA
 # GitHub recommends keeping repositories below 5 GiB; reserve a safety ceiling.
 MAX_REPOSITORY_QUOTA = 5 * 1024 * 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_SHARE_ARCHIVE_BYTES = 256 * 1024 * 1024
 BANK_DB_PATH = Path(os.environ.get("UMN_BANK_DB_PATH") or (Path(os.environ.get("UMN_BANK_DATA", ROOT / "database" / "finance-shop")) / "bank.sqlite3"))
 PLAN_QUOTAS = {"free": FREE_QUOTA, "premium": PREMIUM_QUOTA, "max": MAX_PLAN_QUOTA}
 FILE_MAGIC = b"UMNCLOUD1"
@@ -1308,7 +1308,8 @@ def register_cloud_routes(app, send_email):
                                  as_attachment=True, download_name=path.name, conditional=True)
             if not path.is_dir():
                 abort(404)
-            archive = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024, mode="w+b")
+            archive = io.BytesIO()
+            total_plaintext = 0
             try:
                 with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
                     for base, dirs, names in os.walk(path, followlinks=False):
@@ -1318,12 +1319,19 @@ def register_cloud_routes(app, send_email):
                             if filename.startswith(".") or source.is_symlink():
                                 continue
                             relative_name = source.relative_to(path).as_posix()
-                            bundle.writestr(relative_name, _decrypt_file(owner["user_id"], source.read_bytes()))
+                            plaintext = _decrypt_file(owner["user_id"], source.read_bytes())
+                            total_plaintext += len(plaintext)
+                            if total_plaintext > MAX_SHARE_ARCHIVE_BYTES:
+                                raise OverflowError("share_archive_too_large")
+                            bundle.writestr(relative_name, plaintext)
                 archive.seek(0)
                 response = send_file(archive, mimetype="application/zip", as_attachment=True,
                                      download_name=path.name + ".zip", conditional=False)
                 response.call_on_close(archive.close)
                 return response
+            except OverflowError:
+                archive.close()
+                return Response("This folder is too large to share as a ZIP (256 MiB maximum).", status=413)
             except Exception:
                 archive.close()
                 raise
