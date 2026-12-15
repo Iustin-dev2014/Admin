@@ -6796,7 +6796,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel"><div class="panelhead"><h2>Master controls</h2></div><p class="muted">Reset is intentionally separated from routine runner actions and requires an exact confirmation phrase.</p><button class="danger" onclick="resetAllRunners()">Reset all runner state</button><button class="danger" onclick="nuclearPurge()">NUCLEAR PURGE · ERASE ADMIN + VAULT HISTORY</button></section></div>
 </section>
 <section id="page-cloud" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">UMN CLOUD OPERATIONS</div><h1>Cloud Manager</h1><p class="sub">Accounts, private file spaces, quotas, sharing and storage activity.</p></div><div class="actions"><button class="ghost" onclick="loadCloudManager()">↻ Refresh</button><a class="btn" href="https://cloud.umn.internal:8443" target="_blank" rel="noopener">Open UMN Cloud →</a></div></div>
+<div class="pagehead"><div><div class="eyebrow">UMN CLOUD OPERATIONS</div><h1>Cloud Manager</h1><p class="sub">Accounts, private file spaces, quotas, sharing and storage activity.</p></div><div class="actions"><button class="ghost" onclick="loadCloudManager()">↻ Refresh</button><a class="btn" href="https://cloud.umn.internal" target="_blank" rel="noopener">Open UMN Cloud →</a></div></div>
 <div class="stats">
 <div class="stat"><div class="statlabel">CLOUD ACCOUNTS</div><div class="statvalue" id="cloudUsers">—</div><div class="statfoot">Registered UMN Cloud users</div></div>
 <div class="stat"><div class="statlabel">TOTAL STORAGE USED</div><div class="statvalue" id="cloudUsed">—</div><div class="statfoot">Across all private spaces</div></div>
