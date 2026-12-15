@@ -103,6 +103,24 @@ class UmnCloudTests(unittest.TestCase):
         self.assertTrue(row["email_verified_at"])
         self.assertEqual(client.get("/cloud/api/list", base_url="https://cloud.test").status_code, 200)
 
+    def test_cloud_login_cookie_survives_admin_session_secret_rotation(self):
+        client = self.create_account()
+        cookie = client.get_cookie("umn_cloud_session", domain="cloud.test")
+        self.assertIsNotNone(cookie)
+        # A new Admin workflow gets a different Flask/DASHBIRD secret, but the
+        # Cloud session is signed with the stable UMN Cloud key.
+        new_app = Flask("umn-cloud-new-admin-run")
+        new_app.secret_key = "different-admin-run-secret"
+        new_app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
+        new_app.config["UMN_DASHBOARD_AUTH_CHECK"] = lambda: True
+        new_app.config["UMN_DASHBOARD_CSRF_CHECK"] = lambda: True
+        umn_cloud.register_cloud_routes(new_app, self.mailer)
+        new_client = new_app.test_client()
+        new_client.set_cookie("umn_cloud_session", cookie.value, domain="cloud.test")
+        response = new_client.get("/", base_url="https://cloud.test")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("My Cloud", response.get_data(as_text=True))
+
     def test_user_files_are_encrypted_and_downloaded_as_plaintext(self):
         client = self.create_account()
         home = client.get("/", base_url="https://cloud.test")
