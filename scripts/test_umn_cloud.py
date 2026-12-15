@@ -109,7 +109,6 @@ class UmnCloudTests(unittest.TestCase):
         self.assertTrue(row["email_verified_at"])
         self.assertEqual(client.get("/cloud/api/list", base_url="https://cloud.test").status_code, 200)
 
-    def test_cloud_login_cookie_survives_admin_session_secret_rotation(self):
     def test_signin_sets_the_persistent_cloud_session_cookie(self):
         self.create_account()
         client = self.app.test_client()
@@ -199,6 +198,7 @@ class UmnCloudTests(unittest.TestCase):
             result = subprocess.run(["node", str(harness), str(script)], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_cloud_login_cookie_survives_admin_session_secret_rotation(self):
         client = self.create_account()
         cookie = client.get_cookie("umn_cloud_session", domain="cloud.test")
         self.assertIsNotNone(cookie)
