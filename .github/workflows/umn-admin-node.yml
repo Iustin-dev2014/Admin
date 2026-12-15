@@ -974,6 +974,17 @@ jobs:
         run: python scripts/umn-mail-backup.py restore
 
 
+      - name: Restore and verify private UMN Cloud file storage from Admin-Vault
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py
+          python scripts/umn-cloud-vault-sync.py restore
+
       - name: Validate central Minecraft Hosting federation settings
         shell: bash
         env:
@@ -1531,12 +1542,14 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
         run: |
           set -euo pipefail
           END=$(( $(date +%s) + SERVICE_MINUTES * 60 ))
           NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
+          NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
-          echo "UMN Mail PostgreSQL snapshots are scheduled every 60 seconds and mirrored to private Admin-Vault."
+          echo "UMN Mail PostgreSQL snapshots and UMN Cloud file synchronization are scheduled every 60 seconds.";
           while [ "$(date +%s)" -lt "$END" ]; do
             if ! kill -0 "$(cat runtime/umn-api.pid)" 2>/dev/null; then
               echo "::error::UMN registry API stopped unexpectedly."
@@ -1585,6 +1598,15 @@ jobs:
                   echo "::error::Stalwart was stopped because its signed PostgreSQL backup failed."
                 fi
                 NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
+              fi
+            fi
+            NOW="$(date +%s)"
+            if [ "$NOW" -ge "$NEXT_CLOUD_SYNC" ]; then
+              if python scripts/umn-cloud-vault-sync.py sync; then
+                NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
+              else
+                echo "::error::UMN Cloud file synchronization failed; the previous Admin-Vault cloud-files snapshot remains unchanged."
+                NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
               fi
             fi
             sleep 10
