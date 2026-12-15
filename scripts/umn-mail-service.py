@@ -122,6 +122,8 @@ def install_binary():
 
 
 def jmap_call(url, password, method, args, call_id="umn", verify=True):
+    if url.startswith(STALWART_JMAP_URL) and verify is True and MAIL_CA_CERT.is_file():
+        verify = str(MAIL_CA_CERT)
     response = requests.post(
         url,
         auth=("admin", password),
@@ -851,13 +853,13 @@ def verify_admin_https_routes(admin_ip):
         raw = socket.create_connection((admin_ip, 443), timeout=10)
         with context.wrap_socket(raw, server_hostname=hostname) as tls:
             request_text = (
-                f"GET {path} HTTP/1.1\\r\\n"
-                f"Host: {hostname}\\r\\n"
-                "Connection: close\\r\\n\\r\\n"
+                f"GET {path} HTTP/1.1\r\n"
+                f"Host: {hostname}\r\n"
+                "Connection: close\r\n\r\n"
             )
             tls.sendall(request_text.encode("ascii"))
             response = tls.makefile("rb").read()
-        status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+        status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
         try:
             status = int(status_line.split()[1])
         except Exception as exc:
@@ -912,7 +914,9 @@ def verify_bulwark_full(admin_ip):
 
 def park_bulwark_lite(password):
     """Make Full's origin usable first, then disable Lite without deleting its data."""
-    url = "http://127.0.0.1:8080/jmap/"
+    # The recovery/admin listener on 8080 is not the production JMAP path.
+    # Bulwark Full and Admin both use the certificate-validated 9443 listener.
+    url = STALWART_JMAP_URL + "/jmap/"
     primary_webmail = BULWARK_PRIMARY_URL + "/"
 
     # CORS and the primary-root redirect are the critical Full login path.
