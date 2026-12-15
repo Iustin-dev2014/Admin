@@ -6983,7 +6983,8 @@ async function loadCloudManager(){
   document.getElementById('cloudUsed').textContent=cloudBytes(d.total_used);
   document.getElementById('cloudQuota').textContent=cloudBytes(d.total_quota);
   document.getElementById('cloudShares').textContent=d.active_shares;
-  if(status)status.textContent='Updated '+new Date().toLocaleTimeString();
+  const vault=d.vault_sync||{};const vaultLabel=(vault.status||'unknown').toUpperCase()+(vault.last_success_at?' · last success '+new Date(vault.last_success_at*1000).toLocaleTimeString():'');
+  if(status)status.textContent='Updated '+new Date().toLocaleTimeString()+' · Vault sync: '+vaultLabel+(vault.last_error?' · '+vault.last_error:'');
   renderCloudUsers();
   const audit=document.getElementById('cloudAudit');audit.replaceChildren();
   (d.recent_audit||[]).slice(0,30).forEach(x=>{const row=node('div','activityrow');row.append(node('strong','',x.action),node('span','muted',x.detail||''),node('small','muted',new Date(x.created_at*1000).toLocaleString()));audit.append(row);});
