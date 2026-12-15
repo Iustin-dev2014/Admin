@@ -167,6 +167,16 @@ def restore():
     env = git_environment(token)
     configure_repository(env)
     if branch_exists(env):
+        # configure_repository creates local bootstrap markers before the remote
+        # branch is known. Remove only those untracked bootstrap copies so Git
+        # can safely check out their tracked versions from Admin-Vault.
+        for marker_name in (".gitignore", ".ocdata"):
+            marker_path = DATA_DIR / marker_name
+            if marker_path.exists():
+                tracked = run(["git", "-C", DATA_DIR, "ls-files", "--error-unmatch", marker_name],
+                              env=env, check=False)
+                if tracked.returncode != 0:
+                    marker_path.unlink()
         run(["git", "-C", DATA_DIR, "fetch", "--depth=1", "origin",
              f"refs/heads/{VAULT_BRANCH}"], env=env)
         run(["git", "-C", DATA_DIR, "checkout", "-B", VAULT_BRANCH, "FETCH_HEAD"], env=env)
