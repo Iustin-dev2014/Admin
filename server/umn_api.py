@@ -7009,8 +7009,10 @@ function renderCloudUsers(){
  users.forEach(u=>{
   const card=node('div','runner');const top=node('div','runnerhead');top.append(node('strong','runnername',u.username),node('span',u.status==='active'?'badge online':'badge offline',u.status.toUpperCase()));card.append(top);
   card.append(node('div','muted',u.email));
-  card.append(node('div','muted',cloudBytes(u.used_bytes)+' used · '+cloudBytes(u.quota_bytes)+' quota · '+u.file_count+' files · Created '+new Date(u.created_at*1000).toLocaleDateString()));
-  const controls=node('div','actions');const quota=node('input');quota.type='number';quota.min='0';quota.max='900';quota.step='1';quota.value=Math.round(Number(u.quota_bytes)/1048576);quota.placeholder='Quota MB';quota.style.width='110px';controls.append(quota);
+  card.append(node('div','muted',cloudBytes(u.used_bytes)+' used · '+cloudBytes(u.quota_bytes)+' quota · '+u.file_count+' files · Plan: '+String(u.plan||'free').toUpperCase()+' · Billing owner: '+(u.billing_owner||'not linked')+' · Created '+new Date(u.created_at*1000).toLocaleDateString()));
+  const controls=node('div','actions');const owner=node('input');owner.type='text';owner.maxLength=128;owner.value=u.billing_owner||'';owner.placeholder='Exact UMN billing owner';owner.style.width='190px';controls.append(owner);
+  const syncPlan=node('button','ghost','Sync subscription');syncPlan.onclick=()=>setCloudPlan(u.user_id,owner.value);controls.append(syncPlan);
+  const quota=node('input');quota.type='number';quota.min='0';quota.max='5120';quota.step='1';quota.value=Math.round(Number(u.quota_bytes)/1048576);quota.placeholder='Quota MB';quota.style.width='110px';controls.append(quota);
   const save=node('button','ghost','Set quota MB');save.onclick=()=>setCloudQuota(u.user_id,Number(quota.value));controls.append(save);
   const toggle=node('button',u.status==='active'?'danger':'success',u.status==='active'?'Suspend account':'Reactivate account');toggle.onclick=()=>setCloudStatus(u.user_id,u.status==='active'?'suspended':'active');controls.append(toggle);
   const sharing=node('button',u.sharing_enabled?'warn':'success',u.sharing_enabled?'Disable sharing':'Enable sharing');sharing.onclick=()=>setCloudSharing(u.user_id,!u.sharing_enabled);controls.append(sharing);
@@ -7055,8 +7057,12 @@ async function adminCloudRevokeShare(shareId){
  if(!confirm('Revoke this share link immediately?'))return;
  try{const r=await fetch('/api/dashboard/cloud/revoke-share',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({share_id:shareId})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Revoke failed');toast('Share link revoked.');await loadCloudManager();}catch(e){toast(e.message);}
 }
+async function setCloudPlan(userId,billingOwner){
+ if(!billingOwner.trim()){toast('Enter the exact UMN Bank billing owner first.');return;}
+ try{const r=await fetch('/api/dashboard/cloud/plan',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,billing_owner:billingOwner.trim()})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.message||d.error||'Subscription sync failed');toast('Subscription matched: '+d.plan.toUpperCase()+' · '+cloudBytes(d.quota_bytes));await loadCloudManager();}catch(e){toast(e.message);}
+}
 async function setCloudQuota(userId,mb){
- if(!Number.isFinite(mb)||mb<0||mb>900){toast('Quota must be between 0 and 900 MB.');return;}
+ if(!Number.isFinite(mb)||mb<0||mb>5120){toast('Quota must be between 0 and 5120 MB.');return;}
  try{const r=await fetch('/api/dashboard/cloud/quota',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,quota_bytes:Math.round(mb*1048576)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Quota update failed');toast('Cloud quota updated.');await loadCloudManager();}catch(e){toast(e.message);}
 }
 async function setCloudStatus(userId,status){
