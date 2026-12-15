@@ -99,6 +99,46 @@ class GpuTelemetryTests(unittest.TestCase):
         )
         self.assertEqual(heartbeat.status_code, 401)
 
+
+    def test_private_gpu_proxy_preserves_bearer_auth_for_concurrent_heartbeats(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from flask import Flask
+        import inspect
+
+        app = Flask("gpu-proxy-concurrency-test")
+        app.secret_key = "test-only"
+        gpu.register_gpu_manager_routes(
+            app, Path(self.temp.name), lambda: True, lambda payload: True,
+            lambda paths, reason: None, owner_account_provider=lambda: "owner-account",
+        )
+        source = inspect.getsource(gpu.register_gpu_manager_routes)
+        self.assertNotIn("ingress_client = ingress.test_client()", source)
+        self.assertIn("ingress.test_client().open(", source)
+
+        metrics = {
+            "gpu_count": 1, "gpu_name": "Tesla T4",
+            "runtime": "google colab", "gpu_backend": "cuda",
+        }
+        pair = app.test_client().post("/GPU/colab/pair", json={
+            "pairing_code": self.code, "metrics": metrics,
+        })
+        self.assertEqual(pair.status_code, 200, pair.get_json())
+        token = pair.get_json()["session_token"]
+
+        def send_heartbeat(index):
+            with app.test_client() as client:
+                return client.post(
+                    "/GPU/colab/heartbeat",
+                    headers={"Authorization": "Bearer " + token},
+                    json={"metrics": {**metrics, "cpu_percent": index}},
+                )
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            responses = list(pool.map(send_heartbeat, range(24)))
+        for response in responses:
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertTrue(response.get_json()["ok"])
+
     def test_pairing_code_is_single_use(self):
         first = self.client.post("/pair", json={"pairing_code": self.code, "metrics": {"gpu_count": 1, "gpu_name": "Tesla T4"}})
         self.assertEqual(first.status_code, 200)
