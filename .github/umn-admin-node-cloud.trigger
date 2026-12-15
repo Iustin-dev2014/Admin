@@ -9,3 +9,5 @@ Restart with the corrected host-network-safe Nextcloud and Filestash WebDAV wiri
 Final restart with all Cloud fixes, Nextcloud config persistence, backward-compatible shares and MAX entitlement matching.
 
 Retry Admin deployment with the corrected Nextcloud Apache listener startup sequence.
+
+Restart Admin after fixing root permissions for the persistent Nextcloud config directory. Preserve Minecraft Hosting data and Tailscale device identity.
