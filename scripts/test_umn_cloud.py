@@ -374,5 +374,55 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(self.mail, [])
 
 
+    def test_password_protected_share_uses_share_subdomain_and_requires_password(self):
+        client = self.create_account()
+        home = client.get("/", base_url="https://cloud.test")
+        csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
+        upload = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "", "file": (io.BytesIO(b"share secret"), "report.txt")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload.status_code, 200)
+        created = client.post(
+            "/cloud/api/share", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            json={"path": "report.txt", "days": 7, "password": "share-pass-123"},
+        )
+        self.assertEqual(created.status_code, 200)
+        payload = created.get_json()
+        self.assertTrue(payload["password_protected"])
+        self.assertTrue(payload["url"].startswith("https://share.cloud.umn.internal/share/report.txt/"))
+        token = payload["url"].rsplit("/", 1)[-1]
+        share_url = "/share/report.txt/" + token
+        locked = self.app.test_client()
+        page = locked.get(share_url, base_url="https://share.cloud.umn.internal")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("password protected", page.get_data(as_text=True).lower())
+        wrong = locked.post(share_url, base_url="https://share.cloud.umn.internal",
+                            data={"password": "wrong-password"})
+        self.assertEqual(wrong.status_code, 403)
+        opened = locked.post(share_url, base_url="https://share.cloud.umn.internal",
+                             data={"password": "share-pass-123"})
+        self.assertEqual(opened.status_code, 200)
+        self.assertEqual(opened.data, b"share secret")
+
+    def test_upload_limit_is_configured_and_413_is_json(self):
+        self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
+                                umn_cloud.MAX_FILE_BYTES + 2 * 1024 * 1024)
+        client = self.create_account()
+        home = client.get("/", base_url="https://cloud.test")
+        csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
+        response = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "", "file": (io.BytesIO(b"x" * (umn_cloud.MAX_FILE_BYTES + 1)), "too-large.bin")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.get_json()["error"], "file_too_large")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
