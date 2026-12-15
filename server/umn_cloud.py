@@ -295,6 +295,9 @@ def _safe_relative(value):
 def _user_root(user):
     root = (DATA_ROOT / "users" / str(user["user_id"])).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    marker = root / ".umn-folder"
+    if not marker.exists():
+        marker.write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
     return root
 
 
@@ -322,7 +325,7 @@ def _usage(user):
         dirs[:] = [d for d in dirs if d != ".trash" and not (Path(base) / d).is_symlink()]
         for name in files:
             path = Path(base) / name
-            if path.is_symlink():
+            if path.is_symlink() or path.name == ".umn-folder":
                 continue
             try:
                 total += path.stat().st_size
@@ -617,7 +620,7 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error="not_a_folder"), 400
             entries = []
             for item in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
-                if item.is_symlink() or item.name == ".trash":
+                if item.is_symlink() or item.name.startswith("."):
                     continue
                 stat = item.stat()
                 entries.append({"name": item.name, "path": str(PurePosixPath(relative) / item.name).lstrip("./"),
@@ -701,6 +704,7 @@ def register_cloud_routes(app, send_email):
             if target.exists():
                 return jsonify(ok=False, error="already_exists"), 409
             target.mkdir()
+            (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
             _audit(user["user_id"], "mkdir", str(target.relative_to(_user_root(user))))
             synced = _sync_vault()
             return jsonify(ok=True, vault_synced=synced)
