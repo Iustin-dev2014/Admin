@@ -227,6 +227,13 @@ class UmnCloudTests(unittest.TestCase):
             self.assertTrue((root / ".gitignore").is_file())
             self.assertFalse((root / ".ocdata").exists())
 
+    def test_cloud_signup_opens_separate_portal_in_new_window(self):
+        page = self.cloud_client.get("/", base_url="https://cloud.test")
+        self.assertEqual(page.status_code, 200)
+        body = page.get_data(as_text=True)
+        self.assertIn("https://signup.test/cloud/sign-up", body)
+        self.assertIn('target="_blank" rel="noopener"', body)
+
     def test_cloud_and_signup_hosts_force_https(self):
         cloud = self.cloud_client.get("/", base_url="http://cloud.test")
         self.assertEqual(cloud.status_code, 308)
