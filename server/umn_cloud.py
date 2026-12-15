@@ -1151,7 +1151,7 @@ def register_cloud_routes(app, send_email):
             <p class="muted" id="shareTarget"></p>
             <label for="shareExpiry">Link expires</label>
             <select id="shareExpiry"><option value="1">After 1 day</option><option value="7" selected>After 7 days</option><option value="30">After 30 days</option><option value="0">Never</option></select>
-            <div class="check" style="margin-top:16px"><input id="sharePasswordToggle" type="checkbox" onchange="toggleSharePassword"><label for="sharePasswordToggle">Protect this link with a password</label></div>
+            <div class="check" style="margin-top:16px"><input id="sharePasswordToggle" type="checkbox" onchange="toggleSharePassword()"><label for="sharePasswordToggle">Protect this link with a password</label></div>
             <label for="sharePassword">Share password</label><input id="sharePassword" type="password" minlength="8" maxlength="256" placeholder="At least 8 characters" disabled>
             <div class="bar"><button type="button" onclick="createShare()">Create link and copy</button><button class="ghost" type="button" onclick="closeShareDialog()">Cancel</button></div>
           </div>
