@@ -1409,9 +1409,8 @@ jobs:
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
-          mkdir -p runtime/umn-nextcloud/html runtime/umn-nextcloud/hooks/before-starting /var/lib/umn-cloud-nextcloud-config
+          mkdir -p runtime/umn-nextcloud/html /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
-          install -m 755 scripts/umn-nextcloud-before-starting.sh runtime/umn-nextcloud/hooks/before-starting/10-umn-cloud-apache-port.sh
           mapfile -t NC_DB < <(python - <<'PY'
           import os
           from urllib.parse import urlparse, unquote
@@ -1442,8 +1441,7 @@ jobs:
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html:/var/www/html" \
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
-            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/hooks/before-starting:/docker-entrypoint-hooks.d/before-starting:ro" \
-            nextcloud:stable-apache
+            --entrypoint /bin/bash nextcloud:stable-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
           READY=0
           for attempt in $(seq 1 60); do
             if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8081/status.php >/tmp/umn-nextcloud-status.json 2>/dev/null; then
