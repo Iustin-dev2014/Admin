@@ -16,6 +16,7 @@ import time
 import uuid
 import io
 import sys
+import json
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -982,8 +983,14 @@ def register_cloud_routes(app, send_email):
             total_quota += int(user["quota_bytes"])
             user.update({"used_bytes": used, "file_count": count})
             items.append(user)
+        sync_status = {}
+        try:
+            sync_status = json.loads((ROOT / "runtime" / "umn-cloud-vault-sync.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            sync_status = {"status": "not_initialized", "last_success_at": None}
         return jsonify(ok=True, users=items, total_users=len(items), total_used=total_used,
-                       total_quota=total_quota, active_shares=shares, recent_audit=[dict(x) for x in audits])
+                       total_quota=total_quota, active_shares=shares, vault_sync=sync_status,
+                       recent_audit=[dict(x) for x in audits])
 
     @bp.post("/api/dashboard/cloud/quota")
     def admin_cloud_quota():
