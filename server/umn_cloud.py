@@ -1072,6 +1072,9 @@ def register_cloud_routes(app, send_email):
         with db() as conn:
             changed = conn.execute("UPDATE accounts SET sharing_enabled=? WHERE user_id=?",
                                    (1 if enabled else 0, user_id)).rowcount
+            if changed and not enabled:
+                conn.execute("UPDATE shares SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                             (now(), user_id))
         if changed:
             _audit(None, "admin_sharing_permission", user_id + ":" + str(enabled).lower())
         return jsonify(ok=bool(changed))
