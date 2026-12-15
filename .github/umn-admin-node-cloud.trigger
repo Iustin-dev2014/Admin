@@ -7,3 +7,5 @@ Deploy the Nextcloud + Filestash frontends, encrypted UMN WebDAV bridge, and pas
 Restart with the corrected host-network-safe Nextcloud and Filestash WebDAV wiring; deploy the latest tested Cloud build.
 
 Final restart with all Cloud fixes, Nextcloud config persistence, backward-compatible shares and MAX entitlement matching.
+
+Retry Admin deployment with the corrected Nextcloud Apache listener startup sequence.
