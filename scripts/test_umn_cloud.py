@@ -148,6 +148,36 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(downloaded.data, b"private user file")
 
+    def test_dashboard_can_manage_sharing_permission_and_global_file_inventory(self):
+        client = self.create_account()
+        home = client.get("/", base_url="https://cloud.test")
+        csrf_match = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True))
+        csrf = csrf_match.group(1)
+        upload = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "", "file": (io.BytesIO(b"dashboard inventory file"), "inventory.txt")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload.status_code, 200)
+        admin = self.app.test_client()
+        inventory = admin.get("/api/dashboard/cloud", base_url="https://admin.umn.internal")
+        self.assertEqual(inventory.status_code, 200)
+        data = inventory.get_json()
+        self.assertEqual(data["total_users"], 1)
+        self.assertTrue(any(x["path"] == "inventory.txt" for x in data["files"]))
+        permission = admin.post(
+            "/api/dashboard/cloud/sharing", base_url="https://admin.umn.internal",
+            headers={"X-CSRF-Token": "test-csrf"},
+            json={"user_id": data["users"][0]["user_id"], "enabled": False},
+        )
+        self.assertEqual(permission.status_code, 200)
+        share = client.post(
+            "/cloud/api/share", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf}, json={"path": "inventory.txt", "days": 7},
+        )
+        self.assertEqual(share.status_code, 403)
+
     def test_user_cannot_traverse_outside_private_root(self):
         client = self.create_account()
         response = client.get("/cloud/api/list?path=..%2F..", base_url="https://cloud.test")
