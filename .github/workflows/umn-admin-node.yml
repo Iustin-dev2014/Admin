@@ -1409,7 +1409,8 @@ jobs:
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
-          mkdir -p runtime/umn-nextcloud/html /var/lib/umn-cloud-nextcloud-config
+          mkdir -p runtime/umn-nextcloud/html
+          sudo mkdir -p /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           mapfile -t NC_DB < <(python - <<'PY'
           import os
