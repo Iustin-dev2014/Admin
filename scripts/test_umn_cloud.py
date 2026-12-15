@@ -143,6 +143,22 @@ class UmnCloudTests(unittest.TestCase):
             self.assertEqual(umn_cloud._account_entitlement("freeuser", "freeuser@mail.umn.internal")[1:],
                              ("free", 100 * 1024 * 1024))
 
+    def test_signup_applies_active_subscription_quota_automatically(self):
+        bank = Path(self.temp.name) / "bank.sqlite3"
+        connection = __import__("sqlite3").connect(bank)
+        connection.execute("CREATE TABLE subscriptions(owner TEXT,plan TEXT,status TEXT,period_end INTEGER,created_at INTEGER)")
+        connection.execute("INSERT INTO subscriptions VALUES(?,?,?,?,?)",
+                           ("clouduser", "annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()))
+        connection.commit()
+        connection.close()
+        with patch.object(umn_cloud, "BANK_DB_PATH", bank):
+            self.create_account()
+        with umn_cloud.db() as conn:
+            account = conn.execute("SELECT plan,billing_owner,quota_bytes FROM accounts WHERE username='clouduser'").fetchone()
+        self.assertEqual(account["plan"], "premium")
+        self.assertEqual(account["billing_owner"], "clouduser")
+        self.assertEqual(account["quota_bytes"], 500 * 1024 * 1024)
+
     def test_dashboard_can_map_bank_owner_to_plan_and_extend_manual_quota(self):
         self.create_account()
         bank = Path(self.temp.name) / "bank.sqlite3"
