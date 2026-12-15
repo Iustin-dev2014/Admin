@@ -37,29 +37,12 @@
               "tokens": 2563
             },
             "2026-12-15": {
-              "messages": 8,
+              "messages": 9,
               "processing_seconds": 66.6,
-              "tokens": 1076
+              "tokens": 1290
             }
           },
           "events": [
-            {
-              "at": "2026-12-10T20:29:30Z",
-              "cpu_seconds": 0.05,
-              "error": "llama.cpp (DASHBIRD Admin): request (3758 tokens) exceeds the available context size (3072 tokens), try increasing it",
-              "id": "894189e5f0e42d69ddb8e2c7",
-              "input_tokens": 3015,
-              "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.24,
-              "provider": "unavailable",
-              "provider_slot": 0,
-              "ram_peak_mb": 93.2,
-              "reserved_processing_seconds": 0,
-              "reserved_tokens": 0,
-              "runner": "Cloud provider",
-              "status": "failed"
-            },
             {
               "at": "2026-12-10T20:29:40Z",
               "cpu_seconds": 0.06,
@@ -8634,24 +8617,37 @@
               "reserved_tokens": 0,
               "runner": "DASHBIRD Admin",
               "status": "completed"
+            },
+            {
+              "at": "2026-12-15T14:46:32Z",
+              "id": "2bd57d79bf44d4820f827cbe",
+              "input_tokens": 214,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 168609,
-          "messages": 200,
+          "input_tokens": 168823,
+          "messages": 201,
           "output_tokens": 6121,
           "paid_credit_spent_minor": 1680,
           "premium_covered_messages": 52,
           "premium_covered_processing_seconds": 592.0614745960006,
           "premium_covered_tokens": 6746,
-          "premium_reserved_messages": 0,
-          "premium_reserved_processing_seconds": 0.0,
-          "premium_reserved_tokens": 0,
+          "premium_reserved_messages": 1,
+          "premium_reserved_processing_seconds": 600.0,
+          "premium_reserved_tokens": 1614,
           "processing_seconds": 6218.61,
           "ram_peak_mb": 210.4,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 174730
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 174944
         }
       }
     }
