@@ -11764,7 +11764,7 @@ _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE,
 
 def _umn_cloud_send_email(recipient, subject, plain_body, html_body):
     recipient = str(recipient or "").strip().lower()
-    if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,62}@mail\\.umn\\.internal", recipient):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,62}@mail\.umn\.internal", recipient):
         raise RuntimeError("UMN Cloud verification recipient is not a valid UMN Mail address.")
     sender, password = ensure_umn_welcome_sender()
     message = EmailMessage()
