@@ -1,0 +1,146 @@
+#!/usr/bin/env python3
+"""Offline security and lifecycle tests for the UMN Cloud beta."""
+import io
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from flask import Flask
+
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
+import umn_cloud
+
+
+class UmnCloudTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="umn-cloud-test-")
+        root = Path(self.temp.name)
+        self.mail = []
+        self.patches = [
+            patch.object(umn_cloud, "DB_PATH", root / "database" / "umn-cloud.sqlite3"),
+            patch.object(umn_cloud, "DATA_ROOT", root / "data"),
+            patch.object(umn_cloud, "CLOUD_HOST", "cloud.test"),
+            patch.object(umn_cloud, "SIGNUP_HOST", "signup.test"),
+            patch.object(umn_cloud, "CLOUD_BASE", "https://cloud.test"),
+            patch.object(umn_cloud, "SIGNUP_BASE", "https://signup.test"),
+            patch.object(umn_cloud, "_sync_vault", lambda: True),
+            patch.dict(os.environ, {"UMN_GH_APP_PRIVATE_KEY": "test-cloud-encryption-key"}),
+        ]
+        for item in self.patches:
+            item.start()
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-session-secret"
+        self.app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
+        self.app.config["UMN_DASHBOARD_AUTH_CHECK"] = lambda: True
+        self.app.config["UMN_DASHBOARD_CSRF_CHECK"] = lambda: True
+        umn_cloud.register_cloud_routes(self.app, self.mailer)
+        self.signup_client = self.app.test_client()
+        self.cloud_client = self.app.test_client()
+
+    def tearDown(self):
+        for item in reversed(self.patches):
+            item.stop()
+        self.temp.cleanup()
+
+    def mailer(self, recipient, subject, plain, html):
+        self.mail.append((recipient, subject, plain, html))
+
+    @staticmethod
+    def hidden_value(body, name):
+        match = re.search(r'name="' + re.escape(name) + r'" value="([^"]*)"', body)
+        if not match:
+            raise AssertionError("Missing hidden field: " + name)
+        return match.group(1)
+
+    def create_account(self):
+        page = self.signup_client.get("/cloud/sign-up", base_url="https://signup.test")
+        self.assertEqual(page.status_code, 200)
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = self.signup_client.post(
+            "/cloud/sign-up", base_url="https://signup.test",
+            data={"csrf": csrf, "username": "clouduser", "email": "clouduser@mail.umn.internal",
+                  "password": "Correct-Horse-Battery-1!", "password_confirm": "Correct-Horse-Battery-1!"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(self.mail), 1)
+        body = response.get_data(as_text=True)
+        pending_id = self.hidden_value(body, "pending_id")
+        csrf = self.hidden_value(body, "csrf")
+        code_match = re.search(r"(?<!\d)(\d{6})(?!\d)", self.mail[0][2])
+        self.assertIsNotNone(code_match)
+        verified = self.signup_client.post(
+            "/cloud/verify", base_url="https://signup.test",
+            data={"csrf": csrf, "pending_id": pending_id, "code": code_match.group(1)},
+        )
+        self.assertEqual(verified.status_code, 200)
+        self.assertIn("Acord UMN Cloud", verified.get_data(as_text=True))
+        csrf = self.hidden_value(verified.get_data(as_text=True), "csrf")
+        completed = self.signup_client.post(
+            "/cloud/complete", base_url="https://signup.test",
+            data={"csrf": csrf, "pending_id": pending_id, "agree": "yes"},
+        )
+        self.assertEqual(completed.status_code, 303)
+        handoff_url = completed.headers["Location"]
+        self.assertIn("/cloud/auth/complete?token=", handoff_url)
+        handoff = self.cloud_client.get(handoff_url)
+        self.assertEqual(handoff.status_code, 303)
+        home = self.cloud_client.get("/", base_url="https://cloud.test")
+        self.assertEqual(home.status_code, 200)
+        self.assertIn("My Cloud", home.get_data(as_text=True))
+        return self.cloud_client
+
+    def test_signup_requires_verified_email_and_terms_then_creates_session(self):
+        client = self.create_account()
+        with umn_cloud.db() as conn:
+            row = conn.execute("SELECT username,email,terms_version,email_verified_at FROM accounts").fetchone()
+        self.assertEqual(row["username"], "clouduser")
+        self.assertEqual(row["email"], "clouduser@mail.umn.internal")
+        self.assertEqual(row["terms_version"], umn_cloud.TERMS_VERSION)
+        self.assertTrue(row["email_verified_at"])
+        self.assertEqual(client.get("/cloud/api/list", base_url="https://cloud.test").status_code, 200)
+
+    def test_user_files_are_encrypted_and_downloaded_as_plaintext(self):
+        client = self.create_account()
+        with client.session_transaction(base_url="https://cloud.test") as sess:
+            csrf = sess["umn_cloud_csrf"]
+        response = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "", "file": (io.BytesIO(b"private user file"), "secret.txt")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertTrue(payload["vault_synced"])
+        stored = next((Path(umn_cloud.DATA_ROOT) / "users").glob("*/secret.txt"))
+        raw = stored.read_bytes()
+        self.assertTrue(raw.startswith(umn_cloud.FILE_MAGIC))
+        self.assertNotIn(b"private user file", raw)
+        downloaded = client.get("/cloud/download?path=secret.txt", base_url="https://cloud.test")
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded.data, b"private user file")
+
+    def test_user_cannot_traverse_outside_private_root(self):
+        client = self.create_account()
+        response = client.get("/cloud/api/list?path=..%2F..", base_url="https://cloud.test")
+        self.assertIn(response.status_code, (400, 404))
+        self.assertEqual(client.get("/cloud/api/list", base_url="https://signup.test").status_code, 404)
+
+    def test_signup_rejects_non_umn_email(self):
+        page = self.signup_client.get("/cloud/sign-up", base_url="https://signup.test")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = self.signup_client.post(
+            "/cloud/sign-up", base_url="https://signup.test",
+            data={"csrf": csrf, "username": "clouduser", "email": "outside@example.com",
+                  "password": "Correct-Horse-Battery-1!", "password_confirm": "Correct-Horse-Battery-1!"},
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.mail, [])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
