@@ -776,7 +776,7 @@ tailscaled_bin = _find_tailscale_binary("tailscaled")
 tailscale_bin = _find_tailscale_binary("tailscale")
 if not tailscaled_bin or not tailscale_bin:
     installer = "/tmp/umn-tailscale-install.sh"
-    subprocess.run(["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", installer], check=True)
+    subprocess.run(["curl", "--cacert", ca_path, "-fsSL", "https://tailscale.com/install.sh", "-o", installer], check=True)
     subprocess.run(["bash", installer], check=True)
     tailscaled_bin = _find_tailscale_binary("tailscaled")
     tailscale_bin = _find_tailscale_binary("tailscale")
@@ -1282,7 +1282,10 @@ import certifi
 public_ca_path = certifi.where()
 public_ca_pem = pathlib.Path(public_ca_path).read_text(encoding="utf-8")
 ca_path = "/tmp/umn-combined-ca.pem"
-pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\\n" + CA_PEM, encoding="utf-8")
+pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\n" + CA_PEM.lstrip()
+# Parse the complete bundle before using it; catch malformed PEM/newline issues immediately.
+import ssl
+ssl.create_default_context(cafile=ca_path), encoding="utf-8")
 os.environ["REQUESTS_CA_BUNDLE"] = ca_path
 os.environ["CURL_CA_BUNDLE"] = ca_path
 # Colab images may place Tailscale binaries in /usr/sbin rather than /usr/bin.
