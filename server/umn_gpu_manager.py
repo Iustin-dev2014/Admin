@@ -754,7 +754,7 @@ import certifi
 public_ca_path = certifi.where()
 public_ca_pem = pathlib.Path(public_ca_path).read_text(encoding="utf-8")
 ca_path = "/tmp/umn-combined-ca.pem"
-pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\\n" + CA_PEM, encoding="utf-8")
+pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\n" + CA_PEM, encoding="utf-8")
 os.environ["REQUESTS_CA_BUNDLE"] = ca_path
 os.environ["CURL_CA_BUNDLE"] = ca_path
 # Colab images may place Tailscale binaries in /usr/sbin rather than /usr/bin.
