@@ -474,6 +474,10 @@ class UmnCloudTests(unittest.TestCase):
             headers=headers, data=b"WebDAV private content",
         )
         self.assertEqual(created.status_code, 201)
+        authenticated_head = webdav.head(
+            "/cloud/webdav/", base_url="http://127.0.0.1:8787", headers=headers,
+        )
+        self.assertEqual(authenticated_head.status_code, 200)
         with umn_cloud.db() as conn:
             user_id = conn.execute("SELECT user_id FROM accounts WHERE username='clouduser'").fetchone()["user_id"]
         stored = Path(umn_cloud.DATA_ROOT) / "users" / user_id / "webdav.txt"
