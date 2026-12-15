@@ -13,3 +13,5 @@ Retry Admin deployment with the corrected Nextcloud Apache listener startup sequ
 Restart Admin after fixing root permissions for the persistent Nextcloud config directory. Preserve Minecraft Hosting data and Tailscale device identity.
 
 Restart Admin after isolating optional Nextcloud and Filestash startup failures from core Admin/DASHBIRD health. Preserve all Minecraft Hosting data and Tailscale identity.
+
+Restart Admin after correcting the UMN Cloud canonical HTTPS health check: root URL must return 308 and /cloud/ must return 200. Preserve all persistent state, Minecraft Hosting data and Tailscale identity.
