@@ -620,16 +620,23 @@ def register_gpu_manager_routes(app, root: Path, dashboard_authenticated, dashbo
             _save("DASHBIRD GPU Manager: Admin restarted; prior telemetry sessions marked offline", persist=False)
 
     ingress = _ingress_app()
-    ingress_client = ingress.test_client()
 
     def forward_gpu_request(provider: str, endpoint: str):
         if provider not in {"colab", "kaggle"}:
             return jsonify(ok=False, error="unsupported_gpu_provider"), 404
-        response = ingress_client.open(
+        # The Admin API is threaded. Never share one Flask test client between
+        # concurrent Colab/Kaggle requests: each request gets an isolated client
+        # and an explicit copy of the Bearer credential.
+        forwarded_headers = {}
+        authorization = request.headers.get("Authorization")
+        if authorization:
+            forwarded_headers["Authorization"] = authorization
+        if request.content_type:
+            forwarded_headers["Content-Type"] = request.content_type
+        response = ingress.test_client().open(
             "/" + endpoint, method=request.method,
-            headers={key: value for key, value in request.headers
-                     if key.lower() in {"authorization", "content-type"}},
-            data=request.get_data(), content_type=request.content_type,
+            headers=forwarded_headers,
+            data=request.get_data(cache=True), content_type=request.content_type,
         )
         return app.response_class(
             response.get_data(), status=response.status_code,
