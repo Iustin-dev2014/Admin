@@ -38,6 +38,7 @@ CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
 DEFAULT_QUOTA = 100 * 1024 * 1024
+MAX_REPOSITORY_QUOTA = 900 * 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
 FILE_MAGIC = b"UMNCLOUD1"
 VAULT_SYNC_LOCK = threading.RLock()
@@ -542,12 +543,16 @@ def register_cloud_routes(app, send_email):
                 return _render("<h1>Înregistrare expirată</h1><p>Reia procesul de înregistrare.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
             if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
                 return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p>"), 409
+            allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
+            assigned_quota = min(DEFAULT_QUOTA, max(0, MAX_REPOSITORY_QUOTA - allocated))
+            if assigned_quota < 10 * 1024 * 1024:
+                return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
             user_id = uuid.uuid4().hex
             stamp = now()
             conn.execute(
                 "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (user_id, row["username"], row["email"], row["password_salt"], row["password_hash"],
-                 DEFAULT_QUOTA, "active", row["verified_at"], TERMS_VERSION, stamp, stamp),
+                 assigned_quota, "active", row["verified_at"], TERMS_VERSION, stamp, stamp),
             )
             handoff = secrets.token_urlsafe(32)
             conn.execute("INSERT INTO handoffs(token_hash,user_id,expires_at) VALUES(?,?,?)",
@@ -1067,9 +1072,15 @@ def register_cloud_routes(app, send_email):
             quota = int(payload.get("quota_bytes", 0))
         except (TypeError, ValueError):
             quota = 0
-        if quota < 0 or quota > 900 * 1024 * 1024:
+        if quota < 0 or quota > MAX_REPOSITORY_QUOTA:
             return jsonify(ok=False, error="quota_out_of_range"), 400
         with db() as conn:
+            allocated_elsewhere = int(conn.execute(
+                "SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts WHERE user_id<>?", (user_id,)
+            ).fetchone()["n"])
+            if allocated_elsewhere + quota > MAX_REPOSITORY_QUOTA:
+                return jsonify(ok=False, error="total_quota_exceeds_repository_limit",
+                               remaining_bytes=max(0, MAX_REPOSITORY_QUOTA - allocated_elsewhere)), 400
             changed = conn.execute("UPDATE accounts SET quota_bytes=? WHERE user_id=?", (quota, user_id)).rowcount
         if changed:
             _audit(None, "admin_quota_change", user_id + ":" + str(quota))
