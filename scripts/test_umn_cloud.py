@@ -94,7 +94,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("/cloud/auth/complete?token=", handoff_url)
         handoff = self.cloud_client.get(handoff_url)
         self.assertEqual(handoff.status_code, 303)
-        home = self.cloud_client.get("/", base_url="https://cloud.test")
+        home = self.cloud_client.get("/cloud/", base_url="https://cloud.test")
         self.assertEqual(home.status_code, 200)
         self.assertIn("My Cloud", home.get_data(as_text=True))
         return self.cloud_client
@@ -121,7 +121,7 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 303)
         self.assertIn("umn_cloud_session=", response.headers.get("Set-Cookie", ""))
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         self.assertIn("My Cloud", home.get_data(as_text=True))
 
     def test_plan_quotas_follow_verified_bank_subscriptions(self):
@@ -193,7 +193,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_cloud_file_manager_javascript_parses_and_populates_listing(self):
         client = self.create_account()
-        page = client.get("/", base_url="https://cloud.test")
+        page = client.get("/cloud/", base_url="https://cloud.test")
         body = page.get_data(as_text=True)
         match = re.search(r"<script>\s*(const csrf = .*?)\s*</script>", body, re.S)
         self.assertIsNotNone(match)
@@ -228,13 +228,13 @@ class UmnCloudTests(unittest.TestCase):
         umn_cloud.register_cloud_routes(new_app, self.mailer)
         new_client = new_app.test_client()
         new_client.set_cookie("umn_cloud_session", cookie.value, domain="cloud.test")
-        response = new_client.get("/", base_url="https://cloud.test")
+        response = new_client.get("/cloud/", base_url="https://cloud.test")
         self.assertEqual(response.status_code, 200)
         self.assertIn("My Cloud", response.get_data(as_text=True))
 
     def test_user_files_are_encrypted_and_downloaded_as_plaintext(self):
         client = self.create_account()
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         csrf_match = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True))
         self.assertIsNotNone(csrf_match)
         csrf = csrf_match.group(1)
@@ -294,7 +294,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_dashboard_can_manage_sharing_permission_and_global_file_inventory(self):
         client = self.create_account()
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         csrf_match = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True))
         csrf = csrf_match.group(1)
         upload = client.post(
@@ -348,14 +348,14 @@ class UmnCloudTests(unittest.TestCase):
             self.assertFalse((root / ".ocdata").exists())
 
     def test_cloud_signup_opens_separate_portal_in_new_window(self):
-        page = self.cloud_client.get("/", base_url="https://cloud.test")
+        page = self.cloud_client.get("/cloud/", base_url="https://cloud.test")
         self.assertEqual(page.status_code, 200)
         body = page.get_data(as_text=True)
         self.assertIn("https://signup.test/cloud/sign-up", body)
         self.assertIn('target="_blank" rel="noopener"', body)
 
     def test_cloud_and_signup_hosts_force_https(self):
-        cloud = self.cloud_client.get("/", base_url="http://cloud.test")
+        cloud = self.cloud_client.get("/cloud/", base_url="http://cloud.test")
         self.assertEqual(cloud.status_code, 308)
         self.assertEqual(cloud.headers["Location"], "https://cloud.test/")
         signup = self.signup_client.get("/cloud/sign-up", base_url="http://signup.test")
@@ -376,7 +376,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_password_protected_share_uses_share_subdomain_and_requires_password(self):
         client = self.create_account()
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
         upload = client.post(
             "/cloud/api/upload", base_url="https://cloud.test",
@@ -412,7 +412,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
                                 umn_cloud.MAX_FILE_BYTES + 2 * 1024 * 1024)
         client = self.create_account()
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
         response = client.post(
             "/cloud/api/upload", base_url="https://cloud.test",
@@ -426,7 +426,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_folder_share_downloads_a_zip_of_decrypted_files(self):
         client = self.create_account()
-        home = client.get("/", base_url="https://cloud.test")
+        home = client.get("/cloud/", base_url="https://cloud.test")
         csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
         made = client.post(
             "/cloud/api/mkdir", base_url="https://cloud.test",
