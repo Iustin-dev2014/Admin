@@ -810,6 +810,8 @@ def register_cloud_routes(app, send_email):
     def admin_cloud_quota():
         if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
             abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
         payload = request.get_json(silent=True) or {}
         user_id = str(payload.get("user_id", ""))
         try:
@@ -838,5 +840,23 @@ def register_cloud_routes(app, send_email):
         if changed:
             _audit(None, "admin_account_status", user_id + ":" + status)
         return jsonify(ok=bool(changed))
+
+    @bp.before_app_request
+    def _cloud_host_guard():
+        endpoint = request.endpoint or ""
+        if not endpoint.startswith("umn_cloud."):
+            return None
+        host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
+        name = endpoint.split(".", 1)[1]
+        if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
+            if host != SIGNUP_HOST:
+                abort(404)
+        elif name.startswith("admin_cloud_"):
+            if host not in {"admin.umn.internal", "api.umn.internal"}:
+                abort(404)
+        else:
+            if host != CLOUD_HOST:
+                abort(404)
+        return None
 
     app.register_blueprint(bp)
