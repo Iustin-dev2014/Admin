@@ -6806,6 +6806,9 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Accounts and private spaces</h2><span class="muted" id="cloudStatus">Loading…</span></div>
 <div class="toolbar"><input id="cloudSearch" placeholder="Search username or UMN email…" oninput="renderCloudUsers()"><select id="cloudFilter" onchange="renderCloudUsers()"><option value="all">All accounts</option><option value="active">Active</option><option value="suspended">Suspended</option></select></div>
 <div id="cloudUserList" class="runnerlist"><div class="empty">Loading Cloud accounts…</div></div></section>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Global file inventory</h2><span class="muted">Metadata only · file contents remain encrypted</span></div><div id="cloudFiles" class="runnerlist"><div class="empty">No files loaded.</div></div></section>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Share links</h2><span class="muted">Revoke links or disable sharing per account</span></div><div id="cloudShareList" class="runnerlist"><div class="empty">No share links loaded.</div></div></section>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Global recycle bin</h2><span class="muted">Restore files removed by users or Admin</span></div><div id="cloudTrash" class="runnerlist"><div class="empty">Recycle bin is empty.</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Recent Cloud activity</h2></div><div id="cloudAudit" class="activity"><div class="empty">No activity loaded.</div></div></section>
 </section>
 </main><footer>DASHBIRD · UMN PRIVATE ADMIN · LIVE REGISTRY POLLING</footer></div></div><div id="toast" class="toast hidden"></div>
@@ -6986,6 +6989,7 @@ async function loadCloudManager(){
   const vault=d.vault_sync||{};const vaultLabel=(vault.status||'unknown').toUpperCase()+(vault.last_success_at?' · last success '+new Date(vault.last_success_at*1000).toLocaleTimeString():'');
   if(status)status.textContent='Updated '+new Date().toLocaleTimeString()+' · Vault sync: '+vaultLabel+(vault.last_error?' · '+vault.last_error:'');
   renderCloudUsers();
+  renderCloudInventory(d);
   const audit=document.getElementById('cloudAudit');audit.replaceChildren();
   (d.recent_audit||[]).slice(0,30).forEach(x=>{const row=node('div','activityrow');row.append(node('strong','',x.action),node('span','muted',x.detail||''),node('small','muted',new Date(x.created_at*1000).toLocaleString()));audit.append(row);});
   if(!(d.recent_audit||[]).length)audit.append(node('div','empty','No Cloud activity yet.'));
@@ -7002,9 +7006,36 @@ function renderCloudUsers(){
   const controls=node('div','actions');const quota=node('input');quota.type='number';quota.min='0';quota.max='900';quota.step='1';quota.value=Math.round(Number(u.quota_bytes)/1048576);quota.placeholder='Quota MB';quota.style.width='110px';controls.append(quota);
   const save=node('button','ghost','Set quota MB');save.onclick=()=>setCloudQuota(u.user_id,Number(quota.value));controls.append(save);
   const toggle=node('button',u.status==='active'?'danger':'success',u.status==='active'?'Suspend account':'Reactivate account');toggle.onclick=()=>setCloudStatus(u.user_id,u.status==='active'?'suspended':'active');controls.append(toggle);
+  const sharing=node('button',u.sharing_enabled?'warn':'success',u.sharing_enabled?'Disable sharing':'Enable sharing');sharing.onclick=()=>setCloudSharing(u.user_id,!u.sharing_enabled);controls.append(sharing);
   card.append(controls);root.append(card);
  });
  if(!users.length)root.append(node('div','empty','No accounts match this filter.'));
+}
+function renderCloudInventory(data){
+ const files=document.getElementById('cloudFiles');files.replaceChildren();
+ (data.files||[]).forEach(f=>{const row=node('div','runner');row.append(node('strong','runnername',f.username+' · '+f.path),node('div','muted',cloudBytes(f.size)+' encrypted · Modified '+new Date(f.modified*1000).toLocaleString()));const b=node('button','danger','Move to recycle bin');b.onclick=()=>adminCloudTrash(f.user_id,f.path);row.append(b);files.append(row);});
+ if(!(data.files||[]).length)files.append(node('div','empty','No files stored yet.'));
+ const shares=document.getElementById('cloudShareList');shares.replaceChildren();
+ (data.shares||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',x.username+' · '+x.relative_path),node('div','muted',(x.revoked_at?'REVOKED':(x.expires_at?'Expires '+new Date(x.expires_at*1000).toLocaleString():'No expiry'))+' · Created '+new Date(x.created_at*1000).toLocaleString()));if(!x.revoked_at){const b=node('button','danger','Revoke link');b.onclick=()=>adminCloudRevokeShare(x.share_id);row.append(b);}shares.append(row);});
+ if(!(data.shares||[]).length)shares.append(node('div','empty','No share links have been created.'));
+ const trash=document.getElementById('cloudTrash');trash.replaceChildren();
+ (data.trash_items||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',x.username+' · '+x.original_path),node('div','muted','Deleted '+new Date(x.deleted_at*1000).toLocaleString()));const b=node('button','success','Restore');b.onclick=()=>adminCloudRestore(x.trash_id);row.append(b);trash.append(row);});
+ if(!(data.trash_items||[]).length)trash.append(node('div','empty','Global recycle bin is empty.'));
+}
+async function setCloudSharing(userId,enabled){
+ try{const r=await fetch('/api/dashboard/cloud/sharing',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,enabled})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Sharing permission update failed');toast(enabled?'Sharing enabled.':'Sharing disabled and existing links revoked.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+async function adminCloudTrash(userId,path){
+ if(!confirm('Move '+path+' to this user’s recycle bin?'))return;
+ try{const r=await fetch('/api/dashboard/cloud/file-trash',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,path})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'File move failed');toast('File moved to recycle bin.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+async function adminCloudRestore(trashId){
+ if(!confirm('Restore this item to its original location?'))return;
+ try{const r=await fetch('/api/dashboard/cloud/file-restore',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({trash_id:trashId})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Restore failed');toast('File restored.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+async function adminCloudRevokeShare(shareId){
+ if(!confirm('Revoke this share link immediately?'))return;
+ try{const r=await fetch('/api/dashboard/cloud/revoke-share',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({share_id:shareId})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Revoke failed');toast('Share link revoked.');await loadCloudManager();}catch(e){toast(e.message);}
 }
 async function setCloudQuota(userId,mb){
  if(!Number.isFinite(mb)||mb<0||mb>900){toast('Quota must be between 0 and 900 MB.');return;}
