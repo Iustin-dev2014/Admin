@@ -11,3 +11,5 @@ Final restart with all Cloud fixes, Nextcloud config persistence, backward-compa
 Retry Admin deployment with the corrected Nextcloud Apache listener startup sequence.
 
 Restart Admin after fixing root permissions for the persistent Nextcloud config directory. Preserve Minecraft Hosting data and Tailscale device identity.
+
+Restart Admin after isolating optional Nextcloud and Filestash startup failures from core Admin/DASHBIRD health. Preserve all Minecraft Hosting data and Tailscale identity.
