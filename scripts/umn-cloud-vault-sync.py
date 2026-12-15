@@ -153,6 +153,16 @@ def configure_repository(env):
         marker.write_text("# Nextcloud data directory marker\n", encoding="utf-8")
 
 
+def remove_untracked_bootstrap_markers(env):
+    for marker_name in (".gitignore", ".ocdata"):
+        marker_path = DATA_DIR / marker_name
+        if marker_path.exists():
+            tracked = run(["git", "-C", DATA_DIR, "ls-files", "--error-unmatch", marker_name],
+                          env=env, check=False)
+            if tracked.returncode != 0:
+                marker_path.unlink()
+
+
 def branch_exists(env):
     result = run(["git", "-C", DATA_DIR, "ls-remote", "--heads", "origin",
                   f"refs/heads/{VAULT_BRANCH}"], env=env, check=False)
@@ -170,13 +180,7 @@ def restore():
         # configure_repository creates local bootstrap markers before the remote
         # branch is known. Remove only those untracked bootstrap copies so Git
         # can safely check out their tracked versions from Admin-Vault.
-        for marker_name in (".gitignore", ".ocdata"):
-            marker_path = DATA_DIR / marker_name
-            if marker_path.exists():
-                tracked = run(["git", "-C", DATA_DIR, "ls-files", "--error-unmatch", marker_name],
-                              env=env, check=False)
-                if tracked.returncode != 0:
-                    marker_path.unlink()
+        remove_untracked_bootstrap_markers(env)
         run(["git", "-C", DATA_DIR, "fetch", "--depth=1", "origin",
              f"refs/heads/{VAULT_BRANCH}"], env=env)
         run(["git", "-C", DATA_DIR, "checkout", "-B", VAULT_BRANCH, "FETCH_HEAD"], env=env)
