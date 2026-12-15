@@ -498,7 +498,17 @@ def register_cloud_routes(app, send_email):
                 return _render("<h1>Cod expirat</h1><p>Solicită o nouă înregistrare pentru a primi un alt cod.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
             if not hmac.compare_digest(bytes(row["otp_hash"]), _otp_digest(code, pending_id)):
                 conn.execute("UPDATE pending_signups SET attempts=attempts+1 WHERE pending_id=?", (pending_id,))
-                return _render("<h1>Cod incorect</h1><p>Codul nu corespunde. Ai un număr limitat de încercări.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 400
+                remaining = max(0, MAX_OTP_ATTEMPTS - int(row["attempts"]) - 1)
+                body = f"""
+                <h1>Cod incorect</h1><p>Codul nu corespunde. Mai ai <strong>{remaining}</strong> încercări.</p>
+                <form method="post" action="/cloud/verify">
+                  <input type="hidden" name="csrf" value="{html.escape(_csrf())}">
+                  <input type="hidden" name="pending_id" value="{html.escape(pending_id)}">
+                  <label>Cod de verificare</label><input name="code" inputmode="numeric" pattern="[0-9]{{6}}" minlength="6" maxlength="6" class="code" autocomplete="one-time-code" required>
+                  <button type="submit">Încearcă din nou →</button>
+                </form>
+                """
+                return _render(body, "Verify email"), 400
             conn.execute("UPDATE pending_signups SET verified_at=? WHERE pending_id=?", (now(), pending_id))
         body = f"""
         <h1>Email confirmat ✓</h1><p>Adresa <strong>{html.escape(row["email"])}</strong> a fost verificată. Ultimul pas este acceptarea acordului UMN Cloud.</p>
