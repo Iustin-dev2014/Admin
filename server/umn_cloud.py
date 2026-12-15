@@ -1138,6 +1138,66 @@ def register_cloud_routes(app, send_email):
             _audit(None, "admin_revoke_share", share_id)
         return jsonify(ok=bool(changed))
 
+    @bp.get("/api/dashboard/cloud/file-history")
+    def admin_cloud_file_history():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        try:
+            user_id = str(request.args.get("user_id", ""))
+            user = {"user_id": user_id}
+            path = _resolve_user_path(user, request.args.get("path", ""))
+            if not path.is_file():
+                return jsonify(ok=False, error="history_requires_file"), 400
+            relative = str(path.relative_to(DATA_ROOT)).replace(os.sep, "/")
+            result = subprocess.run(
+                ["git", "-C", str(DATA_ROOT), "log", "-n", "25", "--format=%H|%ct|%s", "--", relative],
+                capture_output=True, text=True, timeout=20,
+            )
+            if result.returncode:
+                return jsonify(ok=False, error="vault_history_unavailable"), 503
+            items = []
+            for line in result.stdout.splitlines():
+                parts = line.split("|", 2)
+                if len(parts) == 3 and re.fullmatch(r"[a-f0-9]{40,64}", parts[0]):
+                    items.append({"commit": parts[0], "created_at": int(parts[1]), "message": parts[2][:200]})
+            return jsonify(ok=True, items=items)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/api/dashboard/cloud/file-history/restore")
+    def admin_cloud_file_history_restore():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        commit = str(payload.get("commit", ""))
+        if not re.fullmatch(r"[a-f0-9]{40,64}", commit):
+            return jsonify(ok=False, error="invalid_history_commit"), 400
+        try:
+            user = {"user_id": user_id}
+            path = _resolve_user_path(user, payload.get("path", ""))
+            if not path.is_file():
+                return jsonify(ok=False, error="history_requires_file"), 400
+            relative = str(path.relative_to(DATA_ROOT)).replace(os.sep, "/")
+            result = subprocess.run(
+                ["git", "-C", str(DATA_ROOT), "show", commit + ":" + relative],
+                capture_output=True, timeout=30,
+            )
+            if result.returncode:
+                return jsonify(ok=False, error="history_version_not_found"), 404
+            _decrypt_file(user_id, result.stdout)
+            temporary = path.with_name(path.name + ".admin-restore-" + secrets.token_hex(6))
+            temporary.write_bytes(result.stdout)
+            os.chmod(temporary, 0o600)
+            temporary.replace(path)
+            _audit(None, "admin_history_restore", user_id + ":" + relative + " @ " + commit[:12])
+            synced = _sync_vault()
+            return jsonify(ok=True, vault_synced=synced)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
     @bp.post("/api/dashboard/cloud/file-trash")
     def admin_cloud_file_trash():
         if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
