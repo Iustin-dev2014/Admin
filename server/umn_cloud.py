@@ -945,6 +945,8 @@ def register_cloud_routes(app, send_email):
     def admin_cloud_status():
         if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
             abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
         payload = request.get_json(silent=True) or {}
         user_id = str(payload.get("user_id", ""))
         status = str(payload.get("status", ""))
