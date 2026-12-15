@@ -139,6 +139,7 @@ class GpuTelemetryTests(unittest.TestCase):
         match = re.search(r"_umn_bootstrap = base64\.b64decode\((.+)\)", code)
         self.assertIsNotNone(match, "Python cell must contain its encoded private bootstrap.")
         bootstrap = base64.b64decode(json.loads(match.group(1))).decode("utf-8")
+        compile(bootstrap, "<generated-umn-gpu-bootstrap>", "exec")
         self.assertIn("BASE_URL = " + json.dumps(base_url), bootstrap)
         self.assertIn("TAILSCALE_KEY = " + json.dumps("tskey-test"), bootstrap)
         self.assertIn("CA_PEM = " + json.dumps(ca_pem), bootstrap)
