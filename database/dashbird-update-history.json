@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T13:20:02+00:00",
+  "updated_at": "2026-12-15T13:48:29+00:00",
   "updates": [
     {
       "active": true,
@@ -178,6 +178,30 @@
       "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
       "title": "Fix Kaggle Tailscale tunnel and private API DNS and port",
       "version": "2.4.5"
+    },
+    {
+      "active": true,
+      "archive_sha256": "aff64df1de5a83a1985f1a641850b7c090d29dc234f29bbe4187b7545d95430f",
+      "backup": "database/dashbird-update-backups/4c72ff1559cab007b33b12ca.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "634fbe6dfd153975e6a5956668c3bf5feae6ed7a8705ba9d60b0099ef98bcfec",
+          "size": 70238
+        }
+      },
+      "improvements": [
+        "Builds a combined CA bundle from certifi's public root store plus the validated UMN Root CA, so external HTTPS downloads and the private UMN API both verify successfully.",
+        "Uses the same combined trust bundle for REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE, and the private API requests.Session.verify setting; TLS verification remains enabled.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T13:48:29+00:00",
+      "job_id": "4c72ff1559cab007b33b12ca",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps strict TLS verification for the private UMN API while restoring trusted public certificate authorities for GitHub, Hugging Face, and other external GPU runtime downloads.",
+      "title": "Preserve public and private CA trust for external GPU downloads",
+      "version": "2.4.6"
     }
   ]
 }
