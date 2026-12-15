@@ -1237,7 +1237,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -1292,7 +1292,7 @@ jobs:
             exit 1
           fi
           echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
-          for CLOUD_NAME in cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal; do
+          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal; do
             for DNS_MODE in udp tcp; do
               if [ "$DNS_MODE" = "tcp" ]; then
                 CLOUD_DNS_RESULT="$(dig +tcp +time=3 +tries=1 +short @"$ADMIN_IP" "$CLOUD_NAME" A)"
@@ -1401,6 +1401,81 @@ jobs:
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
+      - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
+        shell: bash
+        env:
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p runtime/umn-nextcloud/html runtime/umn-nextcloud/hooks/before-starting
+          install -m 755 scripts/umn-nextcloud-before-starting.sh runtime/umn-nextcloud/hooks/before-starting/10-umn-cloud-apache-port.sh
+          mapfile -t NC_DB < <(python - <<'PY'
+          import os
+          from urllib.parse import urlparse, unquote
+          parsed = urlparse(os.environ["UMN_CLOUD_NEXTCLOUD_DATABASE_URL"])
+          print(unquote(parsed.path.lstrip("/")))
+          print(unquote(parsed.username or ""))
+          print(unquote(parsed.password or ""))
+          print(parsed.hostname or "127.0.0.1")
+          PY
+          )
+          test "${#NC_DB[@]}" -ge 4
+          test "${NC_DB[0]}" = "umn_nextcloud"
+          test "${NC_DB[1]}" = "umn_nextcloud"
+          test "${NC_DB[3]}" = "127.0.0.1"
+          NEXTCLOUD_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$NEXTCLOUD_ADMIN_PASSWORD"
+          sudo install -m 600 /dev/null /run/umn-nextcloud-admin-password
+          printf '%s\n' "$NEXTCLOUD_ADMIN_PASSWORD" | sudo tee /run/umn-nextcloud-admin-password >/dev/null
+          docker rm -f umn-nextcloud >/dev/null 2>&1 || true
+          docker pull nextcloud:stable-apache
+          docker run -d --name umn-nextcloud --network host --restart=no \
+            -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
+            -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
+            -e NEXTCLOUD_ADMIN_USER=umn-admin -e NEXTCLOUD_ADMIN_PASSWORD="$NEXTCLOUD_ADMIN_PASSWORD" \
+            -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.umn.internal \
+            -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
+            -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
+            -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html:/var/www/html" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/hooks/before-starting:/docker-entrypoint-hooks.d/before-starting:ro" \
+            nextcloud:stable-apache
+          READY=0
+          for attempt in $(seq 1 60); do
+            if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8081/status.php >/tmp/umn-nextcloud-status.json 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 3
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Nextcloud did not become ready on 127.0.0.1:8081."
+            docker logs umn-nextcloud || true
+            exit 1
+          fi
+          docker exec -u www-data umn-nextcloud php occ app:install user_external || true
+          docker exec -u www-data umn-nextcloud php occ app:enable user_external
+          docker exec -u www-data umn-nextcloud php occ app:enable files_external
+          docker exec umn-nextcloud php -r '
+          $path = "/var/www/html/config/config.php";
+          include $path;
+          $CONFIG["user_backends"] = [[
+            "class" => "\\OCA\\UserExternal\\WebDavAuth",
+            "arguments" => ["http://cloud.umn.internal:8787/cloud/webdav/", "basic"]
+          ]];
+          file_put_contents($path, "<?php\\n$CONFIG = " . var_export($CONFIG, true) . ";\\n");
+          '
+          if ! docker exec -u www-data umn-nextcloud php occ files_external:list --output=json | grep -q '"mount_point":"UMN Cloud"'; then
+            docker exec -u www-data umn-nextcloud php occ files_external:create "UMN Cloud" webdav password::sessioncredentials \
+              --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
+          fi
+          docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
+          docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
+          echo "$NEXTCLOUD_STATUS" | grep -q '"installed":true'
+          echo "Nextcloud is online at https://cloud.umn.internal. UMN Cloud accounts authenticate through WebDAV BasicAuth; files remain in encrypted UMN Cloud storage."
+          echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
+          
       - name: Install and start private UMN Filestash frontend
         shell: bash
         env:
@@ -1563,7 +1638,7 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal; do
+          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal legacy.cloud.umn.internal umn.internal; do
             openssl verify -CAfile runtime/umn-root-ca.crt -verify_hostname "$hostname" runtime/umn-admin-tls.crt
           done
 
