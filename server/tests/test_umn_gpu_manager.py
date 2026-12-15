@@ -160,7 +160,6 @@ class GpuTelemetryTests(unittest.TestCase):
         self.assertIn("/tmp/umn-combined-ca.pem", bootstrap)
         self.assertIn('public_ca_pem.rstrip() + "\\n" + CA_PEM.lstrip()', bootstrap)
         self.assertIn("ssl.create_default_context(cafile=ca_path)", bootstrap)
-        self.assertNotIn('public_ca_pem.rstrip() + "\\n" + CA_PEM', bootstrap)
         self.assertIn("REQUESTS_CA_BUNDLE", bootstrap)
         self.assertIn("CURL_CA_BUNDLE", bootstrap)
         self.assertIn("shutil.which", bootstrap)
