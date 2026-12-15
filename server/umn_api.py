@@ -6808,6 +6808,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div id="cloudUserList" class="runnerlist"><div class="empty">Loading Cloud accounts…</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Global file inventory</h2><span class="muted">Metadata only · file contents remain encrypted</span></div><div id="cloudFiles" class="runnerlist"><div class="empty">No files loaded.</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Share links</h2><span class="muted">Revoke links or disable sharing per account</span></div><div id="cloudShareList" class="runnerlist"><div class="empty">No share links loaded.</div></div></section>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>File version history</h2><span class="muted">Inspect or restore a previous encrypted version</span></div><div id="cloudFileHistory" class="runnerlist"><div class="empty">Choose History on a file to inspect its versions.</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Global recycle bin</h2><span class="muted">Restore files removed by users or Admin</span></div><div id="cloudTrash" class="runnerlist"><div class="empty">Recycle bin is empty.</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Recent Cloud activity</h2></div><div id="cloudAudit" class="activity"><div class="empty">No activity loaded.</div></div></section>
 </section>
@@ -7013,7 +7014,7 @@ function renderCloudUsers(){
 }
 function renderCloudInventory(data){
  const files=document.getElementById('cloudFiles');files.replaceChildren();
- (data.files||[]).forEach(f=>{const row=node('div','runner');row.append(node('strong','runnername',f.username+' · '+f.path),node('div','muted',cloudBytes(f.size)+' encrypted · Modified '+new Date(f.modified*1000).toLocaleString()));const b=node('button','danger','Move to recycle bin');b.onclick=()=>adminCloudTrash(f.user_id,f.path);row.append(b);files.append(row);});
+ (data.files||[]).forEach(f=>{const row=node('div','runner');row.append(node('strong','runnername',f.username+' · '+f.path),node('div','muted',cloudBytes(f.size)+' encrypted · Modified '+new Date(f.modified*1000).toLocaleString()));const actions=node('div','actions');const h=node('button','ghost','History');h.onclick=()=>adminCloudHistory(f.user_id,f.path);actions.append(h);const b=node('button','danger','Move to recycle bin');b.onclick=()=>adminCloudTrash(f.user_id,f.path);actions.append(b);row.append(actions);files.append(row);});
  if(!(data.files||[]).length)files.append(node('div','empty','No files stored yet.'));
  const shares=document.getElementById('cloudShareList');shares.replaceChildren();
  (data.shares||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',x.username+' · '+x.relative_path),node('div','muted',(x.revoked_at?'REVOKED':(x.expires_at?'Expires '+new Date(x.expires_at*1000).toLocaleString():'No expiry'))+' · Created '+new Date(x.created_at*1000).toLocaleString()));if(!x.revoked_at){const b=node('button','danger','Revoke link');b.onclick=()=>adminCloudRevokeShare(x.share_id);row.append(b);}shares.append(row);});
@@ -7024,6 +7025,17 @@ function renderCloudInventory(data){
 }
 async function setCloudSharing(userId,enabled){
  try{const r=await fetch('/api/dashboard/cloud/sharing',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,enabled})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Sharing permission update failed');toast(enabled?'Sharing enabled.':'Sharing disabled and existing links revoked.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+async function adminCloudHistory(userId,path){
+ const root=document.getElementById('cloudFileHistory');root.replaceChildren(node('div','muted','Loading history for '+path+'…'));
+ try{const r=await fetch('/api/dashboard/cloud/file-history?user_id='+encodeURIComponent(userId)+'&path='+encodeURIComponent(path));const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Unable to load file history');root.replaceChildren();
+  (d.items||[]).forEach(x=>{const row=node('div','runner');row.append(node('strong','runnername',new Date(x.created_at*1000).toLocaleString()),node('div','muted',x.message));const b=node('button','ghost','Restore version');b.onclick=()=>adminCloudHistoryRestore(userId,path,x.commit);row.append(b);root.append(row);});
+  if(!(d.items||[]).length)root.append(node('div','empty','No previous versions found.'));
+ }catch(e){root.replaceChildren(node('div','empty',e.message));}
+}
+async function adminCloudHistoryRestore(userId,path,commit){
+ if(!confirm('Restore this previous version for '+path+'? The current version will remain in Vault history.'))return;
+ try{const r=await fetch('/api/dashboard/cloud/file-history/restore',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,path,commit})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Version restore failed');toast('Previous version restored.');await loadCloudManager();await adminCloudHistory(userId,path);}catch(e){toast(e.message);}
 }
 async function adminCloudTrash(userId,path){
  if(!confirm('Move '+path+' to this user’s recycle bin?'))return;
