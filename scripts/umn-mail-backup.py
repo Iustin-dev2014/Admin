@@ -34,6 +34,7 @@ CONFIG_PATH = Path(os.environ.get("STALWART_CONFIG_PATH", "runtime/stalwart-conf
 MAIL_CA_KEY_PATH = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT_PATH = Path("runtime/umn-mail-ca.crt")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
+NEXTCLOUD_CONFIG_PATH = Path(os.environ.get("UMN_CLOUD_NEXTCLOUD_CONFIG_PATH", "/var/lib/umn-cloud-nextcloud-config/config.php"))
 MAX_PAYLOAD_BYTES = 90 * 1024 * 1024
 
 
@@ -271,7 +272,7 @@ def restore():
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
             try:
                 with tarfile.open(fileobj=io.BytesIO(dump), mode="r:gz") as archive:
-                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "logto.dump", "nextcloud.dump"}
+                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "logto.dump", "nextcloud.dump", "nextcloud-config.php"}
                     members = {item.name: item for item in archive.getmembers() if item.isfile()}
                     if set(members) - allowed or "database.dump" not in members:
                         raise RuntimeError("Backup archive contains unexpected or missing files.")
@@ -281,6 +282,14 @@ def restore():
                     dump = db_file.read()
                     cloud_auth_dump = None
                     cloud_files_dump = None
+                    nextcloud_config_bytes = None
+                    if "nextcloud-config.php" in members:
+                        item = archive.extractfile(members["nextcloud-config.php"])
+                        nextcloud_config_bytes = item.read() if item else None
+                    if bool(manifest.get("nextcloud_config_present", False)) != (nextcloud_config_bytes is not None):
+                        raise RuntimeError("Nextcloud config presence does not match the signed manifest.")
+                    if nextcloud_config_bytes is not None and hashlib.sha256(nextcloud_config_bytes).hexdigest() != manifest.get("nextcloud_config_sha256"):
+                        raise RuntimeError("Nextcloud config hash does not match the signed manifest.")
                     if "logto.dump" in members:
                         item = archive.extractfile(members["logto.dump"])
                         cloud_auth_dump = item.read() if item else None
@@ -348,6 +357,13 @@ def restore():
         dump_path.write_bytes(dump)
         run(["pg_restore", "--list", str(dump_path)])
         run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", "--dbname", database_url, str(dump_path)])
+        if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" and nextcloud_config_bytes is not None:
+            NEXTCLOUD_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            temporary_config = NEXTCLOUD_CONFIG_PATH.with_suffix(NEXTCLOUD_CONFIG_PATH.suffix + ".restore")
+            temporary_config.write_bytes(nextcloud_config_bytes)
+            os.chmod(temporary_config, 0o600)
+            temporary_config.replace(NEXTCLOUD_CONFIG_PATH)
+            log("Restored and verified the encrypted Nextcloud config.php.")
         for label, cloud_dump, env_name in (
             ("Logto", cloud_auth_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_LOGTO_DATABASE_URL"),
             ("Nextcloud", cloud_files_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_NEXTCLOUD_DATABASE_URL"),
@@ -421,6 +437,7 @@ def backup():
             else:
                 cloud_files_dump = extra_path.read_bytes()
         config_bytes = CONFIG_PATH.read_bytes() if CONFIG_PATH.is_file() else None
+        nextcloud_config_bytes = NEXTCLOUD_CONFIG_PATH.read_bytes() if NEXTCLOUD_CONFIG_PATH.is_file() else None
         ca_key_bytes = MAIL_CA_KEY_PATH.read_bytes() if MAIL_CA_KEY_PATH.is_file() else None
         ca_cert_bytes = MAIL_CA_CERT_PATH.read_bytes() if MAIL_CA_CERT_PATH.is_file() else None
         managed_ca = MANAGED_CA_MARKER.is_file()
@@ -451,6 +468,11 @@ def backup():
                     extra_info.size = len(extra_dump)
                     extra_info.mode = 0o600
                     archive.addfile(extra_info, io.BytesIO(extra_dump))
+            if nextcloud_config_bytes is not None:
+                nextcloud_info = tarfile.TarInfo("nextcloud-config.php")
+                nextcloud_info.size = len(nextcloud_config_bytes)
+                nextcloud_info.mode = 0o600
+                archive.addfile(nextcloud_info, io.BytesIO(nextcloud_config_bytes))
             if config_bytes is not None:
                 config_info = tarfile.TarInfo("stalwart-config.json")
                 config_info.size = len(config_bytes)
@@ -487,6 +509,8 @@ def backup():
             "format": "UMN-MAIL-POSTGRES-BACKUP-v2",
             "config_present": config_bytes is not None,
             "config_sha256": hashlib.sha256(config_bytes).hexdigest() if config_bytes is not None else None,
+            "nextcloud_config_present": nextcloud_config_bytes is not None,
+            "nextcloud_config_sha256": hashlib.sha256(nextcloud_config_bytes).hexdigest() if nextcloud_config_bytes is not None else None,
             "mail_ca_present": ca_key_bytes is not None and ca_cert_bytes is not None,
             "mail_ca_mode": ca_mode,
             "mail_ca_key_sha256": hashlib.sha256(ca_key_bytes).hexdigest() if ca_key_bytes is not None else None,
