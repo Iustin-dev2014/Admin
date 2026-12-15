@@ -1,4 +1,4 @@
-name: DASHBIRD GPU Tailscale TLS CA Trust Fix 2.4.8 (validated build)
+name: DASHBIRD GPU heartbeat concurrency and auth fix 2.4.9 (validated build)
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - server/umn_gpu_manager.py
+      - scripts/umn-colab-t4-worker.py
       - server/tests/test_umn_gpu_manager.py
       - .github/workflows/umn-gpu-ca-fix-package.yml
   workflow_dispatch:
@@ -31,26 +32,27 @@ jobs:
       - name: Build DASHBIRD update ZIP
         run: |
           python scripts/build-dashbird-update.py \
-            --version 2.4.8 \
-            --title "Fix Colab CA bundle parsing and verified Tailscale installer TLS" \
-            --summary "Repairs the active generated bootstrap CA bundle newline, validates the combined PEM bundle before use, and pins the Tailscale installer download to that verified bundle." \
-            --improvement "Active GPU pairing snippet is the final runtime bootstrap definition; both Colab and Kaggle launch paths use the validated Tailscale binary resolver." \
-            --improvement "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin." \
-            --improvement "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled." \
-            --improvement "Validates the generated combined CA bundle with Python SSL before network use and passes --cacert explicitly to curl for the Tailscale installer; TLS verification stays enabled." \
-            --improvement "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted." \
+            --version 2.4.9 \
+            --title "Fix threaded GPU heartbeat forwarding and expose authentication response details" \
+            --summary "Forwards authenticated Colab and Kaggle heartbeats through isolated per-request ingress clients, preventing concurrent request context collisions; exposes structured HTTP authentication failures in worker logs." \
+            --improvement "Removes the shared Flask test client from the threaded Admin GPU proxy; each incoming GPU request receives a fresh isolated client and explicit Bearer header forwarding." \
+            --improvement "Adds concurrent end-to-end regression coverage for pairing and 24 authenticated heartbeats through /GPU/colab/* using eight simultaneous request threads." \
+            --improvement "Worker logs now include the structured response body for failed heartbeat requests, distinguishing missing credentials from revoked sessions." \
+            --improvement "Retains the verified combined public/private CA bundle, explicit curl --cacert validation and private Tailscale API transport." \
+            --improvement "Keeps TLS certificate verification enabled and does not introduce any insecure verification bypass." \
             --file server/umn_gpu_manager.py \
-            --output DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.8-UPLOAD.zip
+            --file scripts/umn-colab-t4-worker.py \
+            --output DASHBIRD-GPU-Heartbeat-Auth-Fix-2.4.9-UPLOAD.zip
       - name: Validate installer package
         run: |
           python - <<'PY'
           import sys, zipfile
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          path = "DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.8-UPLOAD.zip"
+          path = "DASHBIRD-GPU-Heartbeat-Auth-Fix-2.4.9-UPLOAD.zip"
           package = inspect_package(open(path, "rb").read())
-          assert package["manifest"]["version"] == "2.4.8"
-          assert set(package["files"]) == {"server/umn_gpu_manager.py"}
+          assert package["manifest"]["version"] == "2.4.9"
+          assert set(package["files"]) == {"server/umn_gpu_manager.py", "scripts/umn-colab-t4-worker.py"}
           assert package["manifest"]["restart_services"] == ["admin_api"]
           with zipfile.ZipFile(path) as archive:
               assert archive.testzip() is None
@@ -59,7 +61,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: dashbird-gpu-tls-ca-trust-fix-2.4.8
-          path: DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.8-UPLOAD.zip
+          name: dashbird-gpu-heartbeat-auth-fix-2.4.9
+          path: DASHBIRD-GPU-Heartbeat-Auth-Fix-2.4.9-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
