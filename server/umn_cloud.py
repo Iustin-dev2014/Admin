@@ -37,10 +37,11 @@ bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-cloud.sqlite3"))
 DATA_ROOT = Path(os.environ.get("UMN_CLOUD_DATA_DIR", ROOT / "runtime" / "umn-cloud-data"))
-CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "cloud.umn.internal")
+CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
+NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
 FILESTASH_HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal")
-CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://cloud.umn.internal")
+CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://legacy.cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
 FREE_QUOTA = 100 * 1024 * 1024
@@ -572,16 +573,24 @@ filestash_proxy_bp = Blueprint("umn_filestash_proxy", __name__)
 @filestash_proxy_bp.route("/", defaults={"filestash_path": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 @filestash_proxy_bp.route("/<path:filestash_path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
 def filestash_proxy(filestash_path):
-    if (request.host or "").split(":", 1)[0].lower().rstrip(".") != FILESTASH_HOST:
+    host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
+    if host == CLOUD_HOST:
+        return redirect("https://" + CLOUD_HOST + "/cloud/", code=308)
+    if host == NEXTCLOUD_HOST:
+        upstream_url = "http://127.0.0.1:8081/" + filestash_path
+    elif host == FILESTASH_HOST:
+        upstream_url = "http://127.0.0.1:8334/" + filestash_path
+    else:
         abort(404)
-    upstream_url = "http://127.0.0.1:8334/" + filestash_path
     excluded = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
                 "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length",
                 "accept-encoding"}
     headers = {key: value for key, value in request.headers.items()
                if key.lower() not in excluded}
-    headers.update({"Host": FILESTASH_HOST, "X-Forwarded-Host": FILESTASH_HOST,
-                    "X-Forwarded-Proto": "https"})
+    headers.update({"Host": host, "X-Forwarded-Host": host,
+                    "X-Forwarded-Proto": "https", "X-Forwarded-For": request.remote_addr or ""})
+    if request.content_length is not None:
+        headers["Content-Length"] = str(request.content_length)
     try:
         upstream = requests.request(
             request.method, upstream_url, params=request.args, data=request.stream,
@@ -793,7 +802,7 @@ def register_cloud_routes(app, send_email):
         response = redirect("/", code=303)
         return _set_cloud_session(response, user_id)
 
-    @bp.get("/")
+    @bp.get("/cloud/")
     def cloud_home():
         user = _current_user()
         if user:
