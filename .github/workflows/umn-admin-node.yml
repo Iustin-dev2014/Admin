@@ -255,7 +255,7 @@ jobs:
               detail=str(exc).replace(key, "[redacted]")[:250]
               print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
-          python -m py_compile server/umn_api.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_api.py server/umn_cloud.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
           BASE_PACKAGES_MISSING=0
           for package in dnsutils iptables libcap2-bin; do
@@ -1203,6 +1203,8 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_DASHBOARD_RECOVERY_PASSWORD: ${{ secrets.UMN_DASHBOARD_RECOVERY_PASSWORD }}
           UMN_ADMIN_REPOSITORY_ID: ${{ github.repository_id }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud.sqlite3
         run: |
           set -euo pipefail
           ADMIN_IP="$(tailscale ip -4 | head -n 1)"
