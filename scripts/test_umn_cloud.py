@@ -171,6 +171,21 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(restored.status_code, 200)
         restored_download = client.get("/cloud/download?path=secret.txt", base_url="https://cloud.test")
         self.assertEqual(restored_download.data, b"private user file")
+        admin = self.app.test_client()
+        admin_history = admin.get(
+            "/api/dashboard/cloud/file-history?user_id=" + user_id + "&path=secret.txt",
+            base_url="https://admin.umn.internal",
+        )
+        self.assertEqual(admin_history.status_code, 200)
+        second_commit = next(x["commit"] for x in admin_history.get_json()["items"] if x["commit"] != first_commit)
+        admin_restore = admin.post(
+            "/api/dashboard/cloud/file-history/restore", base_url="https://admin.umn.internal",
+            headers={"X-CSRF-Token": "test-csrf"},
+            json={"user_id": user_id, "path": "secret.txt", "commit": second_commit},
+        )
+        self.assertEqual(admin_restore.status_code, 200)
+        admin_restored_download = client.get("/cloud/download?path=secret.txt", base_url="https://cloud.test")
+        self.assertEqual(admin_restored_download.data, b"second version")
 
     def test_dashboard_can_manage_sharing_permission_and_global_file_inventory(self):
         client = self.create_account()
