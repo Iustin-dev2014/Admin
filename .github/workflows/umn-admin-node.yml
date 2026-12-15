@@ -1217,12 +1217,15 @@ jobs:
           echo "============================================================"
           echo "UMN ADMIN NODE ONLINE"
           echo "Tailscale IPv4 : $ADMIN_IP"
-          # Expose the private HTTPS listener on standard TCP/443 while
-          # retaining its unprivileged internal listener on 8443.
-          sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null || \
-            sudo iptables -t nat -A PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
-          sudo iptables -t nat -C OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null || \
-            sudo iptables -t nat -A OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
+          # Remove the legacy catch-all 443 DNAT. HTTPS is now routed by
+          # Nginx SNI: mail.umn.internal -> Bulwark, all other UMN hosts -> Admin:8443.
+          while sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null; do
+            sudo iptables -t nat -D PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
+          done
+          while sudo iptables -t nat -C OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null; do
+            sudo iptables -t nat -D OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
+          done
+          echo "Private HTTPS port 443 is reserved for hostname-aware Nginx SNI routing."
           # Keep the HTTP landing page reachable on the normal port 80 while
           # the Python gateway itself listens on unprivileged port 18080.
           sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080 2>/dev/null || \
@@ -1524,7 +1527,7 @@ jobs:
             exit 1
           fi
           echo "Verified Admin Root CA chain, SAN and HTTPS routing for admin.umn.internal, api.umn.internal and auth.api.umn.internal on port 8443."
-          CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://cloud.umn.internal/")"
+          CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://cloud.umn.internal:8443/")"
           if [ "$CLOUD_CODE" != "200" ] || ! grep -q "UMN CLOUD" /tmp/umn-cloud-home.html || ! grep -q "Sign in" /tmp/umn-cloud-home.html; then
             echo "::error::UMN Cloud landing page failed its HTTPS smoke test (HTTP $CLOUD_CODE)."
             sudo iptables -t nat -S || true
@@ -1533,7 +1536,7 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-signup.html -w '%{http_code}' "https://signup.api.umn.internal/cloud/sign-up")"
+          SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "signup.api.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-signup.html -w '%{http_code}' "https://signup.api.umn.internal:8443/cloud/sign-up")"
           if [ "$SIGNUP_CODE" != "200" ] || ! grep -q "Creează-ți contul UMN Cloud" /tmp/umn-cloud-signup.html; then
             echo "::error::UMN Cloud signup page failed its HTTPS smoke test (HTTP $SIGNUP_CODE)."
             cat logs/umn-api.log || true

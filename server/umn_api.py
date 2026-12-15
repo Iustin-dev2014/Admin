@@ -2496,13 +2496,16 @@ def stalwart_jmap(method, arguments):
     password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
     if len(password) < 24:
         raise RuntimeError("UMN Mail administrator credential is not configured.")
+    if not MAIL_CA_CERT_PATH.is_file():
+        raise RuntimeError("The UMN Mail trust certificate is missing; refusing an unverified JMAP connection.")
     response = requests.post(
-        "http://127.0.0.1:8080/jmap/",
+        "https://mail.umn.internal:9443/jmap/",
         auth=("admin", password),
         headers={"Accept": "application/json", "Content-Type": "application/json"},
         json={"using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
               "methodCalls": [[method, arguments, "umn-mail"]]},
         timeout=30,
+        verify=str(MAIL_CA_CERT_PATH),
     )
     try:
         payload = response.json()
@@ -2522,11 +2525,14 @@ def stalwart_jmap(method, arguments):
 
 def verify_stalwart_mail_login(email_address, password):
     """Prove that the exact persisted mailbox username/password can open a JMAP session."""
+    if not MAIL_CA_CERT_PATH.is_file():
+        raise RuntimeError("The UMN Mail trust certificate is missing; refusing an unverified mailbox login check.")
     response = requests.get(
-        "http://127.0.0.1:8080/jmap/session",
+        "https://mail.umn.internal:9443/jmap/session",
         auth=(email_address, password),
         headers={"Accept": "application/json"},
         timeout=20,
+        verify=str(MAIL_CA_CERT_PATH),
     )
     if response.status_code in (401, 403):
         raise RuntimeError("Stalwart rejected the mailbox credentials; refusing to publish them as valid.")
