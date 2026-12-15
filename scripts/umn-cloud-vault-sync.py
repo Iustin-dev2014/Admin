@@ -6,6 +6,7 @@ logs and updater files stay local and can be regenerated.
 """
 import argparse
 import base64
+import json
 import os
 import subprocess
 import sys
@@ -30,6 +31,31 @@ GITIGNORE = """# Nextcloud-generated data that can be recreated
 /*/uploads/
 /*/cache/
 """
+STATUS_PATH = Path(os.environ.get("UMN_CLOUD_SYNC_STATUS_PATH", "runtime/umn-cloud-vault-sync.json"))
+
+
+def write_status(status, **extra):
+    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    previous = {}
+    try:
+        previous = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    payload = {
+        "status": status,
+        "updated_at": int(time.time()),
+        "last_success_at": previous.get("last_success_at"),
+        "last_error": None,
+    }
+    if status in {"restored", "synced"}:
+        payload["last_success_at"] = payload["updated_at"]
+    if status == "failed":
+        payload["last_error"] = str(extra.pop("error", "unknown error"))[:500]
+    payload.update(extra)
+    temporary = STATUS_PATH.with_suffix(STATUS_PATH.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, sort_keys=True) + "\\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(STATUS_PATH)
 
 
 def log(message):
@@ -155,6 +181,7 @@ def restore():
     if not marker.exists():
         marker.write_text("# Nextcloud data directory marker\n", encoding="utf-8")
     log(f"Cloud data directory is ready at {DATA_DIR}.")
+    write_status("restored", branch=VAULT_BRANCH)
 
 
 def validate_limits():
@@ -190,6 +217,7 @@ def sync():
     changed = run(["git", "-C", DATA_DIR, "diff", "--cached", "--quiet"], env=env, check=False)
     if changed.returncode == 0:
         log("No file changes to synchronize.")
+        write_status("synced", branch=VAULT_BRANCH, bytes=total)
         return
     if changed.returncode != 1:
         raise RuntimeError("Could not inspect staged Cloud data changes.")
@@ -203,7 +231,8 @@ def sync():
         run(["git", "-C", DATA_DIR, "rebase", f"origin/{VAULT_BRANCH}"], env=env)
         run(["git", "-C", DATA_DIR, "push", "origin",
              f"HEAD:refs/heads/{VAULT_BRANCH}"], env=env)
-    log(f"Synchronized {total} bytes of Nextcloud user data to Admin-Vault/{VAULT_BRANCH}.")
+    log(f"Synchronized {total} bytes of UMN Cloud user data to Admin-Vault/{VAULT_BRANCH}.")
+    write_status("synced", branch=VAULT_BRANCH, bytes=total)
 
 
 def main():
@@ -217,6 +246,10 @@ def main():
             sync()
     except Exception as exc:
         log("ERROR: " + str(exc))
+        try:
+            write_status("failed", error=type(exc).__name__ + ": " + str(exc))
+        except Exception:
+            pass
         return 1
     return 0
 
