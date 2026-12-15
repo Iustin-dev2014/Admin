@@ -10,12 +10,17 @@ import re
 import secrets
 import shutil
 import sqlite3
+import subprocess
+import threading
 import time
 import uuid
+import io
+import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import (
     Blueprint, abort, current_app, flash, jsonify, make_response, redirect,
     render_template_string, request, send_file, session, url_for,
@@ -32,6 +37,8 @@ SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.um
 TERMS_VERSION = "2026-12-15"
 DEFAULT_QUOTA = 100 * 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
+FILE_MAGIC = b"UMNCLOUD1"
+VAULT_SYNC_LOCK = threading.RLock()
 OTP_TTL = 600
 OTP_RESEND_SECONDS = 60
 MAX_OTP_ATTEMPTS = 5
@@ -146,6 +153,47 @@ def _otp_digest(code, pending_id):
 
 def _token_digest(token):
     return hmac.new(_pepper(), token.encode("ascii"), hashlib.sha256).digest()
+
+
+def _file_key(user_id):
+    raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    if not raw:
+        raise RuntimeError("The persistent UMN Cloud file-encryption key is unavailable.")
+    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    return hashlib.sha256(b"UMN-CLOUD-FILE-KEY-v1\\0" + raw.encode("utf-8") + b"\\0" + str(user_id).encode("ascii")).digest()
+
+
+def _encrypt_file(user_id, plaintext):
+    nonce = os.urandom(12)
+    return FILE_MAGIC + nonce + AESGCM(_file_key(user_id)).encrypt(nonce, plaintext, str(user_id).encode("ascii"))
+
+
+def _decrypt_file(user_id, ciphertext):
+    if not ciphertext.startswith(FILE_MAGIC):
+        return ciphertext
+    nonce = ciphertext[len(FILE_MAGIC):len(FILE_MAGIC) + 12]
+    if len(nonce) != 12:
+        raise RuntimeError("Encrypted UMN Cloud file header is corrupt.")
+    return AESGCM(_file_key(user_id)).decrypt(
+        nonce, ciphertext[len(FILE_MAGIC) + 12:], str(user_id).encode("ascii")
+    )
+
+
+def _sync_vault():
+    with VAULT_SYNC_LOCK:
+        try:
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "scripts" / "umn-cloud-vault-sync.py"), "sync"],
+                cwd=ROOT, env=os.environ.copy(), capture_output=True, text=True, timeout=120,
+            )
+            if result.returncode:
+                current_app.logger.error("UMN Cloud Vault sync failed: %s", (result.stderr or result.stdout)[-1200:])
+                return False
+            current_app.logger.info("UMN Cloud Vault sync completed: %s", (result.stdout or "").strip()[-500:])
+            return True
+        except Exception:
+            current_app.logger.exception("UMN Cloud Vault sync could not run.")
+            return False
 
 
 def _csrf():
@@ -544,7 +592,8 @@ def register_cloud_routes(app, send_email):
             path = _resolve_user_path(user, request.args.get("path", ""))
             if not path.is_file():
                 abort(404)
-            return send_file(path, as_attachment=True, download_name=path.name, conditional=True)
+            return send_file(io.BytesIO(_decrypt_file(user["user_id"], path.read_bytes())),
+                             as_attachment=True, download_name=path.name, conditional=True)
         except ValueError:
             abort(400)
 
@@ -570,16 +619,22 @@ def register_cloud_routes(app, send_email):
             if target.exists():
                 return jsonify(ok=False, error="file_exists"), 409
             temp = target.with_name(target.name + ".upload-" + secrets.token_hex(6))
-            file.save(temp)
-            size = temp.stat().st_size
+            plaintext = file.stream.read(MAX_FILE_BYTES + 1)
+            size = len(plaintext)
+            if size > MAX_FILE_BYTES:
+                return jsonify(ok=False, error="file_too_large", max_file_bytes=MAX_FILE_BYTES), 413
+            encrypted = _encrypt_file(user["user_id"], plaintext)
+            temp.write_bytes(encrypted)
+            stored_size = len(encrypted)
             used, _ = _usage(user)
-            if size > MAX_FILE_BYTES or used + size > int(user["quota_bytes"]):
+            if used + stored_size > int(user["quota_bytes"]):
                 temp.unlink(missing_ok=True)
                 return jsonify(ok=False, error="quota_or_file_limit_exceeded",
                                max_file_bytes=MAX_FILE_BYTES, quota=user["quota_bytes"], used=used), 413
             temp.replace(target)
             _audit(user["user_id"], "upload", str(relative / name))
-            return jsonify(ok=True, name=name, size=size)
+            synced = _sync_vault()
+            return jsonify(ok=True, name=name, size=size, vault_synced=synced)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -731,7 +786,8 @@ def register_cloud_routes(app, send_email):
             path = _resolve_user_path(owner, row["relative_path"])
             if not path.is_file():
                 abort(404)
-            return send_file(path, as_attachment=True, download_name=path.name, conditional=True)
+            return send_file(io.BytesIO(_decrypt_file(owner["user_id"], path.read_bytes())),
+                             as_attachment=True, download_name=path.name, conditional=True)
         except (ValueError, FileNotFoundError):
             abort(404)
 
