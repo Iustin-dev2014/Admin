@@ -536,5 +536,23 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
+    def test_cloud_hostname_proxies_to_nextcloud_and_legacy_hostname_keeps_um_n_ui(self):
+        class FakeUpstream:
+            status_code = 200
+            headers = {"Content-Type": "text/html"}
+            def iter_content(self, chunk_size):
+                yield b"nextcloud-ui"
+            def close(self):
+                pass
+        with patch("umn_cloud.requests.request", return_value=FakeUpstream()) as mocked:
+            response = self.app.test_client().get("/", base_url="https://cloud.umn.internal")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, b"nextcloud-ui")
+        self.assertEqual(mocked.call_args.args[1], "http://127.0.0.1:8081/")
+        legacy = self.app.test_client().get("/", base_url="https://cloud.test")
+        self.assertEqual(legacy.status_code, 308)
+        self.assertEqual(legacy.headers["Location"], "https://cloud.test/cloud/")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
