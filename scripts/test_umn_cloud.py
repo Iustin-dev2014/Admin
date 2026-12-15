@@ -110,6 +110,95 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(client.get("/cloud/api/list", base_url="https://cloud.test").status_code, 200)
 
     def test_cloud_login_cookie_survives_admin_session_secret_rotation(self):
+    def test_signin_sets_the_persistent_cloud_session_cookie(self):
+        self.create_account()
+        client = self.app.test_client()
+        page = client.get("/cloud/sign-in", base_url="https://cloud.test")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = client.post(
+            "/cloud/sign-in", base_url="https://cloud.test",
+            data={"csrf": csrf, "identity": "clouduser",
+                  "password": "Correct-Horse-Battery-1!"},
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertIn("umn_cloud_session=", response.headers.get("Set-Cookie", ""))
+        home = client.get("/", base_url="https://cloud.test")
+        self.assertIn("My Cloud", home.get_data(as_text=True))
+
+    def test_plan_quotas_follow_verified_bank_subscriptions(self):
+        bank = Path(self.temp.name) / "bank.sqlite3"
+        connection = __import__("sqlite3").connect(bank)
+        connection.execute("CREATE TABLE subscriptions(owner TEXT,plan TEXT,status TEXT,period_end INTEGER,created_at INTEGER)")
+        connection.executemany(
+            "INSERT INTO subscriptions VALUES(?,?,?,?,?)",
+            [("premiumuser", "annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()),
+             ("maxuser", "max_annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now())],
+        )
+        connection.commit()
+        connection.close()
+        with patch.object(umn_cloud, "BANK_DB_PATH", bank):
+            self.assertEqual(umn_cloud._account_entitlement("premiumuser", "premiumuser@mail.umn.internal")[1:],
+                             ("premium", 500 * 1024 * 1024))
+            self.assertEqual(umn_cloud._account_entitlement("maxuser", "maxuser@mail.umn.internal")[1:],
+                             ("max", 1024 * 1024 * 1024))
+            self.assertEqual(umn_cloud._account_entitlement("freeuser", "freeuser@mail.umn.internal")[1:],
+                             ("free", 100 * 1024 * 1024))
+
+    def test_dashboard_can_map_bank_owner_to_plan_and_extend_manual_quota(self):
+        self.create_account()
+        bank = Path(self.temp.name) / "bank.sqlite3"
+        connection = __import__("sqlite3").connect(bank)
+        connection.execute("CREATE TABLE subscriptions(owner TEXT,plan TEXT,status TEXT,period_end INTEGER,created_at INTEGER)")
+        connection.execute("INSERT INTO subscriptions VALUES(?,?,?,?,?)",
+                           ("Iustin-dev2014", "max_annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()))
+        connection.commit()
+        connection.close()
+        with patch.object(umn_cloud, "BANK_DB_PATH", bank):
+            admin = self.app.test_client()
+            with umn_cloud.db() as conn:
+                user_id = conn.execute("SELECT user_id FROM accounts WHERE username='clouduser'").fetchone()["user_id"]
+            mapped = admin.post(
+                "/api/dashboard/cloud/plan", base_url="https://admin.umn.internal",
+                headers={"X-CSRF-Token": "test-csrf"},
+                json={"user_id": user_id, "billing_owner": "Iustin-dev2014"},
+            )
+            self.assertEqual(mapped.status_code, 200)
+            self.assertEqual(mapped.get_json()["plan"], "max")
+            self.assertEqual(mapped.get_json()["quota_bytes"], 1024 * 1024 * 1024)
+            extended = admin.post(
+                "/api/dashboard/cloud/quota", base_url="https://admin.umn.internal",
+                headers={"X-CSRF-Token": "test-csrf"},
+                json={"user_id": user_id, "quota_bytes": 2 * 1024 * 1024 * 1024},
+            )
+            self.assertEqual(extended.status_code, 200)
+            with umn_cloud.db() as conn:
+                account = conn.execute("SELECT quota_bytes,quota_source FROM accounts WHERE user_id=?", (user_id,)).fetchone()
+            self.assertEqual(account["quota_bytes"], 2 * 1024 * 1024 * 1024)
+            self.assertEqual(account["quota_source"], "manual")
+
+    def test_cloud_file_manager_javascript_parses_and_populates_listing(self):
+        client = self.create_account()
+        page = client.get("/", base_url="https://cloud.test")
+        body = page.get_data(as_text=True)
+        match = re.search(r"<script>\\s*(const csrf = .*?)\\s*</script>", body, re.S)
+        self.assertIsNotNone(match)
+        with tempfile.TemporaryDirectory(prefix="umn-cloud-js-") as directory:
+            script = Path(directory) / "cloud.js"
+            harness = Path(directory) / "harness.js"
+            script.write_text(match.group(1), encoding="utf-8")
+            harness.write_text(
+                "const fs=require('fs');const vm=require('vm');"
+                "const ids={};global.document={getElementById:(id)=>ids[id]||(ids[id]={textContent:'',innerHTML:'',files:[],click(){}})};"
+                "global.fetch=async()=>({ok:true,status:200,json:async()=>({ok:true,path:'',used:0,count:1,quota:104857600,"
+                "entries:[{name:'smoke.txt',path:'smoke.txt',type:'file',size:5}]})});"
+                "vm.runInThisContext(fs.readFileSync(process.argv[2],'utf8'));"
+                "setTimeout(()=>{if(!ids.files.innerHTML.includes('smoke.txt'))process.exit(2);"
+                "if(!ids.status.textContent.includes('Files loaded'))process.exit(3);},0);",
+                encoding="utf-8",
+            )
+            result = subprocess.run(["node", str(harness), str(script)], capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
         client = self.create_account()
         cookie = client.get_cookie("umn_cloud_session", domain="cloud.test")
         self.assertIsNotNone(cookie)
