@@ -982,7 +982,8 @@ jobs:
           UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
         run: |
           set -euo pipefail
-          python -m py_compile scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py
+          python -m py_compile server/umn_cloud.py scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
+          python scripts/test_umn_cloud.py
           python scripts/umn-cloud-vault-sync.py restore
 
       - name: Validate central Minecraft Hosting federation settings
