@@ -17,6 +17,8 @@ import uuid
 import io
 import sys
 import json
+import tempfile
+import zipfile
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -461,7 +463,7 @@ def _html_page(title, body, *, signup=False):
     .error{color:#ff9eae}.ok{color:#7ee9c3}.hint{font-size:12px}.code{font:800 30px ui-monospace,monospace;letter-spacing:.45em}
     .check{display:flex;align-items:flex-start;gap:10px}.check input{width:auto;margin-top:4px}.check label{margin:0;line-height:1.5}
     .bar{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}.filelist{width:100%;border-collapse:collapse;margin-top:18px}.filelist td,.filelist th{text-align:left;padding:12px;border-bottom:1px solid #29415f}
-    .muted{color:var(--muted)}.danger{color:#ff9eae}.small{font-size:12px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+    .muted{color:var(--muted)}.danger{color:#ff9eae}.small{font-size:12px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}.modal[hidden]{display:none}.modal{position:fixed;inset:0;z-index:1000;background:#020817cc;display:grid;place-items:center;padding:18px;backdrop-filter:blur(8px)}.modal-card{width:min(520px,100%);padding:26px;border:1px solid #385273;border-radius:22px;background:#102039;box-shadow:0 28px 90px #000b}.modal-card h2{margin:0;font-size:25px}.modal-card select{width:100%;padding:13px;border:1px solid #385273;border-radius:11px;background:#091426;color:white;font:inherit}.modal-card .bar{margin-top:24px}
     @media(max-width:650px){.grid{grid-template-columns:1fr}.filelist td:nth-child(3){display:none}}
     """
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>{html.escape(title)} · UMN</title><style>{css}</style></head>
@@ -1025,8 +1027,8 @@ def register_cloud_routes(app, send_email):
         payload = request.get_json(silent=True) or {}
         try:
             path = _resolve_user_path(user, payload.get("path", ""))
-            if not path.is_file():
-                return jsonify(ok=False, error="share_requires_file"), 400
+            if not path.is_file() and not path.is_dir():
+                return jsonify(ok=False, error="share_target_not_found"), 404
             days = int(payload.get("days", 7))
             if days not in {1, 7, 30, 0}:
                 return jsonify(ok=False, error="invalid_expiry"), 400
@@ -1082,10 +1084,30 @@ def register_cloud_routes(app, send_email):
         owner = {"user_id": row["owner_id"]}
         try:
             path = _resolve_user_path(owner, row["relative_path"])
-            if not path.is_file():
+            if path.is_file():
+                return send_file(io.BytesIO(_decrypt_file(owner["user_id"], path.read_bytes())),
+                                 as_attachment=True, download_name=path.name, conditional=True)
+            if not path.is_dir():
                 abort(404)
-            return send_file(io.BytesIO(_decrypt_file(owner["user_id"], path.read_bytes())),
-                             as_attachment=True, download_name=path.name, conditional=True)
+            archive = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024, mode="w+b")
+            try:
+                with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                    for base, dirs, names in os.walk(path, followlinks=False):
+                        dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(base) / d).is_symlink()]
+                        for filename in names:
+                            source = Path(base) / filename
+                            if filename.startswith(".") or source.is_symlink():
+                                continue
+                            relative_name = source.relative_to(path).as_posix()
+                            bundle.writestr(relative_name, _decrypt_file(owner["user_id"], source.read_bytes()))
+                archive.seek(0)
+                response = send_file(archive, mimetype="application/zip", as_attachment=True,
+                                     download_name=path.name + ".zip", conditional=False)
+                response.call_on_close(archive.close)
+                return response
+            except Exception:
+                archive.close()
+                raise
         except (ValueError, FileNotFoundError):
             abort(404)
 
@@ -1123,13 +1145,24 @@ def register_cloud_routes(app, send_email):
         <p class="muted" id="location">/</p><div id="status" class="small muted" aria-live="polite"></div>
         <table class="filelist"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Actions</th></tr></thead><tbody id="files"><tr><td colspan="4">Loading…</td></tr></tbody></table>
         <input id="fileInput" type="file" hidden onchange="sendUpload(this)">
+        <div id="shareDialog" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+          <div class="modal-card">
+            <div class="top"><div><div class="brand">UMN CLOUD · SHARING</div><h2 id="shareTitle">Create shared link</h2></div><button class="ghost" type="button" onclick="closeShareDialog()">✕</button></div>
+            <p class="muted" id="shareTarget"></p>
+            <label for="shareExpiry">Link expires</label>
+            <select id="shareExpiry"><option value="1">After 1 day</option><option value="7" selected>After 7 days</option><option value="30">After 30 days</option><option value="0">Never</option></select>
+            <div class="check" style="margin-top:16px"><input id="sharePasswordToggle" type="checkbox" onchange="toggleSharePassword"><label for="sharePasswordToggle">Protect this link with a password</label></div>
+            <label for="sharePassword">Share password</label><input id="sharePassword" type="password" minlength="8" maxlength="256" placeholder="At least 8 characters" disabled>
+            <div class="bar"><button type="button" onclick="createShare()">Create link and copy</button><button class="ghost" type="button" onclick="closeShareDialog()">Cancel</button></div>
+          </div>
+        </div>
         <script>
         const csrf = "{csrf}"; let currentPath = "";
         const fmt = n => Number(n).toLocaleString();
         async function api(url,opts={{}}){{const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);try{{opts.headers=Object.assign({{"X-CSRF-Token":csrf}},opts.headers||{{}});opts.credentials="same-origin";opts.cache="no-store";opts.signal=controller.signal;const r=await fetch(url,opts);let d={{}};try{{d=await r.json()}}catch(e){{}}if(!r.ok||d.ok===false)throw new Error(d.error||("HTTP "+r.status+" from "+url));return d;}}catch(e){{if(e.name==="AbortError")throw new Error("Cloud API timeout after 15 seconds: "+url);throw e;}}finally{{clearTimeout(timeout);}}}}
         function status(t){{document.getElementById("status").textContent=t;}}
         function esc(s){{return String(s).replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));}}
-        async function load(path=currentPath){{currentPath=path;status("Loading files…");try{{const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\\''+esc(f.path)+'\\')">Download</button> <button class="ghost" onclick="historyFile(\\''+esc(f.path)+'\\')">History</button> <button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ':'';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\\''+esc(f.path)+'\\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\\''+esc(f.path)+'\\')">Rename</button> <button class="ghost" onclick="trashItem(\\''+esc(f.path)+'\\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';status("Files loaded.");}}catch(e){{document.getElementById("files").innerHTML='<tr><td colspan="4" class="danger">Unable to load files: '+esc(e.message)+'</td></tr>';status("Cloud API error: "+e.message);}}}}
+        async function load(path=currentPath){{currentPath=path;status("Loading files…");try{{const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\\''+esc(f.path)+'\\')">Download</button> <button class="ghost" onclick="historyFile(\\''+esc(f.path)+'\\')">History</button> <button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ':'<button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\\''+esc(f.path)+'\\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\\''+esc(f.path)+'\\')">Rename</button> <button class="ghost" onclick="trashItem(\\''+esc(f.path)+'\\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';status("Files loaded.");}}catch(e){{document.getElementById("files").innerHTML='<tr><td colspan="4" class="danger">Unable to load files: '+esc(e.message)+'</td></tr>';status("Cloud API error: "+e.message);}}}}
         function openFolder(p){{load(p).catch(e=>status(e.message));}}function up(){{const a=currentPath.split("/");a.pop();load(a.join("/")).catch(e=>status(e.message));}}
         function uploadFile(){{document.getElementById("fileInput").click();}}
         async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});let d;try{{d=await r.json()}}catch(parseError){{throw new Error("Server returned a non-JSON response (HTTP "+r.status+"). The upload may exceed a proxy/server limit; check the Admin upload logs.")}}if(!r.ok||!d.ok)throw new Error(d.error||("Upload failed (HTTP "+r.status+")"));status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
@@ -1139,7 +1172,7 @@ def register_cloud_routes(app, send_email):
         function downloadFile(path){{location.href="/cloud/download?path="+encodeURIComponent(path);}}
         async function historyFile(path){{try{{const d=await api("/cloud/api/history?path="+encodeURIComponent(path));const rows=d.items.map(x=>'<tr><td>'+new Date(x.created_at*1000).toLocaleString()+'</td><td>'+esc(x.message)+'</td><td><button class="ghost" onclick="restoreHistory(\\''+esc(path)+'\\',\\''+x.commit+'\\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="3">No stored versions for this file yet.</td></tr>';status("Version history: "+path);}}catch(e){{status(e.message);}}}}
         async function restoreHistory(path,commit){{if(!confirm("Restore this previous version? The current file will remain in Vault history."))return;try{{await api("/cloud/api/history/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,commit}})}});await load();status("Previous version restored.");}}catch(e){{status(e.message);}}}}
-        async function shareFile(path){{const days=prompt("Link expiry in days (1, 7, 30) or 0 for no expiry","7");if(days===null)return;const password=prompt("Optional share password (leave empty for no password). Minimum 8 characters.","");if(password===null)return;try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,days:Number(days),password}})}});await navigator.clipboard.writeText(d.url);status((d.password_protected?"Password-protected ":"")+"share link copied: "+d.url);}}catch(e){{status(e.message);}}}}
+        let shareTargetPath="";function shareFile(path){{shareTargetPath=path;document.getElementById("shareTarget").textContent="/"+path;document.getElementById("shareDialog").hidden=false;document.getElementById("sharePassword").value="";document.getElementById("sharePasswordToggle").checked=false;document.getElementById("sharePassword").disabled=true;}}function closeShareDialog(){{document.getElementById("shareDialog").hidden=true;shareTargetPath="";}}async function createShare(){{const days=Number(document.getElementById("shareExpiry").value);const password=document.getElementById("sharePasswordToggle").checked?document.getElementById("sharePassword").value:"";try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path:shareTargetPath,days,password}})}});try{{await navigator.clipboard.writeText(d.url);status((d.password_protected?"Password-protected ":"")+"share link copied: "+d.url);}}catch(copyError){{status("Share created: "+d.url);}}closeShareDialog();}}catch(e){{status(e.message);}}}}function toggleSharePassword(){{const enabled=document.getElementById("sharePasswordToggle").checked;const field=document.getElementById("sharePassword");field.disabled=!enabled;if(enabled)field.focus();}}
         async function showTrash(){{try{{const d=await api("/cloud/api/trash");const rows=d.items.map(x=>'<tr><td>'+esc(x.original_path)+'</td><td>Deleted</td><td>'+new Date(x.deleted_at*1000).toLocaleString()+'</td><td><button class="ghost" onclick="restoreItem(\\''+x.trash_id+'\\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">Recycle bin is empty.</td></tr>';status("Recycle bin");}}catch(e){{status(e.message);}}}}
         async function restoreItem(id){{try{{await api("/cloud/api/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{trash_id:id}})}});await load();}}catch(e){{status(e.message);}}}}
         async function showShares(){{try{{const d=await api("/cloud/api/shares");const rows=d.items.map(x=>'<tr><td>'+esc(x.relative_path)+'</td><td>Shared</td><td>'+(x.expires_at?new Date(x.expires_at*1000).toLocaleString():"Never")+'</td><td><button class="ghost" onclick="revokeShare(\\''+x.share_id+'\\')">Revoke</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">No active share links.</td></tr>';status("Shared links");}}catch(e){{status(e.message);}}}}
