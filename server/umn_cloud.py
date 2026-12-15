@@ -89,7 +89,8 @@ def init_db():
             terms_version TEXT NOT NULL,
             terms_accepted_at INTEGER NOT NULL,
             created_at INTEGER NOT NULL,
-            last_login_at INTEGER
+            last_login_at INTEGER,
+            session_version INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS pending_signups (
             pending_id TEXT PRIMARY KEY,
@@ -138,6 +139,9 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
         CREATE INDEX IF NOT EXISTS idx_audit_created ON audit(created_at);
         """)
+        account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)")}
+        if "session_version" not in account_columns:
+            conn.execute("ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
 
 
 def _pepper():
@@ -220,7 +224,12 @@ def _cloud_session():
 
 
 def _set_cloud_session(response, user_id):
-    value = {"user_id": str(user_id), "csrf": secrets.token_urlsafe(32), "issued_at": now()}
+    with db() as conn:
+        account = conn.execute("SELECT session_version FROM accounts WHERE user_id=?", (str(user_id),)).fetchone()
+    if not account:
+        raise RuntimeError("Cannot create a Cloud session for an unknown account.")
+    value = {"user_id": str(user_id), "session_version": int(account["session_version"]),
+             "csrf": secrets.token_urlsafe(32), "issued_at": now()}
     token = _session_serializer().dumps(value)
     response.set_cookie(
         "umn_cloud_session", token, max_age=60 * 60 * 24 * 30,
@@ -253,10 +262,11 @@ def _current_user():
         return None
     with db() as conn:
         row = conn.execute(
-            "SELECT user_id, username, email, quota_bytes, status FROM accounts WHERE user_id=?",
+            "SELECT user_id, username, email, quota_bytes, status, session_version FROM accounts WHERE user_id=?",
             (user_id,),
         ).fetchone()
-    if not row or row["status"] != "active":
+    if (not row or row["status"] != "active"
+            or int(row["session_version"]) != int(cloud_session.get("session_version", 0))):
         session.clear()
         return None
     return dict(row)
@@ -941,7 +951,8 @@ def register_cloud_routes(app, send_email):
         if status not in {"active", "suspended"}:
             return jsonify(ok=False, error="invalid_status"), 400
         with db() as conn:
-            changed = conn.execute("UPDATE accounts SET status=? WHERE user_id=?", (status, user_id)).rowcount
+            changed = conn.execute("UPDATE accounts SET status=?, session_version=session_version+1 WHERE user_id=?",
+                                   (status, user_id)).rowcount
         if changed:
             _audit(None, "admin_account_status", user_id + ":" + status)
         return jsonify(ok=bool(changed))
