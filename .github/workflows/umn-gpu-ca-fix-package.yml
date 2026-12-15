@@ -1,4 +1,4 @@
-name: DASHBIRD GPU Tailscale TLS CA Trust Fix 2.4.6 (validated build)
+name: DASHBIRD GPU Tailscale TLS CA Trust Fix 2.4.7 (validated build)
 
 on:
   push:
@@ -31,23 +31,23 @@ jobs:
       - name: Build DASHBIRD update ZIP
         run: |
           python scripts/build-dashbird-update.py \
-            --version 2.4.6 \
-            --title "Preserve public and private CA trust for external GPU downloads" \
-            --summary "Keeps strict TLS verification for the private UMN API while restoring trusted public certificate authorities for GitHub, Hugging Face, and other external GPU runtime downloads." \
-            --improvement "Builds a combined CA bundle from certifi's public root store plus the validated UMN Root CA, so external HTTPS downloads and the private UMN API both verify successfully." \
-            --improvement "Uses the same combined trust bundle for REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE, and the private API requests.Session.verify setting; TLS verification remains enabled." \
+            --version 2.4.7 \
+            --title "Fix Colab Tailscale binary discovery and reliable install" \
+            --summary "Preserves combined public and UMN CA trust, fixes the CA bundle newline, and reliably installs/discovers Tailscale binaries across Colab Debian PATH layouts." \
+            --improvement "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin." \
+            --improvement "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled." \
             --improvement "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted." \
             --file server/umn_gpu_manager.py \
-            --output DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.6-UPLOAD.zip
+            --output DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.7-UPLOAD.zip
       - name: Validate installer package
         run: |
           python - <<'PY'
           import sys, zipfile
           sys.path.insert(0, "server")
           from umn_dashbird_updates import inspect_package
-          path = "DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.6-UPLOAD.zip"
+          path = "DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.7-UPLOAD.zip"
           package = inspect_package(open(path, "rb").read())
-          assert package["manifest"]["version"] == "2.4.6"
+          assert package["manifest"]["version"] == "2.4.7"
           assert set(package["files"]) == {"server/umn_gpu_manager.py"}
           assert package["manifest"]["restart_services"] == ["admin_api"]
           with zipfile.ZipFile(path) as archive:
@@ -57,7 +57,7 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: dashbird-gpu-tls-ca-trust-fix-2.4.6
-          path: DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.6-UPLOAD.zip
+          name: dashbird-gpu-tls-ca-trust-fix-2.4.7
+          path: DASHBIRD-GPU-TLS-CA-Trust-Fix-2.4.7-UPLOAD.zip
           if-no-files-found: error
           retention-days: 30
