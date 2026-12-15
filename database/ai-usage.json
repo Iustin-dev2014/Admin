@@ -9,7 +9,7 @@
       "paid_credits_minor": 1820,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 264.29,
+          "cpu_seconds": 274.05,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -38,7 +38,7 @@
             },
             "2026-12-15": {
               "messages": 26,
-              "processing_seconds": 129.26,
+              "processing_seconds": 369.26,
               "tokens": 7060
             }
           },
@@ -8985,33 +8985,55 @@
             },
             {
               "at": "2026-12-15T14:52:55Z",
+              "cpu_seconds": 9.76,
+              "error": "The Colab GPU did not return an inference result before timeout.",
+              "gateway_cpu_seconds": 9.755064153,
               "id": "cfd9429a47b4d426df66a975",
+              "inference_timings": {
+                "distributed_worker": {
+                  "device_id": "gpu-b01fdd073be24631",
+                  "gpu_backend": "cuda",
+                  "gpu_count": 1,
+                  "gpu_name": "Tesla T4",
+                  "model": "qwen3:4b",
+                  "provider": "colab",
+                  "worker_state": "ready"
+                },
+                "model": "qwen3:4b",
+                "request_mode": "max-local-feature",
+                "tool_mode": false,
+                "transport": "colab outbound GPU worker pull"
+              },
               "input_tokens": 392,
               "mode": "local",
               "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 240.0,
+              "provider": "unavailable",
               "provider_slot": 0,
+              "ram_peak_mb": 248.7,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "Unavailable",
+              "status": "failed"
             }
           ],
           "input_tokens": 173654,
           "messages": 218,
           "output_tokens": 7060,
           "paid_credit_spent_minor": 1680,
-          "premium_covered_messages": 69,
-          "premium_covered_processing_seconds": 654.7139728210018,
-          "premium_covered_tokens": 12338,
-          "premium_reserved_messages": 1,
-          "premium_reserved_processing_seconds": 600.0,
-          "premium_reserved_tokens": 1792,
-          "processing_seconds": 6281.27,
-          "ram_peak_mb": 245.5,
+          "premium_covered_messages": 70,
+          "premium_covered_processing_seconds": 894.714478575002,
+          "premium_covered_tokens": 12730,
+          "premium_reserved_messages": 0,
+          "premium_reserved_processing_seconds": 0.0,
+          "premium_reserved_tokens": 0,
+          "processing_seconds": 6521.27,
+          "ram_peak_mb": 248.7,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
           "tokens": 180714
         }
       }
