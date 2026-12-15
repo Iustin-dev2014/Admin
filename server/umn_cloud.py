@@ -116,6 +116,16 @@ def _refresh_plan_entitlement(user):
     )
     if plan != user.get("plan") or quota != int(user.get("quota_bytes", 0)) or owner != user.get("billing_owner", ""):
         with db() as conn:
+            allocated_elsewhere = int(conn.execute(
+                "SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts WHERE user_id<>?",
+                (user["user_id"],),
+            ).fetchone()["n"])
+            if allocated_elsewhere + quota > MAX_REPOSITORY_QUOTA:
+                current_app.logger.warning(
+                    "UMN Cloud plan quota refresh deferred for %s: repository allocation ceiling reached.",
+                    user["user_id"],
+                )
+                return user
             conn.execute(
                 "UPDATE accounts SET billing_owner=?,plan=?,quota_bytes=? WHERE user_id=? AND quota_source='plan'",
                 (owner, plan, quota, user["user_id"]),
@@ -623,8 +633,8 @@ def register_cloud_routes(app, send_email):
             billing_owner, assigned_plan, plan_quota = _account_entitlement(
                 row["username"], row["email"]
             )
-            assigned_quota = min(plan_quota, max(0, MAX_REPOSITORY_QUOTA - allocated))
-            if assigned_quota < 10 * 1024 * 1024:
+            assigned_quota = plan_quota
+            if allocated + assigned_quota > MAX_REPOSITORY_QUOTA:
                 return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
             user_id = uuid.uuid4().hex
             stamp = now()
@@ -1062,7 +1072,7 @@ def register_cloud_routes(app, send_email):
         body = f"""
         <div class="top"><div><h1>My Cloud</h1><p>Welcome, <strong>{html.escape(user["username"])}</strong>. Your files are isolated from every other UMN account.</p></div>
         <form method="post" action="/cloud/sign-out"><input type="hidden" name="csrf" value="{csrf}"><button class="ghost">Sign out</button></form></div>
-        <div class="grid"><div><p><strong id="usage">{used}</strong> bytes used · <span id="quota">{user["quota_bytes"]}</span> byte quota</p></div><div><p><strong id="filecount">{count}</strong> files · 50 MiB max per file</p></div></div>
+        <div class="grid"><div><p><strong id="usage">{used}</strong> bytes used · <span id="quota">{user["quota_bytes"]}</span> byte quota · <strong>{str(user.get("plan", "free")).upper()}</strong> plan</p></div><div><p><strong id="filecount">{count}</strong> files · 50 MiB max per file</p></div></div>
         <div class="bar"><button onclick="uploadFile()">Upload file</button><button class="ghost" onclick="newFolder()">New folder</button><button class="ghost" onclick="showTrash()">Recycle bin</button><button class="ghost" onclick="showShares()">Shared links</button></div>
         <p class="muted" id="location">/</p><div id="status" class="small muted" aria-live="polite"></div>
         <table class="filelist"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Actions</th></tr></thead><tbody id="files"><tr><td colspan="4">Loading…</td></tr></tbody></table>
