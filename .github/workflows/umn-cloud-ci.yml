@@ -1,0 +1,47 @@
+name: UMN Cloud CI
+
+'on':
+  push:
+    branches:
+      - main
+    paths:
+      - 'server/umn_cloud.py'
+      - 'server/umn_api.py'
+      - 'scripts/umn-cloud-vault-sync.py'
+      - 'scripts/umn-mail-backup.py'
+      - 'scripts/test_umn_cloud.py'
+      - '.github/workflows/umn-cloud-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umn-cloud-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cloud-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout UMN Admin main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Cloud test dependencies
+        run: python -m pip install --disable-pip-version-check Flask cryptography PyJWT requests
+
+      - name: Compile Cloud services and backup tools
+        run: |
+          python -m py_compile server/umn_cloud.py server/umn_api.py scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
+
+      - name: Run Cloud signup, session, isolation and encryption tests
+        run: python scripts/test_umn_cloud.py
