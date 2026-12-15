@@ -1307,7 +1307,7 @@ tailscaled_bin = _find_tailscale_binary("tailscaled")
 tailscale_bin = _find_tailscale_binary("tailscale")
 if not tailscaled_bin or not tailscale_bin:
     installer = "/tmp/umn-tailscale-install.sh"
-    subprocess.run(["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", installer], check=True)
+    subprocess.run(["curl", "--cacert", ca_path, "-fsSL", "https://tailscale.com/install.sh", "-o", installer], check=True)
     subprocess.run(["bash", installer], check=True)
     tailscaled_bin = _find_tailscale_binary("tailscaled")
     tailscale_bin = _find_tailscale_binary("tailscale")
