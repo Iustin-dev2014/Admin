@@ -271,7 +271,7 @@ def restore():
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
             try:
                 with tarfile.open(fileobj=io.BytesIO(dump), mode="r:gz") as archive:
-                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed"}
+                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "logto.dump", "nextcloud.dump"}
                     members = {item.name: item for item in archive.getmembers() if item.isfile()}
                     if set(members) - allowed or "database.dump" not in members:
                         raise RuntimeError("Backup archive contains unexpected or missing files.")
@@ -279,6 +279,22 @@ def restore():
                     if db_file is None:
                         raise RuntimeError("Backup archive database dump is unreadable.")
                     dump = db_file.read()
+                    cloud_auth_dump = None
+                    cloud_files_dump = None
+                    if "logto.dump" in members:
+                        item = archive.extractfile(members["logto.dump"])
+                        cloud_auth_dump = item.read() if item else None
+                    if "nextcloud.dump" in members:
+                        item = archive.extractfile(members["nextcloud.dump"])
+                        cloud_files_dump = item.read() if item else None
+                    if bool(manifest.get("cloud_auth_db_present", False)) != (cloud_auth_dump is not None):
+                        raise RuntimeError("Logto database presence does not match the signed manifest.")
+                    if bool(manifest.get("cloud_files_db_present", False)) != (cloud_files_dump is not None):
+                        raise RuntimeError("Nextcloud database presence does not match the signed manifest.")
+                    if cloud_auth_dump is not None and hashlib.sha256(cloud_auth_dump).hexdigest() != manifest.get("cloud_auth_db_sha256"):
+                        raise RuntimeError("Logto database dump hash does not match the signed manifest.")
+                    if cloud_files_dump is not None and hashlib.sha256(cloud_files_dump).hexdigest() != manifest.get("cloud_files_db_sha256"):
+                        raise RuntimeError("Nextcloud database dump hash does not match the signed manifest.")
                     if "stalwart-config.json" in members:
                         cfg_file = archive.extractfile(members["stalwart-config.json"])
                         config_bytes = cfg_file.read() if cfg_file else None
@@ -332,6 +348,21 @@ def restore():
         dump_path.write_bytes(dump)
         run(["pg_restore", "--list", str(dump_path)])
         run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", "--dbname", database_url, str(dump_path)])
+        for label, cloud_dump, env_name in (
+            ("Logto", cloud_auth_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_LOGTO_DATABASE_URL"),
+            ("Nextcloud", cloud_files_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_NEXTCLOUD_DATABASE_URL"),
+        ):
+            if cloud_dump is None:
+                continue
+            cloud_url = os.environ.get(env_name, "").strip()
+            if not cloud_url:
+                raise RuntimeError(f"{label} database is present in the signed Vault snapshot, but {env_name} is unavailable.")
+            cloud_path = root / (label.lower() + ".dump")
+            cloud_path.write_bytes(cloud_dump)
+            run(["pg_restore", "--list", str(cloud_path)])
+            run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error",
+                 "--single-transaction", "--dbname", cloud_url, str(cloud_path)])
+            log(f"Restored and verified the {label} PostgreSQL database from the signed snapshot.")
         if config_bytes is not None:
             CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
             temporary = CONFIG_PATH.with_suffix(CONFIG_PATH.suffix + ".restore")
@@ -370,6 +401,25 @@ def backup():
         ])
         run(["pg_restore", "--list", str(dump_path)])
         database_dump = dump_path.read_bytes()
+        cloud_auth_dump = None
+        cloud_files_dump = None
+        for env_name, label in (
+            ("UMN_CLOUD_LOGTO_DATABASE_URL", "logto"),
+            ("UMN_CLOUD_NEXTCLOUD_DATABASE_URL", "nextcloud"),
+        ):
+            database_url_extra = os.environ.get(env_name, "").strip()
+            if not database_url_extra:
+                continue
+            extra_path = root / (label + ".dump")
+            run([
+                "pg_dump", "--format=custom", "--compress=9", "--no-owner", "--no-acl",
+                "--dbname", database_url_extra, "--file", str(extra_path),
+            ])
+            run(["pg_restore", "--list", str(extra_path)])
+            if label == "logto":
+                cloud_auth_dump = extra_path.read_bytes()
+            else:
+                cloud_files_dump = extra_path.read_bytes()
         config_bytes = CONFIG_PATH.read_bytes() if CONFIG_PATH.is_file() else None
         ca_key_bytes = MAIL_CA_KEY_PATH.read_bytes() if MAIL_CA_KEY_PATH.is_file() else None
         ca_cert_bytes = MAIL_CA_CERT_PATH.read_bytes() if MAIL_CA_CERT_PATH.is_file() else None
@@ -395,6 +445,12 @@ def backup():
             database_info.size = len(database_dump)
             database_info.mode = 0o600
             archive.addfile(database_info, io.BytesIO(database_dump))
+            for filename, extra_dump in (("logto.dump", cloud_auth_dump), ("nextcloud.dump", cloud_files_dump)):
+                if extra_dump is not None:
+                    extra_info = tarfile.TarInfo(filename)
+                    extra_info.size = len(extra_dump)
+                    extra_info.mode = 0o600
+                    archive.addfile(extra_info, io.BytesIO(extra_dump))
             if config_bytes is not None:
                 config_info = tarfile.TarInfo("stalwart-config.json")
                 config_info.size = len(config_bytes)
@@ -437,6 +493,10 @@ def backup():
             "mail_ca_cert_sha256": hashlib.sha256(ca_cert_bytes).hexdigest() if ca_cert_bytes is not None else None,
             "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "database": "stalwart",
+            "cloud_auth_db_present": cloud_auth_dump is not None,
+            "cloud_auth_db_sha256": hashlib.sha256(cloud_auth_dump).hexdigest() if cloud_auth_dump is not None else None,
+            "cloud_files_db_present": cloud_files_dump is not None,
+            "cloud_files_db_sha256": hashlib.sha256(cloud_files_dump).hexdigest() if cloud_files_dump is not None else None,
             "pg_dump_format": "custom",
             "encryption": "AES-256-GCM",
             "key_wrap": "RSA-OAEP-SHA256",
