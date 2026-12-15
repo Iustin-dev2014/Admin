@@ -37,9 +37,15 @@ SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
 CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
-DEFAULT_QUOTA = 100 * 1024 * 1024
-MAX_REPOSITORY_QUOTA = 900 * 1024 * 1024
+FREE_QUOTA = 100 * 1024 * 1024
+PREMIUM_QUOTA = 500 * 1024 * 1024
+MAX_PLAN_QUOTA = 1024 * 1024 * 1024
+DEFAULT_QUOTA = FREE_QUOTA
+# GitHub recommends keeping repositories below 5 GiB; reserve a safety ceiling.
+MAX_REPOSITORY_QUOTA = 5 * 1024 * 1024 * 1024
 MAX_FILE_BYTES = 50 * 1024 * 1024
+BANK_DB_PATH = Path(os.environ.get("UMN_BANK_DB_PATH") or (Path(os.environ.get("UMN_BANK_DATA", ROOT / "database" / "finance-shop")) / "bank.sqlite3"))
+PLAN_QUOTAS = {"free": FREE_QUOTA, "premium": PREMIUM_QUOTA, "max": MAX_PLAN_QUOTA}
 FILE_MAGIC = b"UMNCLOUD1"
 VAULT_SYNC_LOCK = threading.RLock()
 OTP_TTL = 600
@@ -56,6 +62,67 @@ def now():
 
 def utc_iso(stamp=None):
     return datetime.fromtimestamp(stamp or now(), timezone.utc).isoformat(timespec="seconds")
+
+
+def _subscription_plan_for_owner(owner):
+    owner = str(owner or "").strip()
+    if not owner or not BANK_DB_PATH.is_file():
+        return None
+    try:
+        connection = sqlite3.connect(str(BANK_DB_PATH), timeout=3)
+        connection.row_factory = sqlite3.Row
+        try:
+            tables = {row[0] for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )}
+            if "subscriptions" not in tables:
+                return None
+            row = connection.execute(
+                "SELECT plan FROM subscriptions WHERE lower(owner)=lower(?) "
+                "AND status='ACTIVE' AND period_end>? "
+                "ORDER BY CASE WHEN plan LIKE 'max_%' THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
+                (owner, now()),
+            ).fetchone()
+            if not row:
+                return None
+            value = str(row["plan"] or "").lower()
+            return "max" if value.startswith("max_") else ("premium" if value in {"monthly", "annual"} else None)
+        finally:
+            connection.close()
+    except (OSError, sqlite3.Error):
+        current_app.logger.exception("UMN Cloud could not read the verified UMN Bank subscription.")
+        return None
+
+
+def _account_entitlement(username, email, billing_owner=""):
+    candidates = [str(billing_owner or "").strip(), str(username or "").strip(),
+                  str(email or "").split("@", 1)[0].strip()]
+    seen = set()
+    for owner in candidates:
+        if not owner or owner.casefold() in seen:
+            continue
+        seen.add(owner.casefold())
+        plan = _subscription_plan_for_owner(owner)
+        if plan:
+            return owner, plan, PLAN_QUOTAS[plan]
+    return (str(billing_owner or username or "").strip(), "free", FREE_QUOTA)
+
+
+def _refresh_plan_entitlement(user):
+    if user.get("quota_source", "plan") != "plan":
+        return user
+    owner, plan, quota = _account_entitlement(
+        user.get("username"), user.get("email"), user.get("billing_owner", "")
+    )
+    if plan != user.get("plan") or quota != int(user.get("quota_bytes", 0)) or owner != user.get("billing_owner", ""):
+        with db() as conn:
+            conn.execute(
+                "UPDATE accounts SET billing_owner=?,plan=?,quota_bytes=? WHERE user_id=? AND quota_source='plan'",
+                (owner, plan, quota, user["user_id"]),
+            )
+        user = dict(user)
+        user.update({"billing_owner": owner, "plan": plan, "quota_bytes": quota})
+    return user
 
 
 @contextmanager
@@ -86,6 +153,9 @@ def init_db():
             password_salt BLOB NOT NULL,
             password_hash BLOB NOT NULL,
             quota_bytes INTEGER NOT NULL,
+            plan TEXT NOT NULL DEFAULT 'free',
+            billing_owner TEXT NOT NULL DEFAULT '',
+            quota_source TEXT NOT NULL DEFAULT 'plan',
             status TEXT NOT NULL DEFAULT 'active',
             email_verified_at INTEGER NOT NULL,
             terms_version TEXT NOT NULL,
@@ -153,6 +223,12 @@ def init_db():
             conn.execute("ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
         if "sharing_enabled" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN sharing_enabled INTEGER NOT NULL DEFAULT 1")
+        if "plan" not in account_columns:
+            conn.execute("ALTER TABLE accounts ADD COLUMN plan TEXT NOT NULL DEFAULT 'free'")
+        if "billing_owner" not in account_columns:
+            conn.execute("ALTER TABLE accounts ADD COLUMN billing_owner TEXT NOT NULL DEFAULT ''")
+        if "quota_source" not in account_columns:
+            conn.execute("ALTER TABLE accounts ADD COLUMN quota_source TEXT NOT NULL DEFAULT 'plan'")
 
 
 def _pepper():
@@ -277,14 +353,14 @@ def _current_user():
         return None
     with db() as conn:
         row = conn.execute(
-            "SELECT user_id, username, email, quota_bytes, status, session_version, sharing_enabled FROM accounts WHERE user_id=?",
+            "SELECT user_id, username, email, quota_bytes, plan, billing_owner, quota_source, status, session_version, sharing_enabled FROM accounts WHERE user_id=?",
             (user_id,),
         ).fetchone()
     if (not row or row["status"] != "active"
             or int(row["session_version"]) != int(cloud_session.get("session_version", 0))):
         session.clear()
         return None
-    return dict(row)
+    return _refresh_plan_entitlement(dict(row))
 
 
 def _audit(user_id, action, detail=""):
@@ -544,15 +620,19 @@ def register_cloud_routes(app, send_email):
             if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
                 return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p>"), 409
             allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
-            assigned_quota = min(DEFAULT_QUOTA, max(0, MAX_REPOSITORY_QUOTA - allocated))
+            billing_owner, assigned_plan, plan_quota = _account_entitlement(
+                row["username"], row["email"]
+            )
+            assigned_quota = min(plan_quota, max(0, MAX_REPOSITORY_QUOTA - allocated))
             if assigned_quota < 10 * 1024 * 1024:
                 return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
             user_id = uuid.uuid4().hex
             stamp = now()
             conn.execute(
-                "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,plan,billing_owner,quota_source,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (user_id, row["username"], row["email"], row["password_salt"], row["password_hash"],
-                 assigned_quota, "active", row["verified_at"], TERMS_VERSION, stamp, stamp),
+                 assigned_quota, assigned_plan, billing_owner, "plan", "active", row["verified_at"],
+                 TERMS_VERSION, stamp, stamp),
             )
             handoff = secrets.token_urlsafe(32)
             conn.execute("INSERT INTO handoffs(token_hash,user_id,expires_at) VALUES(?,?,?)",
@@ -644,7 +724,7 @@ def register_cloud_routes(app, send_email):
             conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
             conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
                          (row["user_id"], "login", "Password authentication", now()))
-        return redirect("/", code=303)
+        return response
 
     @bp.post("/cloud/sign-out")
     def signout():
@@ -1020,7 +1100,7 @@ def register_cloud_routes(app, send_email):
         if request.method != "GET":
             abort(405)
         with db() as conn:
-            users = conn.execute("SELECT user_id,username,email,quota_bytes,status,sharing_enabled,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
+            users = conn.execute("SELECT user_id,username,email,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
             audits = conn.execute("SELECT action,detail,created_at FROM audit ORDER BY created_at DESC LIMIT 100").fetchall()
             shares = conn.execute("SELECT COUNT(*) AS n FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>=?)", (now(),)).fetchone()["n"]
             share_rows = conn.execute("SELECT s.share_id,s.relative_path,s.expires_at,s.created_at,s.revoked_at,a.user_id,a.username,a.email FROM shares s JOIN accounts a ON a.user_id=s.user_id ORDER BY s.created_at DESC LIMIT 250").fetchall()
@@ -1029,7 +1109,7 @@ def register_cloud_routes(app, send_email):
         files = []
         total_used = total_quota = 0
         for row in users:
-            user = dict(row)
+            user = _refresh_plan_entitlement(dict(row))
             used, count = _usage(user)
             total_used += used
             total_quota += int(user["quota_bytes"])
@@ -1081,7 +1161,7 @@ def register_cloud_routes(app, send_email):
             if allocated_elsewhere + quota > MAX_REPOSITORY_QUOTA:
                 return jsonify(ok=False, error="total_quota_exceeds_repository_limit",
                                remaining_bytes=max(0, MAX_REPOSITORY_QUOTA - allocated_elsewhere)), 400
-            changed = conn.execute("UPDATE accounts SET quota_bytes=? WHERE user_id=?", (quota, user_id)).rowcount
+            changed = conn.execute("UPDATE accounts SET quota_bytes=?,quota_source='manual' WHERE user_id=?", (quota, user_id)).rowcount
         if changed:
             _audit(None, "admin_quota_change", user_id + ":" + str(quota))
         return jsonify(ok=bool(changed))
