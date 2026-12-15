@@ -1488,7 +1488,16 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          echo "Nextcloud is online at https://cloud.umn.internal. UMN Cloud accounts authenticate through WebDAV BasicAuth; files remain in encrypted UMN Cloud storage."
+          LEGACY_CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
+            --resolve "legacy.cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-legacy-cloud.html -w '%{http_code}' \
+            https://legacy.cloud.umn.internal:8443/cloud/)"
+          if [ "$LEGACY_CLOUD_CODE" != "200" ]; then
+            echo "::error::Legacy UMN Cloud UI failed (HTTP $LEGACY_CLOUD_CODE)."
+            cat logs/umn-api.log || true
+            exit 1
+          fi
+          echo "Nextcloud is online at https://cloud.umn.internal; the existing UMN Cloud UI remains available at https://legacy.cloud.umn.internal/cloud/."
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
       - name: Install and start private UMN Filestash frontend
