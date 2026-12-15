@@ -502,7 +502,7 @@ class UmnCloudTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="umn-filestash-config-") as directory:
             with patch.dict(os.environ, {
                 "UMN_CLOUD_FILESTASH_HOST": "files.cloud.umn.internal",
-                "UMN_CLOUD_WEBDAV_INTERNAL_URL": "http://cloud.umn.internal:8787/cloud/webdav/",
+                "UMN_CLOUD_WEBDAV_INTERNAL_URL": "http://100.64.0.10:8787/cloud/webdav/",
                 "UMN_CLOUD_FILESTASH_STATE_DIR": directory,
             }):
                 script = Path(__file__).resolve().parent / "umn-cloud-filestash.py"
