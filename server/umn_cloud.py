@@ -592,7 +592,7 @@ def register_cloud_routes(app, send_email):
         <p>UMN Cloud este spațiul personal pentru stocarea, organizarea și partajarea fișierelor în ecosistemul UMN.</p>
         <div class="grid">
           <div><h2>Ai deja un cont?</h2><p>Intră în spațiul tău privat.</p><a class="btn" href="/cloud/sign-in">Sign in →</a></div>
-          <div><h2>Ești nou aici?</h2><p>Creează un cont UMN Cloud cu email verificat.</p><a class="btn ghost" href="{signup_url}/cloud/sign-up">Sign up →</a></div>
+          <div><h2>Ești nou aici?</h2><p>Creează un cont UMN Cloud cu email verificat.</p><a class="btn ghost" href="{signup_url}/cloud/sign-up" target="_blank" rel="noopener">Sign up →</a></div>
         </div>
         """.replace("{signup_url}", SIGNUP_BASE.rstrip("/"))
         return _render(body, "Welcome")
