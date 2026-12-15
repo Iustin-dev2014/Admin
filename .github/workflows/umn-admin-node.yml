@@ -1463,12 +1463,10 @@ jobs:
             "class" => "\\OCA\\UserExternal\\WebDavAuth",
             "arguments" => ["http://cloud.umn.internal:8787/cloud/webdav/", "basic"]
           ]];
-          file_put_contents($path, "<?php\\n$CONFIG = " . var_export($CONFIG, true) . ";\\n");
+          file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           '
-          if ! docker exec -u www-data umn-nextcloud php occ files_external:list --output=json | grep -q '"mount_point":"UMN Cloud"'; then
-            docker exec -u www-data umn-nextcloud php occ files_external:create "UMN Cloud" webdav password::sessioncredentials \
-              --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
-          fi
+          docker exec -u www-data umn-nextcloud php occ files_external:create "UMN Cloud" webdav password::sessioncredentials \
+            --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
           NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
