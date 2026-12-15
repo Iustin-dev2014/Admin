@@ -493,5 +493,44 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(downloaded.data, b"WebDAV private content")
 
 
+    def test_filestash_configuration_uses_um_n_cloud_passthrough_credentials(self):
+        with tempfile.TemporaryDirectory(prefix="umn-filestash-config-") as directory:
+            with patch.dict(os.environ, {
+                "UMN_CLOUD_FILESTASH_HOST": "files.cloud.umn.internal",
+                "UMN_CLOUD_WEBDAV_INTERNAL_URL": "http://cloud.umn.internal:8787/cloud/webdav/",
+                "UMN_CLOUD_FILESTASH_STATE_DIR": directory,
+            }):
+                script = Path(__file__).resolve().parent / "umn-cloud-filestash.py"
+                spec = importlib.util.spec_from_file_location("umn_cloud_filestash_test", script)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                module.main()
+            config = __import__("json").loads(
+                (Path(directory) / "config" / "config.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(config["general"]["host"], "files.cloud.umn.internal")
+            self.assertEqual(config["middleware"]["identity_provider"]["type"], "passthrough")
+            mapping = __import__("json").loads(config["middleware"]["attribute_mapping"]["params"])
+            self.assertEqual(mapping["umn-cloud"]["type"], "webdav")
+            self.assertEqual(mapping["umn-cloud"]["username"], "{{ .user }}")
+            self.assertEqual(mapping["umn-cloud"]["password"], "{{ .password }}")
+
+    def test_filestash_reverse_proxy_routes_only_the_configured_hostname(self):
+        class FakeUpstream:
+            status_code = 200
+            headers = {"Content-Type": "text/plain"}
+            def iter_content(self, chunk_size):
+                yield b"filestash-upstream"
+            def close(self):
+                pass
+        with patch("umn_cloud.requests.request", return_value=FakeUpstream()) as mocked:
+            response = self.app.test_client().get("/about", base_url="https://files.cloud.umn.internal")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data, b"filestash-upstream")
+        self.assertEqual(mocked.call_args.args[0], "GET")
+        blocked = self.app.test_client().get("/about", base_url="https://cloud.test")
+        self.assertEqual(blocked.status_code, 404)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
