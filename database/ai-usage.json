@@ -37,29 +37,12 @@
               "tokens": 2563
             },
             "2026-12-15": {
-              "messages": 14,
+              "messages": 15,
               "processing_seconds": 78.69,
-              "tokens": 3594
+              "tokens": 3599
             }
           },
           "events": [
-            {
-              "at": "2026-12-11T11:22:42Z",
-              "cpu_seconds": 7.32,
-              "error": "llama.cpp (DASHBIRD Admin): llama.cpp exceeded the UMN AI request deadline.",
-              "id": "a71d044e018fb95f57d8cb91",
-              "input_tokens": 3024,
-              "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 180.08,
-              "provider": "unavailable",
-              "provider_slot": 0,
-              "ram_peak_mb": 107.6,
-              "reserved_processing_seconds": 0,
-              "reserved_tokens": 0,
-              "runner": "Cloud provider",
-              "status": "failed"
-            },
             {
               "at": "2026-12-11T11:23:55Z",
               "cpu_seconds": 8.36,
@@ -8808,24 +8791,37 @@
               "reserved_tokens": 0,
               "runner": "DASHBIRD Admin",
               "status": "completed"
+            },
+            {
+              "at": "2026-12-15T14:48:54Z",
+              "id": "008237e2ed8993d8a1c52a37",
+              "input_tokens": 5,
+              "mode": "local",
+              "output_tokens": 0,
+              "processing_seconds": 0.0,
+              "provider_slot": 0,
+              "reserved_credits_minor": 0,
+              "reserved_processing_seconds": 600.0,
+              "reserved_tokens": 1400,
+              "status": "running"
             }
           ],
-          "input_tokens": 170706,
-          "messages": 206,
+          "input_tokens": 170711,
+          "messages": 207,
           "output_tokens": 6542,
           "paid_credit_spent_minor": 1680,
           "premium_covered_messages": 58,
           "premium_covered_processing_seconds": 604.1481831220012,
           "premium_covered_tokens": 9264,
-          "premium_reserved_messages": 0,
-          "premium_reserved_processing_seconds": 0.0,
-          "premium_reserved_tokens": 0,
+          "premium_reserved_messages": 1,
+          "premium_reserved_processing_seconds": 600.0,
+          "premium_reserved_tokens": 1405,
           "processing_seconds": 6230.7,
           "ram_peak_mb": 230.0,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 0.0,
-          "reserved_tokens": 0,
-          "tokens": 177248
+          "reserved_processing_seconds": 600.0,
+          "reserved_tokens": 1400,
+          "tokens": 177253
         }
       }
     }
