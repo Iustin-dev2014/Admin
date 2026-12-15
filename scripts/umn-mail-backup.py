@@ -357,6 +357,23 @@ def restore():
         dump_path.write_bytes(dump)
         run(["pg_restore", "--list", str(dump_path)])
         run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl", "--exit-on-error", "--single-transaction", "--dbname", database_url, str(dump_path)])
+        for label, cloud_dump, env_name in (
+            ("Logto", cloud_auth_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None,
+             "UMN_CLOUD_LOGTO_DATABASE_URL"),
+            ("Nextcloud", cloud_files_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None,
+             "UMN_CLOUD_NEXTCLOUD_DATABASE_URL"),
+        ):
+            if cloud_dump is None:
+                continue
+            cloud_url = os.environ.get(env_name, "").strip()
+            if not cloud_url:
+                raise RuntimeError(f"{label} database is present in the signed Vault snapshot, but {env_name} is unavailable.")
+            cloud_path = root / (label.lower() + ".dump")
+            cloud_path.write_bytes(cloud_dump)
+            run(["pg_restore", "--list", str(cloud_path)])
+            run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl",
+                 "--exit-on-error", "--single-transaction", "--dbname", cloud_url, str(cloud_path)])
+            log(f"Restored and verified the {label} PostgreSQL database from the signed snapshot.")
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" and nextcloud_config_bytes is not None:
             NEXTCLOUD_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
             temporary_config = NEXTCLOUD_CONFIG_PATH.with_suffix(NEXTCLOUD_CONFIG_PATH.suffix + ".restore")
