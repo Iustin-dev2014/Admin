@@ -1170,7 +1170,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal signup.api.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \

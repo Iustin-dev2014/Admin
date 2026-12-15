@@ -738,7 +738,7 @@ def active_finance_host(registry):
 def write_hosts(registry):
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
-        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} mail.{DOMAIN} {DOMAIN}")
+        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} mail.{DOMAIN} cloud.{DOMAIN} signup.api.{DOMAIN} {DOMAIN}")
     instances = registry.get("instances", {})
     custom_domains = load_domains().get("domains", {})
     now = datetime.now(timezone.utc)
@@ -10047,7 +10047,7 @@ def ensure_admin_tls_certificate():
     ])
     # Reserve the Shop and Checkout SANs on Admin now; DNS cutover waits until
     # the complete Shop/Checkout application and encrypted data migration land here.
-    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "umn.internal"]
+    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "cloud.umn.internal", "signup.api.umn.internal", "umn.internal"]
     leaf = (
         x509.CertificateBuilder()
         .subject_name(subject)
