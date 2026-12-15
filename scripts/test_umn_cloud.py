@@ -489,6 +489,7 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(listing.status_code, 207)
         self.assertIn("webdav.txt", listing.get_data(as_text=True))
+        self.assertIn(">22</", listing.get_data(as_text=True))
         downloaded = webdav.get(
             "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
             headers=headers,
