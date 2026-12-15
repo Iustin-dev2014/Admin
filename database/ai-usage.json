@@ -9,7 +9,7 @@
       "paid_credits_minor": 1820,
       "periods": {
         "2026-12": {
-          "cpu_seconds": 262.42,
+          "cpu_seconds": 262.6,
           "daily": {
             "2026-12-10": {
               "messages": 2,
@@ -38,8 +38,8 @@
             },
             "2026-12-15": {
               "messages": 22,
-              "processing_seconds": 93.11,
-              "tokens": 5296
+              "processing_seconds": 95.04,
+              "tokens": 5338
             }
           },
           "events": [
@@ -8948,34 +8948,67 @@
             },
             {
               "at": "2026-12-15T14:50:48Z",
+              "cpu_seconds": 0.18,
+              "error": "",
+              "gateway_cpu_seconds": 0.179175622999999,
               "id": "6e3994bf7b62312b34f82cb0",
+              "inference_timings": {
+                "distributed_worker": {
+                  "device_id": "gpu-b01fdd073be24631",
+                  "gpu_backend": "cuda",
+                  "gpu_count": 1,
+                  "gpu_name": "Tesla T4",
+                  "model": "gemma4:e2b",
+                  "provider": "colab",
+                  "worker_state": "ready"
+                },
+                "llama_timings": {
+                  "predicted_ms": 751.788,
+                  "predicted_n": 68,
+                  "predicted_per_second": 89.12086918120534,
+                  "predicted_per_token_ms": 11.220716417910447,
+                  "prompt_ms": 137.266,
+                  "prompt_n": 503,
+                  "prompt_per_second": 3664.4179913452713,
+                  "prompt_per_token_ms": 0.2728946322067594
+                },
+                "model": "gemma4:e2b",
+                "request_mode": "max-local-feature",
+                "tool_mode": false,
+                "total_stream_seconds": 1.9216,
+                "transport": "colab outbound GPU worker pull"
+              },
               "input_tokens": 388,
               "mode": "local",
-              "output_tokens": 0,
-              "processing_seconds": 0.0,
+              "output_tokens": 42,
+              "paid_credit_charge_minor": 0,
+              "processing_seconds": 1.93,
+              "provider": "llama.cpp (Gemma 4 E2B \u00b7 Tesla T4)",
               "provider_slot": 0,
+              "ram_peak_mb": 244.7,
               "reserved_credits_minor": 0,
-              "reserved_processing_seconds": 600.0,
-              "reserved_tokens": 1400,
-              "status": "running"
+              "reserved_processing_seconds": 0,
+              "reserved_tokens": 0,
+              "runner": "DASHBIRD Admin",
+              "status": "completed"
             }
           ],
           "input_tokens": 172025,
           "messages": 214,
-          "output_tokens": 6925,
+          "output_tokens": 6967,
           "paid_credit_spent_minor": 1680,
-          "premium_covered_messages": 65,
-          "premium_covered_processing_seconds": 618.5648040480014,
-          "premium_covered_tokens": 10578,
-          "premium_reserved_messages": 1,
-          "premium_reserved_processing_seconds": 600.0,
-          "premium_reserved_tokens": 1788,
-          "processing_seconds": 6245.12,
-          "ram_peak_mb": 236.7,
+          "premium_covered_messages": 66,
+          "premium_covered_processing_seconds": 620.4911921040016,
+          "premium_covered_tokens": 11008,
+          "premium_reserved_messages": 0,
+          "premium_reserved_processing_seconds": 0.0,
+          "premium_reserved_tokens": 0,
+          "processing_seconds": 6247.05,
+          "ram_peak_mb": 244.7,
           "reserved_credits_minor": 0,
-          "reserved_processing_seconds": 600.0,
-          "reserved_tokens": 1400,
-          "tokens": 178950
+          "reserved_processing_seconds": 0.0,
+          "reserved_tokens": 0,
+          "tokens": 178992
         }
       }
     }
