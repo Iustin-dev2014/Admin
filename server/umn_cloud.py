@@ -1700,7 +1700,7 @@ def register_cloud_routes(app, send_email):
             if host != SIGNUP_HOST:
                 abort(404)
         elif name == "shared_file":
-            if host not in {CLOUD_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")}:
+            if host not in {CLOUD_HOST, NEXTCLOUD_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")}:
                 abort(404)
         elif name.startswith("admin_cloud_"):
             if host not in {"admin.umn.internal", "api.umn.internal"}:
