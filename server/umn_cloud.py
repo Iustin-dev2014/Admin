@@ -1431,7 +1431,7 @@ def register_cloud_routes(app, send_email):
         if not endpoint.startswith("umn_cloud."):
             return None
         host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
-        if host in {CLOUD_HOST, SIGNUP_HOST} and not request.is_secure:
+        if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
