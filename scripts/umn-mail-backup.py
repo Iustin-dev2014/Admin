@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -35,6 +36,7 @@ MAIL_CA_KEY_PATH = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT_PATH = Path("runtime/umn-mail-ca.crt")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 NEXTCLOUD_CONFIG_PATH = Path(os.environ.get("UMN_CLOUD_NEXTCLOUD_CONFIG_PATH", "/var/lib/umn-cloud-nextcloud-config/config.php"))
+CLOUD_DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", "database/umn-cloud.sqlite3"))
 MAX_PAYLOAD_BYTES = 90 * 1024 * 1024
 
 
@@ -272,7 +274,7 @@ def restore():
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2":
             try:
                 with tarfile.open(fileobj=io.BytesIO(dump), mode="r:gz") as archive:
-                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "logto.dump", "nextcloud.dump", "nextcloud-config.php"}
+                    allowed = {"database.dump", "stalwart-config.json", "umn-mail-ca.key", "umn-mail-ca.crt", "umn-mail-ca-managed", "logto.dump", "nextcloud.dump", "nextcloud-config.php", "umn-cloud.sqlite3"}
                     members = {item.name: item for item in archive.getmembers() if item.isfile()}
                     if set(members) - allowed or "database.dump" not in members:
                         raise RuntimeError("Backup archive contains unexpected or missing files.")
@@ -283,6 +285,14 @@ def restore():
                     cloud_auth_dump = None
                     cloud_files_dump = None
                     nextcloud_config_bytes = None
+                    cloud_accounts_db_bytes = None
+                    if "umn-cloud.sqlite3" in members:
+                        item = archive.extractfile(members["umn-cloud.sqlite3"])
+                        cloud_accounts_db_bytes = item.read() if item else None
+                    if bool(manifest.get("cloud_accounts_db_present", False)) != (cloud_accounts_db_bytes is not None):
+                        raise RuntimeError("UMN Cloud accounts database presence does not match the signed manifest.")
+                    if cloud_accounts_db_bytes is not None and hashlib.sha256(cloud_accounts_db_bytes).hexdigest() != manifest.get("cloud_accounts_db_sha256"):
+                        raise RuntimeError("UMN Cloud accounts database hash does not match the signed manifest.")
                     if "nextcloud-config.php" in members:
                         item = archive.extractfile(members["nextcloud-config.php"])
                         nextcloud_config_bytes = item.read() if item else None
@@ -374,6 +384,17 @@ def restore():
             run(["pg_restore", "--clean", "--if-exists", "--no-owner", "--no-acl",
                  "--exit-on-error", "--single-transaction", "--dbname", cloud_url, str(cloud_path)])
             log(f"Restored and verified the {label} PostgreSQL database from the signed snapshot.")
+        if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" and cloud_accounts_db_bytes is not None:
+            CLOUD_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+            cloud_db_tmp = CLOUD_DB_PATH.with_suffix(CLOUD_DB_PATH.suffix + ".restore")
+            cloud_db_tmp.write_bytes(cloud_accounts_db_bytes)
+            with sqlite3.connect(cloud_db_tmp) as cloud_db:
+                integrity = cloud_db.execute("PRAGMA integrity_check").fetchone()[0]
+                if integrity != "ok":
+                    raise RuntimeError("Restored UMN Cloud accounts database failed SQLite integrity validation.")
+            os.chmod(cloud_db_tmp, 0o600)
+            cloud_db_tmp.replace(CLOUD_DB_PATH)
+            log("Restored and integrity-checked the UMN Cloud accounts database from the encrypted snapshot.")
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" and nextcloud_config_bytes is not None:
             NEXTCLOUD_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
             temporary_config = NEXTCLOUD_CONFIG_PATH.with_suffix(NEXTCLOUD_CONFIG_PATH.suffix + ".restore")
@@ -455,6 +476,21 @@ def backup():
                 cloud_files_dump = extra_path.read_bytes()
         config_bytes = CONFIG_PATH.read_bytes() if CONFIG_PATH.is_file() else None
         nextcloud_config_bytes = NEXTCLOUD_CONFIG_PATH.read_bytes() if NEXTCLOUD_CONFIG_PATH.is_file() else None
+        cloud_accounts_db_bytes = None
+        if CLOUD_DB_PATH.is_file():
+            with tempfile.TemporaryDirectory(prefix="umn-cloud-db-backup-") as cloud_temp:
+                snapshot_path = Path(cloud_temp) / "umn-cloud.sqlite3"
+                source_db = sqlite3.connect(str(CLOUD_DB_PATH), timeout=20)
+                target_db = sqlite3.connect(str(snapshot_path))
+                try:
+                    source_db.backup(target_db)
+                    integrity = target_db.execute("PRAGMA integrity_check").fetchone()[0]
+                    if integrity != "ok":
+                        raise RuntimeError("UMN Cloud accounts database failed SQLite integrity validation.")
+                finally:
+                    target_db.close()
+                    source_db.close()
+                cloud_accounts_db_bytes = snapshot_path.read_bytes()
         ca_key_bytes = MAIL_CA_KEY_PATH.read_bytes() if MAIL_CA_KEY_PATH.is_file() else None
         ca_cert_bytes = MAIL_CA_CERT_PATH.read_bytes() if MAIL_CA_CERT_PATH.is_file() else None
         managed_ca = MANAGED_CA_MARKER.is_file()
@@ -485,6 +521,11 @@ def backup():
                     extra_info.size = len(extra_dump)
                     extra_info.mode = 0o600
                     archive.addfile(extra_info, io.BytesIO(extra_dump))
+            if cloud_accounts_db_bytes is not None:
+                cloud_db_info = tarfile.TarInfo("umn-cloud.sqlite3")
+                cloud_db_info.size = len(cloud_accounts_db_bytes)
+                cloud_db_info.mode = 0o600
+                archive.addfile(cloud_db_info, io.BytesIO(cloud_accounts_db_bytes))
             if nextcloud_config_bytes is not None:
                 nextcloud_info = tarfile.TarInfo("nextcloud-config.php")
                 nextcloud_info.size = len(nextcloud_config_bytes)
@@ -528,6 +569,8 @@ def backup():
             "config_sha256": hashlib.sha256(config_bytes).hexdigest() if config_bytes is not None else None,
             "nextcloud_config_present": nextcloud_config_bytes is not None,
             "nextcloud_config_sha256": hashlib.sha256(nextcloud_config_bytes).hexdigest() if nextcloud_config_bytes is not None else None,
+            "cloud_accounts_db_present": cloud_accounts_db_bytes is not None,
+            "cloud_accounts_db_sha256": hashlib.sha256(cloud_accounts_db_bytes).hexdigest() if cloud_accounts_db_bytes is not None else None,
             "mail_ca_present": ca_key_bytes is not None and ca_cert_bytes is not None,
             "mail_ca_mode": ca_mode,
             "mail_ca_key_sha256": hashlib.sha256(ca_key_bytes).hexdigest() if ca_key_bytes is not None else None,
