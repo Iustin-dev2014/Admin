@@ -1465,7 +1465,7 @@ jobs:
           ]];
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           '
-          docker exec -u www-data umn-nextcloud php occ files_external:create "UMN Cloud" webdav password::sessioncredentials \
+          docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
             --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
