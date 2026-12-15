@@ -201,6 +201,8 @@ def init_db():
             relative_path TEXT NOT NULL,
             token_hash BLOB NOT NULL UNIQUE,
             expires_at INTEGER,
+            password_salt BLOB,
+            password_hash BLOB,
             created_at INTEGER NOT NULL,
             revoked_at INTEGER
         );
@@ -239,6 +241,11 @@ def init_db():
             conn.execute("ALTER TABLE accounts ADD COLUMN billing_owner TEXT NOT NULL DEFAULT ''")
         if "quota_source" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN quota_source TEXT NOT NULL DEFAULT 'plan'")
+        share_columns = {row["name"] for row in conn.execute("PRAGMA table_info(shares)")}
+        if "password_salt" not in share_columns:
+            conn.execute("ALTER TABLE shares ADD COLUMN password_salt BLOB")
+        if "password_hash" not in share_columns:
+            conn.execute("ALTER TABLE shares ADD COLUMN password_hash BLOB")
 
 
 def _pepper():
@@ -497,6 +504,18 @@ def register_cloud_routes(app, send_email):
     bp = Blueprint("umn_cloud", __name__)
     init_db()
     app.config.setdefault("PERMANENT_SESSION_LIFETIME", 60 * 60 * 24 * 30)
+    # Allow the advertised 50 MiB file limit plus multipart framing. Without this,
+    # Flask may emit an HTML 413 page before the upload view can return JSON.
+    current_limit = app.config.get("MAX_CONTENT_LENGTH")
+    required_limit = MAX_FILE_BYTES + 2 * 1024 * 1024
+    if current_limit is None or int(current_limit) < required_limit:
+        app.config["MAX_CONTENT_LENGTH"] = required_limit
+
+    @app.errorhandler(413)
+    def _cloud_request_too_large(error):
+        if request.path == "/cloud/api/upload":
+            return jsonify(ok=False, error="request_too_large", max_file_bytes=MAX_FILE_BYTES), 413
+        return error
 
     @bp.get("/cloud/sign-up")
     def signup_form():
@@ -1015,16 +1034,26 @@ def register_cloud_routes(app, send_email):
             share_id = uuid.uuid4().hex
             expiry = now() + days * 86400 if days else None
             relative = str(path.relative_to(_user_root(user))).replace(os.sep, "/")
+            password = str(payload.get("password", "") or "")
+            if len(password) > 256 or (password and len(password) < 8):
+                return jsonify(ok=False, error="share_password_must_be_8_to_256_characters"), 400
+            password_salt = os.urandom(16) if password else None
+            password_hash = _hash_password(password, password_salt) if password else None
             with db() as conn:
-                conn.execute("INSERT INTO shares(share_id,user_id,relative_path,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)",
-                             (share_id, user["user_id"], relative, _token_digest(token), expiry, now()))
-            _audit(user["user_id"], "share", relative)
-            return jsonify(ok=True, url=CLOUD_BASE.rstrip("/") + "/cloud/share/" + token, expires_at=expiry)
+                conn.execute("INSERT INTO shares(share_id,user_id,relative_path,token_hash,expires_at,password_salt,password_hash,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                             (share_id, user["user_id"], relative, _token_digest(token), expiry,
+                              password_salt, password_hash, now()))
+            _audit(user["user_id"], "share", relative + (" [password protected]" if password else ""))
+            share_name = __import__("urllib.parse", fromlist=["quote"]).quote(path.name, safe="")
+            share_base = os.environ.get("UMN_CLOUD_SHARE_BASE_URL", "https://share.cloud.umn.internal").rstrip("/")
+            return jsonify(ok=True, url=share_base + "/share/" + share_name + "/" + token,
+                           expires_at=expiry, password_protected=bool(password))
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
     @bp.get("/cloud/share/<token>")
-    def shared_file(token):
+    @bp.route("/share/<share_name>/<token>", methods=["GET", "POST"])
+    def shared_file(token, share_name=None):
         with db() as conn:
             row = conn.execute(
                 "SELECT s.*,a.user_id AS owner_id FROM shares s JOIN accounts a ON a.user_id=s.user_id "
@@ -1033,6 +1062,23 @@ def register_cloud_routes(app, send_email):
             ).fetchone()
         if not row or (row["expires_at"] is not None and int(row["expires_at"]) < now()):
             abort(404)
+        if row["password_hash"] is not None:
+            supplied = str(request.form.get("password", "")) if request.method == "POST" else ""
+            if not supplied:
+                body = """
+                <h1>Protected shared file</h1>
+                <p>This UMN Cloud link is password protected. Enter the password provided by the owner.</p>
+                <form method="post">
+                  <label>Share password</label>
+                  <input name="password" type="password" autocomplete="current-password" maxlength="256" required>
+                  <button type="submit">Unlock file →</button>
+                </form>
+                """
+                return _render(body, "Password protected share")
+            if not hmac.compare_digest(bytes(row["password_hash"]),
+                                       _hash_password(supplied, bytes(row["password_salt"]))):
+                return _render("<h1>Incorrect password</h1><p>The password does not match. Please try again.</p><a class='btn' href='javascript:history.back()'>Try again</a>",
+                               "Password protected share"), 403
         owner = {"user_id": row["owner_id"]}
         try:
             path = _resolve_user_path(owner, row["relative_path"])
@@ -1086,14 +1132,14 @@ def register_cloud_routes(app, send_email):
         async function load(path=currentPath){{currentPath=path;status("Loading files…");try{{const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\\''+esc(f.path)+'\\')">Download</button> <button class="ghost" onclick="historyFile(\\''+esc(f.path)+'\\')">History</button> <button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ':'';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\\''+esc(f.path)+'\\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\\''+esc(f.path)+'\\')">Rename</button> <button class="ghost" onclick="trashItem(\\''+esc(f.path)+'\\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';status("Files loaded.");}}catch(e){{document.getElementById("files").innerHTML='<tr><td colspan="4" class="danger">Unable to load files: '+esc(e.message)+'</td></tr>';status("Cloud API error: "+e.message);}}}}
         function openFolder(p){{load(p).catch(e=>status(e.message));}}function up(){{const a=currentPath.split("/");a.pop();load(a.join("/")).catch(e=>status(e.message));}}
         function uploadFile(){{document.getElementById("fileInput").click();}}
-        async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"Upload failed");status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
+        async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});let d;try{d=await r.json()}catch(parseError){throw new Error("Server returned a non-JSON response (HTTP "+r.status+"). The upload may exceed a proxy/server limit; check the Admin upload logs.")}if(!r.ok||!d.ok)throw new Error(d.error||("Upload failed (HTTP "+r.status+")"));status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
         async function newFolder(){{const name=prompt("Folder name");if(!name)return;try{{await api("/cloud/api/mkdir",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path:currentPath,name}})}});await load();}}catch(e){{status(e.message);}}}}
         async function renameItem(path){{const name=prompt("New name",path.split("/").pop());if(!name)return;try{{await api("/cloud/api/rename",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,name}})}});await load();}}catch(e){{status(e.message);}}}}
         async function trashItem(path){{if(!confirm("Move this item to the recycle bin?"))return;try{{await api("/cloud/api/trash",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path}})}});await load();}}catch(e){{status(e.message);}}}}
         function downloadFile(path){{location.href="/cloud/download?path="+encodeURIComponent(path);}}
         async function historyFile(path){{try{{const d=await api("/cloud/api/history?path="+encodeURIComponent(path));const rows=d.items.map(x=>'<tr><td>'+new Date(x.created_at*1000).toLocaleString()+'</td><td>'+esc(x.message)+'</td><td><button class="ghost" onclick="restoreHistory(\\''+esc(path)+'\\',\\''+x.commit+'\\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="3">No stored versions for this file yet.</td></tr>';status("Version history: "+path);}}catch(e){{status(e.message);}}}}
         async function restoreHistory(path,commit){{if(!confirm("Restore this previous version? The current file will remain in Vault history."))return;try{{await api("/cloud/api/history/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,commit}})}});await load();status("Previous version restored.");}}catch(e){{status(e.message);}}}}
-        async function shareFile(path){{const days=prompt("Link expiry in days (1, 7, 30) or 0 for no expiry","7");if(days===null)return;try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,days:Number(days)}})}});await navigator.clipboard.writeText(d.url);status("Share link copied: "+d.url);}}catch(e){{status(e.message);}}}}
+        async function shareFile(path){{const days=prompt("Link expiry in days (1, 7, 30) or 0 for no expiry","7");if(days===null)return;const password=prompt("Optional share password (leave empty for no password). Minimum 8 characters.","");if(password===null)return;try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,days:Number(days),password}})}});await navigator.clipboard.writeText(d.url);status((d.password_protected?"Password-protected ":"")+"share link copied: "+d.url);}}catch(e){{status(e.message);}}}}
         async function showTrash(){{try{{const d=await api("/cloud/api/trash");const rows=d.items.map(x=>'<tr><td>'+esc(x.original_path)+'</td><td>Deleted</td><td>'+new Date(x.deleted_at*1000).toLocaleString()+'</td><td><button class="ghost" onclick="restoreItem(\\''+x.trash_id+'\\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">Recycle bin is empty.</td></tr>';status("Recycle bin");}}catch(e){{status(e.message);}}}}
         async function restoreItem(id){{try{{await api("/cloud/api/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{trash_id:id}})}});await load();}}catch(e){{status(e.message);}}}}
         async function showShares(){{try{{const d=await api("/cloud/api/shares");const rows=d.items.map(x=>'<tr><td>'+esc(x.relative_path)+'</td><td>Shared</td><td>'+(x.expires_at?new Date(x.expires_at*1000).toLocaleString():"Never")+'</td><td><button class="ghost" onclick="revokeShare(\\''+x.share_id+'\\')">Revoke</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">No active share links.</td></tr>';status("Shared links");}}catch(e){{status(e.message);}}}}
@@ -1390,6 +1436,9 @@ def register_cloud_routes(app, send_email):
         name = endpoint.split(".", 1)[1]
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
             if host != SIGNUP_HOST:
+                abort(404)
+        elif name == "shared_file":
+            if host not in {CLOUD_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")}:
                 abort(404)
         elif name.startswith("admin_cloud_"):
             if host not in {"admin.umn.internal", "api.umn.internal"}:
