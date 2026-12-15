@@ -180,7 +180,7 @@ class UmnCloudTests(unittest.TestCase):
         client = self.create_account()
         page = client.get("/", base_url="https://cloud.test")
         body = page.get_data(as_text=True)
-        match = re.search(r"<script>\\s*(const csrf = .*?)\\s*</script>", body, re.S)
+        match = re.search(r"<script>\s*(const csrf = .*?)\s*</script>", body, re.S)
         self.assertIsNotNone(match)
         with tempfile.TemporaryDirectory(prefix="umn-cloud-js-") as directory:
             script = Path(directory) / "cloud.js"
