@@ -18,7 +18,7 @@ import requests
 VAULT_REPOSITORY = "Iustin-dev2014/Admin-Vault"
 VAULT_BRANCH = "cloud-files"
 DATA_DIR = Path(os.environ.get("UMN_CLOUD_DATA_DIR", "/var/lib/umn-cloud-data"))
-MAX_FILE_BYTES = 50 * 1024 * 1024
+MAX_FILE_BYTES = 51 * 1024 * 1024
 MAX_TOTAL_BYTES = 900 * 1024 * 1024
 GIT_AUTHOR = "UMN Cloud Backup Bot"
 GIT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
