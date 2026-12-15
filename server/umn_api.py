@@ -6598,6 +6598,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="update-center" onclick="showPage('update-center')"><span class="ico">⟳</span><span class="navtxt">Update DASHBIRD</span><span class="badge online">NEW</span></button>
 <button data-page="updates" onclick="showPage('updates')"><span class="ico">⬆</span><span class="navtxt">Updates</span><span class="badge online">V2</span></button>
 <button data-page="admin-mail" onclick="window.open('https://mail.umn.internal','_blank','noopener');showPage('admin-mail')"><span class="ico">✉</span><span class="navtxt">Admin Mail</span><span class="badge online">MAIL</span></button>
+<button data-page="cloud" onclick="showPage('cloud')"><span class="ico">☁</span><span class="navtxt">Cloud Manager</span><span class="badge online">BETA</span></button>
 <button data-page="websites" onclick="showPage('websites')"><span class="ico">🌐</span><span class="navtxt">Website Licenses</span><span class="badge online">NEW</span></button>
 <button data-page="finance" onclick="window.location.href='/dashboard/finance'"><span class="ico">🏦</span><span class="navtxt">UMN Finance</span><span class="badge online">NEW</span></button>
 <button data-page="ai-usage" onclick="window.location.href='/dashboard/ai-usage'"><span class="ico">📊</span><span class="navtxt">AI Usage</span><span class="badge online">AI</span></button>
@@ -6794,6 +6795,19 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="layout2"><section class="panel"><div class="panelhead"><h2>Registry health</h2><span class="badge online" id="healthBadge">CONNECTED</span></div><div class="runnerinfo"><span>Last registry update</span><b id="systemUpdated">—</b><span>Registered runners</span><b id="systemTotal">—</b><span>Registration epoch</span><b id="systemEpoch">—</b><span>Refresh interval</span><b>1 second</b></div></section>
 <section class="panel"><div class="panelhead"><h2>Master controls</h2></div><p class="muted">Reset is intentionally separated from routine runner actions and requires an exact confirmation phrase.</p><button class="danger" onclick="resetAllRunners()">Reset all runner state</button><button class="danger" onclick="nuclearPurge()">NUCLEAR PURGE · ERASE ADMIN + VAULT HISTORY</button></section></div>
 </section>
+<section id="page-cloud" class="hidden">
+<div class="pagehead"><div><div class="eyebrow">UMN CLOUD OPERATIONS</div><h1>Cloud Manager</h1><p class="sub">Accounts, private file spaces, quotas, sharing and storage activity.</p></div><div class="actions"><button class="ghost" onclick="loadCloudManager()">↻ Refresh</button><a class="btn" href="https://cloud.umn.internal:8443" target="_blank" rel="noopener">Open UMN Cloud →</a></div></div>
+<div class="stats">
+<div class="stat"><div class="statlabel">CLOUD ACCOUNTS</div><div class="statvalue" id="cloudUsers">—</div><div class="statfoot">Registered UMN Cloud users</div></div>
+<div class="stat"><div class="statlabel">TOTAL STORAGE USED</div><div class="statvalue" id="cloudUsed">—</div><div class="statfoot">Across all private spaces</div></div>
+<div class="stat"><div class="statlabel">ALLOCATED QUOTA</div><div class="statvalue" id="cloudQuota">—</div><div class="statfoot">Combined user quota</div></div>
+<div class="stat"><div class="statlabel">ACTIVE SHARE LINKS</div><div class="statvalue" id="cloudShares">—</div><div class="statfoot">Revocable user-generated links</div></div>
+</div>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Accounts and private spaces</h2><span class="muted" id="cloudStatus">Loading…</span></div>
+<div class="toolbar"><input id="cloudSearch" placeholder="Search username or UMN email…" oninput="renderCloudUsers()"><select id="cloudFilter" onchange="renderCloudUsers()"><option value="all">All accounts</option><option value="active">Active</option><option value="suspended">Suspended</option></select></div>
+<div id="cloudUserList" class="runnerlist"><div class="empty">Loading Cloud accounts…</div></div></section>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Recent Cloud activity</h2></div><div id="cloudAudit" class="activity"><div class="empty">No activity loaded.</div></div></section>
+</section>
 </main><footer>DASHBIRD · UMN PRIVATE ADMIN · LIVE REGISTRY POLLING</footer></div></div><div id="toast" class="toast hidden"></div>
 
 <div id="dashbirdUpdateOverlay" class="hidden" role="status" aria-live="polite" style="position:fixed;inset:0;z-index:10000;background:rgba(3,8,20,.97);display:flex;align-items:center;justify-content:center;padding:24px">
@@ -6957,7 +6971,49 @@ function renderDashbirdUpdateHistory(data){
  });
 }
 
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='update-center')loadDashbirdUpdateCenter();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='update-center')loadDashbirdUpdateCenter();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='cloud')loadCloudManager();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
+let cloudUsersCache=[];
+function cloudBytes(n){const v=Number(n||0);if(v<1024)return v+' B';const u=['KB','MB','GB'];let x=v/1024,i=0;while(x>=1024&&i<u.length-1){x/=1024;i++;}return x.toFixed(1)+' '+u[i];}
+async function loadCloudManager(){
+ const status=document.getElementById('cloudStatus');if(status)status.textContent='Refreshing account and storage inventory…';
+ try{
+  const r=await fetch('/api/dashboard/cloud',{cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Unable to load Cloud Manager');
+  cloudUsersCache=d.users||[];
+  document.getElementById('cloudUsers').textContent=d.total_users;
+  document.getElementById('cloudUsed').textContent=cloudBytes(d.total_used);
+  document.getElementById('cloudQuota').textContent=cloudBytes(d.total_quota);
+  document.getElementById('cloudShares').textContent=d.active_shares;
+  if(status)status.textContent='Updated '+new Date().toLocaleTimeString();
+  renderCloudUsers();
+  const audit=document.getElementById('cloudAudit');audit.replaceChildren();
+  (d.recent_audit||[]).slice(0,30).forEach(x=>{const row=node('div','activityrow');row.append(node('strong','',x.action),node('span','muted',x.detail||''),node('small','muted',new Date(x.created_at*1000).toLocaleString()));audit.append(row);});
+  if(!(d.recent_audit||[]).length)audit.append(node('div','empty','No Cloud activity yet.'));
+ }catch(e){if(status)status.textContent=e.message;document.getElementById('cloudUserList').textContent=e.message;}
+}
+function renderCloudUsers(){
+ const root=document.getElementById('cloudUserList');if(!root)return;root.replaceChildren();
+ const q=(document.getElementById('cloudSearch')?.value||'').toLowerCase();const f=document.getElementById('cloudFilter')?.value||'all';
+ const users=cloudUsersCache.filter(u=>(f==='all'||u.status===f)&&(!q||String(u.username+' '+u.email).toLowerCase().includes(q)));
+ users.forEach(u=>{
+  const card=node('div','runner');const top=node('div','runnerhead');top.append(node('strong','runnername',u.username),node('span',u.status==='active'?'badge online':'badge offline',u.status.toUpperCase()));card.append(top);
+  card.append(node('div','muted',u.email));
+  card.append(node('div','muted',cloudBytes(u.used_bytes)+' used · '+cloudBytes(u.quota_bytes)+' quota · '+u.file_count+' files · Created '+new Date(u.created_at*1000).toLocaleDateString()));
+  const controls=node('div','actions');const quota=node('input');quota.type='number';quota.min='0';quota.max='900';quota.step='1';quota.value=Math.round(Number(u.quota_bytes)/1048576);quota.placeholder='Quota MB';quota.style.width='110px';controls.append(quota);
+  const save=node('button','ghost','Set quota MB');save.onclick=()=>setCloudQuota(u.user_id,Number(quota.value));controls.append(save);
+  const toggle=node('button',u.status==='active'?'danger':'success',u.status==='active'?'Suspend account':'Reactivate account');toggle.onclick=()=>setCloudStatus(u.user_id,u.status==='active'?'suspended':'active');controls.append(toggle);
+  card.append(controls);root.append(card);
+ });
+ if(!users.length)root.append(node('div','empty','No accounts match this filter.'));
+}
+async function setCloudQuota(userId,mb){
+ if(!Number.isFinite(mb)||mb<0||mb>900){toast('Quota must be between 0 and 900 MB.');return;}
+ try{const r=await fetch('/api/dashboard/cloud/quota',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,quota_bytes:Math.round(mb*1048576)})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Quota update failed');toast('Cloud quota updated.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+async function setCloudStatus(userId,status){
+ if(!confirm((status==='suspended'?'Suspend':'Reactivate')+' this UMN Cloud account?'))return;
+ try{const r=await fetch('/api/dashboard/cloud/status',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({user_id:userId,status})});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Account update failed');toast('Cloud account status updated.');await loadCloudManager();}catch(e){toast(e.message);}
+}
+
 async function loadWebsiteLicenses(){
  const root=document.getElementById('websiteLicenseList');if(!root)return;
  try{const r=await fetch('/dashboard/websites/licenses',{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Unable to load licenses');root.replaceChildren();
