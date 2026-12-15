@@ -53,7 +53,7 @@ def write_status(status, **extra):
         payload["last_error"] = str(extra.pop("error", "unknown error"))[:500]
     payload.update(extra)
     temporary = STATUS_PATH.with_suffix(STATUS_PATH.suffix + ".tmp")
-    temporary.write_text(json.dumps(payload, sort_keys=True) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
     os.chmod(temporary, 0o600)
     temporary.replace(STATUS_PATH)
 
