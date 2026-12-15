@@ -1407,6 +1407,8 @@ jobs:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: |
           set -euo pipefail
+          ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           mkdir -p runtime/umn-nextcloud/html runtime/umn-nextcloud/hooks/before-starting
           install -m 755 scripts/umn-nextcloud-before-starting.sh runtime/umn-nextcloud/hooks/before-starting/10-umn-cloud-apache-port.sh
           mapfile -t NC_DB < <(python - <<'PY'
@@ -1429,7 +1431,7 @@ jobs:
           printf '%s\n' "$NEXTCLOUD_ADMIN_PASSWORD" | sudo tee /run/umn-nextcloud-admin-password >/dev/null
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:stable-apache
-          docker run -d --name umn-nextcloud --network host --add-host "cloud.umn.internal:$ADMIN_IP" --restart=no \
+          docker run -d --name umn-nextcloud --network host --restart=no \
             -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
             -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
             -e NEXTCLOUD_ADMIN_USER=umn-admin -e NEXTCLOUD_ADMIN_PASSWORD="$NEXTCLOUD_ADMIN_PASSWORD" \
@@ -1456,18 +1458,18 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ app:install user_external || true
           docker exec -u www-data umn-nextcloud php occ app:enable user_external
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
-          docker exec -u www-data -i umn-nextcloud php <<'PHP'
+          docker exec -e UMN_CLOUD_WEBDAV_INTERNAL_URL="$WEBDAV_INTERNAL_URL" -u www-data -i umn-nextcloud php <<'PHP'
           <?php
           $path = "/var/www/html/config/config.php";
           include $path;
           $CONFIG["user_backends"] = [[
             "class" => "\\OCA\\UserExternal\\WebDavAuth",
-            "arguments" => ["http://cloud.umn.internal:8787/cloud/webdav/", "basic"]
+            "arguments" => [getenv("UMN_CLOUD_WEBDAV_INTERNAL_URL"), "basic"]
           ]];
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           PHP
           docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
-            --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
+            --config "host=$WEBDAV_INTERNAL_URL" --config root=/ --config secure=false
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
           NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
@@ -1479,12 +1481,10 @@ jobs:
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
-          UMN_CLOUD_WEBDAV_INTERNAL_URL: http://cloud.umn.internal:8787/cloud/webdav/
           UMN_CLOUD_FILESTASH_STATE_DIR: ${{ github.workspace }}/runtime/umn-filestash/state
         run: |
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
-          printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           python -m py_compile scripts/umn-cloud-filestash.py
           python scripts/umn-cloud-filestash.py
           sudo apt-get install -y --no-install-recommends apache2-utils
@@ -1496,7 +1496,7 @@ jobs:
           unset FILestash_ADMIN_PASSWORD
           docker rm -f umn-filestash >/dev/null 2>&1 || true
           docker pull machines/filestash:latest
-          docker run -d --name umn-filestash --network host --add-host "cloud.umn.internal:$ADMIN_IP" --restart=no \
+          docker run -d --name umn-filestash --network host --restart=no \
             -e APPLICATION_URL=https://files.cloud.umn.internal \
             -e ADMIN_PASSWORD="$FILESTASH_ADMIN_HASH" \
             -v "$GITHUB_WORKSPACE/runtime/umn-filestash/state:/app/data/state/" \
