@@ -1060,6 +1060,97 @@ def register_cloud_routes(app, send_email):
             _audit(None, "admin_account_status", user_id + ":" + status)
         return jsonify(ok=bool(changed))
 
+    @bp.post("/api/dashboard/cloud/sharing")
+    def admin_cloud_sharing():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        enabled = bool(payload.get("enabled"))
+        with db() as conn:
+            changed = conn.execute("UPDATE accounts SET sharing_enabled=? WHERE user_id=?",
+                                   (1 if enabled else 0, user_id)).rowcount
+        if changed:
+            _audit(None, "admin_sharing_permission", user_id + ":" + str(enabled).lower())
+        return jsonify(ok=bool(changed))
+
+    @bp.post("/api/dashboard/cloud/revoke-share")
+    def admin_cloud_revoke_share():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        share_id = str(payload.get("share_id", ""))
+        with db() as conn:
+            changed = conn.execute("UPDATE shares SET revoked_at=? WHERE share_id=? AND revoked_at IS NULL",
+                                   (now(), share_id)).rowcount
+        if changed:
+            _audit(None, "admin_revoke_share", share_id)
+        return jsonify(ok=bool(changed))
+
+    @bp.post("/api/dashboard/cloud/file-trash")
+    def admin_cloud_file_trash():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        try:
+            with db() as conn:
+                row = conn.execute("SELECT user_id,username FROM accounts WHERE user_id=?", (user_id,)).fetchone()
+            if not row:
+                return jsonify(ok=False, error="user_not_found"), 404
+            user = dict(row)
+            source = _resolve_user_path(user, payload.get("path", ""))
+            if source == _user_root(user):
+                return jsonify(ok=False, error="cannot_delete_root"), 400
+            trash_id = uuid.uuid4().hex
+            trash_root = _user_root(user) / ".trash"
+            trash_root.mkdir(exist_ok=True)
+            stored = trash_root / trash_id
+            relative = str(source.relative_to(_user_root(user))).replace(os.sep, "/")
+            source.rename(stored)
+            with db() as conn:
+                conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
+                             (trash_id, user_id, relative, ".trash/" + trash_id, now()))
+            _audit(None, "admin_file_trash", user_id + ":" + relative)
+            synced = _sync_vault()
+            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/api/dashboard/cloud/file-restore")
+    def admin_cloud_file_restore():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        trash_id = str(payload.get("trash_id", ""))
+        with db() as conn:
+            row = conn.execute("SELECT * FROM trash WHERE trash_id=?", (trash_id,)).fetchone()
+        if not row:
+            return jsonify(ok=False, error="trash_item_not_found"), 404
+        user = {"user_id": row["user_id"]}
+        try:
+            target = _resolve_user_path(user, row["original_path"], allow_missing=True)
+            if target.exists():
+                return jsonify(ok=False, error="restore_conflict"), 409
+            stored = _resolve_user_path(user, row["stored_path"])
+            target.parent.mkdir(parents=True, exist_ok=True)
+            stored.rename(target)
+            with db() as conn:
+                conn.execute("DELETE FROM trash WHERE trash_id=?", (trash_id,))
+            _audit(None, "admin_file_restore", row["user_id"] + ":" + row["original_path"])
+            synced = _sync_vault()
+            return jsonify(ok=True, vault_synced=synced)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
     @bp.before_app_request
     def _cloud_host_guard():
         endpoint = request.endpoint or ""
