@@ -47,6 +47,7 @@ from umn_dashbird_updates import inspect_package as inspect_dashbird_update_pack
 from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
+from umn_cloud import register_cloud_routes as _umn_register_cloud_routes
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -11659,6 +11660,33 @@ _umn_register_gpu_manager_routes(
 
 from umn_ai import register_ai_routes as _umn_register_ai_routes
 _umn_register_ai_routes(app, require_tag, owner_mailbox_context, INSTANCE_ID_RE, load_mailboxes, decrypt_mail_password, atomic_json, persist_paths, dashboard_authenticated, dashboard_csrf_ok, load_registry, load_finance_ledger, _finance_send_message)
+
+
+def _umn_cloud_send_email(recipient, subject, plain_body, html_body):
+    recipient = str(recipient or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._+-]{0,62}@mail\\.umn\\.internal", recipient):
+        raise RuntimeError("UMN Cloud verification recipient is not a valid UMN Mail address.")
+    sender, password = ensure_umn_welcome_sender()
+    message = EmailMessage()
+    message["Subject"] = str(subject)
+    message["From"] = "UMN Cloud <" + sender + ">"
+    message["To"] = recipient
+    message["Reply-To"] = "admin@admin.umn.internal"
+    message["Auto-Submitted"] = "auto-generated"
+    message["X-UMN-Notification"] = "cloud-email-verification"
+    message.set_content(str(plain_body))
+    message.add_alternative(str(html_body), subtype="html")
+    with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
+        smtp.ehlo()
+        smtp.login(sender, password)
+        refused = smtp.sendmail(sender, [recipient], message.as_bytes())
+        if refused:
+            raise RuntimeError("Stalwart refused the UMN Cloud verification email.")
+
+
+app.config["UMN_DASHBOARD_AUTH_CHECK"] = dashboard_authenticated
+app.config["UMN_DASHBOARD_CSRF_CHECK"] = dashboard_csrf_ok
+_umn_register_cloud_routes(app, _umn_cloud_send_email)
 
 
 @app.get("/api/v1/ai/capabilities/<instance_id>")
