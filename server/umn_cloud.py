@@ -137,7 +137,13 @@ def init_db():
             detail TEXT NOT NULL,
             created_at INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS login_attempts (
+            attempt_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ip_hash TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
         CREATE INDEX IF NOT EXISTS idx_pending_email ON pending_signups(email);
+        CREATE INDEX IF NOT EXISTS idx_login_ip ON login_attempts(ip_hash,created_at);
         CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
         CREATE INDEX IF NOT EXISTS idx_audit_created ON audit(created_at);
         """)
@@ -445,6 +451,11 @@ def register_cloud_routes(app, send_email):
             recent = conn.execute("SELECT created_at FROM pending_signups WHERE email=? ORDER BY created_at DESC LIMIT 1", (email,)).fetchone()
             if recent and now() - int(recent["created_at"]) < OTP_RESEND_SECONDS:
                 return _render("<h1>Așteaptă puțin</h1><p>Poți solicita un alt cod după 60 de secunde.</p>"), 429
+            ip_hash = hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()
+            recent_ip = conn.execute("SELECT COUNT(*) AS n FROM pending_signups WHERE ip_hash=? AND created_at>=?",
+                                     (ip_hash, now() - 3600)).fetchone()["n"]
+            if int(recent_ip) >= 5:
+                return _render("<h1>Prea multe solicitări</h1><p>Ai atins limita temporară de înregistrări. Încearcă mai târziu.</p>"), 429
             conn.execute("DELETE FROM pending_signups WHERE expires_at < ? OR email=?", (now(), email))
             pending_id = secrets.token_urlsafe(24)
             salt = os.urandom(16)
@@ -453,8 +464,7 @@ def register_cloud_routes(app, send_email):
             conn.execute(
                 "INSERT INTO pending_signups(pending_id,username,email,password_salt,password_hash,otp_hash,expires_at,resend_after,attempts,created_at,ip_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (pending_id, username, email, salt, password_hash, _otp_digest(code, pending_id),
-                 now() + OTP_TTL, now() + OTP_RESEND_SECONDS, 0, now(),
-                 hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()),
+                 now() + OTP_TTL, now() + OTP_RESEND_SECONDS, 0, now(), ip_hash),
             )
         try:
             _send_verification(send_email, email, code, username)
@@ -590,7 +600,14 @@ def register_cloud_routes(app, send_email):
             abort(400)
         identity = str(request.form.get("identity", "")).strip()
         password = str(request.form.get("password", ""))
+        ip_hash = hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()
+        if len(password) > 256 or len(identity) > 256:
+            return _render("<h1>Autentificare eșuată</h1><p>Datele introduse nu sunt valide.</p><a class='btn' href='/cloud/sign-in'>Încearcă din nou</a>"), 400
         with db() as conn:
+            recent_attempts = conn.execute("SELECT COUNT(*) AS n FROM login_attempts WHERE ip_hash=? AND created_at>=?",
+                                           (ip_hash, now() - 900)).fetchone()["n"]
+            if int(recent_attempts) >= 10:
+                return _render("<h1>Prea multe încercări</h1><p>Autentificarea este temporar limitată. Încearcă din nou peste 15 minute.</p>"), 429
             row = conn.execute(
                 "SELECT * FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='active'",
                 (identity, identity),
@@ -600,12 +617,16 @@ def register_cloud_routes(app, send_email):
         expected = bytes(row["password_hash"]) if row else _hash_password("dummy-password-not-valid", salt)
         supplied = _hash_password(password, salt)
         if not row or not hmac.compare_digest(expected, supplied):
+            with db() as conn:
+                conn.execute("INSERT INTO login_attempts(ip_hash,created_at) VALUES(?,?)", (ip_hash, now()))
+                conn.execute("DELETE FROM login_attempts WHERE created_at<?", (now() - 86400,))
             return _render("<h1>Autentificare eșuată</h1><p>Datele introduse nu sunt corecte sau contul este suspendat.</p><a class='btn' href='/cloud/sign-in'>Încearcă din nou</a>"), 401
         session.clear()
         response = redirect("/", code=303)
         _set_cloud_session(response, row["user_id"])
         with db() as conn:
             conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (now(), row["user_id"]))
+            conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
             conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
                          (row["user_id"], "login", "Password authentication", now()))
         return redirect("/", code=303)
