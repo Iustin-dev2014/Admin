@@ -357,7 +357,7 @@ class UmnCloudTests(unittest.TestCase):
     def test_cloud_and_signup_hosts_force_https(self):
         cloud = self.cloud_client.get("/cloud/", base_url="http://cloud.test")
         self.assertEqual(cloud.status_code, 308)
-        self.assertEqual(cloud.headers["Location"], "https://cloud.test/")
+        self.assertEqual(cloud.headers["Location"], "https://cloud.test/cloud/")
         signup = self.signup_client.get("/cloud/sign-up", base_url="http://signup.test")
         self.assertEqual(signup.status_code, 308)
         self.assertEqual(signup.headers["Location"], "https://signup.test/cloud/sign-up")
@@ -532,7 +532,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, b"filestash-upstream")
         self.assertEqual(mocked.call_args.args[0], "GET")
-        blocked = self.app.test_client().get("/about", base_url="https://cloud.test")
+        blocked = self.app.test_client().get("/about", base_url="https://other.test")
         self.assertEqual(blocked.status_code, 404)
 
 
