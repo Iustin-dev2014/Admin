@@ -364,7 +364,13 @@ def _heartbeat(models, state):
         json={"metrics": _gpu_metrics(models, state)},
         timeout=15,
     )
-    response.raise_for_status()
+    if not response.ok:
+        # Keep the server's structured auth error visible in Colab output.
+        detail = (response.text or "").replace("\\n", " ")[:500]
+        raise requests.HTTPError(
+            "GPU heartbeat HTTP {}: {}".format(response.status_code, detail),
+            response=response,
+        )
     return response.json()
 
 
@@ -379,7 +385,7 @@ def _heartbeat_loop(models, state_getter):
                 failure_since = time.monotonic()
             elapsed = time.monotonic() - failure_since
             print("[DASHBIRD] Heartbeat error ({:.1f}s/{}s):".format(
-                elapsed, API_FAILURE_GRACE_SECONDS), str(exc)[:180], flush=True)
+                elapsed, API_FAILURE_GRACE_SECONDS), str(exc)[:600], flush=True)
             if elapsed >= API_FAILURE_GRACE_SECONDS:
                 print("[DASHBIRD] API unreachable for 30 seconds; shutting down GPU worker.", flush=True)
                 STOP.set()
