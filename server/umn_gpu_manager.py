@@ -757,10 +757,33 @@ ca_path = "/tmp/umn-combined-ca.pem"
 pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\\n" + CA_PEM, encoding="utf-8")
 os.environ["REQUESTS_CA_BUNDLE"] = ca_path
 os.environ["CURL_CA_BUNDLE"] = ca_path
-if not pathlib.Path("/usr/bin/tailscaled").exists():
-    subprocess.run(["bash", "-lc", "curl -fsSL https://tailscale.com/install.sh | sh"], check=True)
+# Colab images may place Tailscale binaries in /usr/sbin rather than /usr/bin.
+# Download the installer as a checked file: a failed curl|sh pipeline can hide curl errors.
+import shutil
+for _bin_dir in ("/usr/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin"):
+    if _bin_dir not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = _bin_dir + os.pathsep + os.environ.get("PATH", "")
+def _find_tailscale_binary(name):
+    found = shutil.which(name)
+    if found:
+        return found
+    for directory in ("/usr/sbin", "/usr/bin", "/usr/local/sbin", "/usr/local/bin"):
+        candidate = pathlib.Path(directory) / name
+        if candidate.is_file() and os.access(str(candidate), os.X_OK):
+            return str(candidate)
+    return ""
+tailscaled_bin = _find_tailscale_binary("tailscaled")
+tailscale_bin = _find_tailscale_binary("tailscale")
+if not tailscaled_bin or not tailscale_bin:
+    installer = "/tmp/umn-tailscale-install.sh"
+    subprocess.run(["curl", "-fsSL", "https://tailscale.com/install.sh", "-o", installer], check=True)
+    subprocess.run(["bash", installer], check=True)
+    tailscaled_bin = _find_tailscale_binary("tailscaled")
+    tailscale_bin = _find_tailscale_binary("tailscale")
+if not tailscaled_bin or not tailscale_bin:
+    raise RuntimeError("Tailscale installation completed but tailscaled/tailscale binaries were not found in PATH or standard sbin/bin directories.")
 sock = "/tmp/umn-tailscaled.sock"
-daemon = subprocess.Popen(["tailscaled", "--tun=userspace-networking",
+daemon = subprocess.Popen([tailscaled_bin, "--tun=userspace-networking",
                             "--socks5-server=127.0.0.1:1055",
                             "--socket=" + sock, "--state=/tmp/umn-tailscale.state"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -768,7 +791,7 @@ for _ in range(40):
     if pathlib.Path(sock).exists(): break
     if daemon.poll() is not None: raise RuntimeError("Tailscale daemon exited.")
     time.sleep(0.5)
-subprocess.run(["tailscale", "--socket=" + sock, "up", "--authkey=" + TAILSCALE_KEY,
+subprocess.run([tailscale_bin, "--socket=" + sock, "up", "--authkey=" + TAILSCALE_KEY,
                 "--hostname=umn-" + __PROVIDER__ + "-gpu", "--accept-dns=true"], check=True)
 # Do not proceed merely because "tailscale up" returned zero: require a live
 # Tailscale IPv4 identity and a listening local SOCKS5 endpoint first.
@@ -776,7 +799,7 @@ import ipaddress, json, socket, ssl, urllib.parse
 tailscale_ip = ""
 for attempt in range(30):
     candidate = subprocess.run(
-        ["tailscale", "--socket=" + sock, "ip", "-4"],
+        [tailscale_bin, "--socket=" + sock, "ip", "-4"],
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
     ).stdout.strip().splitlines()
     for value in candidate:
