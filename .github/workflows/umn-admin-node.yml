@@ -1524,13 +1524,16 @@ jobs:
             exit 1
           fi
           echo "Verified Admin Root CA chain, SAN and HTTPS routing for admin.umn.internal, api.umn.internal and auth.api.umn.internal on port 8443."
-          CLOUD_CODE="$(curl --silent --show-error --max-time 10 --resolve "cloud.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://cloud.umn.internal/")"
+          CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://cloud.umn.internal/")"
           if [ "$CLOUD_CODE" != "200" ] || ! grep -q "UMN CLOUD" /tmp/umn-cloud-home.html || ! grep -q "Sign in" /tmp/umn-cloud-home.html; then
             echo "::error::UMN Cloud landing page failed its HTTPS smoke test (HTTP $CLOUD_CODE)."
+            sudo iptables -t nat -S || true
+            sudo ss -ltnp || true
+            curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home-8443.html -w 'direct 8443 HTTP %{http_code}\\n' "https://cloud.umn.internal:8443/" || true
             cat logs/umn-api.log || true
             exit 1
           fi
-          SIGNUP_CODE="$(curl --silent --show-error --max-time 10 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-signup.html -w '%{http_code}' "https://signup.api.umn.internal/cloud/sign-up")"
+          SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-signup.html -w '%{http_code}' "https://signup.api.umn.internal/cloud/sign-up")"
           if [ "$SIGNUP_CODE" != "200" ] || ! grep -q "Creează-ți contul UMN Cloud" /tmp/umn-cloud-signup.html; then
             echo "::error::UMN Cloud signup page failed its HTTPS smoke test (HTTP $SIGNUP_CODE)."
             cat logs/umn-api.log || true
