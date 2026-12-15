@@ -748,8 +748,13 @@ PAIR_CODE = __PAIR_CODE__
 TAILSCALE_KEY = __TAILSCALE_KEY__
 CA_PEM = __CA_PEM__
 WORKER_B64 = __WORKER_B64__
-ca_path = "/tmp/umn-private-ca.pem"
-pathlib.Path(ca_path).write_text(CA_PEM, encoding="utf-8")
+import certifi
+# Keep the standard public Web PKI roots (GitHub, Hugging Face, etc.) and
+# append the private UMN Root CA. Requests/curl must trust both namespaces.
+public_ca_path = certifi.where()
+public_ca_pem = pathlib.Path(public_ca_path).read_text(encoding="utf-8")
+ca_path = "/tmp/umn-combined-ca.pem"
+pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\\n" + CA_PEM, encoding="utf-8")
 os.environ["REQUESTS_CA_BUNDLE"] = ca_path
 os.environ["CURL_CA_BUNDLE"] = ca_path
 if not pathlib.Path("/usr/bin/tailscaled").exists():
@@ -1248,8 +1253,13 @@ PAIR_CODE = __PAIR_CODE__
 TAILSCALE_KEY = __TAILSCALE_KEY__
 CA_PEM = __CA_PEM__
 WORKER_B64 = __WORKER_B64__
-ca_path = "/tmp/umn-private-ca.pem"
-pathlib.Path(ca_path).write_text(CA_PEM, encoding="utf-8")
+import certifi
+# Keep the standard public Web PKI roots (GitHub, Hugging Face, etc.) and
+# append the private UMN Root CA. Requests/curl must trust both namespaces.
+public_ca_path = certifi.where()
+public_ca_pem = pathlib.Path(public_ca_path).read_text(encoding="utf-8")
+ca_path = "/tmp/umn-combined-ca.pem"
+pathlib.Path(ca_path).write_text(public_ca_pem.rstrip() + "\\n" + CA_PEM, encoding="utf-8")
 os.environ["REQUESTS_CA_BUNDLE"] = ca_path
 os.environ["CURL_CA_BUNDLE"] = ca_path
 if not pathlib.Path("/usr/bin/tailscaled").exists():
