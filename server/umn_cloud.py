@@ -86,14 +86,14 @@ def _subscription_plan_for_owner(owner):
                 return None
             row = connection.execute(
                 "SELECT plan FROM subscriptions WHERE lower(owner)=lower(?) "
-                "AND status='ACTIVE' AND period_end>? "
+                "AND upper(status)='ACTIVE' AND period_end>? "
                 "ORDER BY CASE WHEN plan LIKE 'max_%' THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
                 (owner, now()),
             ).fetchone()
             if not row:
                 return None
             value = str(row["plan"] or "").lower()
-            return "max" if value.startswith("max_") else ("premium" if value in {"monthly", "annual"} else None)
+            return "max" if value.startswith("max") else ("premium" if value in {"monthly", "annual"} or value.startswith("premium_") else None)
         finally:
             connection.close()
     except (OSError, sqlite3.Error):
@@ -103,7 +103,7 @@ def _subscription_plan_for_owner(owner):
 
 def _account_entitlement(username, email, billing_owner=""):
     candidates = [str(billing_owner or "").strip(), str(username or "").strip(),
-                  str(email or "").split("@", 1)[0].strip()]
+                  str(email or "").strip(), str(email or "").split("@", 1)[0].strip()]
     seen = set()
     for owner in candidates:
         if not owner or owner.casefold() in seen:
