@@ -1272,7 +1272,7 @@ def register_cloud_routes(app, send_email):
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
-    @bp.get("/cloud/share/<token>")
+    @bp.route("/cloud/share/<token>", methods=["GET", "POST"])
     @bp.route("/share/<share_name>/<token>", methods=["GET", "POST"])
     def shared_file(token, share_name=None):
         with db() as conn:
