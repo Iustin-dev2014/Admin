@@ -522,6 +522,18 @@ def install_bulwark_full(admin_ip):
     run(["sudo", "install", "-d", "-o", "1001", "-g", "1001", "-m", "0750", str(BULWARK_DATA_DIR)])
     run(["sudo", "install", "-d", "-m", "0750", "/etc/umn"])
     run(["sudo", "install", "-m", "0644", str(MAIL_CA_CERT), "/etc/umn/umn-mail-ca.crt"])
+    # The shared HTTPS ingress uses the Admin Root-CA certificate for all
+    # Admin/API/Cloud hostnames, while mail.umn.internal keeps its Mail cert.
+    admin_cert = Path("runtime/umn-admin-tls.crt")
+    admin_key = Path("runtime/umn-admin-tls.key")
+    admin_root = Path("runtime/umn-root-ca.crt")
+    if not admin_cert.is_file() or not admin_key.is_file() or not admin_root.is_file():
+        raise RuntimeError("The Admin HTTPS certificate/key or Root CA is missing; refusing to publish shared HTTPS ingress.")
+    nginx_tls = Path("/etc/nginx/umn")
+    run(["sudo", "install", "-d", "-m", "0750", str(nginx_tls)])
+    run(["sudo", "install", "-m", "0644", str(admin_cert), str(nginx_tls / "admin.crt")])
+    run(["sudo", "install", "-m", "0600", str(admin_key), str(nginx_tls / "admin.key")])
+    run(["sudo", "install", "-m", "0644", str(admin_root), str(nginx_tls / "root-ca.crt")])
 
     if not BULWARK_ADMIN_PASSWORD_FILE.is_file():
         admin_password = secrets.token_urlsafe(36)
@@ -587,7 +599,10 @@ def install_bulwark_full(admin_ip):
              str(temporary_config), str(admin_config)])
         temporary_config.unlink(missing_ok=True)
 
-    nginx_config = """server {
+    nginx_config = f"""# SNI router for every private UMN HTTPS hostname.
+# mail.umn.internal is served by Bulwark; all other UMN web/API hosts
+# are forwarded to the existing Admin Flask TLS listener on 8443.
+server {{
     listen 443 ssl;
     server_name mail.umn.internal;
     ssl_certificate /etc/stalwart/tls/fullchain.pem;
@@ -596,7 +611,7 @@ def install_bulwark_full(admin_ip):
     ssl_session_cache shared:UMNBULWARK:10m;
     ssl_session_timeout 10m;
     client_max_body_size 50m;
-    location / {
+    location / {{
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -608,8 +623,34 @@ def install_bulwark_full(admin_ip):
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 3600s;
         proxy_buffering off;
-    }
-}
+    }}
+}}
+server {{
+    listen 443 ssl default_server;
+    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal signup.api.umn.internal umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNADMIN:10m;
+    ssl_session_timeout 10m;
+    location / {{
+        proxy_pass https://{admin_ip}:8443;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name admin.umn.internal;
+        proxy_ssl_trusted_certificate /etc/nginx/umn/root-ca.crt;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 2;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+    }}
+}}
 """
     temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
     temporary_nginx.write_text(nginx_config, encoding="utf-8")
@@ -789,6 +830,44 @@ def start_bulwark_proxy():
         raise RuntimeError("Nginx failed to start on the Bulwark primary HTTPS port 443:\n" + diagnostic[-12000:])
     run(["sudo", "systemctl", "reload", "nginx"])
     print("[UMN Mail] Bulwark Full is now the primary HTTPS site on mail.umn.internal:443.", flush=True)
+
+
+def verify_admin_https_routes(admin_ip):
+    """Verify SNI routes for Admin, API, Cloud and signup through the shared 443 ingress."""
+    root_ca = Path("runtime/umn-root-ca.crt")
+    if not root_ca.is_file():
+        raise RuntimeError("The Admin Root CA is missing; cannot verify shared HTTPS ingress.")
+    context = ssl.create_default_context(cafile=str(root_ca))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    checks = [
+        ("admin.umn.internal", "/health", {200}),
+        ("api.umn.internal", "/health", {200}),
+        ("auth.api.umn.internal", "/health", {200}),
+        ("cloud.umn.internal", "/", {200}),
+        ("signup.api.umn.internal", "/cloud/sign-up", {200}),
+    ]
+    for hostname, path, accepted in checks:
+        raw = socket.create_connection((admin_ip, 443), timeout=10)
+        with context.wrap_socket(raw, server_hostname=hostname) as tls:
+            request_text = (
+                f"GET {path} HTTP/1.1\\r\\n"
+                f"Host: {hostname}\\r\\n"
+                "Connection: close\\r\\n\\r\\n"
+            )
+            tls.sendall(request_text.encode("ascii"))
+            response = tls.makefile("rb").read()
+        status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+        try:
+            status = int(status_line.split()[1])
+        except Exception as exc:
+            raise RuntimeError(f"Shared HTTPS ingress returned an invalid response for {hostname}: {status_line}") from exc
+        if status not in accepted:
+            raise RuntimeError(
+                f"Shared HTTPS ingress routed {hostname} incorrectly: {status_line}; "
+                "expected the Admin/API/Cloud application behind port 8443."
+            )
+    print("[UMN Mail] Shared HTTPS SNI routes verified for Admin, API, auth, Cloud and signup on port 443.", flush=True)
 
 
 def verify_bulwark_full(admin_ip):
@@ -1003,6 +1082,7 @@ def configure():
               verify=str(MAIL_CA_CERT))
     start_bulwark_proxy()
     verify_bulwark_full(admin_ip)
+    verify_admin_https_routes(admin_ip)
     park_bulwark_lite(password)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
@@ -1060,10 +1140,15 @@ def health():
         raise RuntimeError("Admin Tailscale IP is missing from mail health check.")
     verify_tls_identity(admin_ip)
     verify_bulwark_full(admin_ip)
-    response = requests.get("http://127.0.0.1:8080/admin", timeout=5)
-    if response.status_code >= 500:
-        raise RuntimeError(f"Stalwart local management listener returned HTTP {response.status_code}.")
-    print("[UMN Mail] Health check passed: private IMAPS, POP3S and SMTPS listeners present hostname-valid TLS certificates.")
+    # The recovery listener on 8080 is not a production dependency. Verify
+    # authenticated JMAP through Stalwart's stable, certificate-validated
+    # HTTPS listener instead.
+    password = os.environ.get("STALWART_ADMIN_PASSWORD", "").strip()
+    jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
+              {"health": "umn-mail-health"}, "verify-health",
+              verify=str(MAIL_CA_CERT))
+    verify_admin_https_routes(admin_ip)
+    print("[UMN Mail] Health check passed: trusted Admin/API/Cloud HTTPS routing, Bulwark, authenticated JMAP and private mail TLS listeners.")
 
 
 def stop():
