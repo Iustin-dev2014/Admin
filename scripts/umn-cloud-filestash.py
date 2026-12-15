@@ -9,7 +9,7 @@ from pathlib import Path
 HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal").strip().lower()
 WEBDAV_URL = os.environ.get(
     "UMN_CLOUD_WEBDAV_INTERNAL_URL",
-    "http://cloud.umn.internal:8787/cloud/webdav/",
+    "http://127.0.0.1:8787/cloud/webdav/",
 ).strip()
 STATE_DIR = Path(os.environ.get(
     "UMN_CLOUD_FILESTASH_STATE_DIR",
@@ -20,8 +20,17 @@ STATE_DIR = Path(os.environ.get(
 def main() -> None:
     if HOST != "files.cloud.umn.internal":
         raise SystemExit("Unexpected Filestash hostname; refusing to write configuration.")
-    if not WEBDAV_URL.startswith("http://cloud.umn.internal:8787/cloud/webdav/"):
+    from urllib.parse import urlsplit
+    parsed_webdav = urlsplit(WEBDAV_URL)
+    if parsed_webdav.scheme != "http" or parsed_webdav.port != 8787 or parsed_webdav.path != "/cloud/webdav/":
         raise SystemExit("Unexpected UMN Cloud WebDAV upstream URL.")
+    if parsed_webdav.hostname not in {"127.0.0.1", "localhost"}:
+        import ipaddress
+        try:
+            if ipaddress.ip_address(parsed_webdav.hostname) not in ipaddress.ip_network("100.64.0.0/10"):
+                raise SystemExit("UMN Cloud WebDAV upstream must use the private Tailscale IPv4 range.")
+        except ValueError as exc:
+            raise SystemExit("Invalid private UMN Cloud WebDAV upstream host.") from exc
     mapping = {
         "umn-cloud": {
             "type": "webdav",
