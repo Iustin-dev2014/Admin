@@ -1,0 +1,842 @@
+#!/usr/bin/env python3
+"""UMN Cloud beta: isolated accounts, verified signup, private file spaces and sharing."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import html
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+from flask import (
+    Blueprint, abort, current_app, flash, jsonify, make_response, redirect,
+    render_template_string, request, send_file, session, url_for,
+)
+
+bp = Blueprint("umn_cloud", __name__)
+ROOT = Path(__file__).resolve().parents[1]
+DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-cloud.sqlite3"))
+DATA_ROOT = Path(os.environ.get("UMN_CLOUD_DATA_DIR", ROOT / "runtime" / "umn-cloud-data"))
+CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "cloud.umn.internal")
+SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
+CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://cloud.umn.internal:8443")
+SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal:8443")
+TERMS_VERSION = "2026-12-15"
+DEFAULT_QUOTA = 100 * 1024 * 1024
+MAX_FILE_BYTES = 50 * 1024 * 1024
+OTP_TTL = 600
+OTP_RESEND_SECONDS = 60
+MAX_OTP_ATTEMPTS = 5
+PBKDF2_ROUNDS = 310000
+USERNAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,31}$")
+EMAIL_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,62}@mail\.umn\.internal$", re.I)
+
+
+def now():
+    return int(time.time())
+
+
+def utc_iso(stamp=None):
+    return datetime.fromtimestamp(stamp or now(), timezone.utc).isoformat(timespec="seconds")
+
+
+def db():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=20)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=20000")
+    return conn
+
+
+def init_db():
+    with db() as conn:
+        conn.executescript("""
+        CREATE TABLE IF NOT EXISTS accounts (
+            user_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_salt BLOB NOT NULL,
+            password_hash BLOB NOT NULL,
+            quota_bytes INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            email_verified_at INTEGER NOT NULL,
+            terms_version TEXT NOT NULL,
+            terms_accepted_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            last_login_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS pending_signups (
+            pending_id TEXT PRIMARY KEY,
+            username TEXT NOT NULL COLLATE NOCASE,
+            email TEXT NOT NULL COLLATE NOCASE,
+            password_salt BLOB NOT NULL,
+            password_hash BLOB NOT NULL,
+            otp_hash BLOB NOT NULL,
+            expires_at INTEGER NOT NULL,
+            resend_after INTEGER NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            verified_at INTEGER,
+            created_at INTEGER NOT NULL,
+            ip_hash TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS handoffs (
+            token_hash BLOB PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+            expires_at INTEGER NOT NULL,
+            consumed_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS shares (
+            share_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+            relative_path TEXT NOT NULL,
+            token_hash BLOB NOT NULL UNIQUE,
+            expires_at INTEGER,
+            created_at INTEGER NOT NULL,
+            revoked_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS trash (
+            trash_id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+            original_path TEXT NOT NULL,
+            stored_path TEXT NOT NULL,
+            deleted_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT,
+            action TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_pending_email ON pending_signups(email);
+        CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
+        CREATE INDEX IF NOT EXISTS idx_audit_created ON audit(created_at);
+        """)
+
+
+def _pepper():
+    return str(current_app.secret_key or "").encode("utf-8")
+
+
+def _hash_password(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS, dklen=32)
+
+
+def _otp_digest(code, pending_id):
+    return hmac.new(_pepper(), (pending_id + ":" + code).encode("ascii"), hashlib.sha256).digest()
+
+
+def _token_digest(token):
+    return hmac.new(_pepper(), token.encode("ascii"), hashlib.sha256).digest()
+
+
+def _csrf():
+    value = session.get("umn_cloud_csrf")
+    if not value:
+        value = secrets.token_urlsafe(32)
+        session["umn_cloud_csrf"] = value
+    return value
+
+
+def _check_csrf():
+    supplied = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
+    expected = session.get("umn_cloud_csrf", "")
+    return bool(expected) and hmac.compare_digest(str(supplied), str(expected))
+
+
+def _current_user():
+    user_id = session.get("umn_cloud_user_id")
+    if not user_id:
+        return None
+    with db() as conn:
+        row = conn.execute(
+            "SELECT user_id, username, email, quota_bytes, status FROM accounts WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
+    if not row or row["status"] != "active":
+        session.clear()
+        return None
+    return dict(row)
+
+
+def _audit(user_id, action, detail=""):
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+            (user_id, action[:80], detail[:500], now()),
+        )
+
+
+def _safe_relative(value):
+    raw = str(value or "").replace("\\", "/").strip("/")
+    if not raw:
+        return PurePosixPath(".")
+    path = PurePosixPath(raw)
+    if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+        raise ValueError("Invalid file path.")
+    if any(part.startswith(".") and part not in {".trash"} for part in path.parts):
+        raise ValueError("Hidden system paths are not accessible.")
+    return path
+
+
+def _user_root(user):
+    root = (DATA_ROOT / "users" / str(user["user_id"])).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _resolve_user_path(user, relative, allow_missing=False):
+    rel = _safe_relative(relative)
+    root = _user_root(user)
+    target = (root / Path(*rel.parts)).resolve()
+    if target != root and root not in target.parents:
+        raise ValueError("Path escapes the private user directory.")
+    cursor = root
+    for part in rel.parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise ValueError("Symbolic links are not allowed in UMN Cloud.")
+    if not allow_missing and not target.exists():
+        raise FileNotFoundError("File or folder not found.")
+    return target
+
+
+def _usage(user):
+    root = _user_root(user)
+    total = 0
+    count = 0
+    for base, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d != ".trash" and not (Path(base) / d).is_symlink()]
+        for name in files:
+            path = Path(base) / name
+            if path.is_symlink():
+                continue
+            try:
+                total += path.stat().st_size
+                count += 1
+            except OSError:
+                continue
+    return total, count
+
+
+def _html_page(title, body, *, signup=False):
+    csrf = _csrf()
+    brand = "UMN CLOUD"
+    css = """
+    :root{color-scheme:dark;--bg:#08111f;--panel:#111f35;--line:#29415f;--text:#edf5ff;--muted:#9bb0cc;--cyan:#51e2d2;--blue:#6c8cff;--red:#ff6e86}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 70% -10%,#244b72 0,transparent 45%),var(--bg);color:var(--text);font:15px Inter,system-ui,sans-serif;display:grid;place-items:center;padding:22px}
+    .wrap{width:min(980px,100%)}.brand{font-size:12px;letter-spacing:.24em;color:var(--cyan);font-weight:900;margin-bottom:16px}
+    .panel{border:1px solid var(--line);border-radius:24px;background:linear-gradient(145deg,#172943,#0f1a2c);padding:clamp(22px,5vw,44px);box-shadow:0 24px 80px #02061799}
+    h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.04em;margin:0 0 10px}p{color:var(--muted);line-height:1.6}
+    label{display:block;color:#c5d5e9;font-size:13px;font-weight:700;margin:16px 0 7px}
+    input{width:100%;padding:13px 14px;border:1px solid #385273;border-radius:11px;background:#091426;color:white;font:inherit}
+    input:focus{outline:2px solid #51e2d277;border-color:var(--cyan)}
+    button,.btn{display:inline-flex;justify-content:center;align-items:center;padding:13px 18px;border:0;border-radius:11px;background:linear-gradient(135deg,#4cdbcf,#6488ff);color:#061427;font-weight:850;font:inherit;text-decoration:none;cursor:pointer;margin-top:18px}
+    .ghost{background:#263b57;color:#e8f1ff}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    .error{color:#ff9eae}.ok{color:#7ee9c3}.hint{font-size:12px}.code{font:800 30px ui-monospace,monospace;letter-spacing:.45em}
+    .check{display:flex;align-items:flex-start;gap:10px}.check input{width:auto;margin-top:4px}.check label{margin:0;line-height:1.5}
+    .bar{display:flex;gap:12px;flex-wrap:wrap;margin-top:22px}.filelist{width:100%;border-collapse:collapse;margin-top:18px}.filelist td,.filelist th{text-align:left;padding:12px;border-bottom:1px solid #29415f}
+    .muted{color:var(--muted)}.danger{color:#ff9eae}.small{font-size:12px}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+    @media(max-width:650px){.grid{grid-template-columns:1fr}.filelist td:nth-child(3){display:none}}
+    """
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>{html.escape(title)} · UMN</title><style>{css}</style></head>
+    <body><main class="wrap"><div class="brand">{brand} · PRIVATE STORAGE</div><section class="panel">{body}</section><p class="small">UMN Cloud Beta · Your files are private to your account.</p></main></body></html>"""
+
+
+def _render(body, title="UMN Cloud"):
+    return _html_page(title, body)
+
+
+def _send_verification(send_email, recipient, code, username):
+    subject = "UMN Cloud — confirmă adresa de email"
+    plain = (
+        "Bun venit la UMN Cloud!\n\n"
+        f"Salut, {username}!\n\n"
+        f"Codul tău de verificare este: {code}\n\n"
+        "Codul expiră în 10 minute și poate fi folosit o singură dată. "
+        "Dacă nu ai inițiat această înregistrare, ignoră mesajul.\n\n"
+        "UMN Cloud · Stocarea ta privată."
+    )
+    body = (
+        '<div style="margin:0;background:#08111f;padding:32px 12px;font-family:Arial,sans-serif;color:#eaf3ff">'
+        '<div style="max-width:620px;margin:auto;background:#12213a;border:1px solid #2b4567;border-radius:20px;overflow:hidden">'
+        '<div style="padding:24px 30px;background:linear-gradient(120deg,#163d59,#26366c)"><div style="font-size:12px;letter-spacing:4px;color:#65e8d8;font-weight:bold">UMN · CLOUD</div>'
+        '<h1 style="margin:14px 0 0;font-size:28px">Confirmă adresa ta de email</h1></div>'
+        '<div style="padding:30px"><p style="font-size:16px;line-height:1.7">Salut, <strong>' + html.escape(username) + '</strong>!</p>'
+        '<p style="line-height:1.7;color:#b5c7df">Mai avem un singur pas înainte să-ți pregătim spațiul privat de stocare. Introdu codul de mai jos în fereastra de înregistrare.</p>'
+        '<div style="margin:26px 0;padding:22px;text-align:center;background:#081426;border:1px solid #365779;border-radius:15px">'
+        '<div style="font-size:12px;letter-spacing:3px;color:#82a8ca">CODUL TĂU UMN</div>'
+        '<div style="font-size:38px;letter-spacing:12px;font-weight:bold;color:#67e7d8;margin-top:10px">' + code + '</div></div>'
+        '<p style="color:#b5c7df;line-height:1.7">Codul este valabil <strong>10 minute</strong>, poate fi utilizat o singură dată și nu trebuie transmis nimănui. Dacă nu ai solicitat acest cod, poți ignora mesajul.</p>'
+        '<hr style="border:0;border-top:1px solid #304663;margin:26px 0"><p style="font-size:12px;color:#8da5c4">UMN Cloud · Fișierele tale, spațiul tău privat.<br>Mesaj automat de securitate. Nu răspunde la acest email.</p>'
+        '</div></div></div>'
+    )
+    send_email(recipient, subject, plain, body)
+
+
+def register_cloud_routes(app, send_email):
+    init_db()
+    app.config.setdefault("PERMANENT_SESSION_LIFETIME", 60 * 60 * 24 * 30)
+
+    @bp.get("/cloud/sign-up")
+    def signup_form():
+        session.permanent = True
+        body = """
+        <h1>Creează-ți contul UMN Cloud</h1>
+        <p>Înregistrează-te cu numele de utilizator și adresa ta de email UMN. Îți vom trimite un cod de verificare din 6 cifre.</p>
+        <form method="post" action="/cloud/sign-up">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <div class="grid">
+            <div><label>Nume de utilizator</label><input name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
+            <div><label>Email UMN</label><input name="email" type="email" placeholder="nume@mail.umn.internal" autocomplete="email" required></div>
+          </div>
+          <label>Parolă</label><input name="password" type="password" minlength="12" autocomplete="new-password" required>
+          <label>Confirmă parola</label><input name="password_confirm" type="password" minlength="12" autocomplete="new-password" required>
+          <button type="submit">Trimite codul de verificare →</button>
+        </form>
+        <p class="hint">Prin continuare nu se creează încă un cont. Contul va fi creat numai după verificarea emailului și acceptarea acordului UMN Cloud.</p>
+        """
+        return _render(render_template_string(body, csrf=_csrf()), "Create account")
+
+    @bp.post("/cloud/sign-up")
+    def signup_start():
+        if not _check_csrf():
+            abort(400)
+        username = str(request.form.get("username", "")).strip()
+        email = str(request.form.get("email", "")).strip().lower()
+        password = str(request.form.get("password", ""))
+        confirm = str(request.form.get("password_confirm", ""))
+        if not USERNAME_RE.fullmatch(username):
+            return _render("<h1>Nume de utilizator invalid</h1><p>Folosește 3–32 de caractere: litere, cifre, punct, cratimă sau underscore.</p><a class='btn' href='/cloud/sign-up'>Încearcă din nou</a>"), 400
+        if not EMAIL_RE.fullmatch(email):
+            return _render("<h1>Adresă UMN invalidă</h1><p>Folosește adresa ta UMN de forma nume@mail.umn.internal.</p><a class='btn' href='/cloud/sign-up'>Încearcă din nou</a>"), 400
+        if len(password) < 12 or len(password) > 256 or password != confirm:
+            return _render("<h1>Parola nu este validă</h1><p>Parola trebuie să aibă cel puțin 12 caractere, iar confirmarea trebuie să coincidă.</p><a class='btn' href='/cloud/sign-up'>Încearcă din nou</a>"), 400
+        with db() as conn:
+            if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (username, email)).fetchone():
+                return _render("<h1>Cont deja existent</h1><p>Numele de utilizator sau adresa de email sunt deja înregistrate.</p><a class='btn' href='/cloud/sign-up'>Înapoi</a>"), 409
+            recent = conn.execute("SELECT created_at FROM pending_signups WHERE email=? ORDER BY created_at DESC LIMIT 1", (email,)).fetchone()
+            if recent and now() - int(recent["created_at"]) < OTP_RESEND_SECONDS:
+                return _render("<h1>Așteaptă puțin</h1><p>Poți solicita un alt cod după 60 de secunde.</p>"), 429
+            conn.execute("DELETE FROM pending_signups WHERE expires_at < ? OR email=?", (now(), email))
+            pending_id = secrets.token_urlsafe(24)
+            salt = os.urandom(16)
+            password_hash = _hash_password(password, salt)
+            code = f"{secrets.randbelow(1000000):06d}"
+            conn.execute(
+                "INSERT INTO pending_signups(pending_id,username,email,password_salt,password_hash,otp_hash,expires_at,resend_after,attempts,created_at,ip_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (pending_id, username, email, salt, password_hash, _otp_digest(code, pending_id),
+                 now() + OTP_TTL, now() + OTP_RESEND_SECONDS, 0, now(),
+                 hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()),
+            )
+        try:
+            _send_verification(send_email, email, code, username)
+        except Exception:
+            with db() as conn:
+                conn.execute("DELETE FROM pending_signups WHERE pending_id=?", (pending_id,))
+            current_app.logger.exception("UMN Cloud verification email delivery failed.")
+            return _render("<h1>Emailul nu a putut fi trimis</h1><p>Serviciul UMN Mail nu a confirmat livrarea. Niciun cont nu a fost creat. Încearcă din nou mai târziu.</p>"), 503
+        body = f"""
+        <h1>Verifică-ți emailul</h1><p>Am trimis un cod de 6 cifre la <strong>{html.escape(email)}</strong>. Codul expiră în 10 minute.</p>
+        <form method="post" action="/cloud/verify">
+          <input type="hidden" name="csrf" value="{html.escape(_csrf())}">
+          <input type="hidden" name="pending_id" value="{html.escape(pending_id)}">
+          <label>Cod de verificare</label><input name="code" inputmode="numeric" pattern="[0-9]{{6}}" minlength="6" maxlength="6" class="code" autocomplete="one-time-code" required>
+          <button type="submit">Verifică adresa →</button>
+        </form><p class="hint">Nu ai solicitat acest cod? Poți închide această pagină. Contul încă nu există.</p>
+        """
+        return _render(body, "Verify email")
+
+    @bp.post("/cloud/verify")
+    def signup_verify():
+        if not _check_csrf():
+            abort(400)
+        pending_id = str(request.form.get("pending_id", ""))
+        code = str(request.form.get("code", "")).strip()
+        if not re.fullmatch(r"\d{6}", code):
+            return _render("<h1>Cod invalid</h1><p>Introdu exact cele 6 cifre primite.</p>"), 400
+        with db() as conn:
+            row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
+            if not row or int(row["expires_at"]) < now() or int(row["attempts"]) >= MAX_OTP_ATTEMPTS:
+                return _render("<h1>Cod expirat</h1><p>Solicită o nouă înregistrare pentru a primi un alt cod.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
+            if not hmac.compare_digest(bytes(row["otp_hash"]), _otp_digest(code, pending_id)):
+                conn.execute("UPDATE pending_signups SET attempts=attempts+1 WHERE pending_id=?", (pending_id,))
+                return _render("<h1>Cod incorect</h1><p>Codul nu corespunde. Ai un număr limitat de încercări.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 400
+            conn.execute("UPDATE pending_signups SET verified_at=? WHERE pending_id=?", (now(), pending_id))
+        body = f"""
+        <h1>Email confirmat ✓</h1><p>Adresa <strong>{html.escape(row["email"])}</strong> a fost verificată. Ultimul pas este acceptarea acordului UMN Cloud.</p>
+        <div style="max-height:230px;overflow:auto;padding:16px;border:1px solid #385273;border-radius:12px;background:#091426">
+          <h3>Acord UMN Cloud — Beta</h3>
+          <p>Serviciul UMN Cloud este oferit în regim beta. Utilizatorul este responsabil pentru conținutul încărcat și trebuie să păstreze copii ale fișierelor importante.</p>
+          <p>Nu încărca materiale ilegale, malware, date obținute fără drept sau conținut care încalcă drepturile altor persoane. UMN poate suspenda accesul în cazul abuzului, al încălcării securității sau al utilizării contrare regulilor platformei.</p>
+          <p>În perioada beta, stocarea folosește un repository Git privat Admin-Vault. Pot exista limite de dimensiune, spațiu, viteză și disponibilitate. Istoricul Git poate păstra copii ale fișierelor șterse anterior, chiar dacă acestea nu mai sunt vizibile în interfață.</p>
+          <p>Partajarea prin link oferă acces oricui deține linkul până la revocare sau expirare. Nu partaja linkuri către documente sensibile.</p>
+          <p>Prin acceptare, confirmi că ai citit aceste condiții și ești de acord cu prelucrarea datelor necesare furnizării serviciului și securizării contului.</p>
+        </div>
+        <form method="post" action="/cloud/complete">
+          <input type="hidden" name="csrf" value="{html.escape(_csrf())}">
+          <input type="hidden" name="pending_id" value="{html.escape(pending_id)}">
+          <div class="check" style="margin-top:18px"><input id="agree" type="checkbox" name="agree" value="yes" required><label for="agree">Am citit și accept Acordul UMN Cloud Beta, versiunea {TERMS_VERSION}.</label></div>
+          <button type="submit">Acceptă și creează contul →</button>
+        </form>
+        """
+        return _render(body, "Terms and conditions")
+
+    @bp.post("/cloud/complete")
+    def signup_complete():
+        if not _check_csrf():
+            abort(400)
+        pending_id = str(request.form.get("pending_id", ""))
+        if request.form.get("agree") != "yes":
+            return _render("<h1>Acordul este necesar</h1><p>Contul nu poate fi creat fără acceptarea acordului.</p>"), 400
+        with db() as conn:
+            row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
+            if not row or not row["verified_at"] or int(row["expires_at"]) < now():
+                return _render("<h1>Înregistrare expirată</h1><p>Reia procesul de înregistrare.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
+            if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
+                return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p>"), 409
+            user_id = uuid.uuid4().hex
+            stamp = now()
+            conn.execute(
+                "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (user_id, row["username"], row["email"], row["password_salt"], row["password_hash"],
+                 DEFAULT_QUOTA, "active", row["verified_at"], TERMS_VERSION, stamp, stamp),
+            )
+            handoff = secrets.token_urlsafe(32)
+            conn.execute("INSERT INTO handoffs(token_hash,user_id,expires_at) VALUES(?,?,?)",
+                         (_token_digest(handoff), user_id, stamp + 300))
+            conn.execute("DELETE FROM pending_signups WHERE pending_id=?", (pending_id,))
+            conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                         (user_id, "account_created", "Email verified; terms accepted " + TERMS_VERSION, stamp))
+        return redirect(CLOUD_BASE.rstrip("/") + "/cloud/auth/complete?token=" + handoff, code=303)
+
+    @bp.get("/cloud/auth/complete")
+    def signup_handoff():
+        token = str(request.args.get("token", ""))
+        if not token:
+            abort(400)
+        with db() as conn:
+            row = conn.execute(
+                "SELECT h.user_id FROM handoffs h JOIN accounts a ON a.user_id=h.user_id "
+                "WHERE h.token_hash=? AND h.consumed_at IS NULL AND h.expires_at>=? AND a.status='active'",
+                (_token_digest(token), now()),
+            ).fetchone()
+            if not row:
+                abort(410)
+            conn.execute("UPDATE handoffs SET consumed_at=? WHERE token_hash=?", (now(), _token_digest(token)))
+            user_id = row["user_id"]
+            conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (now(), user_id))
+        session.clear()
+        session.permanent = True
+        session["umn_cloud_user_id"] = user_id
+        session["umn_cloud_csrf"] = secrets.token_urlsafe(32)
+        return redirect("/", code=303)
+
+    @bp.get("/")
+    def cloud_home():
+        user = _current_user()
+        if user:
+            return _file_manager(user)
+        body = """
+        <h1>Fișierele tale. Spațiul tău privat.</h1>
+        <p>UMN Cloud este spațiul personal pentru stocarea, organizarea și partajarea fișierelor în ecosistemul UMN.</p>
+        <div class="grid">
+          <div><h2>Ai deja un cont?</h2><p>Intră în spațiul tău privat.</p><a class="btn" href="/cloud/sign-in">Sign in →</a></div>
+          <div><h2>Ești nou aici?</h2><p>Creează un cont UMN Cloud cu email verificat.</p><a class="btn ghost" href="{signup_url}/cloud/sign-up">Sign up →</a></div>
+        </div>
+        """.replace("{signup_url}", SIGNUP_BASE.rstrip("/"))
+        return _render(body, "Welcome")
+
+    @bp.get("/cloud/sign-in")
+    def signin_form():
+        body = f"""
+        <h1>Sign in to UMN Cloud</h1><p>Autentifică-te pentru a-ți accesa fișierele.</p>
+        <form method="post" action="/cloud/sign-in"><input type="hidden" name="csrf" value="{html.escape(_csrf())}">
+          <label>Username sau email</label><input name="identity" autocomplete="username" required>
+          <label>Parolă</label><input type="password" name="password" autocomplete="current-password" required>
+          <button type="submit">Sign in →</button>
+        </form><p class="hint"><a href="/">Înapoi la Cloud</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sign-up">Creează cont</a></p>
+        """
+        return _render(body, "Sign in")
+
+    @bp.post("/cloud/sign-in")
+    def signin():
+        if not _check_csrf():
+            abort(400)
+        identity = str(request.form.get("identity", "")).strip()
+        password = str(request.form.get("password", ""))
+        with db() as conn:
+            row = conn.execute(
+                "SELECT * FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='active'",
+                (identity, identity),
+            ).fetchone()
+        # Perform a dummy PBKDF2 on unknown identities to reduce account-enumeration timing differences.
+        salt = bytes(row["password_salt"]) if row else b"umn-cloud-dummy!"
+        expected = bytes(row["password_hash"]) if row else _hash_password("dummy-password-not-valid", salt)
+        supplied = _hash_password(password, salt)
+        if not row or not hmac.compare_digest(expected, supplied):
+            return _render("<h1>Autentificare eșuată</h1><p>Datele introduse nu sunt corecte sau contul este suspendat.</p><a class='btn' href='/cloud/sign-in'>Încearcă din nou</a>"), 401
+        session.clear()
+        session.permanent = True
+        session["umn_cloud_user_id"] = row["user_id"]
+        session["umn_cloud_csrf"] = secrets.token_urlsafe(32)
+        with db() as conn:
+            conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (now(), row["user_id"]))
+            conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                         (row["user_id"], "login", "Password authentication", now()))
+        return redirect("/", code=303)
+
+    @bp.post("/cloud/sign-out")
+    def signout():
+        if not _check_csrf():
+            abort(400)
+        session.clear()
+        return redirect("/", code=303)
+
+    @bp.get("/cloud/api/list")
+    def api_list():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        try:
+            relative = request.args.get("path", "")
+            folder = _resolve_user_path(user, relative)
+            if not folder.is_dir():
+                return jsonify(ok=False, error="not_a_folder"), 400
+            entries = []
+            for item in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+                if item.is_symlink() or item.name == ".trash":
+                    continue
+                stat = item.stat()
+                entries.append({"name": item.name, "path": str(PurePosixPath(relative) / item.name).lstrip("./"),
+                                "type": "folder" if item.is_dir() else "file",
+                                "size": stat.st_size, "modified": int(stat.st_mtime)})
+            used, count = _usage(user)
+            return jsonify(ok=True, path=relative, entries=entries, used=used, count=count,
+                           quota=user["quota_bytes"], username=user["username"])
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.get("/cloud/download")
+    def download():
+        user = _current_user()
+        if not user:
+            abort(401)
+        try:
+            path = _resolve_user_path(user, request.args.get("path", ""))
+            if not path.is_file():
+                abort(404)
+            return send_file(path, as_attachment=True, download_name=path.name, conditional=True)
+        except ValueError:
+            abort(400)
+
+    @bp.post("/cloud/api/upload")
+    def upload():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        file = request.files.get("file")
+        if not file or not file.filename:
+            return jsonify(ok=False, error="missing_file"), 400
+        name = Path(file.filename.replace("\\", "/")).name
+        if name in {"", ".", ".."} or name.startswith("."):
+            return jsonify(ok=False, error="invalid_filename"), 400
+        try:
+            relative = _safe_relative(request.form.get("path", ""))
+            folder = _resolve_user_path(user, str(relative), allow_missing=False)
+            if not folder.is_dir():
+                return jsonify(ok=False, error="not_a_folder"), 400
+            target = _resolve_user_path(user, str(relative / name), allow_missing=True)
+            if target.exists():
+                return jsonify(ok=False, error="file_exists"), 409
+            temp = target.with_name(target.name + ".upload-" + secrets.token_hex(6))
+            file.save(temp)
+            size = temp.stat().st_size
+            used, _ = _usage(user)
+            if size > MAX_FILE_BYTES or used + size > int(user["quota_bytes"]):
+                temp.unlink(missing_ok=True)
+                return jsonify(ok=False, error="quota_or_file_limit_exceeded",
+                               max_file_bytes=MAX_FILE_BYTES, quota=user["quota_bytes"], used=used), 413
+            temp.replace(target)
+            _audit(user["user_id"], "upload", str(relative / name))
+            return jsonify(ok=True, name=name, size=size)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/cloud/api/mkdir")
+    def mkdir():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()
+        if not name or name in {".", ".."} or "/" in name or "\\" in name or name.startswith("."):
+            return jsonify(ok=False, error="invalid_folder_name"), 400
+        try:
+            parent = _resolve_user_path(user, payload.get("path", ""))
+            target = _resolve_user_path(user, str(_safe_relative(payload.get("path", "")) / name), allow_missing=True)
+            if target.exists():
+                return jsonify(ok=False, error="already_exists"), 409
+            target.mkdir()
+            _audit(user["user_id"], "mkdir", str(target.relative_to(_user_root(user))))
+            return jsonify(ok=True)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/cloud/api/rename")
+    def rename():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        name = str(payload.get("name", "")).strip()
+        if not name or name in {".", ".."} or "/" in name or "\\" in name or name.startswith("."):
+            return jsonify(ok=False, error="invalid_name"), 400
+        try:
+            source = _resolve_user_path(user, payload.get("path", ""))
+            target = source.with_name(name)
+            if target.exists():
+                return jsonify(ok=False, error="already_exists"), 409
+            source.rename(target)
+            _audit(user["user_id"], "rename", str(source.name) + " -> " + name)
+            return jsonify(ok=True)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/cloud/api/trash")
+    def trash_file():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        try:
+            source = _resolve_user_path(user, payload.get("path", ""))
+            if source == _user_root(user):
+                return jsonify(ok=False, error="cannot_delete_root"), 400
+            trash_id = uuid.uuid4().hex
+            trash_root = _user_root(user) / ".trash"
+            trash_root.mkdir(exist_ok=True)
+            stored = trash_root / trash_id
+            relative = str(source.relative_to(_user_root(user))).replace(os.sep, "/")
+            source.rename(stored)
+            with db() as conn:
+                conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
+                             (trash_id, user["user_id"], relative, ".trash/" + trash_id, now()))
+            _audit(user["user_id"], "trash", relative)
+            return jsonify(ok=True, trash_id=trash_id)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.get("/cloud/api/trash")
+    def list_trash():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        with db() as conn:
+            rows = conn.execute("SELECT trash_id,original_path,deleted_at FROM trash WHERE user_id=? ORDER BY deleted_at DESC",
+                                (user["user_id"],)).fetchall()
+        return jsonify(ok=True, items=[dict(row) for row in rows])
+
+    @bp.post("/cloud/api/restore")
+    def restore_trash():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        with db() as conn:
+            row = conn.execute("SELECT * FROM trash WHERE trash_id=? AND user_id=?",
+                               (str(payload.get("trash_id", "")), user["user_id"])).fetchone()
+            if not row:
+                return jsonify(ok=False, error="trash_item_not_found"), 404
+            try:
+                source = _resolve_user_path(user, row["original_path"], allow_missing=True)
+                if source.exists():
+                    return jsonify(ok=False, error="restore_conflict"), 409
+                stored = _resolve_user_path(user, row["stored_path"])
+                source.parent.mkdir(parents=True, exist_ok=True)
+                stored.rename(source)
+                conn.execute("DELETE FROM trash WHERE trash_id=?", (row["trash_id"],))
+            except (ValueError, FileNotFoundError) as exc:
+                return jsonify(ok=False, error=str(exc)), 400
+        _audit(user["user_id"], "restore", row["original_path"])
+        return jsonify(ok=True)
+
+    @bp.post("/cloud/api/share")
+    def create_share():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        try:
+            path = _resolve_user_path(user, payload.get("path", ""))
+            if not path.is_file():
+                return jsonify(ok=False, error="share_requires_file"), 400
+            days = int(payload.get("days", 7))
+            if days not in {1, 7, 30, 0}:
+                return jsonify(ok=False, error="invalid_expiry"), 400
+            token = secrets.token_urlsafe(32)
+            share_id = uuid.uuid4().hex
+            expiry = now() + days * 86400 if days else None
+            relative = str(path.relative_to(_user_root(user))).replace(os.sep, "/")
+            with db() as conn:
+                conn.execute("INSERT INTO shares(share_id,user_id,relative_path,token_hash,expires_at,created_at) VALUES(?,?,?,?,?,?)",
+                             (share_id, user["user_id"], relative, _token_digest(token), expiry, now()))
+            _audit(user["user_id"], "share", relative)
+            return jsonify(ok=True, url=CLOUD_BASE.rstrip("/") + "/cloud/share/" + token, expires_at=expiry)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.get("/cloud/share/<token>")
+    def shared_file(token):
+        with db() as conn:
+            row = conn.execute(
+                "SELECT s.*,a.user_id AS owner_id FROM shares s JOIN accounts a ON a.user_id=s.user_id "
+                "WHERE s.token_hash=? AND s.revoked_at IS NULL AND a.status='active'",
+                (_token_digest(token),),
+            ).fetchone()
+        if not row or (row["expires_at"] is not None and int(row["expires_at"]) < now()):
+            abort(404)
+        owner = {"user_id": row["owner_id"]}
+        try:
+            path = _resolve_user_path(owner, row["relative_path"])
+            if not path.is_file():
+                abort(404)
+            return send_file(path, as_attachment=True, download_name=path.name, conditional=True)
+        except (ValueError, FileNotFoundError):
+            abort(404)
+
+    @bp.get("/cloud/api/shares")
+    def list_shares():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        with db() as conn:
+            rows = conn.execute("SELECT share_id,relative_path,expires_at,created_at,revoked_at FROM shares WHERE user_id=? ORDER BY created_at DESC",
+                                (user["user_id"],)).fetchall()
+        return jsonify(ok=True, items=[dict(row) for row in rows])
+
+    @bp.post("/cloud/api/revoke-share")
+    def revoke_share():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        with db() as conn:
+            changed = conn.execute("UPDATE shares SET revoked_at=? WHERE share_id=? AND user_id=? AND revoked_at IS NULL",
+                                   (now(), str(payload.get("share_id", "")), user["user_id"])).rowcount
+        return jsonify(ok=bool(changed))
+
+    def _file_manager(user):
+        used, count = _usage(user)
+        csrf = html.escape(_csrf())
+        body = f"""
+        <div class="top"><div><h1>My Cloud</h1><p>Welcome, <strong>{html.escape(user["username"])}</strong>. Your files are isolated from every other UMN account.</p></div>
+        <form method="post" action="/cloud/sign-out"><input type="hidden" name="csrf" value="{csrf}"><button class="ghost">Sign out</button></form></div>
+        <div class="grid"><div><p><strong id="usage">{used}</strong> bytes used · <span id="quota">{user["quota_bytes"]}</span> byte quota</p></div><div><p><strong id="filecount">{count}</strong> files · 50 MiB max per file</p></div></div>
+        <div class="bar"><button onclick="uploadFile()">Upload file</button><button class="ghost" onclick="newFolder()">New folder</button><button class="ghost" onclick="showTrash()">Recycle bin</button><button class="ghost" onclick="showShares()">Shared links</button></div>
+        <p class="muted" id="location">/</p><div id="status" class="small muted" aria-live="polite"></div>
+        <table class="filelist"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Actions</th></tr></thead><tbody id="files"><tr><td colspan="4">Loading…</td></tr></tbody></table>
+        <input id="fileInput" type="file" hidden onchange="sendUpload(this)">
+        <script>
+        const csrf = "{csrf}"; let currentPath = "";
+        const fmt = n => Number(n).toLocaleString();
+        async function api(url,opts={{}}){{opts.headers=Object.assign({{"X-CSRF-Token":csrf}},opts.headers||{{}});const r=await fetch(url,opts);let d={{}};try{{d=await r.json()}}catch(e){{}}if(!r.ok||d.ok===false)throw new Error(d.error||("HTTP "+r.status));return d;}}
+        function status(t){{document.getElementById("status").textContent=t;}}
+        function esc(s){{return String(s).replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));}}
+        async function load(path=currentPath){{currentPath=path;const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\''+esc(f.path)+'\')">Download</button> <button class="ghost" onclick="shareFile(\''+esc(f.path)+'\')">Share</button> ':'';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\''+esc(f.path)+'\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\''+esc(f.path)+'\')">Rename</button> <button class="ghost" onclick="trashItem(\''+esc(f.path)+'\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';}}
+        function openFolder(p){{load(p).catch(e=>status(e.message));}}function up(){{const a=currentPath.split("/");a.pop();load(a.join("/")).catch(e=>status(e.message));}}
+        function uploadFile(){{document.getElementById("fileInput").click();}}
+        async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"Upload failed");status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
+        async function newFolder(){{const name=prompt("Folder name");if(!name)return;try{{await api("/cloud/api/mkdir",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path:currentPath,name}})}});await load();}}catch(e){{status(e.message);}}}}
+        async function renameItem(path){{const name=prompt("New name",path.split("/").pop());if(!name)return;try{{await api("/cloud/api/rename",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,name}})}});await load();}}catch(e){{status(e.message);}}}}
+        async function trashItem(path){{if(!confirm("Move this item to the recycle bin?"))return;try{{await api("/cloud/api/trash",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path}})}});await load();}}catch(e){{status(e.message);}}}}
+        function downloadFile(path){{location.href="/cloud/download?path="+encodeURIComponent(path);}}
+        async function shareFile(path){{const days=prompt("Link expiry in days (1, 7, 30) or 0 for no expiry","7");if(days===null)return;try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,days:Number(days)}})}});await navigator.clipboard.writeText(d.url);status("Share link copied: "+d.url);}}catch(e){{status(e.message);}}}}
+        async function showTrash(){{try{{const d=await api("/cloud/api/trash");const rows=d.items.map(x=>'<tr><td>'+esc(x.original_path)+'</td><td>Deleted</td><td>'+new Date(x.deleted_at*1000).toLocaleString()+'</td><td><button class="ghost" onclick="restoreItem(\''+x.trash_id+'\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">Recycle bin is empty.</td></tr>';status("Recycle bin");}}catch(e){{status(e.message);}}}}
+        async function restoreItem(id){{try{{await api("/cloud/api/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{trash_id:id}})}});await load();}}catch(e){{status(e.message);}}}}
+        async function showShares(){{try{{const d=await api("/cloud/api/shares");const rows=d.items.map(x=>'<tr><td>'+esc(x.relative_path)+'</td><td>Shared</td><td>'+(x.expires_at?new Date(x.expires_at*1000).toLocaleString():"Never")+'</td><td><button class="ghost" onclick="revokeShare(\''+x.share_id+'\')">Revoke</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">No active share links.</td></tr>';status("Shared links");}}catch(e){{status(e.message);}}}}
+        async function revokeShare(id){{try{{await api("/cloud/api/revoke-share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{share_id:id}})}});await showShares();}}catch(e){{status(e.message);}}}}
+        load().catch(e=>status(e.message));
+        </script>
+        """
+        return _render(body, "My Cloud")
+
+    @bp.get("/api/dashboard/cloud")
+    def admin_cloud_stats():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if request.method != "GET":
+            abort(405)
+        with db() as conn:
+            users = conn.execute("SELECT user_id,username,email,quota_bytes,status,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
+            audits = conn.execute("SELECT action,detail,created_at FROM audit ORDER BY created_at DESC LIMIT 100").fetchall()
+            shares = conn.execute("SELECT COUNT(*) AS n FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>=?)", (now(),)).fetchone()["n"]
+        items = []
+        total_used = total_quota = 0
+        for row in users:
+            user = dict(row)
+            used, count = _usage(user)
+            total_used += used
+            total_quota += int(user["quota_bytes"])
+            user.update({"used_bytes": used, "file_count": count})
+            items.append(user)
+        return jsonify(ok=True, users=items, total_users=len(items), total_used=total_used,
+                       total_quota=total_quota, active_shares=shares, recent_audit=[dict(x) for x in audits])
+
+    @bp.post("/api/dashboard/cloud/quota")
+    def admin_cloud_quota():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        try:
+            quota = int(payload.get("quota_bytes", 0))
+        except (TypeError, ValueError):
+            quota = 0
+        if quota < 0 or quota > 900 * 1024 * 1024:
+            return jsonify(ok=False, error="quota_out_of_range"), 400
+        with db() as conn:
+            changed = conn.execute("UPDATE accounts SET quota_bytes=? WHERE user_id=?", (quota, user_id)).rowcount
+        if changed:
+            _audit(None, "admin_quota_change", user_id + ":" + str(quota))
+        return jsonify(ok=bool(changed))
+
+    @bp.post("/api/dashboard/cloud/status")
+    def admin_cloud_status():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        status = str(payload.get("status", ""))
+        if status not in {"active", "suspended"}:
+            return jsonify(ok=False, error="invalid_status"), 400
+        with db() as conn:
+            changed = conn.execute("UPDATE accounts SET status=? WHERE user_id=?", (status, user_id)).rowcount
+        if changed:
+            _audit(None, "admin_account_status", user_id + ":" + status)
+        return jsonify(ok=bool(changed))
+
+    app.register_blueprint(bp)
