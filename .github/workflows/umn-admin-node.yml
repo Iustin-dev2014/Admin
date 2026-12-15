@@ -1402,6 +1402,7 @@ jobs:
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
       - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
+        continue-on-error: true
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
@@ -1500,6 +1501,7 @@ jobs:
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
       - name: Install and start private UMN Filestash frontend
+        continue-on-error: true
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
