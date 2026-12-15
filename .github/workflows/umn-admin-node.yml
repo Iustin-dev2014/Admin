@@ -1409,7 +1409,8 @@ jobs:
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
-          mkdir -p runtime/umn-nextcloud/html runtime/umn-nextcloud/hooks/before-starting
+          mkdir -p runtime/umn-nextcloud/html runtime/umn-nextcloud/hooks/before-starting /var/lib/umn-cloud-nextcloud-config
+          sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           install -m 755 scripts/umn-nextcloud-before-starting.sh runtime/umn-nextcloud/hooks/before-starting/10-umn-cloud-apache-port.sh
           mapfile -t NC_DB < <(python - <<'PY'
           import os
@@ -1440,6 +1441,7 @@ jobs:
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html:/var/www/html" \
+            -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/hooks/before-starting:/docker-entrypoint-hooks.d/before-starting:ro" \
             nextcloud:stable-apache
           READY=0
@@ -1468,8 +1470,10 @@ jobs:
           ]];
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           PHP
-          docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
-            --config "host=$WEBDAV_INTERNAL_URL" --config root=/ --config secure=false
+          if ! docker exec -u www-data umn-nextcloud php occ files_external:list | grep -Fq 'UMN Cloud'; then
+            docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
+              --config "host=$WEBDAV_INTERNAL_URL" --config root=/ --config secure=false
+          fi
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
           NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
