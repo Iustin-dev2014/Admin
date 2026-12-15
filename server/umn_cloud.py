@@ -19,6 +19,7 @@ import sys
 import json
 import tempfile
 import zipfile
+import requests
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote, urlsplit
 from contextlib import contextmanager
@@ -38,6 +39,7 @@ DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-clou
 DATA_ROOT = Path(os.environ.get("UMN_CLOUD_DATA_DIR", ROOT / "runtime" / "umn-cloud-data"))
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
+FILESTASH_HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal")
 CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
@@ -560,6 +562,43 @@ def _webdav_xml(user, relative, depth):
         ET.SubElement(propstat, "{DAV:}status").text = "HTTP/1.1 200 OK"
     body = ET.tostring(multistatus, encoding="utf-8", xml_declaration=True)
     return Response(body, status=207, content_type="application/xml; charset=utf-8")
+
+
+
+
+filestash_proxy_bp = Blueprint("umn_filestash_proxy", __name__)
+
+
+@filestash_proxy_bp.route("/", defaults={"filestash_path": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+@filestash_proxy_bp.route("/<path:filestash_path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+def filestash_proxy(filestash_path):
+    if (request.host or "").split(":", 1)[0].lower().rstrip(".") != FILESTASH_HOST:
+        abort(404)
+    upstream_url = "http://127.0.0.1:8334/" + filestash_path
+    excluded = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
+                "te", "trailers", "transfer-encoding", "upgrade", "host", "content-length",
+                "accept-encoding"}
+    headers = {key: value for key, value in request.headers.items()
+               if key.lower() not in excluded}
+    headers.update({"Host": FILESTASH_HOST, "X-Forwarded-Host": FILESTASH_HOST,
+                    "X-Forwarded-Proto": "https"})
+    try:
+        upstream = requests.request(
+            request.method, upstream_url, params=request.args, data=request.stream,
+            headers=headers, cookies=request.cookies, allow_redirects=False,
+            stream=True, timeout=(5, 300),
+        )
+    except requests.RequestException:
+        current_app.logger.exception("UMN Filestash upstream is unavailable.")
+        return jsonify(ok=False, error="filestash_unavailable"), 503
+    response_headers = {}
+    for key, value in upstream.headers.items():
+        if key.lower() not in excluded and key.lower() not in {"content-encoding", "content-length"}:
+            response_headers[key] = value
+    response = Response(upstream.iter_content(chunk_size=64 * 1024),
+                        status=upstream.status_code, headers=response_headers)
+    response.call_on_close(upstream.close)
+    return response
 
 
 def register_cloud_routes(app, send_email):
@@ -1652,3 +1691,4 @@ def register_cloud_routes(app, send_email):
         return None
 
     app.register_blueprint(bp)
+    app.register_blueprint(filestash_proxy_bp)
