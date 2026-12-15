@@ -410,6 +410,10 @@ class UmnCloudTests(unittest.TestCase):
                              data={"password": "share-pass-123"})
         self.assertEqual(opened.status_code, 200)
         self.assertEqual(opened.data, b"share secret")
+        legacy_opened = locked.post("/cloud/share/" + token, base_url="https://cloud.umn.internal",
+                                    data={"password": "share-pass-123"})
+        self.assertEqual(legacy_opened.status_code, 200)
+        self.assertEqual(legacy_opened.data, b"share secret")
 
     def test_upload_limit_is_configured_and_413_is_json(self):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
