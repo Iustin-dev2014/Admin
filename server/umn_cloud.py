@@ -987,7 +987,8 @@ def register_cloud_routes(app, send_email):
             users = conn.execute("SELECT user_id,username,email,quota_bytes,status,sharing_enabled,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
             audits = conn.execute("SELECT action,detail,created_at FROM audit ORDER BY created_at DESC LIMIT 100").fetchall()
             shares = conn.execute("SELECT COUNT(*) AS n FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>=?)", (now(),)).fetchone()["n"]
-            share_rows = conn.execute("SELECT s.share_id,s.relative_path,s.expires_at,s.created_at,a.user_id,a.username,a.email FROM shares s JOIN accounts a ON a.user_id=s.user_id ORDER BY s.created_at DESC LIMIT 250").fetchall()
+            share_rows = conn.execute("SELECT s.share_id,s.relative_path,s.expires_at,s.created_at,s.revoked_at,a.user_id,a.username,a.email FROM shares s JOIN accounts a ON a.user_id=s.user_id ORDER BY s.created_at DESC LIMIT 250").fetchall()
+            trash_rows = conn.execute("SELECT t.trash_id,t.user_id,t.original_path,t.deleted_at,a.username FROM trash t JOIN accounts a ON a.user_id=t.user_id ORDER BY t.deleted_at DESC LIMIT 250").fetchall()
         items = []
         files = []
         total_used = total_quota = 0
@@ -1018,6 +1019,7 @@ def register_cloud_routes(app, send_email):
         except (OSError, ValueError):
             sync_status = {"status": "not_initialized", "last_success_at": None}
         return jsonify(ok=True, users=items, files=files[:1000], shares=[dict(x) for x in share_rows],
+                       trash_items=[dict(x) for x in trash_rows],
                        total_users=len(items), total_files=len(files), total_used=total_used,
                        total_quota=total_quota, active_shares=shares, vault_sync=sync_status,
                        recent_audit=[dict(x) for x in audits])
