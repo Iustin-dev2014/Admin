@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Offline security and lifecycle tests for the UMN Cloud beta."""
+"""Offline security and lifecycle tests for the UMN Cloud beta.
+
+This suite is intentionally network-free; live Vault sync is verified by Admin startup.
+"""
 import io
 import os
 import re
