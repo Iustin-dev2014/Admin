@@ -794,6 +794,64 @@ def register_cloud_routes(app, send_email):
         synced = _sync_vault()
         return jsonify(ok=True, vault_synced=synced)
 
+    @bp.get("/cloud/api/history")
+    def file_history():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        try:
+            path = _resolve_user_path(user, request.args.get("path", ""))
+            if not path.is_file():
+                return jsonify(ok=False, error="history_requires_file"), 400
+            relative = str(path.relative_to(DATA_ROOT)).replace(os.sep, "/")
+            result = subprocess.run(
+                ["git", "-C", str(DATA_ROOT), "log", "-n", "25", "--format=%H|%ct|%s", "--", relative],
+                capture_output=True, text=True, timeout=20,
+            )
+            if result.returncode:
+                return jsonify(ok=False, error="vault_history_unavailable"), 503
+            items = []
+            for line in result.stdout.splitlines():
+                parts = line.split("|", 2)
+                if len(parts) == 3 and re.fullmatch(r"[a-f0-9]{40,64}", parts[0]):
+                    items.append({"commit": parts[0], "created_at": int(parts[1]), "message": parts[2][:200]})
+            return jsonify(ok=True, path=request.args.get("path", ""), items=items)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.post("/cloud/api/history/restore")
+    def restore_file_history():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        commit = str(payload.get("commit", ""))
+        if not re.fullmatch(r"[a-f0-9]{40,64}", commit):
+            return jsonify(ok=False, error="invalid_history_commit"), 400
+        try:
+            path = _resolve_user_path(user, payload.get("path", ""))
+            if not path.is_file():
+                return jsonify(ok=False, error="history_requires_file"), 400
+            relative = str(path.relative_to(DATA_ROOT)).replace(os.sep, "/")
+            result = subprocess.run(
+                ["git", "-C", str(DATA_ROOT), "show", commit + ":" + relative],
+                capture_output=True, timeout=30,
+            )
+            if result.returncode:
+                return jsonify(ok=False, error="history_version_not_found"), 404
+            _decrypt_file(user["user_id"], result.stdout)
+            temporary = path.with_name(path.name + ".restore-" + secrets.token_hex(6))
+            temporary.write_bytes(result.stdout)
+            os.chmod(temporary, 0o600)
+            temporary.replace(path)
+            _audit(user["user_id"], "history_restore", relative + " @ " + commit[:12])
+            synced = _sync_vault()
+            return jsonify(ok=True, vault_synced=synced)
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
     @bp.post("/cloud/api/share")
     def create_share():
         user = _current_user()
@@ -881,7 +939,7 @@ def register_cloud_routes(app, send_email):
         async function api(url,opts={{}}){{opts.headers=Object.assign({{"X-CSRF-Token":csrf}},opts.headers||{{}});const r=await fetch(url,opts);let d={{}};try{{d=await r.json()}}catch(e){{}}if(!r.ok||d.ok===false)throw new Error(d.error||("HTTP "+r.status));return d;}}
         function status(t){{document.getElementById("status").textContent=t;}}
         function esc(s){{return String(s).replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));}}
-        async function load(path=currentPath){{currentPath=path;const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\''+esc(f.path)+'\')">Download</button> <button class="ghost" onclick="shareFile(\''+esc(f.path)+'\')">Share</button> ':'';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\''+esc(f.path)+'\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\''+esc(f.path)+'\')">Rename</button> <button class="ghost" onclick="trashItem(\''+esc(f.path)+'\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';}}
+        async function load(path=currentPath){{currentPath=path;const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\''+esc(f.path)+'\')">Download</button> <button class="ghost" onclick="historyFile(\''+esc(f.path)+'\')">History</button> <button class="ghost" onclick="shareFile(\''+esc(f.path)+'\')">Share</button> ':'';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\''+esc(f.path)+'\');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\''+esc(f.path)+'\')">Rename</button> <button class="ghost" onclick="trashItem(\''+esc(f.path)+'\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';}}
         function openFolder(p){{load(p).catch(e=>status(e.message));}}function up(){{const a=currentPath.split("/");a.pop();load(a.join("/")).catch(e=>status(e.message));}}
         function uploadFile(){{document.getElementById("fileInput").click();}}
         async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"Upload failed");status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
@@ -889,6 +947,8 @@ def register_cloud_routes(app, send_email):
         async function renameItem(path){{const name=prompt("New name",path.split("/").pop());if(!name)return;try{{await api("/cloud/api/rename",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,name}})}});await load();}}catch(e){{status(e.message);}}}}
         async function trashItem(path){{if(!confirm("Move this item to the recycle bin?"))return;try{{await api("/cloud/api/trash",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path}})}});await load();}}catch(e){{status(e.message);}}}}
         function downloadFile(path){{location.href="/cloud/download?path="+encodeURIComponent(path);}}
+        async function historyFile(path){{try{{const d=await api("/cloud/api/history?path="+encodeURIComponent(path));const rows=d.items.map(x=>'<tr><td>'+new Date(x.created_at*1000).toLocaleString()+'</td><td>'+esc(x.message)+'</td><td><button class="ghost" onclick="restoreHistory(\''+esc(path)+'\',\''+x.commit+'\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="3">No stored versions for this file yet.</td></tr>';status("Version history: "+path);}}catch(e){{status(e.message);}}}}
+        async function restoreHistory(path,commit){{if(!confirm("Restore this previous version? The current file will remain in Vault history."))return;try{{await api("/cloud/api/history/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,commit}})}});await load();status("Previous version restored.");}}catch(e){{status(e.message);}}}}
         async function shareFile(path){{const days=prompt("Link expiry in days (1, 7, 30) or 0 for no expiry","7");if(days===null)return;try{{const d=await api("/cloud/api/share",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path,days:Number(days)}})}});await navigator.clipboard.writeText(d.url);status("Share link copied: "+d.url);}}catch(e){{status(e.message);}}}}
         async function showTrash(){{try{{const d=await api("/cloud/api/trash");const rows=d.items.map(x=>'<tr><td>'+esc(x.original_path)+'</td><td>Deleted</td><td>'+new Date(x.deleted_at*1000).toLocaleString()+'</td><td><button class="ghost" onclick="restoreItem(\''+x.trash_id+'\')">Restore</button></td></tr>');document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">Recycle bin is empty.</td></tr>';status("Recycle bin");}}catch(e){{status(e.message);}}}}
         async function restoreItem(id){{try{{await api("/cloud/api/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{trash_id:id}})}});await load();}}catch(e){{status(e.message);}}}}
