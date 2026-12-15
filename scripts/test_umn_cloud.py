@@ -105,8 +105,10 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_user_files_are_encrypted_and_downloaded_as_plaintext(self):
         client = self.create_account()
-        with client.session_transaction(base_url="https://cloud.test") as sess:
-            csrf = sess["umn_cloud_csrf"]
+        home = client.get("/", base_url="https://cloud.test")
+        csrf_match = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True))
+        self.assertIsNotNone(csrf_match)
+        csrf = csrf_match.group(1)
         response = client.post(
             "/cloud/api/upload", base_url="https://cloud.test",
             headers={"X-CSRF-Token": csrf},
