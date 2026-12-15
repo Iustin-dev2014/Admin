@@ -868,6 +868,42 @@ jobs:
             WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'stalwart') \gexec
           ALTER DATABASE stalwart OWNER TO stalwart;
           SQL
+          CLOUD_AUTH_DB_PASSWORD="$(python - <<'PY'
+          import hashlib, os
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          print(hashlib.sha256(b"UMN-CLOUD-LOGTO-DB-PASSWORD-v1\\0" + key).hexdigest())
+          PY
+          )"
+          CLOUD_FILES_DB_PASSWORD="$(python - <<'PY'
+          import hashlib, os
+          key = os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\n", "\n").encode("utf-8")
+          print(hashlib.sha256(b"UMN-CLOUD-NEXTCLOUD-DB-PASSWORD-v1\\0" + key).hexdigest())
+          PY
+          )"
+          sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+          DO \\$do\\$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'umn_logto') THEN
+              ALTER ROLE umn_logto WITH LOGIN PASSWORD '${CLOUD_AUTH_DB_PASSWORD}';
+            ELSE
+              CREATE ROLE umn_logto LOGIN PASSWORD '${CLOUD_AUTH_DB_PASSWORD}';
+            END IF;
+            IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'umn_nextcloud') THEN
+              ALTER ROLE umn_nextcloud WITH LOGIN PASSWORD '${CLOUD_FILES_DB_PASSWORD}';
+            ELSE
+              CREATE ROLE umn_nextcloud LOGIN PASSWORD '${CLOUD_FILES_DB_PASSWORD}';
+            END IF;
+          END
+          \\$do\\$;
+          SELECT 'CREATE DATABASE umn_logto OWNER umn_logto'
+            WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'umn_logto') \\gexec
+          ALTER DATABASE umn_logto OWNER TO umn_logto;
+          SELECT 'CREATE DATABASE umn_nextcloud OWNER umn_nextcloud'
+            WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'umn_nextcloud') \\gexec
+          ALTER DATABASE umn_nextcloud OWNER TO umn_nextcloud;
+          SQL
+          UMN_CLOUD_LOGTO_DATABASE_URL="postgresql://umn_logto:${CLOUD_AUTH_DB_PASSWORD}@127.0.0.1:5432/umn_logto"
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL="postgresql://umn_nextcloud:${CLOUD_FILES_DB_PASSWORD}@127.0.0.1:5432/umn_nextcloud"
           DATABASE_URL="postgresql://stalwart:${DB_PASSWORD}@127.0.0.1:5432/stalwart"
           # These are generated credentials, not GitHub Secrets. Mask them
           # before writing GITHUB_ENV so runner diagnostics cannot expose them.
@@ -875,7 +911,13 @@ jobs:
           echo "::add-mask::$MAIL_ADMIN_PASSWORD"
           echo "::add-mask::$MAIL_RECOVERY_PASSWORD"
           echo "::add-mask::$DATABASE_URL"
+          echo "::add-mask::$CLOUD_AUTH_DB_PASSWORD"
+          echo "::add-mask::$CLOUD_FILES_DB_PASSWORD"
+          echo "::add-mask::$UMN_CLOUD_LOGTO_DATABASE_URL"
+          echo "::add-mask::$UMN_CLOUD_NEXTCLOUD_DATABASE_URL"
           {
+            echo "UMN_CLOUD_LOGTO_DATABASE_URL=$UMN_CLOUD_LOGTO_DATABASE_URL"
+            echo "UMN_CLOUD_NEXTCLOUD_DATABASE_URL=$UMN_CLOUD_NEXTCLOUD_DATABASE_URL"
             echo "STALWART_DB_PASSWORD=$DB_PASSWORD"
             echo "STALWART_ADMIN_PASSWORD=$MAIL_ADMIN_PASSWORD"
             echo "STALWART_RECOVERY_PASSWORD=$MAIL_RECOVERY_PASSWORD"
@@ -927,6 +969,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: python scripts/umn-mail-backup.py restore
 
 
@@ -1456,6 +1500,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: |
           set -euo pipefail
           python scripts/umn-mail-service.py configure
@@ -1483,6 +1529,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: |
           set -euo pipefail
           END=$(( $(date +%s) + SERVICE_MINUTES * 60 ))
