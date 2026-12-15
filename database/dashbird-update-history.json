@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T14:11:02+00:00",
+  "updated_at": "2026-12-15T14:28:53+00:00",
   "updates": [
     {
       "active": true,
@@ -253,6 +253,36 @@
       "summary": "Repairs the active generated bootstrap CA bundle newline, validates the combined PEM bundle before use, and pins the Tailscale installer download to that verified bundle.",
       "title": "Fix Colab CA bundle parsing and verified Tailscale installer TLS",
       "version": "2.4.8"
+    },
+    {
+      "active": true,
+      "archive_sha256": "43cead53d3f371b79a16fb589dfd0898d9438cbc0db35d6f71eb6ffbf2a279ad",
+      "backup": "database/dashbird-update-backups/d3749a4e1218263cb17e485c.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "604ae5ec11f0363a2f52c04617e50132abde58277265c444402709399ca9fc8c",
+          "size": 49574
+        },
+        "server/umn_gpu_manager.py": {
+          "sha256": "dc64c5365d82d37270930f6dbf336abb8148cf5a3d4bc5b72c4f62e053dcea12",
+          "size": 73748
+        }
+      },
+      "improvements": [
+        "Removes the shared Flask test client from the threaded Admin GPU proxy; each incoming GPU request receives a fresh isolated client and explicit Bearer header forwarding.",
+        "Adds concurrent end-to-end regression coverage for pairing and 24 authenticated heartbeats through /GPU/colab/* using eight simultaneous request threads.",
+        "Worker logs now include the structured response body for failed heartbeat requests, distinguishing missing credentials from revoked sessions.",
+        "Retains the verified combined public/private CA bundle, explicit curl --cacert validation and private Tailscale API transport.",
+        "Keeps TLS certificate verification enabled and does not introduce any insecure verification bypass."
+      ],
+      "installed_at": "2026-12-15T14:28:53+00:00",
+      "job_id": "d3749a4e1218263cb17e485c",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Forwards authenticated Colab and Kaggle heartbeats through isolated per-request ingress clients, preventing concurrent request context collisions; exposes structured HTTP authentication failures in worker logs.",
+      "title": "Fix threaded GPU heartbeat forwarding and expose authentication response details",
+      "version": "2.4.9"
     }
   ]
 }
