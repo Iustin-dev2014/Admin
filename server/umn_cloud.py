@@ -91,7 +91,8 @@ def init_db():
             terms_accepted_at INTEGER NOT NULL,
             created_at INTEGER NOT NULL,
             last_login_at INTEGER,
-            session_version INTEGER NOT NULL DEFAULT 1
+            session_version INTEGER NOT NULL DEFAULT 1,
+            sharing_enabled INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS pending_signups (
             pending_id TEXT PRIMARY KEY,
@@ -143,6 +144,8 @@ def init_db():
         account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)")}
         if "session_version" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
+        if "sharing_enabled" not in account_columns:
+            conn.execute("ALTER TABLE accounts ADD COLUMN sharing_enabled INTEGER NOT NULL DEFAULT 1")
 
 
 def _pepper():
@@ -267,7 +270,7 @@ def _current_user():
         return None
     with db() as conn:
         row = conn.execute(
-            "SELECT user_id, username, email, quota_bytes, status, session_version FROM accounts WHERE user_id=?",
+            "SELECT user_id, username, email, quota_bytes, status, session_version, sharing_enabled FROM accounts WHERE user_id=?",
             (user_id,),
         ).fetchone()
     if (not row or row["status"] != "active"
@@ -872,6 +875,8 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=False, error="authentication_required"), 401
         if not _check_csrf():
             return jsonify(ok=False, error="csrf_failed"), 400
+        if not int(user.get("sharing_enabled", 1)):
+            return jsonify(ok=False, error="sharing_disabled_by_admin"), 403
         payload = request.get_json(silent=True) or {}
         try:
             path = _resolve_user_path(user, payload.get("path", ""))
@@ -979,10 +984,12 @@ def register_cloud_routes(app, send_email):
         if request.method != "GET":
             abort(405)
         with db() as conn:
-            users = conn.execute("SELECT user_id,username,email,quota_bytes,status,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
+            users = conn.execute("SELECT user_id,username,email,quota_bytes,status,sharing_enabled,created_at,last_login_at FROM accounts ORDER BY created_at DESC").fetchall()
             audits = conn.execute("SELECT action,detail,created_at FROM audit ORDER BY created_at DESC LIMIT 100").fetchall()
             shares = conn.execute("SELECT COUNT(*) AS n FROM shares WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>=?)", (now(),)).fetchone()["n"]
+            share_rows = conn.execute("SELECT s.share_id,s.relative_path,s.expires_at,s.created_at,a.user_id,a.username,a.email FROM shares s JOIN accounts a ON a.user_id=s.user_id ORDER BY s.created_at DESC LIMIT 250").fetchall()
         items = []
+        files = []
         total_used = total_quota = 0
         for row in users:
             user = dict(row)
@@ -991,12 +998,27 @@ def register_cloud_routes(app, send_email):
             total_quota += int(user["quota_bytes"])
             user.update({"used_bytes": used, "file_count": count})
             items.append(user)
+            root = _user_root(user)
+            for base, dirs, names in os.walk(root, followlinks=False):
+                dirs[:] = [d for d in dirs if not d.startswith(".") and not (Path(base) / d).is_symlink()]
+                for filename in names:
+                    path = Path(base) / filename
+                    if filename.startswith(".") or path.is_symlink():
+                        continue
+                    try:
+                        stat = path.stat()
+                        files.append({"user_id": user["user_id"], "username": user["username"],
+                                      "path": str(path.relative_to(root)).replace(os.sep, "/"),
+                                      "size": stat.st_size, "modified": int(stat.st_mtime)})
+                    except OSError:
+                        continue
         sync_status = {}
         try:
             sync_status = json.loads((ROOT / "runtime" / "umn-cloud-vault-sync.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             sync_status = {"status": "not_initialized", "last_success_at": None}
-        return jsonify(ok=True, users=items, total_users=len(items), total_used=total_used,
+        return jsonify(ok=True, users=items, files=files[:1000], shares=[dict(x) for x in share_rows],
+                       total_users=len(items), total_files=len(files), total_used=total_used,
                        total_quota=total_quota, active_shares=shares, vault_sync=sync_status,
                        recent_audit=[dict(x) for x in audits])
 
