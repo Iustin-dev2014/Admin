@@ -1237,7 +1237,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -1292,7 +1292,7 @@ jobs:
             exit 1
           fi
           echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
-          for CLOUD_NAME in cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal; do
+          for CLOUD_NAME in cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal; do
             for DNS_MODE in udp tcp; do
               if [ "$DNS_MODE" = "tcp" ]; then
                 CLOUD_DNS_RESULT="$(dig +tcp +time=3 +tries=1 +short @"$ADMIN_IP" "$CLOUD_NAME" A)"
@@ -1401,6 +1401,58 @@ jobs:
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
+      - name: Install and start private UMN Filestash frontend
+        shell: bash
+        env:
+          UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
+          UMN_CLOUD_WEBDAV_INTERNAL_URL: http://cloud.umn.internal:8787/cloud/webdav/
+          UMN_CLOUD_FILESTASH_STATE_DIR: ${{ github.workspace }}/runtime/umn-filestash/state
+        run: |
+          set -euo pipefail
+          ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          python -m py_compile scripts/umn-cloud-filestash.py
+          python scripts/umn-cloud-filestash.py
+          sudo apt-get install -y --no-install-recommends apache2-utils
+          FILestash_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+          FILESTASH_ADMIN_HASH="$(htpasswd -bnBC 12 "" "$FILestash_ADMIN_PASSWORD" | tr -d ':\n')"
+          echo "::add-mask::$FILESTASH_ADMIN_HASH"
+          sudo install -m 600 /dev/null /run/umn-filestash-admin-password
+          printf '%s\n' "$FILestash_ADMIN_PASSWORD" | sudo tee /run/umn-filestash-admin-password >/dev/null
+          unset FILestash_ADMIN_PASSWORD
+          docker rm -f umn-filestash >/dev/null 2>&1 || true
+          docker pull machines/filestash:latest
+          docker run -d --name umn-filestash --network host --restart=no \
+            -e APPLICATION_URL=https://files.cloud.umn.internal \
+            -e ADMIN_PASSWORD="$FILESTASH_ADMIN_HASH" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-filestash/state:/app/data/state/" \
+            machines/filestash:latest
+          READY=0
+          for attempt in $(seq 1 30); do
+            if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8334/about >/tmp/umn-filestash-about.html 2>/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::Filestash did not become ready on its private loopback listener."
+            docker logs umn-filestash || true
+            exit 1
+          fi
+          FILESTASH_HTTPS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
+            --resolve "files.cloud.umn.internal:8443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt -o /tmp/umn-filestash-proxy.html -w '%{http_code}' \
+            https://files.cloud.umn.internal:8443/about)"
+          if [ "$FILESTASH_HTTPS_CODE" != "200" ]; then
+            echo "::error::Filestash HTTPS reverse proxy failed (HTTP $FILESTASH_HTTPS_CODE)."
+            docker logs umn-filestash || true
+            cat logs/umn-api.log || true
+            exit 1
+          fi
+          echo "UMN Filestash is online at https://files.cloud.umn.internal and authenticates users against the encrypted UMN Cloud WebDAV bridge."
+          echo "Filestash admin password is stored root-only at /run/umn-filestash-admin-password."
+          
       - name: Start encrypted GitHub Contents state bridge
         shell: bash
         env:
@@ -1511,7 +1563,7 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal share.cloud.umn.internal umn.internal; do
+          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal; do
             openssl verify -CAfile runtime/umn-root-ca.crt -verify_hostname "$hostname" runtime/umn-admin-tls.crt
           done
 
