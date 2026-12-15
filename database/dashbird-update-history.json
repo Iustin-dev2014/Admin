@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T14:05:04+00:00",
+  "updated_at": "2026-12-15T14:11:02+00:00",
   "updates": [
     {
       "active": true,
@@ -227,6 +227,32 @@
       "summary": "Preserves combined public and UMN CA trust, fixes the CA bundle newline, and reliably installs/discovers Tailscale binaries across Colab Debian PATH layouts.",
       "title": "Fix Colab Tailscale binary discovery and reliable install",
       "version": "2.4.7"
+    },
+    {
+      "active": true,
+      "archive_sha256": "7c0b363f57e5e46d3d0991d99a8429e0cad9e6ee4fcd2430da894c49ef2de1f7",
+      "backup": "database/dashbird-update-backups/28acf40a31371b7c6dd7fbb1.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "c96dfa18d2544d43ccf3d44fb2bf6bf7dcf54b2fa34778b96ac2b3a72e8e9153",
+          "size": 73004
+        }
+      },
+      "improvements": [
+        "Active GPU pairing snippet is the final runtime bootstrap definition; both Colab and Kaggle launch paths use the validated Tailscale binary resolver.",
+        "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin.",
+        "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled.",
+        "Validates the generated combined CA bundle with Python SSL before network use and passes --cacert explicitly to curl for the Tailscale installer; TLS verification stays enabled.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T14:11:02+00:00",
+      "job_id": "28acf40a31371b7c6dd7fbb1",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Repairs the active generated bootstrap CA bundle newline, validates the combined PEM bundle before use, and pins the Tailscale installer download to that verified bundle.",
+      "title": "Fix Colab CA bundle parsing and verified Tailscale installer TLS",
+      "version": "2.4.8"
     }
   ]
 }
