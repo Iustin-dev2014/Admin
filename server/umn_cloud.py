@@ -888,11 +888,13 @@ def register_cloud_routes(app, send_email):
                 if not target.exists():
                     return Response(status=404)
                 return _webdav_xml(user, relative, str(request.headers.get("Depth", "1")).strip())
-            if method in {"GET", "HEAD"}:
+            if method == "HEAD":
+                return Response(status=200 if target.exists() else 404)
+            if method == "GET":
                 if not target.is_file():
                     return Response(status=404)
                 content = _decrypt_file(user["user_id"], target.read_bytes())
-                return Response(content if method == "GET" else b"", status=200,
+                return Response(content, status=200,
                                 content_type="application/octet-stream",
                                 headers={"Content-Length": str(len(content)),
                                          "Content-Disposition": 'attachment; filename="' + target.name.replace('"', "") + '"' })
