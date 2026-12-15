@@ -146,7 +146,11 @@ def init_db():
 
 
 def _pepper():
-    return str(current_app.secret_key or "").encode("utf-8")
+    raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    if not raw:
+        raise RuntimeError("The persistent UMN Cloud verification key is unavailable.")
+    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    return hashlib.sha256(b"UMN-CLOUD-OTP-PEPPER-v1\\0" + raw.encode("utf-8")).digest()
 
 
 def _hash_password(password, salt):
