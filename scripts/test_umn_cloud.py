@@ -424,5 +424,38 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(response.get_json()["error"], "file_too_large")
 
 
+    def test_folder_share_downloads_a_zip_of_decrypted_files(self):
+        client = self.create_account()
+        home = client.get("/", base_url="https://cloud.test")
+        csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
+        made = client.post(
+            "/cloud/api/mkdir", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf}, json={"path": "", "name": "SharedFolder"},
+        )
+        self.assertEqual(made.status_code, 200)
+        upload = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "SharedFolder", "file": (io.BytesIO(b"folder content"), "nested.txt")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload.status_code, 200)
+        created = client.post(
+            "/cloud/api/share", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            json={"path": "SharedFolder", "days": 1},
+        )
+        self.assertEqual(created.status_code, 200)
+        self.assertFalse(created.get_json()["password_protected"])
+        token = created.get_json()["url"].rsplit("/", 1)[-1]
+        response = self.app.test_client().get(
+            "/share/SharedFolder/" + token, base_url="https://share.cloud.umn.internal",
+        )
+        self.assertEqual(response.status_code, 200)
+        import zipfile
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertEqual(archive.read("nested.txt"), b"folder content")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
