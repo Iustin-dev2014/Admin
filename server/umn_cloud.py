@@ -300,6 +300,7 @@ def _safe_relative(value):
 def _user_root(user):
     root = (DATA_ROOT / "users" / str(user["user_id"])).resolve()
     root.mkdir(parents=True, exist_ok=True)
+    os.chmod(root, 0o700)
     marker = root / ".umn-folder"
     if not marker.exists():
         marker.write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
@@ -681,6 +682,7 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error="file_too_large", max_file_bytes=MAX_FILE_BYTES), 413
             encrypted = _encrypt_file(user["user_id"], plaintext)
             temp.write_bytes(encrypted)
+            os.chmod(temp, 0o600)
             stored_size = len(encrypted)
             used, _ = _usage(user)
             if used + stored_size > int(user["quota_bytes"]):
