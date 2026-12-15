@@ -1481,11 +1481,11 @@ jobs:
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
-          UMN_CLOUD_WEBDAV_INTERNAL_URL: http://${{ env.UMN_ADMIN_TAILSCALE_IP }}:8787/cloud/webdav/
           UMN_CLOUD_FILESTASH_STATE_DIR: ${{ github.workspace }}/runtime/umn-filestash/state
         run: |
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          export UMN_CLOUD_WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           python -m py_compile scripts/umn-cloud-filestash.py
           python scripts/umn-cloud-filestash.py
           sudo apt-get install -y --no-install-recommends apache2-utils
