@@ -25,6 +25,7 @@ from flask import (
     Blueprint, abort, current_app, flash, jsonify, make_response, redirect,
     render_template_string, request, send_file, session, url_for,
 )
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -196,7 +197,42 @@ def _sync_vault():
             return False
 
 
+def _session_serializer():
+    raw = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").strip()
+    if not raw:
+        raise RuntimeError("The persistent UMN Cloud session-signing key is unavailable.")
+    raw = raw.replace("\\r\\n", "\\n").replace("\\n", "\n")
+    secret = hashlib.sha256(b"UMN-CLOUD-SESSION-KEY-v1\\0" + raw.encode("utf-8")).hexdigest()
+    return URLSafeTimedSerializer(secret, salt="umn-cloud-session-v1")
+
+
+def _cloud_session():
+    token = request.cookies.get("umn_cloud_session", "")
+    if not token:
+        return None
+    try:
+        value = _session_serializer().loads(token, max_age=60 * 60 * 24 * 30)
+        if not isinstance(value, dict) or not value.get("user_id") or not value.get("csrf"):
+            return None
+        return value
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+def _set_cloud_session(response, user_id):
+    value = {"user_id": str(user_id), "csrf": secrets.token_urlsafe(32), "issued_at": now()}
+    token = _session_serializer().dumps(value)
+    response.set_cookie(
+        "umn_cloud_session", token, max_age=60 * 60 * 24 * 30,
+        httponly=True, secure=True, samesite="Lax", path="/",
+    )
+    return response
+
+
 def _csrf():
+    cloud_session = _cloud_session()
+    if cloud_session:
+        return cloud_session["csrf"]
     value = session.get("umn_cloud_csrf")
     if not value:
         value = secrets.token_urlsafe(32)
@@ -206,12 +242,13 @@ def _csrf():
 
 def _check_csrf():
     supplied = request.form.get("csrf") or request.headers.get("X-CSRF-Token", "")
-    expected = session.get("umn_cloud_csrf", "")
+    expected = _csrf()
     return bool(expected) and hmac.compare_digest(str(supplied), str(expected))
 
 
 def _current_user():
-    user_id = session.get("umn_cloud_user_id")
+    cloud_session = _cloud_session()
+    user_id = cloud_session.get("user_id") if cloud_session else None
     if not user_id:
         return None
     with db() as conn:
@@ -493,10 +530,8 @@ def register_cloud_routes(app, send_email):
             user_id = row["user_id"]
             conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (now(), user_id))
         session.clear()
-        session.permanent = True
-        session["umn_cloud_user_id"] = user_id
-        session["umn_cloud_csrf"] = secrets.token_urlsafe(32)
-        return redirect("/", code=303)
+        response = redirect("/", code=303)
+        return _set_cloud_session(response, user_id)
 
     @bp.get("/")
     def cloud_home():
@@ -543,9 +578,8 @@ def register_cloud_routes(app, send_email):
         if not row or not hmac.compare_digest(expected, supplied):
             return _render("<h1>Autentificare eșuată</h1><p>Datele introduse nu sunt corecte sau contul este suspendat.</p><a class='btn' href='/cloud/sign-in'>Încearcă din nou</a>"), 401
         session.clear()
-        session.permanent = True
-        session["umn_cloud_user_id"] = row["user_id"]
-        session["umn_cloud_csrf"] = secrets.token_urlsafe(32)
+        response = redirect("/", code=303)
+        _set_cloud_session(response, row["user_id"])
         with db() as conn:
             conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (now(), row["user_id"]))
             conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
@@ -557,7 +591,9 @@ def register_cloud_routes(app, send_email):
         if not _check_csrf():
             abort(400)
         session.clear()
-        return redirect("/", code=303)
+        response = redirect("/", code=303)
+        response.delete_cookie("umn_cloud_session", path="/", samesite="Lax")
+        return response
 
     @bp.get("/cloud/api/list")
     def api_list():
