@@ -1429,7 +1429,7 @@ jobs:
           printf '%s\n' "$NEXTCLOUD_ADMIN_PASSWORD" | sudo tee /run/umn-nextcloud-admin-password >/dev/null
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:stable-apache
-          docker run -d --name umn-nextcloud --network host --restart=no \
+          docker run -d --name umn-nextcloud --network host --add-host "cloud.umn.internal:$ADMIN_IP" --restart=no \
             -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
             -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
             -e NEXTCLOUD_ADMIN_USER=umn-admin -e NEXTCLOUD_ADMIN_PASSWORD="$NEXTCLOUD_ADMIN_PASSWORD" \
@@ -1456,7 +1456,8 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ app:install user_external || true
           docker exec -u www-data umn-nextcloud php occ app:enable user_external
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
-          docker exec umn-nextcloud php -r '
+          docker exec -u www-data -i umn-nextcloud php <<'PHP'
+          <?php
           $path = "/var/www/html/config/config.php";
           include $path;
           $CONFIG["user_backends"] = [[
@@ -1464,7 +1465,7 @@ jobs:
             "arguments" => ["http://cloud.umn.internal:8787/cloud/webdav/", "basic"]
           ]];
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
-          '
+          PHP
           docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
             --config host=http://cloud.umn.internal:8787/cloud/webdav/ --config root=/ --config secure=false
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
@@ -1495,7 +1496,7 @@ jobs:
           unset FILestash_ADMIN_PASSWORD
           docker rm -f umn-filestash >/dev/null 2>&1 || true
           docker pull machines/filestash:latest
-          docker run -d --name umn-filestash --network host --restart=no \
+          docker run -d --name umn-filestash --network host --add-host "cloud.umn.internal:$ADMIN_IP" --restart=no \
             -e APPLICATION_URL=https://files.cloud.umn.internal \
             -e ADMIN_PASSWORD="$FILESTASH_ADMIN_HASH" \
             -v "$GITHUB_WORKSPACE/runtime/umn-filestash/state:/app/data/state/" \
