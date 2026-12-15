@@ -457,5 +457,41 @@ class UmnCloudTests(unittest.TestCase):
             self.assertEqual(archive.read("nested.txt"), b"folder content")
 
 
+    def test_webdav_bridge_authenticates_um_n_cloud_accounts_and_keeps_files_encrypted(self):
+        client = self.create_account()
+        credentials = __import__("base64").b64encode(
+            b"clouduser:Correct-Horse-Battery-1!"
+        ).decode("ascii")
+        headers = {"Authorization": "Basic " + credentials}
+        unauthorized = self.app.test_client().put(
+            "/cloud/webdav/new.txt", base_url="http://127.0.0.1:8787",
+            data=b"not allowed",
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+        webdav = self.app.test_client()
+        created = webdav.put(
+            "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
+            headers=headers, data=b"WebDAV private content",
+        )
+        self.assertEqual(created.status_code, 201)
+        with umn_cloud.db() as conn:
+            user_id = conn.execute("SELECT user_id FROM accounts WHERE username='clouduser'").fetchone()["user_id"]
+        stored = Path(umn_cloud.DATA_ROOT) / "users" / user_id / "webdav.txt"
+        self.assertTrue(stored.read_bytes().startswith(umn_cloud.FILE_MAGIC))
+        self.assertNotIn(b"WebDAV private content", stored.read_bytes())
+        listing = webdav.open(
+            "/cloud/webdav/", base_url="http://127.0.0.1:8787",
+            method="PROPFIND", headers={**headers, "Depth": "1"},
+        )
+        self.assertEqual(listing.status_code, 207)
+        self.assertIn("webdav.txt", listing.get_data(as_text=True))
+        downloaded = webdav.get(
+            "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
+            headers=headers,
+        )
+        self.assertEqual(downloaded.status_code, 200)
+        self.assertEqual(downloaded.data, b"WebDAV private content")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
