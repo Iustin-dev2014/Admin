@@ -19,6 +19,8 @@ import sys
 import json
 import tempfile
 import zipfile
+import xml.etree.ElementTree as ET
+from urllib.parse import quote, unquote, urlsplit
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -26,7 +28,7 @@ from pathlib import Path, PurePosixPath
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import (
     Blueprint, abort, current_app, flash, jsonify, make_response, redirect,
-    render_template_string, request, send_file, session, url_for,
+    render_template_string, request, send_file, session, url_for, Response,
 )
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -501,6 +503,65 @@ def _send_verification(send_email, recipient, code, username):
     send_email(recipient, subject, plain, body)
 
 
+
+
+def _webdav_auth_user():
+    auth = request.authorization
+    if not auth or str(auth.type or "").lower() != "basic" or not auth.username or auth.password is None:
+        return None
+    with db() as conn:
+        row = conn.execute(
+            "SELECT user_id,username,email,password_salt,password_hash,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled "
+            "FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE LIMIT 1",
+            (auth.username.strip(), auth.username.strip()),
+        ).fetchone()
+    if not row or row["status"] != "active":
+        return None
+    if not hmac.compare_digest(bytes(row["password_hash"]),
+                               _hash_password(str(auth.password), bytes(row["password_salt"]))):
+        return None
+    return _refresh_plan_entitlement(dict(row))
+
+
+def _webdav_error(status, message=""):
+    response = Response(message, status=status)
+    response.headers["WWW-Authenticate"] = 'Basic realm="UMN Cloud WebDAV", charset="UTF-8"'
+    return response
+
+
+def _webdav_xml(user, relative, depth):
+    root_path = _resolve_user_path(user, relative)
+    paths = [root_path]
+    if root_path.is_dir() and depth != "0":
+        for item in sorted(root_path.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+            if item.name.startswith(".") or item.is_symlink():
+                continue
+            paths.append(item)
+    multistatus = ET.Element("{DAV:}multistatus")
+    for item in paths:
+        rel = item.relative_to(_user_root(user)).as_posix()
+        href = "/cloud/webdav/" + quote(rel, safe="/")
+        if item.is_dir():
+            href = href.rstrip("/") + "/"
+        response = ET.SubElement(multistatus, "{DAV:}response")
+        ET.SubElement(response, "{DAV:}href").text = href
+        propstat = ET.SubElement(response, "{DAV:}propstat")
+        prop = ET.SubElement(propstat, "{DAV:}prop")
+        ET.SubElement(prop, "{DAV:}displayname").text = item.name or user["username"]
+        resource_type = ET.SubElement(prop, "{DAV:}resourcetype")
+        if item.is_dir():
+            ET.SubElement(resource_type, "{DAV:}collection")
+        stat = item.stat()
+        ET.SubElement(prop, "{DAV:}getcontentlength").text = str(stat.st_size if item.is_file() else 0)
+        ET.SubElement(prop, "{DAV:}getlastmodified").text = datetime.fromtimestamp(
+            stat.st_mtime, timezone.utc
+        ).strftime("%a, %d %b %Y %H:%M:%S GMT")
+        ET.SubElement(prop, "{DAV:}getetag").text = '"' + str(stat.st_mtime_ns) + "-" + str(stat.st_size) + '"'
+        ET.SubElement(propstat, "{DAV:}status").text = "HTTP/1.1 200 OK"
+    body = ET.tostring(multistatus, encoding="utf-8", xml_declaration=True)
+    return Response(body, status=207, content_type="application/xml; charset=utf-8")
+
+
 def register_cloud_routes(app, send_email):
     global bp
     bp = Blueprint("umn_cloud", __name__)
@@ -765,6 +826,113 @@ def register_cloud_routes(app, send_email):
         response = redirect("/", code=303)
         response.delete_cookie("umn_cloud_session", path="/", samesite="Lax")
         return response
+
+
+
+    @bp.route("/cloud/webdav/", defaults={"webdav_path": ""}, methods=["OPTIONS", "PROPFIND", "GET", "HEAD", "PUT", "MKCOL", "DELETE", "MOVE", "COPY"])
+    @bp.route("/cloud/webdav/<path:webdav_path>", methods=["OPTIONS", "PROPFIND", "GET", "HEAD", "PUT", "MKCOL", "DELETE", "MOVE", "COPY"])
+    def webdav(webdav_path):
+        user = _webdav_auth_user()
+        if not user:
+            return _webdav_error(401, "Authentication required.")
+        method = request.method.upper()
+        if method == "OPTIONS":
+            response = Response(status=200)
+            response.headers["DAV"] = "1, 2"
+            response.headers["Allow"] = "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE, MOVE, COPY"
+            response.headers["MS-Author-Via"] = "DAV"
+            return response
+        try:
+            relative = _safe_relative(unquote(webdav_path))
+            target = _resolve_user_path(user, str(relative), allow_missing=method in {"PUT", "MKCOL"})
+            if method == "PROPFIND":
+                if not target.exists():
+                    return Response(status=404)
+                return _webdav_xml(user, relative, str(request.headers.get("Depth", "1")).strip())
+            if method in {"GET", "HEAD"}:
+                if not target.is_file():
+                    return Response(status=404)
+                content = _decrypt_file(user["user_id"], target.read_bytes())
+                return Response(content if method == "GET" else b"", status=200,
+                                content_type="application/octet-stream",
+                                headers={"Content-Length": str(len(content)),
+                                         "Content-Disposition": 'attachment; filename="' + target.name.replace('"', "") + '"' })
+            if method == "PUT":
+                if target == _user_root(user) or not target.parent.is_dir():
+                    return Response(status=409)
+                plaintext = request.get_data(cache=False)
+                if len(plaintext) > MAX_FILE_BYTES:
+                    return jsonify(ok=False, error="file_too_large", max_file_bytes=MAX_FILE_BYTES), 413
+                encrypted = _encrypt_file(user["user_id"], plaintext)
+                used, _ = _usage(user)
+                previous = target.stat().st_size if target.is_file() else 0
+                if used - previous + len(encrypted) > int(user["quota_bytes"]):
+                    return jsonify(ok=False, error="quota_exceeded"), 413
+                temporary = target.with_name(target.name + ".webdav-" + secrets.token_hex(6))
+                temporary.write_bytes(encrypted)
+                os.chmod(temporary, 0o600)
+                temporary.replace(target)
+                _audit(user["user_id"], "webdav_put", str(relative))
+                synced = _sync_vault()
+                return Response(status=204 if previous else 201, headers={"X-UMN-Vault-Synced": "true" if synced else "false"})
+            if method == "MKCOL":
+                if target.exists():
+                    return Response(status=405)
+                if not target.parent.is_dir():
+                    return Response(status=409)
+                target.mkdir()
+                (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
+                _audit(user["user_id"], "webdav_mkcol", str(relative))
+                _sync_vault()
+                return Response(status=201)
+            if method == "DELETE":
+                if not target.exists() or target == _user_root(user):
+                    return Response(status=404)
+                trash_id = uuid.uuid4().hex
+                trash_root = _user_root(user) / ".trash"
+                trash_root.mkdir(exist_ok=True)
+                stored = trash_root / trash_id
+                original = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
+                target.rename(stored)
+                with db() as conn:
+                    conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
+                                 (trash_id, user["user_id"], original, ".trash/" + trash_id, now()))
+                _audit(user["user_id"], "webdav_delete", original)
+                _sync_vault()
+                return Response(status=204)
+            if method in {"MOVE", "COPY"}:
+                destination_header = request.headers.get("Destination", "")
+                destination_url = urlsplit(destination_header)
+                destination_path = unquote(destination_url.path)
+                marker = "/cloud/webdav/"
+                if marker not in destination_path:
+                    return Response(status=400)
+                dest_relative = _safe_relative(destination_path.split(marker, 1)[1])
+                destination = _resolve_user_path(user, str(dest_relative), allow_missing=True)
+                if destination == _user_root(user) or not destination.parent.is_dir():
+                    return Response(status=409)
+                if destination.exists() and request.headers.get("Overwrite", "T").upper() == "F":
+                    return Response(status=412)
+                if method == "MOVE":
+                    target.rename(destination)
+                elif target.is_file():
+                    plain = _decrypt_file(user["user_id"], target.read_bytes())
+                    encrypted = _encrypt_file(user["user_id"], plain)
+                    used, _ = _usage(user)
+                    previous = destination.stat().st_size if destination.is_file() else 0
+                    if used - previous + len(encrypted) > int(user["quota_bytes"]):
+                        return Response(status=507)
+                    destination.write_bytes(encrypted)
+                else:
+                    return Response(status=501)
+                _audit(user["user_id"], "webdav_" + method.lower(), str(relative) + " -> " + str(dest_relative))
+                _sync_vault()
+                return Response(status=201 if method == "COPY" else 204)
+            return Response(status=405)
+        except FileNotFoundError:
+            return Response(status=404)
+        except ValueError:
+            return Response(status=400)
 
     @bp.get("/cloud/api/list")
     def api_list():
@@ -1467,6 +1635,8 @@ def register_cloud_routes(app, send_email):
         if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
+        if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1"}:
+            return None
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
             if host != SIGNUP_HOST:
                 abort(404)
