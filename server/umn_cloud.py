@@ -542,7 +542,7 @@ def _webdav_xml(user, relative, depth):
     multistatus = ET.Element("{DAV:}multistatus")
     for item in paths:
         rel = item.relative_to(_user_root(user)).as_posix()
-        href = "/cloud/webdav/" + quote(rel, safe="/")
+        href = "/cloud/webdav/" if rel in {"", "."} else "/cloud/webdav/" + quote(rel, safe="/")
         if item.is_dir():
             href = href.rstrip("/") + "/"
         response = ET.SubElement(multistatus, "{DAV:}response")
@@ -1674,7 +1674,7 @@ def register_cloud_routes(app, send_email):
         if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
-        if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1"}:
+        if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
             return None
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
             if host != SIGNUP_HOST:
