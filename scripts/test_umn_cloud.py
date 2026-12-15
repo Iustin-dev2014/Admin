@@ -7,6 +7,8 @@ The same suite is run again whenever the Cloud account security model changes.
 import io
 import os
 import re
+import importlib.util
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -183,6 +185,25 @@ class UmnCloudTests(unittest.TestCase):
         response = client.get("/cloud/api/list?path=..%2F..", base_url="https://cloud.test")
         self.assertIn(response.status_code, (400, 404))
         self.assertEqual(client.get("/cloud/api/list", base_url="https://signup.test").status_code, 404)
+
+    def test_vault_restore_removes_only_untracked_bootstrap_markers(self):
+        script_path = Path(__file__).resolve().parent / "umn-cloud-vault-sync.py"
+        spec = importlib.util.spec_from_file_location("umn_cloud_vault_sync_test", script_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="umn-cloud-git-test-") as directory:
+            root = Path(directory)
+            module.DATA_DIR = root
+            subprocess.run(["git", "init", "--quiet", "--object-format=sha256", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.name", "UMN Test"], check=True)
+            subprocess.run(["git", "-C", str(root), "config", "user.email", "umn-test@example.invalid"], check=True)
+            (root / ".gitignore").write_text("*.tmp\\n", encoding="utf-8")
+            (root / ".ocdata").write_text("bootstrap marker\\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(root), "add", ".gitignore"], check=True)
+            subprocess.run(["git", "-C", str(root), "commit", "--quiet", "-m", "tracked ignore"], check=True)
+            module.remove_untracked_bootstrap_markers(os.environ.copy())
+            self.assertTrue((root / ".gitignore").is_file())
+            self.assertFalse((root / ".ocdata").exists())
 
     def test_cloud_and_signup_hosts_force_https(self):
         cloud = self.cloud_client.get("/", base_url="http://cloud.test")
