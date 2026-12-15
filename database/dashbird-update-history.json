@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-14T19:31:19+00:00",
+  "updated_at": "2026-12-15T13:20:02+00:00",
   "updates": [
     {
       "active": true,
@@ -154,6 +154,30 @@
       "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
       "title": "Fix Kaggle Tailscale tunnel and private API port",
       "version": "2.4.3"
+    },
+    {
+      "active": true,
+      "archive_sha256": "8b987b0018942e037e3479775e80c33a6c372a5f9b4014b25ae84ccaee35291f",
+      "backup": "database/dashbird-update-backups/e49bc4a913b47a6cf9a61cdf.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "d3f0e6b766974c6651c867ff5d4a7738de977b03a8a20908d1024375164e6fcc",
+          "size": 69628
+        }
+      },
+      "improvements": [
+        "Explicitly assigns the embedded UMN Root CA file to the requests.Session.verify property because trust_env=False disables REQUESTS_CA_BUNDLE discovery.",
+        "Keeps SOCKS5 proxy settings explicit while restoring strict certificate verification against the exact embedded UMN Root CA.",
+        "Adds a regression assertion that the TLS preflight session explicitly uses ca_path; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T13:20:02+00:00",
+      "job_id": "e49bc4a913b47a6cf9a61cdf",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
+      "title": "Fix Kaggle Tailscale tunnel and private API DNS and port",
+      "version": "2.4.5"
     }
   ]
 }
