@@ -51,7 +51,7 @@ def main() -> None:
     target = STATE_DIR / "config" / "config.json"
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(".json.tmp")
-    temporary.write_text(json.dumps(config, indent=2) + "\\n", encoding="utf-8")
+    temporary.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     os.chmod(temporary, 0o600)
     temporary.replace(target)
     print(f"UMN Filestash config generated for {HOST}; credentials remain user-supplied and are never stored.")
