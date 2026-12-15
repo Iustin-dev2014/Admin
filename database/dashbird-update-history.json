@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T13:48:29+00:00",
+  "updated_at": "2026-12-15T14:05:04+00:00",
   "updates": [
     {
       "active": true,
@@ -202,6 +202,31 @@
       "summary": "Keeps strict TLS verification for the private UMN API while restoring trusted public certificate authorities for GitHub, Hugging Face, and other external GPU runtime downloads.",
       "title": "Preserve public and private CA trust for external GPU downloads",
       "version": "2.4.6"
+    },
+    {
+      "active": true,
+      "archive_sha256": "b646de50b241b502316463afdeb6c236944574b0910eea975ffd7e0956a59698",
+      "backup": "database/dashbird-update-backups/e025a56a450c70672e4f890f.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "05248c7d35106b57cdd019e340bb5b0ebc681dbd8a3e7c7236247adb0ec8d7d3",
+          "size": 72807
+        }
+      },
+      "improvements": [
+        "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin.",
+        "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled.",
+        "Checks the Tailscale installer download separately and fails visibly if curl or binary discovery fails.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T14:05:04+00:00",
+      "job_id": "e025a56a450c70672e4f890f",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Preserves combined public and UMN CA trust, fixes the CA bundle newline, and reliably installs/discovers Tailscale binaries across Colab Debian PATH layouts.",
+      "title": "Fix Colab Tailscale binary discovery and reliable install",
+      "version": "2.4.7"
     }
   ]
 }
