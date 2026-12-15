@@ -1166,6 +1166,37 @@ def register_cloud_routes(app, send_email):
             _audit(None, "admin_quota_change", user_id + ":" + str(quota))
         return jsonify(ok=bool(changed))
 
+    @bp.post("/api/dashboard/cloud/plan")
+    def admin_cloud_plan():
+        if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
+            abort(403)
+        if not current_app.config.get("UMN_DASHBOARD_CSRF_CHECK", lambda: False)():
+            abort(400)
+        payload = request.get_json(silent=True) or {}
+        user_id = str(payload.get("user_id", ""))
+        billing_owner = str(payload.get("billing_owner", "")).strip()
+        if not user_id or not billing_owner or len(billing_owner) > 128:
+            return jsonify(ok=False, error="invalid_billing_owner"), 400
+        plan = _subscription_plan_for_owner(billing_owner)
+        if not plan:
+            return jsonify(ok=False, error="active_subscription_not_found",
+                           message="No active, unexpired Premium or MAX subscription matches this billing owner."), 409
+        quota = PLAN_QUOTAS[plan]
+        with db() as conn:
+            allocated_elsewhere = int(conn.execute(
+                "SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts WHERE user_id<>?", (user_id,)
+            ).fetchone()["n"])
+            if allocated_elsewhere + quota > MAX_REPOSITORY_QUOTA:
+                return jsonify(ok=False, error="total_quota_exceeds_repository_limit",
+                               remaining_bytes=max(0, MAX_REPOSITORY_QUOTA - allocated_elsewhere)), 400
+            changed = conn.execute(
+                "UPDATE accounts SET billing_owner=?,plan=?,quota_bytes=?,quota_source='plan' WHERE user_id=?",
+                (billing_owner, plan, quota, user_id),
+            ).rowcount
+        if changed:
+            _audit(None, "admin_plan_sync", user_id + ":" + billing_owner + ":" + plan)
+        return jsonify(ok=bool(changed), plan=plan, quota_bytes=quota)
+
     @bp.post("/api/dashboard/cloud/status")
     def admin_cloud_status():
         if not current_app.config.get("UMN_DASHBOARD_AUTH_CHECK", lambda: False)():
