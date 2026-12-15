@@ -656,7 +656,8 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error="already_exists"), 409
             target.mkdir()
             _audit(user["user_id"], "mkdir", str(target.relative_to(_user_root(user))))
-            return jsonify(ok=True)
+            synced = _sync_vault()
+            return jsonify(ok=True, vault_synced=synced)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -678,7 +679,8 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error="already_exists"), 409
             source.rename(target)
             _audit(user["user_id"], "rename", str(source.name) + " -> " + name)
-            return jsonify(ok=True)
+            synced = _sync_vault()
+            return jsonify(ok=True, vault_synced=synced)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -704,7 +706,8 @@ def register_cloud_routes(app, send_email):
                 conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                              (trash_id, user["user_id"], relative, ".trash/" + trash_id, now()))
             _audit(user["user_id"], "trash", relative)
-            return jsonify(ok=True, trash_id=trash_id)
+            synced = _sync_vault()
+            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -742,7 +745,8 @@ def register_cloud_routes(app, send_email):
             except (ValueError, FileNotFoundError) as exc:
                 return jsonify(ok=False, error=str(exc)), 400
         _audit(user["user_id"], "restore", row["original_path"])
-        return jsonify(ok=True)
+        synced = _sync_vault()
+        return jsonify(ok=True, vault_synced=synced)
 
     @bp.post("/cloud/api/share")
     def create_share():
