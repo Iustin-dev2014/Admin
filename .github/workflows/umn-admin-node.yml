@@ -1892,6 +1892,23 @@ jobs:
           $CONFIG["mail_domain"] = "admin.umn.internal";
           file_put_contents($path, "<?php" . PHP_EOL . "$" . "CONFIG = " . var_export($CONFIG, true) . ";" . PHP_EOL);
           '
+          # Prove the configured account can authenticate and submit a recipient
+          # over the exact implicit-TLS SMTP endpoint used by Nextcloud.
+          UMN_NC_SMTP_NAME="${MAIL_VALUES[0]}" UMN_NC_SMTP_PASSWORD="${MAIL_VALUES[1]}" python - <<'PY'
+          import os, smtplib, ssl
+          sender = os.environ["UMN_NC_SMTP_NAME"]
+          context = ssl.create_default_context()
+          with smtplib.SMTP_SSL("mail.umn.internal", 465, timeout=15, context=context) as smtp:
+              smtp.login(sender, os.environ["UMN_NC_SMTP_PASSWORD"])
+              code, message = smtp.mail(sender)
+              if code != 250:
+                  raise SystemExit(f"Stalwart rejected the configured Nextcloud sender (MAIL FROM status {code}).")
+              code, message = smtp.rcpt(sender)
+              if code not in (250, 251):
+                  raise SystemExit(f"Stalwart rejected the configured Nextcloud sender mailbox (RCPT TO status {code}).")
+              smtp.rset()
+          print("Authenticated SMTP TLS, MAIL FROM and RCPT TO checks passed for the Nextcloud system sender.")
+          PY
           unset MAIL_VALUES
           docker exec -u www-data umn-nextcloud php occ config:system:get overwriteprotocol
           docker exec -u www-data umn-nextcloud php occ config:system:get mail_smtphost
