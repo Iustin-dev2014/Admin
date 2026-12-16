@@ -228,6 +228,15 @@ def sync():
     configure_repository(env)
     if not (DATA_DIR / ".git" / "HEAD").is_file():
         raise RuntimeError("Cloud storage repository was not initialized; run restore first.")
+    # Lazy-staged cache objects are marked skip-worktree. Keep their Vault blobs
+    # intact while absent, then re-enable tracking as soon as a user restores them.
+    skipped = run(["git", "-C", DATA_DIR, "ls-files", "-t", "-z"], env=env).stdout or b""
+    for record in skipped.split(b"\\0"):
+        if not record.startswith(b"S "):
+            continue
+        relative = record[2:].decode("utf-8", "surrogateescape")
+        if (DATA_DIR / relative).is_file():
+            run(["git", "-C", DATA_DIR, "update-index", "--no-skip-worktree", "--", relative], env=env)
     total = validate_limits()
     run(["git", "-C", DATA_DIR, "add", "--all"], env=env)
     changed = run(["git", "-C", DATA_DIR, "diff", "--cached", "--quiet"], env=env, check=False)
