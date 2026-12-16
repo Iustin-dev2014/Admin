@@ -846,7 +846,9 @@ def verify_admin_https_routes(admin_ip):
         ("admin.umn.internal", "/health", {200}),
         ("api.umn.internal", "/health", {200}),
         ("auth.api.umn.internal", "/health", {200}),
-        ("cloud.umn.internal", "/", {200}),
+        # Nextcloud intentionally redirects its root to the login page (302).
+        # Probe its non-redirecting health endpoint to verify the shared 443 SNI route.
+        ("cloud.umn.internal", "/status.php", {200}),
         ("signup.api.umn.internal", "/cloud/sign-up", {200}),
     ]
     for hostname, path, accepted in checks:
