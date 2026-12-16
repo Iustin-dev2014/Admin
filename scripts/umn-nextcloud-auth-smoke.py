@@ -90,7 +90,10 @@ def main() -> int:
             continue
         candidate_form = LoginFormParser()
         candidate_form.feed(candidate_page.text)
-        if candidate_form.request_token and candidate_form.login_form_count:
+        # Nextcloud 35 renders its login form client-side; the raw HTML can
+        # contain the session-bound token in <head> without a literal <form>.
+        # The canonical POST route is still /index.php/login.
+        if candidate_form.request_token:
             page = candidate_page
             form = candidate_form
             break
@@ -99,17 +102,22 @@ def main() -> int:
         status = candidate_page.status_code if "candidate_page" in locals() else "unavailable"
         content_type = candidate_page.headers.get("Content-Type", "") if "candidate_page" in locals() else ""
         raise SystemExit(
-            "INCONCLUSIVE: no real Nextcloud login form with user/password fields and a request token was found. "
+            "INCONCLUSIVE: no Nextcloud login page with a request token was found. "
             f"HTTP={status}; title={diagnostic.title.strip()!r}; forms={diagnostic.form_count}; "
-            f"login_forms={diagnostic.login_form_count}; token_source={diagnostic.token_source or 'none'}; "
-            f"content_type={content_type!r}; "
-            f"response_bytes={len(candidate_page.content) if 'candidate_page' in locals() else 0}. "
-            "No synthetic login POST was sent."
+            f"token_source={diagnostic.token_source or 'none'}; content_type={content_type!r}; "
+            f"response_bytes={len(candidate_page.content) if 'candidate_page' in locals() else 0}."
         )
     print(
-        f"Login form verified: forms={form.form_count}; login_forms={form.login_form_count}; "
-        f"token source={form.token_source}; action={form.login_form_action or '(current URL)'}"
+        f"Nextcloud login page token verified: source={form.token_source}; "
+        f"static_forms={form.form_count}; "
+        f"render_mode={'server' if form.login_form_count else 'client-side'}"
     )
+    cache_control = page.headers.get("Cache-Control", "").lower()
+    if "no-store" not in cache_control:
+        raise SystemExit(
+            "Nextcloud login HTML is missing Cache-Control: no-store; "
+            f"received Cache-Control={page.headers.get('Cache-Control', '')!r}."
+        )
     cookie_metadata = sorted({
         (cookie.name, cookie.domain, cookie.path, bool(cookie.secure),
          bool(cookie.has_nonstandard_attr("HttpOnly")),
@@ -120,7 +128,7 @@ def main() -> int:
     if not cookie_metadata:
         raise SystemExit("Nextcloud login page did not set any session/security cookies.")
 
-    post_url = urljoin(page.url, form.login_form_action or page.url)
+    post_url = urljoin(page.url, form.login_form_action or "/index.php/login")
     payload = {
         "user": "umn-auth-smoke-" + uuid.uuid4().hex[:16],
         "password": uuid.uuid4().hex,
@@ -143,20 +151,38 @@ def main() -> int:
     print(f"Login final response path={result.url.split('?', 1)[0]}")
     visible = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", result.text)
     visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
+    response_lower = result.text.lower()
     csrf_markers = (
         "session has expired",
+        "session token has expired",
         "token has expired",
+        "could not verify token",
+        "csrfcheckfailed",
         "csrf check failed",
+        "csrf token mismatch",
         "tokenul sesiunii a expirat",
         "eroare de sesiune",
     )
-    if any(marker in visible for marker in csrf_markers):
+    if any(marker in visible or marker in response_lower for marker in csrf_markers):
         raise SystemExit("Nextcloud rejected the freshly issued login CSRF/session token.")
     if result.status_code >= 500:
         raise SystemExit(f"Nextcloud login POST returned server error HTTP {result.status_code}.")
-    if result.status_code not in (200, 400, 401, 403):
+    if result.status_code not in (200, 400, 401, 403, 303):
         raise SystemExit(f"Unexpected Nextcloud login POST status: HTTP {result.status_code}.")
-    print("PASS: A real Nextcloud login form was found; the fresh CSRF/session token was accepted for the invalid-account probe.")
+    # Nextcloud reports a deliberately invalid account as invalidpassword only
+    # after its CSRF check has passed. A CSRF failure is csrfCheckFailed.
+    accepted_markers = (
+        "invalidpassword",
+        "wrong username or password",
+        "user not found",
+        "invalid username or password",
+    )
+    if not any(marker in response_lower or marker in visible for marker in accepted_markers):
+        raise SystemExit(
+            "INCONCLUSIVE: Nextcloud returned an HTTP response but did not expose "
+            "the expected invalid-account result; CSRF acceptance was not proven."
+        )
+    print("PASS: Nextcloud returned the expected invalid-account result; the fresh CSRF/session token was accepted.")
     return 0
 
 
