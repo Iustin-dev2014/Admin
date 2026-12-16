@@ -1678,16 +1678,17 @@ jobs:
             exit 1
           fi
           echo "Verified Admin Root CA chain, SAN and HTTPS routing for admin.umn.internal, api.umn.internal and auth.api.umn.internal on port 8443."
-          # cloud.umn.internal intentionally redirects its root to /cloud/ (HTTP 308).
-          # Verify the canonical landing page itself instead of incorrectly requiring
-          # the redirecting root URL to return HTTP 200.
-          CLOUD_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /dev/null -w '%{http_code}' "https://cloud.umn.internal:8443/")"
-          if [ "$CLOUD_ROOT_CODE" != "308" ]; then
-            echo "::error::UMN Cloud root must redirect to its canonical /cloud/ page (expected HTTP 308, got $CLOUD_ROOT_CODE)."
+          # The custom UMN Cloud application is served on legacy.cloud.umn.internal.
+          # cloud.umn.internal is the separate Nextcloud frontend and legitimately returns
+          # its own login redirect (302); do not test it as the custom Cloud landing page.
+          CLOUD_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "legacy.cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-cloud-root.headers -o /dev/null -w '%{http_code}' "https://legacy.cloud.umn.internal:8443/")"
+          CLOUD_ROOT_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-cloud-root.headers)"
+          if [ "$CLOUD_ROOT_CODE" != "308" ] || [ "$CLOUD_ROOT_LOCATION" != "https://legacy.cloud.umn.internal/cloud/" ]; then
+            echo "::error::UMN Cloud legacy root must return HTTP 308 to https://legacy.cloud.umn.internal/cloud/ (got HTTP $CLOUD_ROOT_CODE, Location: $CLOUD_ROOT_LOCATION)."
             cat logs/umn-api.log || true
             exit 1
           fi
-          CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://cloud.umn.internal:8443/cloud/")"
+          CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 --resolve "legacy.cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-cloud-home.html -w '%{http_code}' "https://legacy.cloud.umn.internal:8443/cloud/")"
           if [ "$CLOUD_CODE" != "200" ] || ! grep -q "UMN CLOUD" /tmp/umn-cloud-home.html || ! grep -q "Sign in" /tmp/umn-cloud-home.html; then
             echo "::error::UMN Cloud canonical landing page failed its HTTPS smoke test (HTTP $CLOUD_CODE)."
             sudo iptables -t nat -S || true
