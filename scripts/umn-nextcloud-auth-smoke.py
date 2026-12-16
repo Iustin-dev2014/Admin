@@ -69,7 +69,7 @@ class LoginFormParser(html.parser.HTMLParser):
 def extract_login_error_state(document: str):
     """Return Nextcloud's server-rendered login error codes without exposing tokens."""
     match = re.search(
-        r'<script[^>]*id=["\\']initial-state["\\'][^>]*>(.*?)</script>',
+        r"""<script[^>]*id=["']initial-state["'][^>]*>(.*?)</script>""",
         document,
         re.IGNORECASE | re.DOTALL,
     )
