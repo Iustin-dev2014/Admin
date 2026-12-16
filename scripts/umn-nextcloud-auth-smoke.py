@@ -238,6 +238,8 @@ def main() -> int:
         "user not found",
         "invalid username or password",
     )
+    if login_errors is None:
+        login_errors = []
     if "csrfCheckFailed" in login_errors or "csrfcheckfailed" in response_lower:
         raise SystemExit("Nextcloud explicitly reported csrfCheckFailed for the login POST.")
     if not (
