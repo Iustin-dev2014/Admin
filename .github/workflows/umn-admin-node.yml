@@ -985,6 +985,7 @@ jobs:
           python -m py_compile server/umn_cloud.py scripts/umn-cloud-vault-sync.py scripts/umn-cloud-filestash.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
           python scripts/test_umn_cloud.py
           python scripts/umn-cloud-vault-sync.py restore
+          rm -f runtime/umn-cloud-cache-index.json
 
       - name: Install UMN Cloud Actions Cache runtime
         shell: bash
