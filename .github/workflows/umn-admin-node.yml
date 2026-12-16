@@ -1501,18 +1501,46 @@ jobs:
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/php-sessions:/var/lib/php/sessions" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/umn-session.ini:/usr/local/etc/php/conf.d/zz-umn-session.ini:ro" \
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
-            --entrypoint /bin/bash nextcloud:35-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
+            --entrypoint /bin/bash nextcloud:35-apache -lc '
+              set -e
+              sed -i -E "s/^[[:space:]]*Listen[[:space:]]+80$/Listen 8081/" /etc/apache2/ports.conf
+              sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf
+              echo "[Nextcloud] Apache listener configuration:"
+              grep -nE "^[[:space:]]*Listen|<VirtualHost" /etc/apache2/ports.conf /etc/apache2/sites-enabled/000-default.conf
+              apache2ctl configtest
+              exec /entrypoint.sh apache2-foreground
+            '
           READY=0
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 100); do
+            if ! docker inspect -f "{{.State.Running}}" umn-nextcloud 2>/dev/null | grep -q true; then
+              echo "[Nextcloud] Container stopped during startup; collecting immediate diagnostics."
+              docker inspect -f "status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}" umn-nextcloud || true
+              docker logs --tail 200 umn-nextcloud || true
+              break
+            fi
             if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8081/status.php >/tmp/umn-nextcloud-status.json 2>/dev/null; then
               READY=1
               break
             fi
+            if [ "$((attempt % 10))" -eq 0 ]; then
+              echo "[Nextcloud] Still starting (attempt $attempt/100); latest container state:"
+              docker inspect -f "status={{.State.Status}} running={{.State.Running}} started={{.State.StartedAt}}" umn-nextcloud || true
+              docker logs --tail 40 umn-nextcloud 2>&1 || true
+            fi
             sleep 3
           done
           if [ "$READY" -ne 1 ]; then
-            echo "::error::Nextcloud did not become ready on 127.0.0.1:8081."
-            docker logs umn-nextcloud || true
+            echo "::error::Nextcloud did not become ready on 127.0.0.1:8081 after 300 seconds."
+            echo "========== NEXTCLOUD CONTAINER INSPECT =========="
+            docker inspect -f "status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}} error={{.State.Error}} started={{.State.StartedAt}}" umn-nextcloud || true
+            echo "========== NEXTCLOUD LOGS =========="
+            docker logs --tail 300 umn-nextcloud 2>&1 || true
+            echo "========== PHP CONFIG DIAGNOSTICS =========="
+            docker exec umn-nextcloud php --ini 2>&1 || true
+            docker exec umn-nextcloud php -r 'echo "PHP=".PHP_VERSION.PHP_EOL; echo "session.save_handler=".ini_get("session.save_handler").PHP_EOL; echo "session.save_path=".ini_get("session.save_path").PHP_EOL;' 2>&1 || true
+            echo "========== APACHE CONFIG DIAGNOSTICS =========="
+            docker exec umn-nextcloud apache2ctl configtest 2>&1 || true
+            docker exec umn-nextcloud ss -ltnp 2>&1 || true
             exit 1
           fi
           # Verify the PHP session backend actually loaded inside Apache. Only
