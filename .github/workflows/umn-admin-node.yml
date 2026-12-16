@@ -1000,6 +1000,15 @@ jobs:
           repository: ${{ github.repository }}
           token: ${{ github.token }}
 
+      - name: Stage UMN Cloud payloads for lazy restore
+        shell: bash
+        env:
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/umn-cloud-cache-stage.py
+          python scripts/umn-cloud-cache-stage.py
+
       - name: Validate central Minecraft Hosting federation settings
         shell: bash
         env:
