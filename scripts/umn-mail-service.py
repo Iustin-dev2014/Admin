@@ -604,8 +604,10 @@ def install_bulwark_full(admin_ip):
     nginx_config = f"""# SNI router for every private UMN HTTPS hostname.
 # mail.umn.internal is served by Bulwark; all other UMN web/API hosts
 # are forwarded to the existing Admin Flask TLS listener on 8443.
+# Bind only to the Admin Tailscale IP: the runner's outbound-proxy owns
+# 127.0.0.2:443, which conflicts with a wildcard 0.0.0.0:443 listener.
 server {{
-    listen 443 ssl;
+    listen {admin_ip}:443 ssl;
     server_name mail.umn.internal;
     ssl_certificate /etc/stalwart/tls/fullchain.pem;
     ssl_certificate_key /etc/stalwart/tls/privkey.pem;
@@ -628,7 +630,7 @@ server {{
     }}
 }}
 server {{
-    listen 443 ssl default_server;
+    listen {admin_ip}:443 ssl default_server;
     server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal signup.api.umn.internal umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
