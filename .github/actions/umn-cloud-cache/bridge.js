@@ -24,7 +24,7 @@ const server=http.createServer(async(req,res)=>{
   const key=String(body.key||"");
   const kind=String(body.kind||"");
   const expected=String(body.sha256||"");
-  if(!/^umn-cloud-(file|folder)-[a-z0-9_-]+-[a-f0-9]{64}$/.test(key)||!["file","folder"].includes(kind)||!/^[a-f0-9]{64}$/.test(expected)){send(res,400,{error:"invalid_cache_request"});return;}
+  if(!/^umn-cloud-(file|folder)-[A-Za-z0-9_-]+-[a-f0-9]{64}$/.test(key)||!["file","folder"].includes(kind)||!/^[a-f0-9]{64}$/.test(expected)){send(res,400,{error:"invalid_cache_request"});return;}
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),"umn-cloud-live-"));
   const item=path.join(dir,"item");
   try{
