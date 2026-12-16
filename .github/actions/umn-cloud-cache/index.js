@@ -98,14 +98,14 @@ async function main() {
         else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) {
           const id=sha("umn-cloud-file-id-v1\\0"+userId+"\\0"+next).slice(0,32);
           const digest=fileHash(full), key="umn-cloud-file-"+owner+"-"+id+"-"+digest;
-          awaitCache.push(cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
+          awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
           files++;
         }
       }
     }
     const awaitCache=[];
     walk(root);
-    for(const task of awaitCache) await task;
+    for(const task of awaitCache) await task();
     for(const folder of dirs) {
       if(!folder.rel) continue;
       const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
