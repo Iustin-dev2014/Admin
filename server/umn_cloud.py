@@ -827,7 +827,7 @@ def filestash_proxy(filestash_path):
             # Preserve the browser's Cookie header byte-for-byte. Werkzeug's
             # request.cookies mapping collapses duplicate cookie names; browsers
             # can send same-name cookies with different legacy paths, and dropping
-            # one can invalidate Nextcloud's CSRF session. Keep this raw-header path covered by CI on main.
+            # one can invalidate Nextcloud's CSRF session. Keep this raw-header path covered by the main CI suite.
             upstream = local_session.request(
                 request.method, upstream_url, params=request.args, data=request.stream,
                 headers=headers, allow_redirects=False,
