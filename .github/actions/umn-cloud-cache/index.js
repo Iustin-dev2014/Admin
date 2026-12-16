@@ -75,6 +75,12 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
       await deleteOld(repo,token,caches,prefix,key);
       return;
     }
+    const alreadyCommitted=caches.find(item=>item.key===key && item.ref==="refs/heads/main" && Number(item.size_in_bytes)>0);
+    if(alreadyCommitted) {
+      console.log("[UMN Cloud Cache] Immutable key already exists in this run/repository; skipping duplicate save: "+key);
+      await deleteOld(repo,token,caches,prefix,key);
+      return;
+    }
     fs.rmSync(item,{recursive:true,force:true});
     fs.mkdirSync(item);
     if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
@@ -98,6 +104,8 @@ async function main() {
   const repo=process.env.INPUT_REPOSITORY||"";
   const token=process.env.INPUT_TOKEN||"";
   if(!dataDir || !repo || !token) throw new Error("Cloud cache inputs are incomplete.");
+  const githubOwner=String(repo).split("/")[0];
+  if(!/^[A-Za-z0-9_-]{1,39}$/.test(githubOwner)) throw new Error("Invalid GitHub repository owner for Cloud cache keys.");
   fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
   const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
   const preserveExistingIndex=fs.existsSync(indexPath);
@@ -118,12 +126,13 @@ async function main() {
         if(entry.isSymbolicLink()) throw new Error("Symlink rejected in Cloud account "+owner+": "+next);
         if(entry.isDirectory()) walk(full,next);
         else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) {
-          const id=sha("umn-cloud-file-id-v1\\0"+userId+"\\0"+next).slice(0,32);
-          const digest=fileHash(full), key="umn-cloud-file-"+owner+"-"+id+"-"+digest;
+          const pathId=sha("umn-cloud-file-path-v2\\0"+userId+"\\0"+next).slice(0,24);
+          const digest=fileHash(full), versionId=sha("umn-cloud-file-version-v2\\0"+userId+"\\0"+next+"\\0"+digest);
+          const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId;
           liveKeys.add(key);
           const fileStat=fs.statSync(full);
           catalog.push({user_id:userId,path:next,kind:"file",key,sha256:digest,size:fileStat.size,modified:Math.floor(fileStat.mtimeMs/1000),loaded:true});
-          awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
+          awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"));
           files++;
         }
       }
@@ -138,19 +147,19 @@ async function main() {
         && entry.path.startsWith(folder.rel+"/")
         && !fs.existsSync(path.join(root,...entry.path.split("/"))));
       if(hasUnloadedDescendant) continue;
-      const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
-      const key="umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
+      const name=folder.rel.split("/").pop(), pathId=sha(userId+"\\0"+folder.rel).slice(0,12), digest=treeDigest(folder.dir);
+      const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
       liveKeys.add(key);
       let folderBytes=0;
       function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) folderBytes+=fs.statSync(full).size; } }
       measure(folder.dir);
       const folderStat=fs.statSync(folder.dir);
       catalog.push({user_id:userId,path:folder.rel,kind:"folder",key,sha256:digest,size:folderBytes,modified:Math.floor(folderStat.mtimeMs/1000),loaded:true});
-      await cacheOne(folder.dir,key,digest,true,token,repo,caches,"umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-");
+      await cacheOne(folder.dir,key,digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");
       folders++;
     }
     for(const old of caches) {
-      const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-");
+      const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-file-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-");
       if(!preserveExistingIndex && old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key)) {
         const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
         if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
