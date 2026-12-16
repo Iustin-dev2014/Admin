@@ -1471,8 +1471,9 @@ jobs:
           sudo -u www-data php -r '
           $CONFIG = [];
           require "/var/lib/umn-cloud-nextcloud-config/config.php";
-          if (empty($CONFIG["installed"]) || ($CONFIG["dbtype"] ?? "") !== "pgsql" || ($CONFIG["dbname"] ?? "") !== "umn_nextcloud") {
-            fwrite(STDERR, "Restored Nextcloud config is not an installed PostgreSQL umn_nextcloud instance.\n");
+          if (empty($CONFIG["installed"]) || ($CONFIG["dbtype"] ?? "") !== "pgsql" || ($CONFIG["dbname"] ?? "") !== "umn_nextcloud"
+              || empty($CONFIG["dbhost"]) || empty($CONFIG["dbuser"]) || empty($CONFIG["dbpassword"])) {
+            fwrite(STDERR, "Restored Nextcloud config is not a complete installed PostgreSQL umn_nextcloud instance.\n");
             exit(1);
           }
           echo "Restored Nextcloud config validated; first-install mode is prohibited.\n";
@@ -1480,8 +1481,6 @@ jobs:
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --restart=no \
-            -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
-            -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
             -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.umn.internal \
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
