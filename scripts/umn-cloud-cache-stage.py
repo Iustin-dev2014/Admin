@@ -47,7 +47,7 @@ def main():
         if rel.parts and rel.parts[0] == ".trash":
             entry["loaded"] = True
             continue
-        if not user_id or rel.is_absolute() or any(p in {"", ".", ".."} for p in rel.parts):
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", user_id) or rel.is_absolute() or any(p in {"", ".", ".."} for p in rel.parts):
             raise SystemExit("Unsafe path in UMN Cloud cache index.")
         target = DATA / "users" / user_id / Path(*rel.parts)
         if target.is_symlink():
