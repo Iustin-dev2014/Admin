@@ -488,6 +488,14 @@ def _cache_object(user_id, relative, kind):
     return None
 
 
+def _cache_is_loaded(user_id, relative):
+    entries = [entry for entry in _read_cache_index().get("entries", [])
+               if str(entry.get("user_id")) == str(user_id)
+               and entry.get("path") == str(relative)
+               and entry.get("kind") in {"file", "folder"}]
+    return not entries or all(bool(entry.get("loaded")) for entry in entries)
+
+
 def _cache_tree_digest(root):
     records = []
     for base, dirs, names in os.walk(root, followlinks=False):
@@ -1369,7 +1377,10 @@ def register_cloud_routes(app, send_email):
         if not name or name in {".", ".."} or "/" in name or "\\" in name or name.startswith("."):
             return jsonify(ok=False, error="invalid_name"), 400
         try:
-            source = _resolve_user_path(user, payload.get("path", ""))
+            relative = str(_safe_relative(payload.get("path", "")))
+            if not _cache_is_loaded(user["user_id"], relative):
+                return jsonify(ok=False, error="item_unloaded", message="Load this item before renaming it."), 409
+            source = _resolve_user_path(user, relative)
             target = source.with_name(name)
             if target.exists():
                 return jsonify(ok=False, error="already_exists"), 409
@@ -1389,7 +1400,10 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=False, error="csrf_failed"), 400
         payload = request.get_json(silent=True) or {}
         try:
-            source = _resolve_user_path(user, payload.get("path", ""))
+            relative = str(_safe_relative(payload.get("path", "")))
+            if not _cache_is_loaded(user["user_id"], relative):
+                return jsonify(ok=False, error="item_unloaded", message="Load this item before deleting it."), 409
+            source = _resolve_user_path(user, relative)
             if source == _user_root(user):
                 return jsonify(ok=False, error="cannot_delete_root"), 400
             trash_id = uuid.uuid4().hex
@@ -1450,7 +1464,10 @@ def register_cloud_routes(app, send_email):
         if not user:
             return jsonify(ok=False, error="authentication_required"), 401
         try:
-            path = _resolve_user_path(user, request.args.get("path", ""))
+            requested = str(_safe_relative(request.args.get("path", "")))
+            if not _cache_is_loaded(user["user_id"], requested):
+                return jsonify(ok=False, error="file_unloaded"), 409
+            path = _resolve_user_path(user, requested)
             if not path.is_file():
                 return jsonify(ok=False, error="history_requires_file"), 400
             relative = str(path.relative_to(DATA_ROOT)).replace(os.sep, "/")
@@ -1513,7 +1530,10 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=False, error="sharing_disabled_by_admin"), 403
         payload = request.get_json(silent=True) or {}
         try:
-            path = _resolve_user_path(user, payload.get("path", ""))
+            requested = str(_safe_relative(payload.get("path", "")))
+            if not _cache_is_loaded(user["user_id"], requested):
+                return jsonify(ok=False, error="item_unloaded"), 409
+            path = _resolve_user_path(user, requested)
             if not path.is_file() and not path.is_dir():
                 return jsonify(ok=False, error="share_target_not_found"), 404
             days = int(payload.get("days", 7))
