@@ -830,10 +830,21 @@ def filestash_proxy(filestash_path):
         return jsonify(ok=False, error="filestash_unavailable"), 503
     response_headers = {}
     for key, value in upstream.headers.items():
-        if key.lower() not in excluded and key.lower() not in {"content-encoding", "content-length"}:
+        # Requests' CaseInsensitiveDict folds repeated Set-Cookie headers into
+        # one comma-separated value. Browsers then lose Nextcloud's separate
+        # session/security cookies and authentication loops back to login.
+        if key.lower() not in excluded and key.lower() not in {
+            "content-encoding", "content-length", "set-cookie"
+        }:
             response_headers[key] = value
     response = Response(upstream.iter_content(chunk_size=64 * 1024),
                         status=upstream.status_code, headers=response_headers)
+    raw_headers = getattr(getattr(upstream, "raw", None), "headers", None)
+    if raw_headers is not None:
+        get_all = getattr(raw_headers, "getlist", None)
+        if callable(get_all):
+            for cookie in get_all("Set-Cookie"):
+                response.headers.add("Set-Cookie", cookie)
     response.call_on_close(upstream.close)
     return response
 
