@@ -83,6 +83,8 @@ async function main() {
   const token=process.env.INPUT_TOKEN||"";
   if(!dataDir || !repo || !token) throw new Error("Cloud cache inputs are incomplete.");
   fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
+  const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
+  const preserveExistingIndex=fs.existsSync(indexPath);
   const caches=await listCaches(repo,token);
   let files=0,folders=0;
   const catalog=[];
@@ -126,18 +128,21 @@ async function main() {
     }
     for(const old of caches) {
       const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-");
-      if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key)) {
+      if(!preserveExistingIndex && old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key)) {
         const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
         if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
         console.log("[UMN Cloud Cache] Removed obsolete object only after all current objects for account "+owner+" were verified.");
       }
     }
   }
-  const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
-  const indexTemp=indexPath+".tmp";
-  fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"\\n",{mode:0o600});
-  fs.renameSync(indexTemp,indexPath);
-  console.log("[UMN Cloud Cache] Wrote metadata index: "+catalog.length+" objects.");
+  if(!preserveExistingIndex) {
+    const indexTemp=indexPath+".tmp";
+    fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"\\n",{mode:0o600});
+    fs.renameSync(indexTemp,indexPath);
+    console.log("[UMN Cloud Cache] Wrote metadata index: "+catalog.length+" objects.");
+  } else {
+    console.log("[UMN Cloud Cache] Existing metadata index preserved during final checkpoint.");
+  }
   console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
 }
 main().catch(error=>{console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
