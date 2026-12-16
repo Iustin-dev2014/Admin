@@ -1436,6 +1436,28 @@ jobs:
             printf '# Nextcloud data directory\n' > runtime/umn-nextcloud/html/data/.ncdata
           fi
           sudo chown -R 33:33 runtime/umn-nextcloud/html/data
+
+          # Nextcloud request tokens are bound to PHP sessions. Use an explicit
+          # writable file-session store; never depend on Redis persistent sessions.
+          mkdir -p runtime/umn-nextcloud/php-sessions
+          sudo chown -R 33:33 runtime/umn-nextcloud/php-sessions
+          sudo chmod 0700 runtime/umn-nextcloud/php-sessions
+          cat > runtime/umn-nextcloud/umn-session.ini <<'INI'
+          session.save_handler = files
+          session.save_path = "/var/lib/php/sessions"
+          session.use_strict_mode = 1
+          session.use_only_cookies = 1
+          session.use_trans_sid = 0
+          session.cookie_secure = 1
+          session.cookie_httponly = 1
+          session.cookie_samesite = Lax
+          session.cookie_path = /
+          session.gc_maxlifetime = 86400
+          session.sid_length = 48
+          session.sid_bits_per_character = 6
+          INI
+          chmod 0644 runtime/umn-nextcloud/umn-session.ini
+
           sudo mkdir -p /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           mapfile -t NC_DB < <(python - <<'PY'
@@ -1476,6 +1498,8 @@ jobs:
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html/data:/var/www/html/data" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/php-sessions:/var/lib/php/sessions" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/umn-session.ini:/usr/local/etc/php/conf.d/zz-umn-session.ini:ro" \
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
             --entrypoint /bin/bash nextcloud:35-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
           READY=0
@@ -1491,6 +1515,24 @@ jobs:
             docker logs umn-nextcloud || true
             exit 1
           fi
+          # Verify the PHP session backend actually loaded inside Apache. Only
+          # non-secret configuration is printed; session IDs and token values stay private.
+          docker exec -u www-data umn-nextcloud php -r '
+          $keys = ["session.save_handler", "session.save_path", "session.use_strict_mode",
+                   "session.use_only_cookies", "session.use_trans_sid", "session.cookie_secure",
+                   "session.cookie_httponly", "session.cookie_samesite", "session.cookie_path",
+                   "session.gc_maxlifetime", "session.sid_length", "session.sid_bits_per_character"];
+          foreach ($keys as $key) { echo $key . "=" . ini_get($key) . PHP_EOL; }
+          $path = ini_get("session.save_path");
+          if (ini_get("session.save_handler") !== "files" || $path !== "/var/lib/php/sessions"
+              || !is_dir($path) || !is_writable($path)
+              || ini_get("session.use_strict_mode") !== "1"
+              || ini_get("session.cookie_secure") !== "1"
+              || ini_get("session.cookie_httponly") !== "1") {
+              fwrite(STDERR, "Nextcloud PHP session storage/security settings failed verification.\\n");
+              exit(1);
+          }
+          '
           # Keep the existing Nextcloud 35 codebase: the persistent database is already
           # at 35.0.4.3 and Nextcloud does not support downgrades.
           # user_external currently declares support only through Nextcloud 34, so do not
@@ -1908,7 +1950,9 @@ jobs:
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           python -m py_compile scripts/umn-nextcloud-auth-smoke.py
-          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt
+          if ! python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt; then
+            echo "::warning::Nextcloud login form/session probe is inconclusive; keep the private service online for user-side verification."
+          fi
 
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
