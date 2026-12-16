@@ -456,6 +456,183 @@ def _usage(user):
     return total, count
 
 
+
+def _read_cache_index():
+    try:
+        payload = json.loads(CACHE_INDEX_PATH.read_text(encoding="utf-8"))
+        return payload if isinstance(payload.get("entries"), list) else {"schema": 1, "entries": []}
+    except (OSError, ValueError):
+        return {"schema": 1, "entries": []}
+
+
+def _write_cache_index(payload):
+    CACHE_INDEX_PATH.parent.mkdir(parents=True, exist_ok=True)
+    temporary = CACHE_INDEX_PATH.with_suffix(CACHE_INDEX_PATH.suffix + ".tmp")
+    temporary.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+    os.chmod(temporary, 0o600)
+    temporary.replace(CACHE_INDEX_PATH)
+
+
+def _cache_object(user_id, relative, kind):
+    for entry in _read_cache_index().get("entries", []):
+        if str(entry.get("user_id")) == str(user_id) and entry.get("path") == str(relative) and entry.get("kind") == kind:
+            return entry
+    return None
+
+
+def _cache_tree_digest(root):
+    records = []
+    for base, dirs, names in os.walk(root, followlinks=False):
+        dirs[:] = sorted(d for d in dirs if not (Path(base) / d).is_symlink())
+        for name in sorted(names):
+            path = Path(base) / name
+            if path.is_symlink():
+                raise RuntimeError("Symbolic link found in restored UMN Cloud folder.")
+            rel = path.relative_to(root).as_posix()
+            if name == ".umn-folder" or ".upload-" in name:
+                continue
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            records.append("F\0" + rel + "\0" + digest)
+        for directory in dirs:
+            rel = (Path(base) / directory).relative_to(root).as_posix()
+            records.append("D\0" + rel)
+    return hashlib.sha256("\n".join(sorted(records)).encode("utf-8")).hexdigest()
+
+
+def _cache_job_update(job_id, **values):
+    with CACHE_RESTORE_LOCK:
+        job = CACHE_RESTORE_JOBS.get(job_id)
+        if job is not None:
+            job.update(values, updated_at=now())
+
+
+def _cache_restore_worker(job_id, user, relative, kind, entry):
+    temporary = None
+    try:
+        _cache_job_update(job_id, stage="Connecting to server...", status="running", percent=0,
+                          transferred=0, total=0, speed=0, eta=None)
+        if not CACHE_BRIDGE_TOKEN_PATH.is_file():
+            raise RuntimeError("UMN Cloud cache bridge is unavailable. Please retry after Admin reconnects.")
+        bridge_token = CACHE_BRIDGE_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if not bridge_token:
+            raise RuntimeError("UMN Cloud cache bridge authentication is unavailable.")
+        _cache_job_update(job_id, stage="Checking key for this file/folder...", percent=2)
+        response = requests.post(
+            "http://127.0.0.1:8765/restore",
+            headers={"Authorization": "Bearer " + bridge_token},
+            json={"key": entry["key"], "sha256": entry["sha256"], "kind": kind},
+            stream=True, timeout=(15, 600),
+        )
+        if response.status_code == 404:
+            raise RuntimeError("Backup cache missing: this file or folder is no longer available in GitHub Actions Cache.")
+        if response.status_code == 401:
+            raise RuntimeError("UMN Cloud cache bridge rejected authentication. Please retry.")
+        if response.status_code != 200:
+            try:
+                detail = response.json().get("error", "cache_restore_failed")
+            except Exception:
+                detail = "cache_restore_failed"
+            raise RuntimeError("Cache restore failed: " + str(detail))
+        if response.headers.get("X-UMN-Cache-SHA256") != entry["sha256"] or response.headers.get("X-UMN-Cache-Kind") != kind:
+            raise RuntimeError("Cache response metadata did not match the requested object.")
+        total = int(response.headers.get("Content-Length", "0") or 0)
+        if total <= 0:
+            raise RuntimeError("Cache returned an empty payload.")
+        target = _resolve_user_path(user, relative, allow_missing=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.parent / (target.name + ".restore-" + secrets.token_hex(8))
+        started = time.monotonic()
+        transferred = 0
+        _cache_job_update(job_id, stage="Starting...", total=total, percent=3)
+        with temporary.open("wb") as stream:
+            for chunk in response.iter_content(chunk_size=256 * 1024):
+                if not chunk:
+                    continue
+                stream.write(chunk)
+                transferred += len(chunk)
+                elapsed = max(0.001, time.monotonic() - started)
+                speed = transferred / elapsed
+                percent = min(95, 3 + int(92 * transferred / total))
+                eta = max(0, int((total - transferred) / speed)) if speed else None
+                _cache_job_update(job_id, stage="Transferring and restoring...", transferred=transferred,
+                                  total=total, percent=percent, speed=speed, eta=eta)
+        if kind == "file":
+            _cache_job_update(job_id, stage="Verifying SHA-256 integrity...", percent=97)
+            actual = hashlib.sha256(temporary.read_bytes()).hexdigest()
+            if actual != entry["sha256"]:
+                raise RuntimeError("Restored file failed SHA-256 integrity verification.")
+            _decrypt_file(user["user_id"], temporary.read_bytes())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, target)
+            temporary = None
+        else:
+            _cache_job_update(job_id, stage="Verifying folder tree and encrypted files...", percent=96)
+            extract_root = target.parent / (target.name + ".restore-tree-" + secrets.token_hex(8))
+            extract_root.mkdir(mode=0o700)
+            with tarfile.open(temporary, "r:gz") as archive:
+                for member in archive.getmembers():
+                    member_path = PurePosixPath(member.name)
+                    if member_path.is_absolute() or any(part in {"", ".", ".."} for part in member_path.parts):
+                        raise RuntimeError("Unsafe path in restored folder archive.")
+                    if not (member.isdir() or member.isfile()):
+                        raise RuntimeError("Links and special files are not allowed in UMN Cloud folders.")
+                    destination = extract_root.joinpath(*member_path.parts)
+                    if member.isdir():
+                        destination.mkdir(parents=True, exist_ok=True)
+                    else:
+                        destination.parent.mkdir(parents=True, exist_ok=True)
+                        source = archive.extractfile(member)
+                        if source is None:
+                            raise RuntimeError("Folder archive contains an unreadable file.")
+                        with source, destination.open("wb") as output:
+                            shutil.copyfileobj(source, output)
+                        os.chmod(destination, 0o600)
+            tree = extract_root / "tree"
+            if not tree.is_dir():
+                raise RuntimeError("Restored folder archive is missing its tree root.")
+            if _cache_tree_digest(tree) != entry["sha256"]:
+                raise RuntimeError("Restored folder failed SHA-256 tree verification.")
+            for base, dirs, names in os.walk(tree, followlinks=False):
+                dirs[:] = [d for d in dirs if not (Path(base) / d).is_symlink()]
+                for name in names:
+                    file_path = Path(base) / name
+                    if name != ".umn-folder":
+                        _decrypt_file(user["user_id"], file_path.read_bytes())
+            backup = target.parent / (target.name + ".restore-old-" + secrets.token_hex(8))
+            if target.exists():
+                target.rename(backup)
+            try:
+                tree.rename(target)
+            except Exception:
+                if backup.exists() and not target.exists():
+                    backup.rename(target)
+                raise
+            if backup.exists():
+                shutil.rmtree(backup, ignore_errors=True)
+            shutil.rmtree(extract_root, ignore_errors=True)
+            temporary.unlink(missing_ok=True)
+            temporary = None
+        payload = _read_cache_index()
+        prefix = str(relative).rstrip("/") + "/"
+        for item in payload.get("entries", []):
+            if str(item.get("user_id")) == str(user["user_id"]):
+                item_path = str(item.get("path", ""))
+                if item_path == str(relative) or (kind == "folder" and item_path.startswith(prefix)):
+                    item["loaded"] = True
+        _write_cache_index(payload)
+        _audit(user["user_id"], "cache_restore", kind + ":" + str(relative))
+        _cache_job_update(job_id, stage="Restore complete", status="complete", percent=100,
+                          transferred=transferred, total=total, speed=0, eta=0)
+    except Exception as exc:
+        _cache_job_update(job_id, stage="Restore failed", status="failed", error=str(exc)[:500])
+    finally:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def _html_page(title, body, *, signup=False):
     csrf = _csrf()
     brand = "UMN CLOUD"
