@@ -1274,7 +1274,9 @@ def register_cloud_routes(app, send_email):
                 known = set()
                 for cached in indexed:
                     cached_path = PurePosixPath(str(cached.get("path", "")))
-                    if cached_path.parent.as_posix() != parent or cached.get("kind") not in {"file", "folder"}:
+                    if (any(part.startswith(".") for part in cached_path.parts)
+                            or cached_path.parent.as_posix() != parent
+                            or cached.get("kind") not in {"file", "folder"}):
                         continue
                     name = cached_path.name
                     target = _resolve_user_path(user, str(cached_path), allow_missing=True)
