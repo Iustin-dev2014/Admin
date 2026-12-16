@@ -25,3 +25,5 @@ Restart Admin after integrating encrypted per-file and full-folder Actions cache
 Restart Admin to deploy the finalized empty-safe UMN Cloud per-object cache index and stale-version cleanup.
 
 Restart Admin after moving Cloud cache seed to startup and retaining the final cache checkpoint.
+
+Restart Admin after normalizing the Cloud cache action data_dir input and workflow bindings.
