@@ -1,7 +1,7 @@
 name: UMN Cloud per-object cache
 description: Save encrypted UMN Cloud files and complete folder trees as isolated immutable Actions cache entries.
 inputs:
-  data-dir:
+  data_dir:
     description: Restored UMN Cloud data directory
     required: true
   repository:
