@@ -1358,7 +1358,10 @@ def register_cloud_routes(app, send_email):
             folder = _resolve_user_path(user, str(relative), allow_missing=False)
             if not folder.is_dir():
                 return jsonify(ok=False, error="not_a_folder"), 400
-            target = _resolve_user_path(user, str(relative / name), allow_missing=True)
+            destination_relative = str(relative / name)
+            if _cache_object(user["user_id"], destination_relative, "file"):
+                return jsonify(ok=False, error="file_exists"), 409
+            target = _resolve_user_path(user, destination_relative, allow_missing=True)
             if target.exists():
                 return jsonify(ok=False, error="file_exists"), 409
             temp = target.with_name(target.name + ".upload-" + secrets.token_hex(6))
