@@ -74,7 +74,7 @@ def main() -> int:
     }
     result = session.post(post_url, data=payload, timeout=(8, 25), allow_redirects=True)
     print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
-    visible = re.sub(r"(?is)<(script|style)\\b.*?</\\1>", " ", result.text)
+    visible = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", result.text)
     visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
     csrf_markers = (
         "session has expired",
