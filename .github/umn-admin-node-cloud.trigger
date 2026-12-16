@@ -23,3 +23,5 @@ Restart Admin with Actions-cache purge protection; preserve all existing cache n
 Restart Admin after integrating encrypted per-file and full-folder Actions cache snapshots and preserving all cache namespaces during Nuclear Purge.
 
 Restart Admin to deploy the finalized empty-safe UMN Cloud per-object cache index and stale-version cleanup.
+
+Restart Admin after moving Cloud cache seed to startup and retaining the final cache checkpoint.
