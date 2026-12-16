@@ -562,6 +562,9 @@ def _cache_restore_worker(job_id, user, relative, kind, entry):
         _cache_job_update(job_id, stage="Starting...", total=total, percent=3)
         with temporary.open("wb") as stream:
             for chunk in response.iter_content(chunk_size=256 * 1024):
+                with CACHE_RESTORE_LOCK:
+                    if CACHE_RESTORE_JOBS.get(job_id, {}).get("cancel_requested"):
+                        raise RuntimeError("Restore cancelled by user.")
                 if not chunk:
                     continue
                 stream.write(chunk)
@@ -640,7 +643,9 @@ def _cache_restore_worker(job_id, user, relative, kind, entry):
         _cache_job_update(job_id, stage="Restore complete", status="complete", percent=100,
                           transferred=transferred, total=total, speed=0, eta=0)
     except Exception as exc:
-        _cache_job_update(job_id, stage="Restore failed", status="failed", error=str(exc)[:500])
+        cancelled = "cancelled by user" in str(exc).lower()
+        _cache_job_update(job_id, stage="Restore cancelled" if cancelled else "Restore failed",
+                          status="cancelled" if cancelled else "failed", error=str(exc)[:500])
     finally:
         if temporary is not None:
             try:
@@ -1221,6 +1226,24 @@ def register_cloud_routes(app, send_email):
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
+    @bp.post("/cloud/api/cache/cancel")
+    def cache_restore_cancel():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        job_id = str(payload.get("job_id", ""))
+        with CACHE_RESTORE_LOCK:
+            job = CACHE_RESTORE_JOBS.get(job_id)
+            if not job or job.get("user_id") != str(user["user_id"]):
+                return jsonify(ok=False, error="restore_job_not_found"), 404
+            if job.get("status") in {"complete", "failed", "cancelled"}:
+                return jsonify(ok=True, status=job.get("status"))
+            job["cancel_requested"] = True
+        return jsonify(ok=True, status="cancelling"), 202
+
     @bp.get("/cloud/api/cache/status")
     def cache_restore_status():
         user = _current_user()
@@ -1691,12 +1714,12 @@ def register_cloud_routes(app, send_email):
         function status(t){{document.getElementById("status").textContent=t;}}
         function esc(s){{return String(s).replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));}}
         async function load(path=currentPath){{currentPath=path;status("Loading files…");try{{const d=await api("/cloud/api/list?path="+encodeURIComponent(path));document.getElementById("location").textContent="/"+path;document.getElementById("usage").textContent=fmt(d.used);document.getElementById("quota").textContent=fmt(d.quota);document.getElementById("filecount").textContent=d.count;const rows=[];if(path)rows.push('<tr><td><a href="#" onclick="up();return false">↩ ..</a></td><td>Folder</td><td>—</td><td></td></tr>');for(const f of d.entries){{const actions=f.type==="file"?'<button class="ghost" onclick="downloadFile(\\''+esc(f.path)+'\\','+String(f.loaded!==false)+')">'+(f.loaded===false?'LOAD':'Download')+'</button> <button class="ghost" onclick="historyFile(\\''+esc(f.path)+'\\')">History</button> <button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ':'<button class="ghost" onclick="shareFile(\\''+esc(f.path)+'\\')">Share</button> ';rows.push('<tr><td>'+(f.type==="folder"?'📁 <a href="#" onclick="openFolder(\\''+esc(f.path)+'\\','+String(f.loaded!==false)+');return false">'+esc(f.name)+'</a>':'📄 '+esc(f.name))+'</td><td>'+f.type+'</td><td>'+fmt(f.size)+'</td><td>'+actions+'<button class="ghost" onclick="renameItem(\\''+esc(f.path)+'\\')">Rename</button> <button class="ghost" onclick="trashItem(\\''+esc(f.path)+'\\')">Delete</button></td></tr>');}}document.getElementById("files").innerHTML=rows.join("")||'<tr><td colspan="4">This folder is empty.</td></tr>';status("Files loaded.");}}catch(e){{document.getElementById("files").innerHTML='<tr><td colspan="4" class="danger">Unable to load files: '+esc(e.message)+'</td></tr>';status("Cloud API error: "+e.message);}}}}
-        let cacheTargetPath="",cacheTargetKind="file",cachePollTimer=null;
+        let cacheTargetPath="",cacheTargetKind="file",cachePollTimer=null,cacheJobId=null;
         function promptCacheRestore(path,kind){{cacheTargetPath=path;cacheTargetKind=kind;document.getElementById("cacheTitle").textContent=kind==="folder"?"Folder unloaded":"File unloaded";document.getElementById("cacheDescription").textContent="This "+kind+" is listed in UMN Cloud, but its encrypted content must be loaded from backup before it can be opened. LOAD restores it and verifies its integrity.";document.getElementById("cacheStage").textContent="Ready to connect.";document.getElementById("cacheProgress").style.width="0%";document.getElementById("cachePercent").textContent="0%";document.getElementById("cacheBytes").textContent="0 MB / 0 MB";document.getElementById("cacheSpeed").textContent="— MB/s · ETA —";document.getElementById("cacheError").hidden=true;document.getElementById("cacheLoadButton").disabled=false;document.getElementById("cacheLoadButton").textContent="LOAD";document.getElementById("cacheDialog").hidden=false;}}
-        function closeCacheDialog(){{if(cachePollTimer){{clearTimeout(cachePollTimer);cachePollTimer=null;}}document.getElementById("cacheDialog").hidden=true;}}
+        function closeCacheDialog(){{if(cachePollTimer){{clearTimeout(cachePollTimer);cachePollTimer=null;}}if(cacheJobId){{const id=cacheJobId;cacheJobId=null;api("/cloud/api/cache/cancel",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{job_id:id}})}}).catch(()=>{{}});}}document.getElementById("cacheDialog").hidden=true;}}
         const mb=n=>(Number(n||0)/1048576).toFixed(2);
-        async function startCacheRestore(){{const button=document.getElementById("cacheLoadButton");button.disabled=true;button.textContent="LOADING…";document.getElementById("cacheError").hidden=true;try{{const start=await api("/cloud/api/cache/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path:cacheTargetPath,kind:cacheTargetKind}})}});if(start.already_loaded){{closeCacheDialog();if(cacheTargetKind==="folder")await load(cacheTargetPath);else await load();return;}}pollCacheRestore(start.job_id);}}catch(e){{document.getElementById("cacheError").textContent=e.message;document.getElementById("cacheError").hidden=false;button.disabled=false;button.textContent="RETRY";}}}}
-        async function pollCacheRestore(jobId){{try{{const d=await api("/cloud/api/cache/status?job_id="+encodeURIComponent(jobId));const j=d.job;document.getElementById("cacheStage").textContent=j.stage||"Restoring…";document.getElementById("cacheProgress").style.width=(j.percent||0)+"%";document.getElementById("cachePercent").textContent=(j.percent||0)+"%";document.getElementById("cacheBytes").textContent=mb(j.transferred)+" MB / "+mb(j.total)+" MB";document.getElementById("cacheSpeed").textContent=mb(j.speed)+" MB/s · ETA "+(j.eta===null||j.eta===undefined?"—":j.eta+"s");if(j.status==="complete"){{document.getElementById("cacheStage").textContent="Restore complete";closeCacheDialog();status("Restored and verified "+cacheTargetPath);if(cacheTargetKind==="folder")await load(cacheTargetPath);else await load();return;}}if(j.status==="failed"){{document.getElementById("cacheError").textContent=j.error||"Restore failed. You can retry.";document.getElementById("cacheError").hidden=false;document.getElementById("cacheLoadButton").disabled=false;document.getElementById("cacheLoadButton").textContent="RETRY";return;}}cachePollTimer=setTimeout(()=>pollCacheRestore(jobId),500);}}catch(e){{document.getElementById("cacheError").textContent=e.message;document.getElementById("cacheError").hidden=false;document.getElementById("cacheLoadButton").disabled=false;document.getElementById("cacheLoadButton").textContent="RETRY";}}}}
+        async function startCacheRestore(){{const button=document.getElementById("cacheLoadButton");button.disabled=true;button.textContent="LOADING…";document.getElementById("cacheError").hidden=true;try{{const start=await api("/cloud/api/cache/restore",{{method:"POST",headers:{{"Content-Type":"application/json"}},body:JSON.stringify({{path:cacheTargetPath,kind:cacheTargetKind}})}});if(start.already_loaded){{closeCacheDialog();if(cacheTargetKind==="folder")await load(cacheTargetPath);else await load();return;}}cacheJobId=start.job_id;pollCacheRestore(start.job_id);}}catch(e){{document.getElementById("cacheError").textContent=e.message;document.getElementById("cacheError").hidden=false;button.disabled=false;button.textContent="RETRY";}}}}
+        async function pollCacheRestore(jobId){{try{{const d=await api("/cloud/api/cache/status?job_id="+encodeURIComponent(jobId));const j=d.job;document.getElementById("cacheStage").textContent=j.stage||"Restoring…";document.getElementById("cacheProgress").style.width=(j.percent||0)+"%";document.getElementById("cachePercent").textContent=(j.percent||0)+"%";document.getElementById("cacheBytes").textContent=mb(j.transferred)+" MB / "+mb(j.total)+" MB";document.getElementById("cacheSpeed").textContent=mb(j.speed)+" MB/s · ETA "+(j.eta===null||j.eta===undefined?"—":j.eta+"s");if(j.status==="complete"){{document.getElementById("cacheStage").textContent="Restore complete";cacheJobId=null;closeCacheDialog();status("Restored and verified "+cacheTargetPath);if(cacheTargetKind==="folder")await load(cacheTargetPath);else await load();return;}}if(j.status==="failed"||j.status==="cancelled"){{cacheJobId=null;document.getElementById("cacheError").textContent=j.error||"Restore failed. You can retry.";document.getElementById("cacheError").hidden=false;document.getElementById("cacheLoadButton").disabled=false;document.getElementById("cacheLoadButton").textContent="RETRY";return;}}cachePollTimer=setTimeout(()=>pollCacheRestore(jobId),500);}}catch(e){{document.getElementById("cacheError").textContent=e.message;document.getElementById("cacheError").hidden=false;document.getElementById("cacheLoadButton").disabled=false;document.getElementById("cacheLoadButton").textContent="RETRY";}}}}
         function openFolder(p,loaded=true){{if(loaded===false){{promptCacheRestore(p,"folder");return;}}load(p).catch(e=>status(e.message));}}function up(){{const a=currentPath.split("/");a.pop();load(a.join("/")).catch(e=>status(e.message));}}
         function uploadFile(){{document.getElementById("fileInput").click();}}
         async function sendUpload(input){{if(!input.files.length)return;const data=new FormData();data.append("file",input.files[0]);data.append("path",currentPath);try{{const r=await fetch("/cloud/api/upload",{{method:"POST",headers:{{"X-CSRF-Token":csrf}},body:data}});let d;try{{d=await r.json()}}catch(parseError){{throw new Error("Server returned a non-JSON response (HTTP "+r.status+"). The upload may exceed a proxy/server limit; check the Admin upload logs.")}}if(!r.ok||!d.ok)throw new Error(d.error||("Upload failed (HTTP "+r.status+")"));status("Uploaded "+d.name);await load();}}catch(e){{status(e.message);}}input.value="";}}
