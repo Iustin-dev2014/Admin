@@ -475,7 +475,25 @@ def backup():
             else:
                 cloud_files_dump = extra_path.read_bytes()
         config_bytes = CONFIG_PATH.read_bytes() if CONFIG_PATH.is_file() else None
-        nextcloud_config_bytes = NEXTCLOUD_CONFIG_PATH.read_bytes() if NEXTCLOUD_CONFIG_PATH.is_file() else None
+        # Nextcloud owns config.php (www-data, mode 0600). Read it through sudo
+        # instead of weakening permissions or changing ownership of live secrets.
+        nextcloud_config_bytes = None
+        config_probe = subprocess.run(
+            ["sudo", "test", "-f", str(NEXTCLOUD_CONFIG_PATH)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False,
+        )
+        if config_probe.returncode == 0:
+            protected_read = subprocess.run(
+                ["sudo", "cat", str(NEXTCLOUD_CONFIG_PATH)],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+            )
+            if protected_read.returncode != 0:
+                detail = (protected_read.stderr or b"").decode("utf-8", "replace").strip()
+                raise RuntimeError("Unable to read protected Nextcloud config.php through sudo: " + detail[-500:])
+            nextcloud_config_bytes = protected_read.stdout
+        elif config_probe.returncode != 1:
+            detail = (config_probe.stderr or b"").decode("utf-8", "replace").strip()
+            raise RuntimeError("Unable to inspect protected Nextcloud config.php: " + detail[-500:])
         cloud_accounts_db_bytes = None
         if CLOUD_DB_PATH.is_file():
             with tempfile.TemporaryDirectory(prefix="umn-cloud-db-backup-") as cloud_temp:
