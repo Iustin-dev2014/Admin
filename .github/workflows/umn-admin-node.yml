@@ -1818,6 +1818,22 @@ jobs:
           done
           echo "UMN Admin service window completed."
 
+      - name: Install UMN Cloud Actions Cache runtime
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
+
+      - name: Save and verify isolated UMN Cloud file and folder cache snapshots
+        if: always()
+        uses: ./.github/actions/umn-cloud-cache
+        timeout-minutes: 60
+        with:
+          data-dir: ${{ github.workspace }}/runtime/umn-cloud-data
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}
+
       - name: Show final registry summary
         if: always()
         shell: bash
