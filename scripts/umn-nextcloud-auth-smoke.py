@@ -22,20 +22,34 @@ class LoginFormParser(html.parser.HTMLParser):
         self.request_token = ""
         self.action = "/login"
         self.current_form: dict[str, str] | None = None
+        self.form_count = 0
+        self.token_source = ""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
-        if tag == "form" and self.current_form is None:
-            self.current_form = {"action": values.get("action") or "/login", "token": ""}
+        # Nextcloud 35 exposes the page token on <head>, not as a hidden
+        # input inside the login form.
+        if tag == "head" and values.get("data-requesttoken"):
+            self.request_token = values["data-requesttoken"] or ""
+            self.token_source = "head[data-requesttoken]"
+        if tag == "form":
+            self.form_count += 1
+            if self.current_form is None:
+                self.current_form = {"action": values.get("action") or "/index.php/login", "token": ""}
+                if not self.action:
+                    self.action = self.current_form["action"]
         elif tag == "input" and self.current_form is not None:
             if values.get("name") == "requesttoken":
                 self.current_form["token"] = values.get("value") or ""
+                if self.current_form["token"] and not self.request_token:
+                    self.request_token = self.current_form["token"]
+                    self.token_source = "form input"
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "form" and self.current_form is not None:
             if self.current_form["token"] and not self.request_token:
                 self.request_token = self.current_form["token"]
-                self.action = self.current_form["action"]
+                self.token_source = "form input"
             self.current_form = None
 
 
@@ -71,8 +85,14 @@ def main() -> int:
             break
     if page is None or form is None:
         raise SystemExit(
-            "No Nextcloud login form with a requesttoken was found at /index.php/login, /login or /."
+            "No Nextcloud login token was found. "
+            f"HTML diagnostics: forms={getattr(form, 'form_count', 0)}, "
+            f"response_bytes={len(candidate_page.content) if 'candidate_page' in locals() else 0}; "
+            "token values intentionally withheld."
         )
+    if not form.action:
+        form.action = "/index.php/login"
+    print(f"Login form parsed: forms={form.form_count}; token source={form.token_source}; action={form.action}")
     cookie_names = sorted({cookie.name for cookie in session.cookies})
     print("Session cookies received: " + (", ".join(cookie_names) if cookie_names else "(none)"))
     if not cookie_names:
@@ -87,7 +107,13 @@ def main() -> int:
         "timezone_offset": "120",
         "remember_login": "0",
     }
-    result = session.post(post_url, data=payload, timeout=(8, 25), allow_redirects=True)
+    result = session.post(
+        post_url,
+        data=payload,
+        headers={"Origin": base, "Referer": page.url},
+        timeout=(8, 25),
+        allow_redirects=True,
+    )
     print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
     visible = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", result.text)
     visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
