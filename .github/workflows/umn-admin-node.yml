@@ -992,6 +992,9 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
+          node --check .github/actions/umn-cloud-cache/index.js
+          node --check .github/actions/umn-cloud-cache/bridge.js
+          echo "[UMN Cloud Cache] Snapshot engine and lazy-restore bridge passed Node syntax checks."
 
       - name: Verify and seed UMN Cloud per-file and full-folder cache snapshots
         uses: ./.github/actions/umn-cloud-cache
@@ -1436,13 +1439,13 @@ jobs:
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           # The official image validates its data directory before running occ.
-          # Keep the existing persistent HTML volume and ensure its data directory
-          # has the required marker; do not clear or recreate existing user files.
+          # Keep the existing persistent Nextcloud data directory and required marker;
+          # use image-owned application code so stale HTML/code volumes cannot corrupt occ.
           mkdir -p runtime/umn-nextcloud/html/data
           if [ ! -e runtime/umn-nextcloud/html/data/.ncdata ]; then
             printf '# Nextcloud data directory\n' > runtime/umn-nextcloud/html/data/.ncdata
           fi
-          sudo chown -R 33:33 runtime/umn-nextcloud/html
+          sudo chown -R 33:33 runtime/umn-nextcloud/html/data
           sudo mkdir -p /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           mapfile -t NC_DB < <(python - <<'PY'
@@ -1473,7 +1476,7 @@ jobs:
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
-            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html:/var/www/html" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html/data:/var/www/html/data" \
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
             --entrypoint /bin/bash nextcloud:35-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
           READY=0
