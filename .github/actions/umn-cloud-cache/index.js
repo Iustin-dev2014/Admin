@@ -94,7 +94,7 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     }
     fs.rmSync(item,{recursive:true,force:true});
     fs.mkdirSync(item);
-    if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
+    if(isFolder) copyCloudTree(source,payload);
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
     const cacheId=await saveCache([item],key);
