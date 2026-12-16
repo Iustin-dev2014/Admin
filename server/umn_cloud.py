@@ -524,6 +524,7 @@ def _cache_job_update(job_id, **values):
 
 def _cache_restore_worker(job_id, user, relative, kind, entry):
     temporary = None
+    extract_root = None
     try:
         _cache_job_update(job_id, stage="Connecting to server...", status="running", percent=0,
                           transferred=0, total=0, speed=0, eta=None)
@@ -652,6 +653,8 @@ def _cache_restore_worker(job_id, user, relative, kind, entry):
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
+        if extract_root is not None and extract_root.exists():
+            shutil.rmtree(extract_root, ignore_errors=True)
 
 
 def _html_page(title, body, *, signup=False):
