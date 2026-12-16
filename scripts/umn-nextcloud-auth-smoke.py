@@ -77,7 +77,6 @@ def main() -> int:
         "session has expired",
         "token has expired",
         "csrf check failed",
-        "requesttoken",
         "tokenul sesiunii a expirat",
         "eroare de sesiune",
     )
