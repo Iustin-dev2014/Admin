@@ -986,6 +986,20 @@ jobs:
           python scripts/test_umn_cloud.py
           python scripts/umn-cloud-vault-sync.py restore
 
+      - name: Install UMN Cloud Actions Cache runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
+
+      - name: Verify and seed UMN Cloud per-file and full-folder cache snapshots
+        uses: ./.github/actions/umn-cloud-cache
+        timeout-minutes: 60
+        with:
+          data-dir: ${{ github.workspace }}/runtime/umn-cloud-data
+          repository: ${{ github.repository }}
+          token: ${{ github.token }}
+
       - name: Validate central Minecraft Hosting federation settings
         shell: bash
         env:
@@ -1818,14 +1832,7 @@ jobs:
           done
           echo "UMN Admin service window completed."
 
-      - name: Install UMN Cloud Actions Cache runtime
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
-
-      - name: Save and verify isolated UMN Cloud file and folder cache snapshots
+      - name: Save final UMN Cloud per-file and full-folder cache snapshots
         if: always()
         uses: ./.github/actions/umn-cloud-cache
         timeout-minutes: 60
