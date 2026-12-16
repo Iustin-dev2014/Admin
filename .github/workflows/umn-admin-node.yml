@@ -1462,16 +1462,26 @@ jobs:
           test "${NC_DB[0]}" = "umn_nextcloud"
           test "${NC_DB[1]}" = "umn_nextcloud"
           test "${NC_DB[3]}" = "127.0.0.1"
-          NEXTCLOUD_ADMIN_PASSWORD="$(openssl rand -hex 32)"
-          echo "::add-mask::$NEXTCLOUD_ADMIN_PASSWORD"
-          sudo install -m 600 /dev/null /run/umn-nextcloud-admin-password
-          printf '%s\n' "$NEXTCLOUD_ADMIN_PASSWORD" | sudo tee /run/umn-nextcloud-admin-password >/dev/null
+          # This is a restore of an already-installed Nextcloud 35 database.
+          # Validate its restored config and never trigger the image's first-install path.
+          if ! sudo test -s /var/lib/umn-cloud-nextcloud-config/config.php; then
+            echo "::error::Restored Nextcloud config.php is missing; refusing to initialize over the existing PostgreSQL database."
+            exit 1
+          fi
+          sudo -u www-data php -r '
+          $CONFIG = [];
+          require "/var/lib/umn-cloud-nextcloud-config/config.php";
+          if (empty($CONFIG["installed"]) || ($CONFIG["dbtype"] ?? "") !== "pgsql" || ($CONFIG["dbname"] ?? "") !== "umn_nextcloud") {
+            fwrite(STDERR, "Restored Nextcloud config is not an installed PostgreSQL umn_nextcloud instance.\n");
+            exit(1);
+          }
+          echo "Restored Nextcloud config validated; first-install mode is prohibited.\n";
+          '
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --restart=no \
             -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
             -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
-            -e NEXTCLOUD_ADMIN_USER=umn-admin -e NEXTCLOUD_ADMIN_PASSWORD="$NEXTCLOUD_ADMIN_PASSWORD" \
             -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.umn.internal \
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
