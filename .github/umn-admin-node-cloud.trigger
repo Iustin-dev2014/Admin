@@ -29,3 +29,5 @@ Restart Admin after moving Cloud cache seed to startup and retaining the final c
 Restart Admin after normalizing the Cloud cache action data_dir input and workflow bindings.
 
 Restart Admin to deploy and validate lazy UMN Cloud per-file and full-folder cache restoration, live progress, cancellation, SHA-256 verification, and atomic recovery.
+
+Restart Admin after fixing Cloud cache index serialization and hardening the live restore bridge.
