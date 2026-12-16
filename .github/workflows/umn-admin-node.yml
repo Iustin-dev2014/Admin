@@ -1442,7 +1442,7 @@ jobs:
           if [ ! -e runtime/umn-nextcloud/html/data/.ncdata ]; then
             printf '# Nextcloud data directory\n' > runtime/umn-nextcloud/html/data/.ncdata
           fi
-          sudo chown -R 33:33 runtime/umn-nextcloud/html
+          sudo chown -R 33:33 runtime/umn-nextcloud/html/data
           sudo mkdir -p /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           mapfile -t NC_DB < <(python - <<'PY'
