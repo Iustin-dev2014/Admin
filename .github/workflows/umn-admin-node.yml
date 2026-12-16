@@ -992,6 +992,9 @@ jobs:
         run: |
           set -euo pipefail
           npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
+          node --check .github/actions/umn-cloud-cache/index.js
+          node --check .github/actions/umn-cloud-cache/bridge.js
+          echo "[UMN Cloud Cache] Snapshot engine and lazy-restore bridge passed Node syntax checks."
 
       - name: Verify and seed UMN Cloud per-file and full-folder cache snapshots
         uses: ./.github/actions/umn-cloud-cache
@@ -1436,8 +1439,8 @@ jobs:
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           # The official image validates its data directory before running occ.
-          # Keep the existing persistent HTML volume and ensure its data directory
-          # has the required marker; do not clear or recreate existing user files.
+          # Keep the existing persistent Nextcloud data directory and required marker;
+          # use image-owned application code so stale HTML/code volumes cannot corrupt occ.
           mkdir -p runtime/umn-nextcloud/html/data
           if [ ! -e runtime/umn-nextcloud/html/data/.ncdata ]; then
             printf '# Nextcloud data directory\n' > runtime/umn-nextcloud/html/data/.ncdata
