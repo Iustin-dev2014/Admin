@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Exercise Nextcloud's real login CSRF/session flow through the public private-HTTPS ingress.
+
+A deliberately nonexistent account is used: this verifies that the session token
+is accepted without attempting to authenticate a real user or sending email.
+"""
+from __future__ import annotations
+
+import argparse
+import html.parser
+import uuid
+from urllib.parse import urljoin
+
+import requests
+
+
+class LoginFormParser(html.parser.HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.request_token = ""
+        self.action = "/login"
+        self.form_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        if tag == "form" and self.form_depth == 0:
+            self.form_depth = 1
+            self.action = values.get("action") or "/login"
+        elif tag == "input" and self.form_depth:
+            if values.get("name") == "requesttoken":
+                self.request_token = values.get("value") or ""
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form" and self.form_depth:
+            self.form_depth = 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="cloud.umn.internal")
+    parser.add_argument("--ca", required=True)
+    args = parser.parse_args()
+    base = f"https://{args.host}"
+
+    session = requests.Session()
+    session.trust_env = False
+    session.verify = args.ca
+    session.headers.update({"User-Agent": "UMN-Nextcloud-Auth-Smoke/1.0"})
+
+    page = session.get(urljoin(base, "/login"), timeout=(8, 25), allow_redirects=True)
+    print(f"Login GET: HTTP {page.status_code}; final URL host={page.url.split('/')[2]}")
+    if page.status_code != 200:
+        raise SystemExit(f"Nextcloud login page did not return HTTP 200 (got {page.status_code}).")
+
+    form = LoginFormParser()
+    form.feed(page.text)
+    if not form.request_token:
+        raise SystemExit("Nextcloud login HTML did not contain a requesttoken hidden field.")
+    cookie_names = sorted({cookie.name for cookie in session.cookies})
+    print("Session cookies received: " + (", ".join(cookie_names) if cookie_names else "(none)"))
+    if not cookie_names:
+        raise SystemExit("Nextcloud login page did not set any session/security cookies.")
+
+    post_url = urljoin(base, form.action)
+    payload = {
+        "user": "umn-auth-smoke-" + uuid.uuid4().hex[:16],
+        "password": uuid.uuid4().hex,
+        "requesttoken": form.request_token,
+        "timezone": "Europe/Bucharest",
+        "timezone_offset": "120",
+        "remember_login": "0",
+    }
+    result = session.post(post_url, data=payload, timeout=(8, 25), allow_redirects=True)
+    print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
+    body = result.text.lower()
+    csrf_markers = (
+        "session has expired",
+        "token has expired",
+        "csrf check failed",
+        "requesttoken",
+        "tokenul sesiunii a expirat",
+        "eroare de sesiune",
+    )
+    if any(marker in body for marker in csrf_markers):
+        raise SystemExit("Nextcloud rejected the freshly issued login CSRF/session token.")
+    if result.status_code >= 500:
+        raise SystemExit(f"Nextcloud login POST returned server error HTTP {result.status_code}.")
+    if result.status_code not in (200, 400, 401, 403):
+        raise SystemExit(f"Unexpected Nextcloud login POST status: HTTP {result.status_code}.")
+    print("PASS: Nextcloud accepted the fresh CSRF/session token and processed the invalid-account login.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
