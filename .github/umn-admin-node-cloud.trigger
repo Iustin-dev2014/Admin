@@ -19,3 +19,5 @@ Restart Admin after correcting the UMN Cloud canonical HTTPS health check: root 
 Restart Admin after correcting UMN Cloud HTTPS health checks to target legacy.cloud.umn.internal (custom Cloud app); cloud.umn.internal remains the separate Nextcloud frontend. Preserve all persistent data and Minecraft Hosting.
 
 Restart Admin with Actions-cache purge protection; preserve all existing cache namespaces and persistent Cloud/Vault data.
+
+Restart Admin after integrating encrypted per-file and full-folder Actions cache snapshots and preserving all cache namespaces during Nuclear Purge.
