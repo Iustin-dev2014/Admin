@@ -1976,9 +1976,8 @@ jobs:
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           python -m py_compile scripts/umn-nextcloud-auth-smoke.py
-          if ! python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt; then
-            echo "::warning::Nextcloud login form/session probe is inconclusive; keep the private service online for user-side verification."
-          fi
+          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt
+          echo "Nextcloud real login form and CSRF/session-token probe passed."
 
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
