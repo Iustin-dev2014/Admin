@@ -829,7 +829,7 @@ def filestash_proxy(filestash_path):
             # can send same-name cookies with different legacy paths, and dropping
             # one can invalidate Nextcloud's CSRF session. Keep this raw-header path covered by the main CI suite.
             upstream = local_session.request(
-                request.method, upstream_url, params=request.args, data=request.stream,
+                request.method, upstream_url, params=request.args, data=request.get_data(cache=True),
                 headers=headers, allow_redirects=False,
                 stream=True, timeout=(5, 300),
             )
