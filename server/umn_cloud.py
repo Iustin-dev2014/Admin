@@ -1236,13 +1236,37 @@ def register_cloud_routes(app, send_email):
             if not folder.is_dir():
                 return jsonify(ok=False, error="not_a_folder"), 400
             entries = []
-            for item in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
-                if item.is_symlink() or item.name.startswith("."):
-                    continue
-                stat = item.stat()
-                entries.append({"name": item.name, "path": str(PurePosixPath(relative) / item.name).lstrip("./"),
-                                "type": "folder" if item.is_dir() else "file",
-                                "size": stat.st_size, "modified": int(stat.st_mtime)})
+            indexed = [entry for entry in _read_cache_index().get("entries", [])
+                       if str(entry.get("user_id")) == str(user["user_id"])]
+            if indexed:
+                parent = PurePosixPath(relative or ".").as_posix()
+                known = set()
+                for cached in indexed:
+                    cached_path = PurePosixPath(str(cached.get("path", "")))
+                    if cached_path.parent.as_posix() != parent or cached.get("kind") not in {"file", "folder"}:
+                        continue
+                    name = cached_path.name
+                    target = _resolve_user_path(user, str(cached_path), allow_missing=True)
+                    loaded = bool(cached.get("loaded")) and target.exists()
+                    entries.append({"name": name, "path": str(cached_path), "type": cached["kind"],
+                                    "size": int(cached.get("size", 0) or 0),
+                                    "modified": int(cached.get("modified", 0) or 0), "loaded": loaded})
+                    known.add(name)
+                for item in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+                    if item.is_symlink() or item.name.startswith(".") or item.name in known:
+                        continue
+                    stat = item.stat()
+                    entries.append({"name": item.name, "path": str(PurePosixPath(relative) / item.name).lstrip("./"),
+                                    "type": "folder" if item.is_dir() else "file",
+                                    "size": stat.st_size, "modified": int(stat.st_mtime), "loaded": True})
+            else:
+                for item in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.casefold())):
+                    if item.is_symlink() or item.name.startswith("."):
+                        continue
+                    stat = item.stat()
+                    entries.append({"name": item.name, "path": str(PurePosixPath(relative) / item.name).lstrip("./"),
+                                    "type": "folder" if item.is_dir() else "file",
+                                    "size": stat.st_size, "modified": int(stat.st_mtime), "loaded": True})
             used, count = _usage(user)
             return jsonify(ok=True, path=relative, entries=entries, used=used, count=count,
                            quota=user["quota_bytes"], username=user["username"])
