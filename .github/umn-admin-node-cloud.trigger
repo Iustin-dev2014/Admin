@@ -21,3 +21,5 @@ Restart Admin after correcting UMN Cloud HTTPS health checks to target legacy.cl
 Restart Admin with Actions-cache purge protection; preserve all existing cache namespaces and persistent Cloud/Vault data.
 
 Restart Admin after integrating encrypted per-file and full-folder Actions cache snapshots and preserving all cache namespaces during Nuclear Purge.
+
+Restart Admin to deploy the finalized empty-safe UMN Cloud per-object cache index and stale-version cleanup.
