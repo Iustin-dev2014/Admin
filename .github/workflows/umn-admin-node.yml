@@ -1776,6 +1776,26 @@ jobs:
           END=$(( $(date +%s) + SERVICE_MINUTES * 60 ))
           NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
           NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
+          mkdir -p logs runtime
+          if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ] && [ -n "${ACTIONS_RUNTIME_URL:-${ACTIONS_RESULTS_URL:-}}" ]; then
+            openssl rand -hex 32 > runtime/umn-cloud-cache-bridge.token
+            chmod 600 runtime/umn-cloud-cache-bridge.token
+            export UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE="$PWD/runtime/umn-cloud-cache-bridge.token"
+            nohup node .github/actions/umn-cloud-cache/bridge.js > logs/umn-cloud-cache-bridge.log 2>&1 &
+            echo $! > runtime/umn-cloud-cache-bridge.pid
+            for attempt in $(seq 1 20); do
+              if curl -fsS --max-time 2 http://127.0.0.1:8765/health >/dev/null; then break; fi
+              sleep 1
+            done
+            if ! curl -fsS --max-time 2 http://127.0.0.1:8765/health >/dev/null; then
+              echo "::error::UMN Cloud Actions Cache restore bridge failed to start."
+              cat logs/umn-cloud-cache-bridge.log || true
+              exit 1
+            fi
+            echo "[UMN Cloud Cache] Live restore bridge is online."
+          else
+            echo "::error::GitHub Actions runtime cache credentials are unavailable; on-demand Cloud restore cannot start."
+          fi
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
           echo "UMN Mail PostgreSQL snapshots and UMN Cloud file synchronization are scheduled every 60 seconds.";
           while [ "$(date +%s)" -lt "$END" ]; do
@@ -1898,6 +1918,10 @@ jobs:
           if [ -f runtime/umn-state-github-bridge.pid ]; then
             kill "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null || true
           fi
+          if [ -f runtime/umn-cloud-cache-bridge.pid ]; then
+            kill "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || true
+          fi
+          rm -f runtime/umn-cloud-cache-bridge.token
           if [ -f runtime/umn-api.pid ]; then
             kill "$(cat runtime/umn-api.pid)" 2>/dev/null || true
           fi
