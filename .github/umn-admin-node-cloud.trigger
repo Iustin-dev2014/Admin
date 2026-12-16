@@ -38,3 +38,4 @@ Restart Admin after fixing protected Nextcloud config restore and ensuring Cloud
 Restart Admin after creating the protected Nextcloud config directory before restoring the signed config snapshot; preserve persistent Cloud data and Minecraft Hosting.
 Restart Admin with Nextcloud 35 code matching the persistent 35.0.4.3 database; avoid unsupported user_external on 35, preserve Cloud data and Minecraft Hosting.
 Fix Nextcloud .ncdata marker and Filestash UID 1000 state ownership; preserve existing Cloud data and leave Minecraft Hosting untouched.
+Fix Cloud cache verification: verify committed cache records via Actions cache API and defer payload restore/SHA-256 verification to the next run; never restore a cache in the same job that just uploaded it.
