@@ -1,0 +1,119 @@
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const crypto = require("crypto");
+const { saveCache, restoreCache } = require("@actions/cache");
+
+const sha = value => crypto.createHash("sha256").update(value).digest("hex");
+const fileHash = file => sha(fs.readFileSync(file));
+const ownerHash = userId => sha("umn-cloud-owner-v1\\0" + userId).slice(0, 24);
+const safeName = name => String(name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "folder";
+const apiHeaders = token => ({Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
+async function listCaches(repo, token) {
+  const all=[]; let url="https://api.github.com/repos/"+repo+"/actions/caches?per_page=100";
+  while(url) {
+    const response=await fetch(url,{headers:apiHeaders(token)});
+    if(!response.ok) throw new Error("Cannot list Actions caches (HTTP "+response.status+").");
+    const data=await response.json(); all.push(...(data.actions_caches||[]));
+    url=(response.headers.get("link")||"").split(",").map(x=>x.match(/<([^>]+)>; rel="next"/)).find(Boolean)?.[1]||null;
+  }
+  return all;
+}
+async function deleteOld(repo, token, caches, prefix, keepKey) {
+  for(const item of caches) {
+    if(item.key.startsWith(prefix) && item.key!==keepKey) {
+      const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
+      if(!response.ok && response.status!==404) throw new Error("Could not remove superseded Cloud cache "+item.key+" (HTTP "+response.status+").");
+      console.log("[UMN Cloud Cache] Removed superseded version after verifying "+keepKey+".");
+    }
+  }
+}
+function treeDigest(root) {
+  const records=[];
+  function walk(dir, rel="") {
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
+      const full=path.join(dir,entry.name), next=rel?rel+"/"+entry.name:entry.name;
+      if(entry.isSymbolicLink()) throw new Error("Symbolic link found in Cloud tree: "+next);
+      if(entry.isDirectory()) { records.push("D\\0"+next); walk(full,next); }
+      else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) records.push("F\\0"+next+"\\0"+fileHash(full));
+    }
+  }
+  walk(root);
+  return sha(records.sort().join("\\n"));
+}
+async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches, prefix) {
+  const work=fs.mkdtempSync(path.join(os.tmpdir(),"umn-cloud-cache-"));
+  const item=path.join(work,"item");
+  try {
+    fs.mkdirSync(item);
+    const payload=path.join(item,isFolder?"tree":"payload");
+    if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
+    else fs.copyFileSync(source,payload);
+    fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
+    process.chdir(work);
+    let restored=null;
+    try { restored=await restoreCache(["item"],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup missed: "+key); }
+    if(restored===key) {
+      const restoredPath=path.join(item,isFolder?"tree":"payload");
+      const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
+      if(actual!==expectedHash) throw new Error("Cached object failed SHA-256 verification: "+key);
+      console.log("[UMN Cloud Cache] Existing immutable cache verified: "+key);
+      await deleteOld(repo,token,caches,prefix,key);
+      return;
+    }
+    fs.rmSync(item,{recursive:true,force:true});
+    fs.mkdirSync(item);
+    if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
+    else fs.copyFileSync(source,payload);
+    fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
+    await saveCache(["item"],key);
+    fs.rmSync(item,{recursive:true,force:true});
+    const verified=await restoreCache(["item"],key);
+    if(verified!==key) throw new Error("New Cloud cache could not be read back: "+key);
+    const restoredPath=path.join(item,isFolder?"tree":"payload");
+    const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
+    if(actual!==expectedHash) throw new Error("New Cloud cache failed SHA-256 read-back verification: "+key);
+    console.log("[UMN Cloud Cache] Saved and verified "+(isFolder?"folder ":"file ")+key);
+    await deleteOld(repo,token,caches,prefix,key);
+  } finally { fs.rmSync(work,{recursive:true,force:true}); }
+}
+async function main() {
+  const dataDir=path.resolve(process.env.INPUT_DATA_DIR||"");
+  const repo=process.env.INPUT_REPOSITORY||"";
+  const token=process.env.INPUT_TOKEN||"";
+  if(!fs.existsSync(path.join(dataDir,"users")) || !repo || !token) throw new Error("Cloud cache inputs are incomplete or the Cloud users directory is missing.");
+  const caches=await listCaches(repo,token);
+  let files=0,folders=0;
+  const usersRoot=path.join(dataDir,"users");
+  for(const userId of fs.readdirSync(usersRoot)) {
+    const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
+    if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
+    const owner=ownerHash(userId), dirs=[];
+    function walk(dir,rel="") {
+      dirs.push({dir,rel});
+      for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
+        const full=path.join(dir,entry.name), next=rel?rel+"/"+entry.name:entry.name;
+        if(entry.isSymbolicLink()) throw new Error("Symlink rejected in Cloud account "+owner+": "+next);
+        if(entry.isDirectory()) walk(full,next);
+        else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) {
+          const id=sha("umn-cloud-file-id-v1\\0"+userId+"\\0"+next).slice(0,32);
+          const digest=fileHash(full), key="umn-cloud-file-"+owner+"-"+id+"-"+digest;
+          awaitCache.push(cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
+          files++;
+        }
+      }
+    }
+    const awaitCache=[];
+    walk(root);
+    for(const task of awaitCache) await task;
+    for(const folder of dirs) {
+      if(!folder.rel) continue;
+      const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
+      const key="umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
+      await cacheOne(folder.dir,key,digest,true,token,repo,caches,"umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-");
+      folders++;
+    }
+  }
+  console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
+}
+main().catch(error=>{console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
