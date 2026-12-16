@@ -115,6 +115,19 @@ async function main() {
   const repo=process.env.INPUT_REPOSITORY||"";
   const token=process.env.INPUT_TOKEN||"";
   if(!dataDir || !repo || !token) throw new Error("Cloud cache inputs are incomplete.");
+  const lockPath=path.resolve(dataDir,"..","umn-cloud-cache-snapshot.lock");
+  let lockFd;
+  try { lockFd=fs.openSync(lockPath,"wx",0o600); }
+  catch(error) {
+    if(error.code!=="EEXIST") throw error;
+    let active=false;
+    try { const pid=Number(fs.readFileSync(lockPath,"utf8").trim()); if(pid>0) { process.kill(pid,0); active=true; } } catch {}
+    if(active) { console.log("[UMN Cloud Cache] Another snapshot is already running; skipping this overlapping checkpoint."); return; }
+    fs.rmSync(lockPath,{force:true});
+    lockFd=fs.openSync(lockPath,"wx",0o600);
+  }
+  fs.writeFileSync(lockFd,String(process.pid));
+  try {
   const githubOwner=String(repo).split("/")[0];
   if(!/^[A-Za-z0-9_-]{1,39}$/.test(githubOwner)) throw new Error("Invalid GitHub repository owner for Cloud cache keys.");
   fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
@@ -217,5 +230,9 @@ async function main() {
     console.log("[UMN Cloud Cache] Existing live restore bridge is already running.");
   }
   console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
+  } finally {
+    try { fs.closeSync(lockFd); } catch {}
+    fs.rmSync(lockPath,{force:true});
+  }
 }
 main().catch(error=>{console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
