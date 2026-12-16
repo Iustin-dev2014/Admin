@@ -545,6 +545,31 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
+    def test_nextcloud_proxy_preserves_duplicate_cookie_headers(self):
+        class RawHeaders:
+            def getlist(self, name):
+                return ["a=first; Path=/; Secure", "b=second; Path=/; Secure"] if name.lower() == "set-cookie" else []
+
+        class FakeUpstream:
+            status_code = 200
+            headers = {"Content-Type": "text/plain"}
+            raw = type("Raw", (), {"headers": RawHeaders()})()
+            def iter_content(self, chunk_size):
+                yield b"ok"
+            def close(self):
+                pass
+
+        cookie_header = "a=old; a=current; b=present"
+        with patch("umn_cloud.requests.Session.request", autospec=True, return_value=FakeUpstream()) as mocked:
+            response = self.app.test_client().get(
+                "/login", base_url="https://cloud.umn.internal",
+                headers={"Cookie": cookie_header},
+            )
+        self.assertEqual(mocked.call_args.kwargs["headers"]["Cookie"], cookie_header)
+        self.assertNotIn("cookies", mocked.call_args.kwargs)
+        self.assertEqual(response.headers.getlist("Set-Cookie"),
+                         ["a=first; Path=/; Secure", "b=second; Path=/; Secure"])
+
     def test_cloud_hostname_proxies_to_nextcloud_and_legacy_hostname_keeps_um_n_ui(self):
         class FakeUpstream:
             status_code = 200
