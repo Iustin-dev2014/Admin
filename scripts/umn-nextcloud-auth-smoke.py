@@ -51,21 +51,34 @@ def main() -> int:
     session.verify = args.ca
     session.headers.update({"User-Agent": "UMN-Nextcloud-Auth-Smoke/1.0"})
 
-    page = session.get(urljoin(base, "/login"), timeout=(8, 25), allow_redirects=True)
-    print(f"Login GET: HTTP {page.status_code}; final URL host={page.url.split('/')[2]}")
-    if page.status_code != 200:
-        raise SystemExit(f"Nextcloud login page did not return HTTP 200 (got {page.status_code}).")
-
-    form = LoginFormParser()
-    form.feed(page.text)
-    if not form.request_token:
-        raise SystemExit("Nextcloud login HTML did not contain a requesttoken hidden field.")
+    page = None
+    form = None
+    for login_path in ("/index.php/login", "/login", "/"):
+        candidate_page = session.get(
+            urljoin(base, login_path), timeout=(8, 25), allow_redirects=True
+        )
+        print(
+            f"Login probe {login_path}: HTTP {candidate_page.status_code}; "
+            f"final URL path={candidate_page.url.split('?', 1)[0]}"
+        )
+        if candidate_page.status_code != 200:
+            continue
+        candidate_form = LoginFormParser()
+        candidate_form.feed(candidate_page.text)
+        if candidate_form.request_token:
+            page = candidate_page
+            form = candidate_form
+            break
+    if page is None or form is None:
+        raise SystemExit(
+            "No Nextcloud login form with a requesttoken was found at /index.php/login, /login or /."
+        )
     cookie_names = sorted({cookie.name for cookie in session.cookies})
     print("Session cookies received: " + (", ".join(cookie_names) if cookie_names else "(none)"))
     if not cookie_names:
         raise SystemExit("Nextcloud login page did not set any session/security cookies.")
 
-    post_url = urljoin(base, form.action)
+    post_url = urljoin(page.url, form.action)
     payload = {
         "user": "umn-auth-smoke-" + uuid.uuid4().hex[:16],
         "password": uuid.uuid4().hex,
