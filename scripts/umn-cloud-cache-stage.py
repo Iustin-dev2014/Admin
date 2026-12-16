@@ -23,7 +23,7 @@ def main():
     users_root = DATA / "users"
     if users_root.exists():
         for candidate in sorted(users_root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
-            if re.fullmatch(r".+\\.restore-old-[0-9a-f]{16}", candidate.name):
+            if re.fullmatch(r".+\.restore-old-[0-9a-f]{16}", candidate.name):
                 original = candidate.with_name(candidate.name.split(".restore-old-", 1)[0])
                 if not original.exists():
                     candidate.rename(original)
@@ -31,12 +31,12 @@ def main():
                     shutil.rmtree(candidate, ignore_errors=True)
                 else:
                     candidate.unlink(missing_ok=True)
-            elif re.fullmatch(r".+\\.restore-tree-[0-9a-f]{16}", candidate.name):
+            elif re.fullmatch(r".+\.restore-tree-[0-9a-f]{16}", candidate.name):
                 if candidate.is_dir():
                     shutil.rmtree(candidate, ignore_errors=True)
                 else:
                     candidate.unlink(missing_ok=True)
-            elif re.fullmatch(r".+\\.restore-[0-9a-f]{16}", candidate.name) and candidate.is_file():
+            elif re.fullmatch(r".+\.restore-[0-9a-f]{16}", candidate.name) and candidate.is_file():
                 candidate.unlink(missing_ok=True)
     staged = 0
     for entry in entries:
