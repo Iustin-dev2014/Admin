@@ -853,6 +853,17 @@ def filestash_proxy(filestash_path):
         if callable(get_all):
             for cookie in get_all("Set-Cookie"):
                 response.headers.add("Set-Cookie", cookie)
+    if host == NEXTCLOUD_HOST and upstream.headers.get("Content-Type", "").lower().startswith("text/html"):
+        # Never let an intermediary or browser reuse a login page containing a
+        # session-bound request token. A cached HTML response can pair an old
+        # requesttoken with a newer PHP session and trigger Nextcloud's CSRF logout.
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+        vary = response.headers.get("Vary", "")
+        vary_tokens = {item.strip().lower() for item in vary.split(",") if item.strip()}
+        if "cookie" not in vary_tokens:
+            response.headers["Vary"] = (vary + ", Cookie").strip(", ")
     response.call_on_close(upstream.close)
     return response
 
