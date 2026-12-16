@@ -21,20 +21,22 @@ class LoginFormParser(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.request_token = ""
         self.action = "/login"
-        self.form_depth = 0
+        self.current_form: dict[str, str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = dict(attrs)
-        if tag == "form" and self.form_depth == 0:
-            self.form_depth = 1
-            self.action = values.get("action") or "/login"
-        elif tag == "input" and self.form_depth:
+        if tag == "form" and self.current_form is None:
+            self.current_form = {"action": values.get("action") or "/login", "token": ""}
+        elif tag == "input" and self.current_form is not None:
             if values.get("name") == "requesttoken":
-                self.request_token = values.get("value") or ""
+                self.current_form["token"] = values.get("value") or ""
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "form" and self.form_depth:
-            self.form_depth = 0
+        if tag == "form" and self.current_form is not None:
+            if self.current_form["token"] and not self.request_token:
+                self.request_token = self.current_form["token"]
+                self.action = self.current_form["action"]
+            self.current_form = None
 
 
 def main() -> int:
