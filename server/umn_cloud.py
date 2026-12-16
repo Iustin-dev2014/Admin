@@ -820,14 +820,18 @@ def filestash_proxy(filestash_path):
     if request.content_length is not None:
         headers["Content-Length"] = str(request.content_length)
     try:
-        upstream = requests.request(
-            request.method, upstream_url, params=request.args, data=request.stream,
-            headers=headers, cookies=request.cookies, allow_redirects=False,
-            stream=True, timeout=(5, 300),
-        )
+        # These are host-local services. Do not let runner-wide HTTP(S)_PROXY
+        # settings redirect 127.0.0.1 traffic away from Nextcloud/Filestash.
+        with requests.Session() as local_session:
+            local_session.trust_env = False
+            upstream = local_session.request(
+                request.method, upstream_url, params=request.args, data=request.stream,
+                headers=headers, cookies=request.cookies, allow_redirects=False,
+                stream=True, timeout=(5, 300),
+            )
     except requests.RequestException:
-        current_app.logger.exception("UMN Filestash upstream is unavailable.")
-        return jsonify(ok=False, error="filestash_unavailable"), 503
+        current_app.logger.exception("UMN Cloud local upstream is unavailable: %s", upstream_url)
+        return jsonify(ok=False, error="cloud_upstream_unavailable"), 503
     response_headers = {}
     for key, value in upstream.headers.items():
         # Requests' CaseInsensitiveDict folds repeated Set-Cookie headers into
