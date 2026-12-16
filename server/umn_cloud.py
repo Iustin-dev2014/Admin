@@ -511,13 +511,13 @@ def _cache_index_remove(user_id, relative):
 def _cache_tree_digest(root):
     records = []
     for base, dirs, names in os.walk(root, followlinks=False):
-        dirs[:] = sorted(d for d in dirs if not (Path(base) / d).is_symlink())
+        dirs[:] = sorted(d for d in dirs if not (Path(base) / d).is_symlink() and not re.search(r"\\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$", d, re.I))
         for name in sorted(names):
             path = Path(base) / name
             if path.is_symlink():
                 raise RuntimeError("Symbolic link found in restored UMN Cloud folder.")
             rel = path.relative_to(root).as_posix()
-            if name == ".umn-folder" or ".upload-" in name:
+            if name == ".umn-folder" or re.search(r"\\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$", name, re.I):
                 continue
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             records.append("F\0" + rel + "\0" + digest)
