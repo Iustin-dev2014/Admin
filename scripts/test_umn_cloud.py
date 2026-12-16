@@ -570,6 +570,32 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(response.headers.getlist("Set-Cookie"),
                          ["a=first; Path=/; Secure", "b=second; Path=/; Secure"])
 
+    def test_nextcloud_proxy_forwards_login_form_body_bytes(self):
+        class FakeUpstream:
+            status_code = 303
+            headers = {"Content-Type": "text/html", "Location": "/index.php/login"}
+            def iter_content(self, chunk_size):
+                yield b""
+            def close(self):
+                pass
+
+        body = (
+            b"user=umn-auth-smoke&password=not-a-real-password"
+            b"&requesttoken=fresh-session-token&rememberme=0"
+        )
+        with patch("umn_cloud.requests.Session.request", autospec=True, return_value=FakeUpstream()) as mocked:
+            response = self.app.test_client(use_cookies=False).post(
+                "/index.php/login",
+                base_url="https://cloud.umn.internal",
+                data=body,
+                content_type="application/x-www-form-urlencoded",
+                headers={"Origin": "https://cloud.umn.internal", "Referer": "https://cloud.umn.internal/index.php/login"},
+            )
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(mocked.call_args.kwargs["data"], body)
+        self.assertEqual(mocked.call_args.kwargs["headers"]["Content-Length"], str(len(body)))
+        self.assertEqual(mocked.call_args.kwargs["headers"]["Content-Type"], "application/x-www-form-urlencoded")
+
     def test_cloud_hostname_proxies_to_nextcloud_and_legacy_hostname_keeps_um_n_ui(self):
         class FakeUpstream:
             status_code = 200
