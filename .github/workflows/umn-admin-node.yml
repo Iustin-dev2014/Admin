@@ -1814,6 +1814,7 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          umask 077
           test -s runtime/umn-mail-ca.crt
           sudo install -m 0644 runtime/umn-mail-ca.crt /usr/local/share/ca-certificates/umn-mail-ca.crt
           sudo update-ca-certificates
