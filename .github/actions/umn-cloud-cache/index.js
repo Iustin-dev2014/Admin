@@ -9,7 +9,7 @@ const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const fileHash = file => sha(fs.readFileSync(file));
 const ownerHash = userId => sha("umn-cloud-owner-v1\\0" + userId).slice(0, 24);
 const safeName = name => String(name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "folder";
-const transientName = name => name === ".umn-folder" || /\\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$/i.test(name);
+const transientName = name => name === ".umn-folder" || /\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$/i.test(name);
 function copyCloudTree(source,destination) {
   fs.mkdirSync(destination,{recursive:true});
   for(const entry of fs.readdirSync(source,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
