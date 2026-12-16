@@ -145,7 +145,7 @@ async function main() {
   }
   if(!preserveExistingIndex) {
     const indexTemp=indexPath+".tmp";
-    fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"\\n",{mode:0o600});
+    fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"",{mode:0o600});
     fs.renameSync(indexTemp,indexPath);
     console.log("[UMN Cloud Cache] Wrote metadata index: "+catalog.length+" objects.");
   } else {
@@ -157,7 +157,7 @@ async function main() {
   if(!bridgeAlive) {
     if(!process.env.ACTIONS_RUNTIME_TOKEN || !(process.env.ACTIONS_RUNTIME_URL || process.env.ACTIONS_RESULTS_URL)) throw new Error("GitHub Actions runtime credentials are unavailable; the live Cloud restore bridge cannot start.");
     const tokenPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.token");
-    fs.writeFileSync(tokenPath,crypto.randomBytes(32).toString("hex")+"\\n",{mode:0o600});
+    fs.writeFileSync(tokenPath,crypto.randomBytes(32).toString("hex")+"",{mode:0o600});
     const bridgePath=path.join(__dirname,"bridge.js");
     const logPath=path.resolve(dataDir,"..","..","logs","umn-cloud-cache-bridge.log");
     fs.mkdirSync(path.dirname(logPath),{recursive:true});
@@ -165,7 +165,7 @@ async function main() {
     const child=spawn(process.execPath,[bridgePath],{detached:true,stdio:["ignore",logFd,logFd],env:{...process.env,UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE:tokenPath}});
     fs.closeSync(logFd);
     child.unref();
-    fs.writeFileSync(pidPath,String(child.pid)+"\\n",{mode:0o600});
+    fs.writeFileSync(pidPath,String(child.pid)+"",{mode:0o600});
     console.log("[UMN Cloud Cache] Started detached live restore bridge (PID "+child.pid+").");
   } else {
     console.log("[UMN Cloud Cache] Existing live restore bridge is already running.");
