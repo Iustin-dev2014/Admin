@@ -403,6 +403,17 @@ def restore():
                 staged_config = Path(staged.name)
             try:
                 os.chmod(staged_config, 0o600)
+                # Restore runs before the Nextcloud container setup step. Its bind-mount
+                # source may therefore not exist yet; create the protected directory here
+                # instead of assuming a later workflow step has already created it.
+                parent_setup = subprocess.run(
+                    ["sudo", "install", "-d", "-m", "0750", "-o", "www-data", "-g", "www-data",
+                     str(NEXTCLOUD_CONFIG_PATH.parent)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+                )
+                if parent_setup.returncode != 0:
+                    detail = (parent_setup.stderr or b"").decode("utf-8", "replace").strip()
+                    raise RuntimeError("Unable to create protected Nextcloud config directory through sudo: " + detail[-500:])
                 installed = subprocess.run(
                     ["sudo", "install", "-m", "0600", "-o", "www-data", "-g", "www-data",
                      str(staged_config), str(NEXTCLOUD_CONFIG_PATH)],
