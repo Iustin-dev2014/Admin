@@ -7,7 +7,9 @@ is accepted without attempting to authenticate a real user or sending email.
 from __future__ import annotations
 
 import argparse
+import html
 import html.parser
+import re
 import uuid
 from urllib.parse import urljoin
 
@@ -72,7 +74,8 @@ def main() -> int:
     }
     result = session.post(post_url, data=payload, timeout=(8, 25), allow_redirects=True)
     print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
-    body = result.text.lower()
+    visible = re.sub(r"(?is)<(script|style)\\b.*?</\\1>", " ", result.text)
+    visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
     csrf_markers = (
         "session has expired",
         "token has expired",
@@ -80,7 +83,7 @@ def main() -> int:
         "tokenul sesiunii a expirat",
         "eroare de sesiune",
     )
-    if any(marker in body for marker in csrf_markers):
+    if any(marker in visible for marker in csrf_markers):
         raise SystemExit("Nextcloud rejected the freshly issued login CSRF/session token.")
     if result.status_code >= 500:
         raise SystemExit(f"Nextcloud login POST returned server error HTTP {result.status_code}.")
