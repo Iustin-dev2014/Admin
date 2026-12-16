@@ -1,0 +1,15 @@
+name: UMN Cloud per-object cache
+description: Save encrypted UMN Cloud files and complete folder trees as isolated immutable Actions cache entries.
+inputs:
+  data-dir:
+    description: Restored UMN Cloud data directory
+    required: true
+  repository:
+    description: Admin repository name
+    required: true
+  token:
+    description: GitHub token with Actions cache read/delete permissions
+    required: true
+runs:
+  using: node20
+  main: index.js
