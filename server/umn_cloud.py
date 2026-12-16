@@ -440,13 +440,21 @@ def _resolve_user_path(user, relative, allow_missing=False):
 
 def _usage(user):
     root = _user_root(user)
-    total = 0
-    count = 0
+    indexed = [entry for entry in _read_cache_index().get("entries", [])
+               if str(entry.get("user_id")) == str(user["user_id"])
+               and entry.get("kind") == "file"
+               and not str(entry.get("path", "")).startswith(".trash/")]
+    indexed_paths = {str(entry.get("path")) for entry in indexed}
+    total = sum(int(entry.get("size", 0) or 0) for entry in indexed)
+    count = len(indexed)
     for base, dirs, files in os.walk(root, followlinks=False):
         dirs[:] = [d for d in dirs if d != ".trash" and not (Path(base) / d).is_symlink()]
         for name in files:
             path = Path(base) / name
             if path.is_symlink() or path.name == ".umn-folder":
+                continue
+            relative = path.relative_to(root).as_posix()
+            if relative in indexed_paths:
                 continue
             try:
                 total += path.stat().st_size
@@ -1166,6 +1174,56 @@ def register_cloud_routes(app, send_email):
             return Response(status=404)
         except ValueError:
             return Response(status=400)
+
+    @bp.post("/cloud/api/cache/restore")
+    def cache_restore_start():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        if not _check_csrf():
+            return jsonify(ok=False, error="csrf_failed"), 400
+        payload = request.get_json(silent=True) or {}
+        kind = str(payload.get("kind", ""))
+        if kind not in {"file", "folder"}:
+            return jsonify(ok=False, error="invalid_cache_object_type"), 400
+        try:
+            relative = str(_safe_relative(payload.get("path", "")))
+            if relative == ".":
+                return jsonify(ok=False, error="cannot_restore_root"), 400
+            entry = _cache_object(user["user_id"], relative, kind)
+            if not entry:
+                return jsonify(ok=False, error="cache_metadata_not_found"), 404
+            target = _resolve_user_path(user, relative, allow_missing=True)
+            if entry.get("loaded") and target.exists():
+                return jsonify(ok=True, already_loaded=True)
+            job_id = uuid.uuid4().hex
+            with CACHE_RESTORE_LOCK:
+                CACHE_RESTORE_JOBS[job_id] = {
+                    "job_id": job_id, "user_id": str(user["user_id"]), "status": "queued",
+                    "stage": "Connecting to server...", "percent": 0, "transferred": 0,
+                    "total": 0, "speed": 0, "eta": None, "updated_at": now(),
+                }
+            worker = threading.Thread(
+                target=_cache_restore_worker,
+                args=(job_id, dict(user), relative, kind, dict(entry)),
+                daemon=True, name="umn-cloud-cache-" + job_id[:8],
+            )
+            worker.start()
+            return jsonify(ok=True, job_id=job_id), 202
+        except (ValueError, FileNotFoundError) as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.get("/cloud/api/cache/status")
+    def cache_restore_status():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        job_id = str(request.args.get("job_id", ""))
+        with CACHE_RESTORE_LOCK:
+            job = CACHE_RESTORE_JOBS.get(job_id)
+            if not job or job.get("user_id") != str(user["user_id"]):
+                return jsonify(ok=False, error="restore_job_not_found"), 404
+            return jsonify(ok=True, job={k: v for k, v in job.items() if k != "user_id"})
 
     @bp.get("/cloud/api/list")
     def api_list():
