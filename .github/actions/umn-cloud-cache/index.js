@@ -9,6 +9,17 @@ const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const fileHash = file => sha(fs.readFileSync(file));
 const ownerHash = userId => sha("umn-cloud-owner-v1\\0" + userId).slice(0, 24);
 const safeName = name => String(name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "folder";
+const transientName = name => name === ".umn-folder" || /\\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$/i.test(name);
+function copyCloudTree(source,destination) {
+  fs.mkdirSync(destination,{recursive:true});
+  for(const entry of fs.readdirSync(source,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
+    if(transientName(entry.name)) continue;
+    const from=path.join(source,entry.name), to=path.join(destination,entry.name);
+    if(entry.isSymbolicLink()) throw new Error("Symbolic link found in Cloud tree: "+from);
+    if(entry.isDirectory()) copyCloudTree(from,to);
+    else if(entry.isFile()) fs.copyFileSync(from,to);
+  }
+}
 const apiHeaders = token => ({Authorization:"Bearer "+token,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"});
 async function listCaches(repo, token) {
   const all=[]; let url="https://api.github.com/repos/"+repo+"/actions/caches?per_page=100";
@@ -48,8 +59,8 @@ function treeDigest(root) {
     for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
       const full=path.join(dir,entry.name), next=rel?rel+"/"+entry.name:entry.name;
       if(entry.isSymbolicLink()) throw new Error("Symbolic link found in Cloud tree: "+next);
-      if(entry.isDirectory()) { records.push("D\\0"+next); walk(full,next); }
-      else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) records.push("F\\0"+next+"\\0"+fileHash(full));
+      if(entry.isDirectory() && !transientName(entry.name)) { records.push("D\\0"+next); walk(full,next); }
+      else if(entry.isFile() && !transientName(entry.name)) records.push("F\\0"+next+"\\0"+fileHash(full));
     }
   }
   walk(root);
@@ -61,7 +72,7 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
   try {
     fs.mkdirSync(item);
     const payload=path.join(item,isFolder?"tree":"payload");
-    if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
+    if(isFolder) copyCloudTree(source,payload);
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
     fs.rmSync(item,{recursive:true,force:true});
@@ -131,8 +142,8 @@ async function main() {
       for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
         const full=path.join(dir,entry.name), next=rel?rel+"/"+entry.name:entry.name;
         if(entry.isSymbolicLink()) throw new Error("Symlink rejected in Cloud account "+owner+": "+next);
-        if(entry.isDirectory()) walk(full,next);
-        else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) {
+        if(entry.isDirectory() && !transientName(entry.name)) walk(full,next);
+        else if(entry.isFile() && !transientName(entry.name)) {
           const pathId=sha("umn-cloud-file-path-v2\\0"+userId+"\\0"+next).slice(0,24);
           const digest=fileHash(full), versionId=sha("umn-cloud-file-version-v2\\0"+userId+"\\0"+next+"\\0"+digest);
           const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId;
@@ -162,7 +173,7 @@ async function main() {
       const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
       liveKeys.add(key);
       let folderBytes=0;
-      function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) folderBytes+=fs.statSync(full).size; } }
+      function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && !transientName(entry.name)) folderBytes+=fs.statSync(full).size; } }
       measure(folder.dir);
       const folderStat=fs.statSync(folder.dir);
       catalog.push({user_id:userId,path:folder.rel,kind:"folder",key,sha256:digest,size:folderBytes,modified:Math.floor(folderStat.mtimeMs/1000),loaded:true});
