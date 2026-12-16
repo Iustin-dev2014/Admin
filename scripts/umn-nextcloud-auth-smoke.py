@@ -20,7 +20,7 @@ class LoginFormParser(html.parser.HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.request_token = ""
-        self.action = "/login"
+        self.action = ""
         self.current_form: dict[str, str] | None = None
         self.form_count = 0
         self.token_source = ""
