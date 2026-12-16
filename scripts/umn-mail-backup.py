@@ -396,12 +396,24 @@ def restore():
             cloud_db_tmp.replace(CLOUD_DB_PATH)
             log("Restored and integrity-checked the UMN Cloud accounts database from the encrypted snapshot.")
         if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" and nextcloud_config_bytes is not None:
-            NEXTCLOUD_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-            temporary_config = NEXTCLOUD_CONFIG_PATH.with_suffix(NEXTCLOUD_CONFIG_PATH.suffix + ".restore")
-            temporary_config.write_bytes(nextcloud_config_bytes)
-            os.chmod(temporary_config, 0o600)
-            temporary_config.replace(NEXTCLOUD_CONFIG_PATH)
-            log("Restored and verified the encrypted Nextcloud config.php.")
+            # The Nextcloud config directory is protected and owned by www-data.
+            # Stage the verified snapshot in /tmp, then install it atomically with sudo.
+            with tempfile.NamedTemporaryFile(prefix="umn-nextcloud-config-", suffix=".restore", delete=False) as staged:
+                staged.write(nextcloud_config_bytes)
+                staged_config = Path(staged.name)
+            try:
+                os.chmod(staged_config, 0o600)
+                installed = subprocess.run(
+                    ["sudo", "install", "-m", "0600", "-o", "www-data", "-g", "www-data",
+                     str(staged_config), str(NEXTCLOUD_CONFIG_PATH)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False,
+                )
+                if installed.returncode != 0:
+                    detail = (installed.stderr or b"").decode("utf-8", "replace").strip()
+                    raise RuntimeError("Unable to restore protected Nextcloud config.php through sudo: " + detail[-500:])
+            finally:
+                staged_config.unlink(missing_ok=True)
+            log("Restored and verified the encrypted Nextcloud config.php with protected ownership and permissions.")
         for label, cloud_dump, env_name in (
             ("Logto", cloud_auth_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_LOGTO_DATABASE_URL"),
             ("Nextcloud", cloud_files_dump if manifest.get("format") == "UMN-MAIL-POSTGRES-BACKUP-v2" else None, "UMN_CLOUD_NEXTCLOUD_DATABASE_URL"),
