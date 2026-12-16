@@ -152,7 +152,11 @@ async function main() {
     const tokenPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.token");
     fs.writeFileSync(tokenPath,crypto.randomBytes(32).toString("hex")+"\\n",{mode:0o600});
     const bridgePath=path.join(__dirname,"bridge.js");
-    const child=spawn(process.execPath,[bridgePath],{detached:true,stdio:"ignore",env:{...process.env,UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE:tokenPath}});
+    const logPath=path.resolve(dataDir,"..","..","logs","umn-cloud-cache-bridge.log");
+    fs.mkdirSync(path.dirname(logPath),{recursive:true});
+    const logFd=fs.openSync(logPath,"a");
+    const child=spawn(process.execPath,[bridgePath],{detached:true,stdio:["ignore",logFd,logFd],env:{...process.env,UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE:tokenPath}});
+    fs.closeSync(logFd);
     child.unref();
     fs.writeFileSync(pidPath,String(child.pid)+"\\n",{mode:0o600});
     console.log("[UMN Cloud Cache] Started detached live restore bridge (PID "+child.pid+").");
