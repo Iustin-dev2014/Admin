@@ -20,6 +20,19 @@ async function listCaches(repo, token) {
   }
   return all;
 }
+async function waitForCommittedCache(repo, token, key) {
+  // GitHub Actions cache entries are not reliably restorable from the same job
+  // immediately after upload. Verify the committed cache record through the
+  // repository cache API instead; the next workflow run verifies payload SHA-256
+  // after an actual restore.
+  for(let attempt=1;attempt<=12;attempt++) {
+    const current=await listCaches(repo,token);
+    const match=current.find(item=>item.key===key && item.ref==="refs/heads/main");
+    if(match && Number(match.size_in_bytes)>0) return match;
+    if(attempt<12) await new Promise(resolve=>setTimeout(resolve,1000));
+  }
+  throw new Error("GitHub Actions accepted the Cloud cache upload but did not publish a committed cache record within 12 seconds: "+key);
+}
 async function deleteOld(repo, token, caches, prefix, keepKey) {
   for(const item of caches) {
     if(item.ref==="refs/heads/main" && item.key.startsWith(prefix) && item.key!==keepKey) {
@@ -67,14 +80,16 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-    await saveCache([item],key);
+    const cacheId=await saveCache([item],key);
+    if(typeof cacheId!=="number" || cacheId<0) throw new Error("GitHub Actions did not confirm a committed Cloud cache upload: "+key);
+    const committed=await waitForCommittedCache(repo,token,key);
+    // Re-check the exact staged bytes locally. A subsequent run performs the
+    // independent restore-and-SHA-256 verification before trusting this object.
+    const stagedPath=path.join(item,isFolder?"tree":"payload");
+    const stagedHash=isFolder?treeDigest(stagedPath):fileHash(stagedPath);
+    if(stagedHash!==expectedHash) throw new Error("Staged Cloud cache payload changed during upload: "+key);
+    console.log("[UMN Cloud Cache] Upload committed and cache record verified (id "+committed.id+", "+committed.size_in_bytes+" bytes): "+key);
     fs.rmSync(item,{recursive:true,force:true});
-    const verified=await restoreCache([item],key);
-    if(verified!==key) throw new Error("New Cloud cache could not be read back: "+key);
-    const restoredPath=path.join(item,isFolder?"tree":"payload");
-    const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
-    if(actual!==expectedHash) throw new Error("New Cloud cache failed SHA-256 read-back verification: "+key);
-    console.log("[UMN Cloud Cache] Saved and verified "+(isFolder?"folder ":"file ")+key);
     await deleteOld(repo,token,caches,prefix,key);
   } finally { fs.rmSync(work,{recursive:true,force:true}); }
 }
