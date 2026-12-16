@@ -81,7 +81,8 @@ async function main() {
   const dataDir=path.resolve(process.env.INPUT_DATA_DIR||"");
   const repo=process.env.INPUT_REPOSITORY||"";
   const token=process.env.INPUT_TOKEN||"";
-  if(!fs.existsSync(path.join(dataDir,"users")) || !repo || !token) throw new Error("Cloud cache inputs are incomplete or the Cloud users directory is missing.");
+  if(!dataDir || !repo || !token) throw new Error("Cloud cache inputs are incomplete.");
+  fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
   const caches=await listCaches(repo,token);
   let files=0,folders=0;
   const usersRoot=path.join(dataDir,"users");
