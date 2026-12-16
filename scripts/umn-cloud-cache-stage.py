@@ -2,6 +2,7 @@
 """Stage verified UMN Cloud objects outside the live namespace for on-demand restore."""
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 
@@ -17,6 +18,25 @@ def main():
     entries = payload.get("entries")
     if not isinstance(entries, list):
         raise SystemExit("UMN Cloud cache metadata index is invalid.")
+    # Recover a directory swap interrupted by a runner shutdown.
+    users_root = DATA / "users"
+    if users_root.exists():
+        for candidate in sorted(users_root.rglob("*"), key=lambda p: len(p.parts), reverse=True):
+            if ".restore-old-" in candidate.name:
+                original = candidate.with_name(candidate.name.split(".restore-old-", 1)[0])
+                if not original.exists():
+                    candidate.rename(original)
+                elif candidate.is_dir():
+                    shutil.rmtree(candidate, ignore_errors=True)
+                else:
+                    candidate.unlink(missing_ok=True)
+            elif ".restore-tree-" in candidate.name:
+                if candidate.is_dir():
+                    shutil.rmtree(candidate, ignore_errors=True)
+                else:
+                    candidate.unlink(missing_ok=True)
+            elif ".restore-" in candidate.name and candidate.is_file():
+                candidate.unlink(missing_ok=True)
     staged = 0
     for entry in entries:
         if entry.get("kind") != "file":
