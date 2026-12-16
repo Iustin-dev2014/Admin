@@ -35,3 +35,4 @@ Cloud HTTPS SNI health-check fix 9e18862939ee37bf8fd5142aa46afd352cf3404d
 Restart Admin after preserving Nextcloud Set-Cookie headers and fixing protected config backup reads. Preserve all persistent state and Minecraft Hosting.
 Restart Admin with Nextcloud pinned to 34-apache and compatible user_external installation; preserve persistent Cloud data and Minecraft Hosting.
 Restart Admin after fixing protected Nextcloud config restore and ensuring Cloud cache dependency is installed before the always-run final cache checkpoint; preserve persistent Cloud data and Minecraft Hosting.
+Restart Admin after creating the protected Nextcloud config directory before restoring the signed config snapshot; preserve persistent Cloud data and Minecraft Hosting.
