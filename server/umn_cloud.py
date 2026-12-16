@@ -18,6 +18,7 @@ import io
 import sys
 import json
 import zipfile
+import tarfile
 import requests
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote, urlsplit
@@ -36,6 +37,10 @@ bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-cloud.sqlite3"))
 DATA_ROOT = Path(os.environ.get("UMN_CLOUD_DATA_DIR", ROOT / "runtime" / "umn-cloud-data"))
+CACHE_INDEX_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_INDEX_PATH", ROOT / "runtime" / "umn-cloud-cache-index.json"))
+CACHE_BRIDGE_TOKEN_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE", ROOT / "runtime" / "umn-cloud-cache-bridge.token"))
+CACHE_RESTORE_JOBS = {}
+CACHE_RESTORE_LOCK = threading.RLock()
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
