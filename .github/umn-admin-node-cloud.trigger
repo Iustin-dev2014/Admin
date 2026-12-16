@@ -31,3 +31,4 @@ Restart Admin after normalizing the Cloud cache action data_dir input and workfl
 Restart Admin to deploy and validate lazy UMN Cloud per-file and full-folder cache restoration, live progress, cancellation, SHA-256 verification, and atomic recovery.
 
 Restart Admin after fixing Cloud cache index serialization and hardening the live restore bridge.
+Cloud HTTPS SNI health-check fix 9e18862939ee37bf8fd5142aa46afd352cf3404d
