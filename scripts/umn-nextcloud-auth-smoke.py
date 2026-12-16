@@ -9,6 +9,8 @@ from __future__ import annotations
 import argparse
 import html
 import html.parser
+import hashlib
+import json
 import re
 import uuid
 from urllib.parse import urljoin
@@ -63,6 +65,36 @@ class LoginFormParser(html.parser.HTMLParser):
                 self.login_form_count += 1
                 self.login_form_action = str(self.current_form["action"] or "")
             self.current_form = None
+
+def extract_login_error_state(document: str):
+    """Return Nextcloud's server-rendered login error codes without exposing tokens."""
+    match = re.search(
+        r'<script[^>]*id=["\\']initial-state["\\'][^>]*>(.*?)</script>',
+        document,
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None, []
+    try:
+        state = json.loads(match.group(1).strip())
+    except (json.JSONDecodeError, TypeError):
+        return None, []
+    core = state.get("core", {}) if isinstance(state, dict) else {}
+    if not isinstance(core, dict):
+        return [], []
+    keys = sorted(str(key) for key in core.keys() if "login" in str(key).lower())
+    errors = core.get("loginErrors")
+    if isinstance(errors, str):
+        try:
+            errors = json.loads(errors)
+        except json.JSONDecodeError:
+            pass
+    if errors is None:
+        errors = []
+    if not isinstance(errors, list):
+        errors = [errors]
+    return errors, keys
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -137,12 +169,36 @@ def main() -> int:
         "timezone_offset": "120",
         "remember_login": "0",
     }
+    session_cookie_name = next(
+        (cookie.name for cookie in session.cookies
+         if cookie.name.startswith("oc") and cookie.name != "oc_sessionPassphrase"),
+        None,
+    )
+    before_session_cookie = (
+        session.cookies.get(session_cookie_name) if session_cookie_name else None
+    )
+    before_session_hash = (
+        hashlib.sha256(before_session_cookie.encode()).hexdigest()[:12]
+        if before_session_cookie else "missing"
+    )
     result = session.post(
         post_url,
         data=payload,
         headers={"Origin": base, "Referer": page.url},
         timeout=(8, 25),
         allow_redirects=True,
+    )
+    after_session_cookie = (
+        session.cookies.get(session_cookie_name) if session_cookie_name else None
+    )
+    after_session_hash = (
+        hashlib.sha256(after_session_cookie.encode()).hexdigest()[:12]
+        if after_session_cookie else "missing"
+    )
+    print(
+        f"PHP session cookie continuity: name={session_cookie_name!r}; "
+        f"before_sha256={before_session_hash}; after_sha256={after_session_hash}; "
+        f"unchanged={before_session_cookie == after_session_cookie}"
     )
     print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
     for hop in result.history:
@@ -152,6 +208,11 @@ def main() -> int:
     visible = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", result.text)
     visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
     response_lower = result.text.lower()
+    login_errors, initial_state_keys = extract_login_error_state(result.text)
+    print(
+        f"Nextcloud initial-state login keys={initial_state_keys}; "
+        f"login_error_codes={login_errors!r}"
+    )
     csrf_markers = (
         "session has expired",
         "session token has expired",
@@ -177,10 +238,16 @@ def main() -> int:
         "user not found",
         "invalid username or password",
     )
-    if not any(marker in response_lower or marker in visible for marker in accepted_markers):
+    if "csrfCheckFailed" in login_errors or "csrfcheckfailed" in response_lower:
+        raise SystemExit("Nextcloud explicitly reported csrfCheckFailed for the login POST.")
+    if not (
+        any(marker in response_lower or marker in visible for marker in accepted_markers)
+        or "invalidpassword" in login_errors
+    ):
         raise SystemExit(
-            "INCONCLUSIVE: Nextcloud returned an HTTP response but did not expose "
-            "the expected invalid-account result; CSRF acceptance was not proven."
+            "INCONCLUSIVE: Nextcloud did not expose invalidpassword or csrfCheckFailed "
+            "in its initial state; session-cookie continuity and initial-state keys "
+            "are printed above for diagnosis."
         )
     print("PASS: Nextcloud returned the expected invalid-account result; the fresh CSRF/session token was accepted.")
     return 0
