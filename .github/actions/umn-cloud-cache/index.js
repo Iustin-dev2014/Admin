@@ -21,7 +21,7 @@ async function listCaches(repo, token) {
 }
 async function deleteOld(repo, token, caches, prefix, keepKey) {
   for(const item of caches) {
-    if(item.key.startsWith(prefix) && item.key!==keepKey) {
+    if(item.ref==="refs/heads/main" && item.key.startsWith(prefix) && item.key!==keepKey) {
       const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
       if(!response.ok && response.status!==404) throw new Error("Could not remove superseded Cloud cache "+item.key+" (HTTP "+response.status+").");
       console.log("[UMN Cloud Cache] Removed superseded version after verifying "+keepKey+".");
@@ -50,9 +50,9 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-    process.chdir(work);
+    fs.rmSync(item,{recursive:true,force:true});
     let restored=null;
-    try { restored=await restoreCache(["item"],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup missed: "+key); }
+    try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup missed: "+key); }
     if(restored===key) {
       const restoredPath=path.join(item,isFolder?"tree":"payload");
       const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
@@ -66,9 +66,9 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     if(isFolder) fs.cpSync(source,payload,{recursive:true,dereference:false});
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-    await saveCache(["item"],key);
+    await saveCache([item],key);
     fs.rmSync(item,{recursive:true,force:true});
-    const verified=await restoreCache(["item"],key);
+    const verified=await restoreCache([item],key);
     if(verified!==key) throw new Error("New Cloud cache could not be read back: "+key);
     const restoredPath=path.join(item,isFolder?"tree":"payload");
     const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
