@@ -563,7 +563,7 @@ class UmnCloudTests(unittest.TestCase):
         with patch("umn_cloud.requests.Session.request", autospec=True, return_value=FakeUpstream()) as mocked:
             response = self.app.test_client().get(
                 "/login", base_url="https://cloud.umn.internal",
-                headers={"Cookie": cookie_header},
+                environ_overrides={"HTTP_COOKIE": cookie_header},
             )
         self.assertEqual(mocked.call_args.kwargs["headers"]["Cookie"], cookie_header)
         self.assertNotIn("cookies", mocked.call_args.kwargs)
