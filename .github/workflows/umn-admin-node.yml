@@ -1435,7 +1435,14 @@ jobs:
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
-          mkdir -p runtime/umn-nextcloud/html
+          # The official image validates its data directory before running occ.
+          # Keep the existing persistent HTML volume and ensure its data directory
+          # has the required marker; do not clear or recreate existing user files.
+          mkdir -p runtime/umn-nextcloud/html/data
+          if [ ! -e runtime/umn-nextcloud/html/data/.ncdata ]; then
+            printf '# Nextcloud data directory\n' > runtime/umn-nextcloud/html/data/.ncdata
+          fi
+          sudo chown -R 33:33 runtime/umn-nextcloud/html
           sudo mkdir -p /var/lib/umn-cloud-nextcloud-config
           sudo chown -R 33:33 /var/lib/umn-cloud-nextcloud-config
           mapfile -t NC_DB < <(python - <<'PY'
@@ -1545,6 +1552,10 @@ jobs:
           printf '%s\n' "$FILestash_ADMIN_PASSWORD" | sudo tee /run/umn-filestash-admin-password >/dev/null
           unset FILestash_ADMIN_PASSWORD
           docker rm -f umn-filestash >/dev/null 2>&1 || true
+          # Filestash runs as UID/GID 1000 and must own its persistent state dir.
+          mkdir -p "$UMN_CLOUD_FILESTASH_STATE_DIR"
+          sudo chown -R 1000:1000 "$UMN_CLOUD_FILESTASH_STATE_DIR"
+          sudo chmod 0750 "$UMN_CLOUD_FILESTASH_STATE_DIR"
           docker pull machines/filestash:latest
           docker run -d --name umn-filestash --network host --restart=no \
             -e APPLICATION_URL=https://files.cloud.umn.internal \
