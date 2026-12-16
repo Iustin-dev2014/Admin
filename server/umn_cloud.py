@@ -588,12 +588,18 @@ def _cache_restore_worker(job_id, user, relative, kind, entry):
                 eta = max(0, int((total - transferred) / speed)) if speed else None
                 _cache_job_update(job_id, stage="Transferring and restoring...", transferred=transferred,
                                   total=total, percent=percent, speed=speed, eta=eta)
+        with CACHE_RESTORE_LOCK:
+            if CACHE_RESTORE_JOBS.get(job_id, {}).get("cancel_requested"):
+                raise RuntimeError("Restore cancelled by user.")
         if kind == "file":
             _cache_job_update(job_id, stage="Verifying SHA-256 integrity...", percent=97)
             actual = hashlib.sha256(temporary.read_bytes()).hexdigest()
             if actual != entry["sha256"]:
                 raise RuntimeError("Restored file failed SHA-256 integrity verification.")
             _decrypt_file(user["user_id"], temporary.read_bytes())
+            with CACHE_RESTORE_LOCK:
+                if CACHE_RESTORE_JOBS.get(job_id, {}).get("cancel_requested"):
+                    raise RuntimeError("Restore cancelled by user.")
             os.chmod(temporary, 0o600)
             os.replace(temporary, target)
             temporary = None
@@ -630,6 +636,9 @@ def _cache_restore_worker(job_id, user, relative, kind, entry):
                     file_path = Path(base) / name
                     if name != ".umn-folder":
                         _decrypt_file(user["user_id"], file_path.read_bytes())
+            with CACHE_RESTORE_LOCK:
+                if CACHE_RESTORE_JOBS.get(job_id, {}).get("cancel_requested"):
+                    raise RuntimeError("Restore cancelled by user.")
             backup = target.parent / (target.name + ".restore-old-" + secrets.token_hex(8))
             if target.exists():
                 target.rename(backup)
