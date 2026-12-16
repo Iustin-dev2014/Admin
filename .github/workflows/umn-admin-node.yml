@@ -1426,6 +1426,7 @@ jobs:
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
       - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
+        id: umn-nextcloud-service
         continue-on-error: true
         shell: bash
         env:
@@ -1524,6 +1525,7 @@ jobs:
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
       - name: Install and start private UMN Filestash frontend
+        id: umn-filestash-service
         continue-on-error: true
         shell: bash
         env:
@@ -1574,6 +1576,41 @@ jobs:
           fi
           echo "UMN Filestash is online at https://files.cloud.umn.internal and authenticates users against the encrypted UMN Cloud WebDAV bridge."
           echo "Filestash admin password is stored root-only at /run/umn-filestash-admin-password."
+
+      - name: Report Nextcloud and Filestash failures with complete service logs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          echo "========== SERVICE STEP OUTCOMES =========="
+          echo "Nextcloud outcome: ${{ steps.umn-nextcloud-service.outcome }}"
+          echo "Filestash outcome: ${{ steps.umn-filestash-service.outcome }}"
+          echo "========== NEXTCLOUD CONTAINER STATE =========="
+          docker inspect -f 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}}' umn-nextcloud 2>&1 || true
+          echo "========== NEXTCLOUD LOG (last 300 lines) =========="
+          docker logs --tail 300 umn-nextcloud 2>&1 || true
+          echo "========== NEXTCLOUD LOOPBACK STATUS =========="
+          curl --noproxy '*' -sS -D - --max-time 10 http://127.0.0.1:8081/status.php 2>&1 || true
+          echo "========== NEXTCLOUD HTTPS PROXY STATUS =========="
+          if [ -n "${UMN_ADMIN_TAILSCALE_IP:-}" ] && [ -s runtime/umn-root-ca.crt ]; then
+            curl --noproxy '*' -sS -D - --max-time 15 --resolve "cloud.umn.internal:8443:${UMN_ADMIN_TAILSCALE_IP}" --cacert runtime/umn-root-ca.crt https://cloud.umn.internal:8443/status.php 2>&1 || true
+          fi
+          echo "========== FILESTASH CONTAINER STATE =========="
+          docker inspect -f 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}}' umn-filestash 2>&1 || true
+          echo "========== FILESTASH LOG (last 300 lines) =========="
+          docker logs --tail 300 umn-filestash 2>&1 || true
+          echo "========== FILESTASH LOOPBACK STATUS =========="
+          curl --noproxy '*' -sS -D - --max-time 10 http://127.0.0.1:8334/about 2>&1 || true
+          echo "========== FILESTASH HTTPS PROXY STATUS =========="
+          if [ -n "${UMN_ADMIN_TAILSCALE_IP:-}" ] && [ -s runtime/umn-root-ca.crt ]; then
+            curl --noproxy '*' -sS -D - --max-time 15 --resolve "files.cloud.umn.internal:8443:${UMN_ADMIN_TAILSCALE_IP}" --cacert runtime/umn-root-ca.crt https://files.cloud.umn.internal:8443/about 2>&1 || true
+          fi
+          echo "========== ADMIN API LOG (last 300 lines) =========="
+          tail -n 300 logs/umn-api.log 2>&1 || true
+          echo "========== END SERVICE DIAGNOSTICS =========="
+          if [ "${{ steps.umn-nextcloud-service.outcome }}" = "failure" ] || [ "${{ steps.umn-filestash-service.outcome }}" = "failure" ]; then
+            echo "::error::At least one UMN Cloud frontend startup command failed; full container and proxy diagnostics are printed above."
+          fi
           
       - name: Start encrypted GitHub Contents state bridge
         shell: bash
