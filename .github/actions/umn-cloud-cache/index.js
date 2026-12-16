@@ -88,7 +88,7 @@ async function main() {
   for(const userId of fs.readdirSync(usersRoot)) {
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
     if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
-    const owner=ownerHash(userId), dirs=[];
+    const owner=ownerHash(userId), dirs=[], liveKeys=new Set();
     function walk(dir,rel="") {
       dirs.push({dir,rel});
       for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
@@ -98,6 +98,7 @@ async function main() {
         else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) {
           const id=sha("umn-cloud-file-id-v1\\0"+userId+"\\0"+next).slice(0,32);
           const digest=fileHash(full), key="umn-cloud-file-"+owner+"-"+id+"-"+digest;
+          liveKeys.add(key);
           awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
           files++;
         }
@@ -110,8 +111,17 @@ async function main() {
       if(!folder.rel) continue;
       const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
       const key="umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
+      liveKeys.add(key);
       await cacheOne(folder.dir,key,digest,true,token,repo,caches,"umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-");
       folders++;
+    }
+    for(const old of caches) {
+      const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-");
+      if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key)) {
+        const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
+        if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
+        console.log("[UMN Cloud Cache] Removed obsolete object only after all current objects for account "+owner+" were verified.");
+      }
     }
   }
   console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
