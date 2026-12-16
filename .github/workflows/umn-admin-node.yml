@@ -1807,6 +1807,97 @@ jobs:
           python scripts/umn-mail-service.py health
           python scripts/umn-mail-backup.py backup
 
+      - name: Finalize Nextcloud HTTPS sessions and authenticated password-reset email
+        id: umn-nextcloud-auth-mail
+        shell: bash
+        env:
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -s runtime/umn-mail-ca.crt
+          sudo install -m 0644 runtime/umn-mail-ca.crt /usr/local/share/ca-certificates/umn-mail-ca.crt
+          sudo update-ca-certificates
+          docker cp runtime/umn-mail-ca.crt umn-nextcloud:/usr/local/share/ca-certificates/umn-mail-ca.crt
+          docker exec umn-nextcloud update-ca-certificates
+
+          # Persist reverse-proxy settings: image environment variables do not
+          # rewrite config.php on an already-installed Nextcloud instance.
+          docker exec -u www-data umn-nextcloud php occ config:system:set trusted_domains 0 --type=string --value=cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ config:system:set trusted_proxies 0 --type=string --value=127.0.0.1
+          docker exec -u www-data umn-nextcloud php occ config:system:set forwarded_for_headers 0 --type=string --value=HTTP_X_FORWARDED_FOR
+          docker exec -u www-data umn-nextcloud php occ config:system:set overwritehost --type=string --value=cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ config:system:set overwriteprotocol --type=string --value=https
+          docker exec -u www-data umn-nextcloud php occ config:system:set overwrite.cli.url --type=string --value=https://cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ config:system:set session_lifetime --type=integer --value=86400
+          docker exec -u www-data umn-nextcloud php occ config:system:set session_keepalive --type=boolean --value=true
+
+          # Wait for the durable UMN system sender created by the Admin API,
+          # then decrypt its SMTP credential in memory (never print it).
+          MAIL_CREDENTIALS=/tmp/umn-nextcloud-mail-credentials
+          rm -f "$MAIL_CREDENTIALS"
+          for attempt in $(seq 1 36); do
+            if python - <<'PY' > "$MAIL_CREDENTIALS"
+          import base64, json, os
+          from pathlib import Path
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          registry = json.loads(Path("database/mailboxes.json").read_text(encoding="utf-8"))
+          sender = registry.get("system_sender") or {}
+          ciphertext = sender.get("password_ciphertext")
+          email = sender.get("email")
+          pem = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").replace("\\r\\n", "\\n").replace("\\n", "\n")
+          if not ciphertext or email != "noreply-system@admin.umn.internal" or not pem:
+              raise SystemExit(1)
+          key = serialization.load_pem_private_key(pem.encode("utf-8"), password=None)
+          password = key.decrypt(base64.b64decode(ciphertext, validate=True),
+              padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),
+                           algorithm=hashes.SHA256(),
+                           label=b"UMN-MAILBOX-PASSWORD-v1")).decode("utf-8")
+          print(email)
+          print(password)
+          PY
+            then
+              break
+            fi
+            sleep 5
+          done
+          if [ ! -s "$MAIL_CREDENTIALS" ]; then
+            echo "::error::UMN system sender credentials were not persisted; Nextcloud SMTP setup cannot continue."
+            exit 1
+          fi
+          mapfile -t MAIL_VALUES < "$MAIL_CREDENTIALS"
+          rm -f "$MAIL_CREDENTIALS"
+          test "${#MAIL_VALUES[@]}" -eq 2
+          test -n "${MAIL_VALUES[0]}"
+          test -n "${MAIL_VALUES[1]}"
+
+          # Use Stalwart implicit TLS on 465 for password resets and notices.
+          docker exec -u www-data \
+            -e UMN_NC_SMTP_NAME="${MAIL_VALUES[0]}" \
+            -e UMN_NC_SMTP_PASSWORD="${MAIL_VALUES[1]}" \
+            umn-nextcloud php -r '
+          $path = "/var/www/html/config/config.php";
+          include $path;
+          $CONFIG["mail_smtpmode"] = "smtp";
+          $CONFIG["mail_sendmailmode"] = "smtp";
+          $CONFIG["mail_smtphost"] = "mail.umn.internal";
+          $CONFIG["mail_smtpport"] = 465;
+          $CONFIG["mail_smtpsecure"] = "ssl";
+          $CONFIG["mail_smtpauth"] = 1;
+          $CONFIG["mail_smtpauthtype"] = "LOGIN";
+          $CONFIG["mail_smtpname"] = getenv("UMN_NC_SMTP_NAME");
+          $CONFIG["mail_smtppassword"] = getenv("UMN_NC_SMTP_PASSWORD");
+          $CONFIG["mail_from_address"] = "noreply-system";
+          $CONFIG["mail_domain"] = "admin.umn.internal";
+          file_put_contents($path, "<?php" . PHP_EOL . "$" . "CONFIG = " . var_export($CONFIG, true) . ";" . PHP_EOL);
+          '
+          unset MAIL_VALUES
+          docker exec -u www-data umn-nextcloud php occ config:system:get overwriteprotocol
+          docker exec -u www-data umn-nextcloud php occ config:system:get mail_smtphost
+          docker exec -u www-data umn-nextcloud php occ config:system:get mail_smtpport
+          docker exec -u www-data umn-nextcloud php occ status
+          echo "Nextcloud HTTPS session settings and authenticated Stalwart SMTP configuration are persisted."
+
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
         if: ${{ false }} # Keep Minecraft Hosting untouched during Admin-only recovery runs.
