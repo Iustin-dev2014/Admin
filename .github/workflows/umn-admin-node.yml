@@ -1866,6 +1866,14 @@ jobs:
           done
           echo "UMN Admin service window completed."
 
+      - name: Ensure UMN Cloud Actions Cache dependency for final checkpoint
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
+          node -e "require('./.github/actions/umn-cloud-cache/node_modules/@actions/cache'); console.log('UMN Cloud cache dependency verified for final checkpoint.')"
+
       - name: Save final UMN Cloud per-file and full-folder cache snapshots
         if: always()
         uses: ./.github/actions/umn-cloud-cache
