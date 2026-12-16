@@ -85,6 +85,7 @@ async function main() {
   fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
   const caches=await listCaches(repo,token);
   let files=0,folders=0;
+  const catalog=[];
   const usersRoot=path.join(dataDir,"users");
   for(const userId of fs.readdirSync(usersRoot)) {
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
@@ -100,6 +101,8 @@ async function main() {
           const id=sha("umn-cloud-file-id-v1\\0"+userId+"\\0"+next).slice(0,32);
           const digest=fileHash(full), key="umn-cloud-file-"+owner+"-"+id+"-"+digest;
           liveKeys.add(key);
+          const fileStat=fs.statSync(full);
+          catalog.push({user_id:userId,path:next,kind:"file",key,sha256:digest,size:fileStat.size,modified:Math.floor(fileStat.mtimeMs/1000),loaded:true});
           awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"umn-cloud-file-"+owner+"-"+id+"-"));
           files++;
         }
@@ -113,6 +116,11 @@ async function main() {
       const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
       const key="umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
       liveKeys.add(key);
+      let folderBytes=0;
+      function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && entry.name!==".umn-folder" && !entry.name.includes(".upload-")) folderBytes+=fs.statSync(full).size; } }
+      measure(folder.dir);
+      const folderStat=fs.statSync(folder.dir);
+      catalog.push({user_id:userId,path:folder.rel,kind:"folder",key,sha256:digest,size:folderBytes,modified:Math.floor(folderStat.mtimeMs/1000),loaded:true});
       await cacheOne(folder.dir,key,digest,true,token,repo,caches,"umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-");
       folders++;
     }
@@ -125,6 +133,11 @@ async function main() {
       }
     }
   }
+  const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
+  const indexTemp=indexPath+".tmp";
+  fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"\\n",{mode:0o600});
+  fs.renameSync(indexTemp,indexPath);
+  console.log("[UMN Cloud Cache] Wrote metadata index: "+catalog.length+" objects.");
   console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
 }
 main().catch(error=>{console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
