@@ -824,9 +824,13 @@ def filestash_proxy(filestash_path):
         # settings redirect 127.0.0.1 traffic away from Nextcloud/Filestash.
         with requests.Session() as local_session:
             local_session.trust_env = False
+            # Preserve the browser's Cookie header byte-for-byte. Werkzeug's
+            # request.cookies mapping collapses duplicate cookie names; browsers
+            # can send same-name cookies with different legacy paths, and dropping
+            # one can invalidate Nextcloud's CSRF session.
             upstream = local_session.request(
                 request.method, upstream_url, params=request.args, data=request.stream,
-                headers=headers, cookies=request.cookies, allow_redirects=False,
+                headers=headers, allow_redirects=False,
                 stream=True, timeout=(5, 300),
             )
     except requests.RequestException:
