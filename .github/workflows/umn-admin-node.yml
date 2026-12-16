@@ -2259,9 +2259,7 @@ jobs:
                   print(f"::warning::Admin workflow run {rid} was retained: {reason}.")
           print("Admin Actions cleanup completed; GitHub-refused or active run records are reported, not allowed to abort repository cleanup.")
           PY
-          gh api --paginate repos/Iustin-dev2014/Admin/actions/caches?per_page=100 --jq '.actions_caches[]?.id' | while read -r cache_id; do
-            [ -z "$cache_id" ] || gh api --method DELETE "repos/Iustin-dev2014/Admin/actions/caches/$cache_id" >/dev/null || true
-          done
+          echo "[UMN Admin] Preserving all Actions caches during Nuclear Purge. Cache cleanup is disabled here so Cloud snapshots, llama.cpp models, AI memory, and package caches cannot be deleted by an unrelated purge."
 
       - name: Final verification
         shell: bash
