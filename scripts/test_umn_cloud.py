@@ -535,11 +535,12 @@ class UmnCloudTests(unittest.TestCase):
                 yield b"filestash-upstream"
             def close(self):
                 pass
-        with patch("umn_cloud.requests.request", return_value=FakeUpstream()) as mocked:
+        with patch("umn_cloud.requests.Session.request", return_value=FakeUpstream()) as mocked:
             response = self.app.test_client().get("/about", base_url="https://files.cloud.umn.internal")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, b"filestash-upstream")
-        self.assertEqual(mocked.call_args.args[0], "GET")
+        self.assertEqual(mocked.call_args.args[1], "GET")
+        self.assertFalse(mocked.call_args.args[0].trust_env)
         blocked = self.app.test_client().get("/about", base_url="https://other.test")
         self.assertEqual(blocked.status_code, 404)
 
@@ -552,11 +553,12 @@ class UmnCloudTests(unittest.TestCase):
                 yield b"nextcloud-ui"
             def close(self):
                 pass
-        with patch("umn_cloud.requests.request", return_value=FakeUpstream()) as mocked:
+        with patch("umn_cloud.requests.Session.request", return_value=FakeUpstream()) as mocked:
             response = self.app.test_client().get("/", base_url="https://cloud.umn.internal")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data, b"nextcloud-ui")
-        self.assertEqual(mocked.call_args.args[1], "http://127.0.0.1:8081/")
+        self.assertFalse(mocked.call_args.args[0].trust_env)
+        self.assertEqual(mocked.call_args.args[2], "http://127.0.0.1:8081/")
         legacy = self.app.test_client().get("/", base_url="https://cloud.test")
         self.assertEqual(legacy.status_code, 308)
         self.assertEqual(legacy.headers["Location"], "https://cloud.test/cloud/")
