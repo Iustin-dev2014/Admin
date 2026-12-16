@@ -1825,6 +1825,13 @@ jobs:
               tail -n 100 logs/umn-state-github-bridge.log || true
               exit 1
             fi
+            if [ -s runtime/umn-cloud-cache-bridge.pid ]; then
+              if ! kill -0 "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || ! curl -fsS --max-time 3 http://127.0.0.1:8765/health >/dev/null; then
+                echo "::error::UMN Cloud Actions Cache restore bridge stopped unexpectedly."
+                tail -n 100 logs/umn-cloud-cache-bridge.log || true
+                exit 1
+              fi
+            fi
             if ! docker inspect -f '{{.State.Running}}' umn-coredns 2>/dev/null | grep -q true; then
               echo "::error::UMN CoreDNS container is no longer running."
               docker logs umn-coredns || true
@@ -1906,6 +1913,8 @@ jobs:
           if [ -f logs/umn-api.log ]; then tail -n 250 logs/umn-api.log; else echo "No API log file."; fi
           echo "========== UMN ENCRYPTED GITHUB STATE BRIDGE LOG (last 150 lines) =========="
           if [ -f logs/umn-state-github-bridge.log ]; then tail -n 150 logs/umn-state-github-bridge.log; else echo "No state bridge log file."; fi
+          echo "========== UMN CLOUD CACHE BRIDGE LOG (last 150 lines) =========="
+          if [ -f logs/umn-cloud-cache-bridge.log ]; then tail -n 150 logs/umn-cloud-cache-bridge.log; else echo "No Cloud cache bridge log file."; fi
 
       - name: Stop UMN Admin services
         if: always()
