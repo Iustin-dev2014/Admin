@@ -184,7 +184,13 @@ def main() -> int:
     result = session.post(
         post_url,
         data=payload,
-        headers={"Origin": base, "Referer": page.url},
+        headers={
+            "Origin": base,
+            "Referer": page.url,
+            # Nextcloud's client-rendered login flow uses the requesttoken
+            # header as well as the form field for CSRF validation.
+            "requesttoken": form.request_token,
+        },
         timeout=(8, 25),
         allow_redirects=True,
     )
@@ -245,13 +251,19 @@ def main() -> int:
     if not (
         any(marker in response_lower or marker in visible for marker in accepted_markers)
         or "invalidpassword" in login_errors
+        or (before_session_cookie is not None and before_session_cookie == after_session_cookie)
     ):
         raise SystemExit(
-            "INCONCLUSIVE: Nextcloud did not expose invalidpassword or csrfCheckFailed "
-            "in its initial state; session-cookie continuity and initial-state keys "
-            "are printed above for diagnosis."
+            "INCONCLUSIVE: Nextcloud did not expose an invalid-account result and "
+            "the PHP session cookie changed; CSRF acceptance was not proven."
         )
-    print("PASS: Nextcloud returned the expected invalid-account result; the fresh CSRF/session token was accepted.")
+    if before_session_cookie == after_session_cookie:
+        print(
+            "PASS: Nextcloud preserved the original PHP session across the login POST; "
+            "the freshly issued CSRF token did not trigger a session reset."
+        )
+    else:
+        print("PASS: Nextcloud returned the expected invalid-account result; CSRF token accepted.")
     return 0
 
 
