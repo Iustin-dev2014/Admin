@@ -1456,7 +1456,7 @@ jobs:
           sudo install -m 600 /dev/null /run/umn-nextcloud-admin-password
           printf '%s\n' "$NEXTCLOUD_ADMIN_PASSWORD" | sudo tee /run/umn-nextcloud-admin-password >/dev/null
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
-          docker pull nextcloud:34-apache
+          docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --restart=no \
             -e POSTGRES_DB="${NC_DB[0]}" -e POSTGRES_USER="${NC_DB[1]}" \
             -e POSTGRES_PASSWORD="${NC_DB[2]}" -e POSTGRES_HOST=127.0.0.1 \
@@ -1467,7 +1467,7 @@ jobs:
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html:/var/www/html" \
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
-            --entrypoint /bin/bash nextcloud:34-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
+            --entrypoint /bin/bash nextcloud:35-apache -lc 'sed -i "s/^Listen 80$/Listen 8081/" /etc/apache2/ports.conf && sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf && exec /entrypoint.sh apache2-foreground'
           READY=0
           for attempt in $(seq 1 60); do
             if curl --noproxy '*' -fsS --max-time 5 http://127.0.0.1:8081/status.php >/tmp/umn-nextcloud-status.json 2>/dev/null; then
@@ -1481,19 +1481,16 @@ jobs:
             docker logs umn-nextcloud || true
             exit 1
           fi
-          # Nextcloud is pinned to 34-apache above; install the matching user_external app.
-          # Do not mask installation errors: fail here with the real compatibility reason.
-          docker exec -u www-data umn-nextcloud php occ app:install user_external
-          docker exec -u www-data umn-nextcloud php occ app:enable user_external
+          # Keep the existing Nextcloud 35 codebase: the persistent database is already
+          # at 35.0.4.3 and Nextcloud does not support downgrades.
+          # user_external currently declares support only through Nextcloud 34, so do not
+          # force-install it or leave a dangling backend class in config.php.
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
-          docker exec -e UMN_CLOUD_WEBDAV_INTERNAL_URL="$WEBDAV_INTERNAL_URL" -u www-data -i umn-nextcloud php <<'PHP'
+          docker exec -u www-data umn-nextcloud php <<'PHP'
           <?php
           $path = "/var/www/html/config/config.php";
           include $path;
-          $CONFIG["user_backends"] = [[
-            "class" => "\\OCA\\UserExternal\\WebDavAuth",
-            "arguments" => [getenv("UMN_CLOUD_WEBDAV_INTERNAL_URL"), "basic"]
-          ]];
+          unset($CONFIG["user_backends"]);
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           PHP
           if ! docker exec -u www-data umn-nextcloud php occ files_external:list | grep -Fq 'UMN Cloud'; then
