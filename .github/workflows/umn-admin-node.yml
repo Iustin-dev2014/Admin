@@ -1898,6 +1898,10 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ config:system:get mail_smtpport
           docker exec -u www-data umn-nextcloud php occ status
           echo "Nextcloud HTTPS session settings and authenticated Stalwart SMTP configuration are persisted."
+          ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          python -m py_compile scripts/umn-nextcloud-auth-smoke.py
+          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt
 
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
