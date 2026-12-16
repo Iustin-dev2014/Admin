@@ -86,6 +86,8 @@ async function main() {
   fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
   const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
   const preserveExistingIndex=fs.existsSync(indexPath);
+  let existingIndexEntries=[];
+  if(preserveExistingIndex) { try { existingIndexEntries=JSON.parse(fs.readFileSync(indexPath,"utf8")).entries||[]; } catch {} }
   const caches=await listCaches(repo,token);
   let files=0,folders=0;
   const catalog=[];
@@ -116,6 +118,11 @@ async function main() {
     for(const task of awaitCache) await task();
     for(const folder of dirs) {
       if(!folder.rel) continue;
+      const hasUnloadedDescendant=preserveExistingIndex && existingIndexEntries.some(entry=>
+        entry.user_id===userId && entry.kind==="file" && entry.loaded===false
+        && entry.path.startsWith(folder.rel+"/")
+        && !fs.existsSync(path.join(root,...entry.path.split("/"))));
+      if(hasUnloadedDescendant) continue;
       const name=folder.rel.split("/").pop(), pathId=sha(folder.rel).slice(0,12), digest=treeDigest(folder.dir);
       const key="umn-cloud-folder-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
       liveKeys.add(key);
