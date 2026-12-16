@@ -11,9 +11,12 @@ if(!process.env.ACTIONS_RUNTIME_TOKEN||!(process.env.ACTIONS_RUNTIME_URL||proces
 const shaFile=p=>crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex");
 function send(res,status,value){res.writeHead(status,{"Content-Type":"application/json","Cache-Control":"no-store"});res.end(JSON.stringify(value));}
 const server=http.createServer(async(req,res)=>{
+ if(req.method==="GET"&&req.url==="/health"){send(res,200,{ok:true});return;}
  if(req.method!=="POST"||req.url!=="/restore"){send(res,404,{error:"not_found"});return;}
  const auth=String(req.headers.authorization||"");
- if(!auth.startsWith("Bearer ")||!crypto.timingSafeEqual(Buffer.from(auth.slice(7)),Buffer.from(secret))){send(res,401,{error:"unauthorized"});return;}
+ const supplied=auth.startsWith("Bearer ")?Buffer.from(auth.slice(7)):Buffer.alloc(0);
+ const expected=Buffer.from(secret);
+ if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected)){send(res,401,{error:"unauthorized"});return;}
  let raw="";
  req.on("data",chunk=>{raw+=chunk;if(raw.length>8192){req.destroy();}});
  req.on("end",async()=>{
