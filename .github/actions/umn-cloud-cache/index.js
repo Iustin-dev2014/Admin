@@ -118,7 +118,14 @@ async function main() {
   for(const userId of fs.readdirSync(usersRoot)) {
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
     if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
-    const owner=ownerHash(userId), dirs=[], liveKeys=new Set();
+    const owner=ownerHash(userId), dirs=[], liveKeys=new Set(), protectedKeys=new Set();
+    for(const entry of existingIndexEntries) {
+      if(entry.user_id!==userId || entry.loaded!==false || !entry.key) continue;
+      if(entry.kind==="file") {
+        const candidate=path.join(root,...String(entry.path||"").split("/"));
+        if(!fs.existsSync(candidate)) protectedKeys.add(entry.key);
+      }
+    }
     function walk(dir,rel="") {
       dirs.push({dir,rel});
       for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
@@ -146,7 +153,11 @@ async function main() {
         entry.user_id===userId && entry.kind==="file" && entry.loaded===false
         && entry.path.startsWith(folder.rel+"/")
         && !fs.existsSync(path.join(root,...entry.path.split("/"))));
-      if(hasUnloadedDescendant) continue;
+      if(hasUnloadedDescendant) {
+        const previous=existingIndexEntries.find(entry=>entry.user_id===userId && entry.kind==="folder" && entry.path===folder.rel && entry.loaded===false);
+        if(previous?.key) protectedKeys.add(previous.key);
+        continue;
+      }
       const name=folder.rel.split("/").pop(), pathId=sha(userId+"\\0"+folder.rel).slice(0,12), digest=treeDigest(folder.dir);
       const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
       liveKeys.add(key);
@@ -160,10 +171,10 @@ async function main() {
     }
     for(const old of caches) {
       const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-file-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-");
-      if(!preserveExistingIndex && old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key)) {
+      if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key) && !protectedKeys.has(old.key)) {
         const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
         if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
-        console.log("[UMN Cloud Cache] Removed obsolete object only after all current objects for account "+owner+" were verified.");
+        console.log("[UMN Cloud Cache] Removed superseded/renamed object after current and unloaded objects for account "+owner+" were accounted for.");
       }
     }
   }
