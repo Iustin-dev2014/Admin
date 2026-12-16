@@ -496,6 +496,18 @@ def _cache_is_loaded(user_id, relative):
     return not entries or all(bool(entry.get("loaded")) for entry in entries)
 
 
+def _cache_index_remove(user_id, relative):
+    payload = _read_cache_index()
+    prefix = str(relative).rstrip("/") + "/"
+    payload["entries"] = [
+        entry for entry in payload.get("entries", [])
+        if not (str(entry.get("user_id")) == str(user_id)
+                and (entry.get("path") == str(relative)
+                     or str(entry.get("path", "")).startswith(prefix)))
+    ]
+    _write_cache_index(payload)
+
+
 def _cache_tree_digest(root):
     records = []
     for base, dirs, names in os.walk(root, followlinks=False):
@@ -1413,7 +1425,9 @@ def register_cloud_routes(app, send_email):
             target = source.with_name(name)
             if target.exists():
                 return jsonify(ok=False, error="already_exists"), 409
+            old_relative = str(source.relative_to(_user_root(user))).replace(os.sep, "/")
             source.rename(target)
+            _cache_index_remove(user["user_id"], old_relative)
             _audit(user["user_id"], "rename", str(source.name) + " -> " + name)
             synced = _sync_vault()
             return jsonify(ok=True, vault_synced=synced)
@@ -1441,6 +1455,7 @@ def register_cloud_routes(app, send_email):
             stored = trash_root / trash_id
             relative = str(source.relative_to(_user_root(user))).replace(os.sep, "/")
             source.rename(stored)
+            _cache_index_remove(user["user_id"], relative)
             with db() as conn:
                 conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                              (trash_id, user["user_id"], relative, ".trash/" + trash_id, now()))
