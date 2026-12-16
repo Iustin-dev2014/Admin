@@ -1453,8 +1453,6 @@ jobs:
           session.cookie_samesite = Lax
           session.cookie_path = /
           session.gc_maxlifetime = 86400
-          session.sid_length = 48
-          session.sid_bits_per_character = 6
           INI
           chmod 0644 runtime/umn-nextcloud/umn-session.ini
 
