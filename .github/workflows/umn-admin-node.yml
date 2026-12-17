@@ -1781,10 +1781,10 @@ jobs:
           fi
           # Verify the actual login page exposes the configured UMN OIDC alternative
           # login and that its route redirects to the real UMN Identity authorization endpoint.
-          LOGIN_PAGE_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
+          LOGIN_PAGE_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 15 \
             --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
             -o /tmp/umn-nextcloud-login.html -w '%{http_code}' \
-            'https://cloud.umn.internal:8443/login?direct=1')"
+            'https://cloud.umn.internal:8443/index.php/login?direct=1')"
           if [ "$LOGIN_PAGE_CODE" != "200" ] || ! grep -Fq 'UMN Account' /tmp/umn-nextcloud-login.html; then
             echo "::error::Nextcloud login page does not expose the UMN Account OIDC login button (HTTP $LOGIN_PAGE_CODE)."
             docker logs --tail 200 umn-nextcloud || true
