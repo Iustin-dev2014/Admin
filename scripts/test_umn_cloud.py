@@ -648,6 +648,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("config:system:delete lost_password_link", workflow)
         self.assertIn("syncSharedIdentityEmails", (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "AppInfo" / "Application.php").read_text(encoding="utf-8"))
         self.assertIn('config:app:get theming name', workflow)
+        self.assertIn("Verified writable Nextcloud appdata path", workflow)
+        self.assertIn("$data . \"/appdata_\" . $instance", workflow)
         self.assertIn('CACHE_LOG_LINE=1', workflow)
         self.assertIn('emit_cloud_cache_logs', workflow)
         self.assertIn("Flush all queued UMN Cloud file writes to Admin-Vault", workflow)
