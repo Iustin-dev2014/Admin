@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offline security and lifecycle tests for the UMN Cloud beta.
 
-Includes recovery of existing UMN accounts into classic local Nextcloud authentication.
+Verifies that Nextcloud and UMN Cloud use one shared UMN accounts database.
 
 This suite is intentionally network-free; live Vault sync is verified by Admin startup.
 The same suite is run again whenever the Cloud account security model changes.
@@ -41,9 +41,6 @@ class UmnCloudTests(unittest.TestCase):
         ]
         for item in self.patches:
             item.start()
-        self.nextcloud_provisioner = patch.object(umn_cloud, "_provision_nextcloud_user", return_value=True)
-        self.nextcloud_provisioner_mock = self.nextcloud_provisioner.start()
-        self.patches.append(self.nextcloud_provisioner)
         self.app = Flask(__name__)
         self.app.secret_key = "test-session-secret"
         self.app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
@@ -551,141 +548,106 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
-    def test_existing_umn_account_can_explicitly_sync_nextcloud_from_signup_portal(self):
-        self.create_account()
-        client = self.app.test_client()
-        page = client.get("/cloud/sync-nextcloud", base_url="https://signup.test")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn("Activează accesul Nextcloud", page.get_data(as_text=True))
-        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
-        response = client.post(
-            "/cloud/sync-nextcloud", base_url="https://signup.test",
-            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
-                  "password": "Correct-Horse-Battery-1!"},
+    def test_legacy_nextcloud_sync_url_redirects_to_shared_identity_login(self):
+        response = self.app.test_client().get(
+            "/cloud/sync-nextcloud", base_url="https://signup.test"
         )
-        self.assertEqual(response.status_code, 303)
-        self.assertEqual(response.headers["Location"], "https://cloud.umn.internal/index.php/login")
-        call = self.nextcloud_provisioner_mock.call_args
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(
-            call.args,
-            ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"),
+            response.headers["Location"],
+            "https://cloud.umn.internal/index.php/login",
         )
-        self.assertEqual(call.kwargs, {"reset_existing": True})
 
-    def test_existing_umn_account_sync_rejects_wrong_password_without_touching_nextcloud(self):
+    def test_signup_creates_one_shared_identity_without_local_nextcloud_provisioning(self):
         self.create_account()
-        client = self.app.test_client()
-        page = client.get("/cloud/sync-nextcloud", base_url="https://signup.test")
-        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
-        provisioner_calls = self.nextcloud_provisioner_mock.call_count
-        response = client.post(
-            "/cloud/sync-nextcloud", base_url="https://signup.test",
-            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
-                  "password": "Definitely-Wrong-Password!"},
-        )
-        self.assertEqual(response.status_code, 401)
-        self.assertEqual(self.nextcloud_provisioner_mock.call_count, provisioner_calls)
-
-    def test_pending_signup_password_is_encrypted_and_bound_to_identity(self):
-        password = "Correct-Horse-Battery-1!"
-        envelope = umn_cloud._encrypt_pending_password(
-            password, "pending-test-id", "clouduser@mail.umn.internal"
-        )
-        self.assertNotIn(password.encode("utf-8"), envelope)
-        self.assertEqual(
-            umn_cloud._decrypt_pending_password(
-                envelope, "pending-test-id", "clouduser@mail.umn.internal"
-            ),
-            password,
-        )
-        with self.assertRaises(RuntimeError):
-            umn_cloud._decrypt_pending_password(
-                envelope, "different-pending-id", "clouduser@mail.umn.internal"
-            )
-        with self.assertRaises(RuntimeError):
-            umn_cloud._decrypt_pending_password(
-                envelope, "pending-test-id", "other@mail.umn.internal"
-            )
-
-    def test_signup_provisions_nextcloud_with_the_exact_verified_email_and_password(self):
-        self.create_account()
-        provisioner = self.nextcloud_provisioner_mock
-        self.assertEqual(provisioner.call_count, 1)
-        provisioner.assert_called_once_with(
-            "clouduser", "clouduser@mail.umn.internal",
-            "Correct-Horse-Battery-1!", reset_existing=True,
-        )
         with umn_cloud.db() as conn:
-            pending = conn.execute("SELECT COUNT(*) AS n FROM pending_signups").fetchone()["n"]
-            account = conn.execute("SELECT email,password_hash FROM accounts WHERE username='clouduser'").fetchone()
+            pending = conn.execute(
+                "SELECT COUNT(*) AS n FROM pending_signups"
+            ).fetchone()["n"]
+            account = conn.execute(
+                "SELECT username,email,password_salt,password_hash,status "
+                "FROM accounts WHERE username='clouduser'"
+            ).fetchone()
+            pending_columns = {
+                row["name"] for row in conn.execute(
+                    "PRAGMA table_info(pending_signups)"
+                )
+            }
         self.assertEqual(pending, 0)
+        self.assertEqual(account["username"], "clouduser")
         self.assertEqual(account["email"], "clouduser@mail.umn.internal")
+        self.assertEqual(account["status"], "active")
+        self.assertEqual(len(bytes(account["password_salt"])), 16)
+        self.assertEqual(len(bytes(account["password_hash"])), 32)
+        self.assertNotIn("encrypted_password", pending_columns)
         self.assertNotIn(b"Correct-Horse-Battery-1!", bytes(account["password_hash"]))
 
-    def test_successful_umn_signin_retries_nextcloud_password_synchronization(self):
+    def test_pending_signup_stores_only_the_shared_database_password_hash(self):
+        page = self.signup_client.get(
+            "/cloud/sign-up", base_url="https://signup.test"
+        )
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = self.signup_client.post(
+            "/cloud/sign-up", base_url="https://signup.test",
+            data={
+                "csrf": csrf,
+                "username": "pendinguser",
+                "email": "pendinguser@mail.umn.internal",
+                "password": "Correct-Horse-Battery-3!",
+                "password_confirm": "Correct-Horse-Battery-3!",
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        pending_id = self.hidden_value(response.get_data(as_text=True), "pending_id")
+        with umn_cloud.db() as conn:
+            row = conn.execute(
+                "SELECT password_salt,password_hash FROM pending_signups WHERE pending_id=?",
+                (pending_id,),
+            ).fetchone()
+            columns = {
+                item["name"] for item in conn.execute(
+                    "PRAGMA table_info(pending_signups)"
+                )
+            }
+        self.assertNotIn("encrypted_password", columns)
+        self.assertEqual(len(bytes(row["password_salt"])), 16)
+        self.assertEqual(
+            bytes(row["password_hash"]),
+            umn_cloud._hash_password(
+                "Correct-Horse-Battery-3!", bytes(row["password_salt"])
+            ),
+        )
+
+    def test_umn_signin_uses_the_shared_account_without_secondary_nextcloud_sync(self):
         self.create_account()
         client = self.app.test_client()
         page = client.get("/cloud/sign-in", base_url="https://cloud.test")
         csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
         response = client.post(
             "/cloud/sign-in", base_url="https://cloud.test",
-            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
-                  "password": "Correct-Horse-Battery-1!"},
+            data={
+                "csrf": csrf,
+                "identity": "clouduser@mail.umn.internal",
+                "password": "Correct-Horse-Battery-1!",
+            },
         )
         self.assertEqual(response.status_code, 303)
-        provisioner = self.nextcloud_provisioner_mock
-        self.assertEqual(provisioner.call_count, 2)
-        self.assertEqual(provisioner.call_args.args,
-                         ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"))
+        self.assertEqual(response.headers["Location"], "/")
+        self.assertIn("umn_cloud_session", response.headers.get("Set-Cookie", ""))
 
-    def test_signup_waits_for_nextcloud_and_keeps_encrypted_retry_state(self):
-        page = self.signup_client.get("/cloud/sign-up", base_url="https://signup.test")
-        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
-        response = self.signup_client.post(
-            "/cloud/sign-up", base_url="https://signup.test",
-            data={"csrf": csrf, "username": "retryuser", "email": "retryuser@mail.umn.internal",
-                  "password": "Correct-Horse-Battery-2!", "password_confirm": "Correct-Horse-Battery-2!"},
+    def test_same_account_password_authenticates_um_n_cloud_webdav(self):
+        self.create_account()
+        token = base64.b64encode(
+            b"clouduser:Correct-Horse-Battery-1!"
+        ).decode("ascii")
+        response = self.app.test_client().open(
+            "/cloud/webdav/", base_url="https://legacy.cloud.umn.internal",
+            method="PROPFIND", headers={
+                "Authorization": "Basic " + token,
+                "Depth": "0",
+            },
         )
-        self.assertEqual(response.status_code, 200)
-        body = response.get_data(as_text=True)
-        pending_id = self.hidden_value(body, "pending_id")
-        csrf = self.hidden_value(body, "csrf")
-        code = re.search(r"(?<!\d)(\d{6})(?!\d)", self.mail[0][2]).group(1)
-        verified = self.signup_client.post(
-            "/cloud/verify", base_url="https://signup.test",
-            data={"csrf": csrf, "pending_id": pending_id, "code": code},
-        )
-        csrf = self.hidden_value(verified.get_data(as_text=True), "csrf")
-        self.nextcloud_provisioner_mock.side_effect = RuntimeError("Nextcloud temporarily unavailable")
-        failed = self.signup_client.post(
-            "/cloud/complete", base_url="https://signup.test",
-            data={"csrf": csrf, "pending_id": pending_id, "agree": "yes"},
-        )
-        self.assertEqual(failed.status_code, 503)
-        self.assertIn("Reîncearcă provisionarea", failed.get_data(as_text=True))
-        with umn_cloud.db() as conn:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 0)
-            pending = conn.execute(
-                "SELECT encrypted_password FROM pending_signups WHERE pending_id=?", (pending_id,)
-            ).fetchone()
-        self.assertTrue(pending["encrypted_password"])
-        self.assertEqual(
-            umn_cloud._decrypt_pending_password(
-                pending["encrypted_password"], pending_id, "retryuser@mail.umn.internal"
-            ),
-            "Correct-Horse-Battery-2!",
-        )
-        self.nextcloud_provisioner_mock.side_effect = None
-        retry_body = failed.get_data(as_text=True)
-        retry_csrf = self.hidden_value(retry_body, "csrf")
-        retried = self.signup_client.post(
-            "/cloud/complete", base_url="https://signup.test",
-            data={"csrf": retry_csrf, "pending_id": pending_id, "agree": "yes"},
-        )
-        self.assertEqual(retried.status_code, 303)
-        with umn_cloud.db() as conn:
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 1)
-            self.assertEqual(conn.execute("SELECT COUNT(*) FROM pending_signups").fetchone()[0], 0)
+        self.assertEqual(response.status_code, 207)
 
     def test_nextcloud_oidc_routes_and_database_tables_are_removed(self):
         response = self.app.test_client().get(
