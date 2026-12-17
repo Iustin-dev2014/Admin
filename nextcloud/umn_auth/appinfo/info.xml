@@ -10,7 +10,4 @@
   <dependencies>
     <nextcloud min-version="35" max-version="35"/>
   </dependencies>
-  <settings>
-    <admin>OCA\UMNAuth\Settings\Admin</admin>
-  </settings>
 </info>
