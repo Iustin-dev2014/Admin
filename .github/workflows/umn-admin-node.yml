@@ -1429,7 +1429,7 @@ jobs:
         run: |
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
-          printf '%s identity.umn.internal\\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          printf '%s identity.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           # The official image validates its data directory before running occ.
           # Keep the existing persistent Nextcloud data directory and required marker;
