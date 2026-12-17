@@ -1653,6 +1653,9 @@ jobs:
               exit(1);
           }
           '
+          echo "[Nextcloud] Applying any pending Nextcloud 35 database and app migrations before invoking app-specific OCC commands."
+          docker exec -u www-data umn-nextcloud php occ upgrade --no-interaction
+          docker exec -u www-data umn-nextcloud php occ maintenance:mode --off
           # Keep the existing Nextcloud 35 codebase: the persistent database is already
           # at 35.0.4.3 and Nextcloud does not support downgrades.
           # user_external currently declares support only through Nextcloud 34, so do not
