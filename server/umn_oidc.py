@@ -72,6 +72,7 @@ def ensure_oidc_schema(conn):
         client_id TEXT NOT NULL,
         scope TEXT NOT NULL,
         session_version INTEGER NOT NULL,
+        auth_time INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL,
         revoked_at INTEGER
@@ -83,6 +84,10 @@ def ensure_oidc_schema(conn):
     code_columns = {row["name"] for row in conn.execute("PRAGMA table_info(oidc_authorization_codes)")}
     if "session_version" not in code_columns:
         conn.execute("ALTER TABLE oidc_authorization_codes ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
+    refresh_columns = {row["name"] for row in conn.execute("PRAGMA table_info(oidc_refresh_tokens)")}
+    if "auth_time" not in refresh_columns:
+        conn.execute("ALTER TABLE oidc_refresh_tokens ADD COLUMN auth_time INTEGER NOT NULL DEFAULT 0")
+        conn.execute("UPDATE oidc_refresh_tokens SET auth_time=created_at WHERE auth_time=0")
 
 def _b64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
@@ -507,9 +512,9 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 )
                 rotated_refresh_token = secrets.token_urlsafe(48)
                 conn.execute(
-                    "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                    "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,auth_time,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",
                     (_request_hash(rotated_refresh_token, token_digest), account["user_id"], client_id,
-                     row["scope"], int(account["session_version"]), now(), now() + OIDC_REFRESH_TOKEN_TTL),
+                     row["scope"], int(account["session_version"]), int(row["auth_time"]), now(), now() + OIDC_REFRESH_TOKEN_TTL),
                 )
                 scope = str(row["scope"])
             stamp = now()
@@ -522,7 +527,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 private_key, algorithm="RS256", headers={"kid": key_id, "typ": "at+jwt"},
             )
             id_token = jwt.encode(
-                {**common, "exp": stamp + OIDC_ID_TOKEN_TTL, "auth_time": stamp,
+                {**common, "exp": stamp + OIDC_ID_TOKEN_TTL, "auth_time": int(row["auth_time"]),
                  "preferred_username": account["username"], "name": account["username"],
                  "email": account["email"], "email_verified": True},
                 private_key, algorithm="RS256", headers={"kid": key_id},
@@ -575,7 +580,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             conn.execute(
                 "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
                 (_request_hash(refresh_token, token_digest), account["user_id"], client_id,
-                 row["scope"], int(account["session_version"]), now(), now() + OIDC_REFRESH_TOKEN_TTL),
+                 row["scope"], int(account["session_version"]), now(), now(), now() + OIDC_REFRESH_TOKEN_TTL),
             )
         stamp = now()
         key_id, private_key = ensure()
