@@ -1596,7 +1596,7 @@ jobs:
           PY
           )"
           echo "::add-mask::$OIDC_CLIENT_SECRET"
-          docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
+          if ! docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
             php occ user_oidc:provider UMN \
               --clientid=umn-nextcloud \
               --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
@@ -1606,7 +1606,10 @@ jobs:
               --mapping-email=email \
               --scope="openid profile email" \
               --no-interaction
-          '
+          ' >/dev/null 2>&1; then
+            echo "::error::Nextcloud could not register the UMN Identity OIDC provider. Provider credentials were withheld from logs."
+            exit 1
+          fi
           unset OIDC_CLIENT_SECRET
           docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
           docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
