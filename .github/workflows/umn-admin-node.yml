@@ -1566,7 +1566,7 @@ jobs:
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --add-host "legacy.cloud.umn.internal:$ADMIN_IP" --restart=no \
-            -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.umn.internal \
+            -e NEXTCLOUD_TRUSTED_DOMAINS="cloud.umn.internal share.cloud.umn.internal" \
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
@@ -2358,11 +2358,12 @@ jobs:
           # Persist reverse-proxy settings: image environment variables do not
           # rewrite config.php on an already-installed Nextcloud instance.
           docker exec -u www-data umn-nextcloud php occ config:system:set trusted_domains 0 --type=string --value=cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ config:system:set trusted_domains 1 --type=string --value=share.cloud.umn.internal
           docker exec -u www-data umn-nextcloud php occ config:system:set trusted_proxies 0 --type=string --value=127.0.0.1
           docker exec -u www-data umn-nextcloud php occ config:system:set forwarded_for_headers 0 --type=string --value=HTTP_X_FORWARDED_FOR
           docker exec -u www-data umn-nextcloud php occ config:system:set overwritehost --type=string --value=cloud.umn.internal
           docker exec -u www-data umn-nextcloud php occ config:system:set overwriteprotocol --type=string --value=https
-          docker exec -u www-data umn-nextcloud php occ config:system:set overwrite.cli.url --type=string --value=https://cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ config:system:set overwrite.cli.url --type=string --value=https://share.cloud.umn.internal
           docker exec -u www-data umn-nextcloud php occ config:system:set session_lifetime --type=integer --value=86400
           docker exec -u www-data umn-nextcloud php occ config:system:set session_keepalive --type=boolean --value=true
 
