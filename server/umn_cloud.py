@@ -32,6 +32,7 @@ from flask import (
     render_template_string, request, send_file, session, url_for, Response,
 )
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
+from umn_oidc import ensure_oidc_schema, register_oidc_routes
 
 bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +46,7 @@ CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
 FILESTASH_HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal")
+IDENTITY_HOST = os.environ.get("UMN_CLOUD_IDENTITY_HOST", "identity.umn.internal")
 CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://legacy.cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
@@ -253,6 +255,7 @@ def init_db():
             conn.execute("ALTER TABLE accounts ADD COLUMN billing_owner TEXT NOT NULL DEFAULT ''")
         if "quota_source" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN quota_source TEXT NOT NULL DEFAULT 'plan'")
+        ensure_oidc_schema(conn)
         share_columns = {row["name"] for row in conn.execute("PRAGMA table_info(shares)")}
         if "password_salt" not in share_columns:
             conn.execute("ALTER TABLE shares ADD COLUMN password_salt BLOB")
@@ -2078,13 +2081,18 @@ def register_cloud_routes(app, send_email):
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
+    register_oidc_routes(
+        bp, db=db, now=now, pepper=_pepper, hash_password=_hash_password,
+        token_digest=_token_digest,
+    )
+
     @bp.before_app_request
     def _cloud_host_guard():
         endpoint = request.endpoint or ""
         if not endpoint.startswith("umn_cloud."):
             return None
         host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
-        if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
+        if host in {CLOUD_HOST, SIGNUP_HOST, IDENTITY_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
         if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
@@ -2094,6 +2102,9 @@ def register_cloud_routes(app, send_email):
                 abort(404)
         elif name == "shared_file":
             if host not in {CLOUD_HOST, NEXTCLOUD_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")}:
+                abort(404)
+        elif name.startswith("oidc_"):
+            if host != IDENTITY_HOST:
                 abort(404)
         elif name.startswith("admin_cloud_"):
             if host not in {"admin.umn.internal", "api.umn.internal"}:
