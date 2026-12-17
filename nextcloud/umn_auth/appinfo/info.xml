@@ -7,7 +7,7 @@
   <version>1.0.0</version>
   <namespace>UMNAuth</namespace>
   <bootstrap>OCA\UMNAuth\AppInfo\Application</bootstrap>
-  <category>authentication</category>
+  <category>security</category>
   <dependencies>
     <nextcloud min-version="35" max-version="35"/>
   </dependencies>
