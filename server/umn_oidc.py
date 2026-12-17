@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+"""UMN Cloud's first-party OpenID Connect provider for trusted UMN applications.
+
+The provider uses the existing UMN Cloud accounts table as its sole identity
+store. It implements Authorization Code + PKCE (S256), RS256 ID/access tokens,
+JWKS and UserInfo. It intentionally exposes one pre-registered client only.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import threading
+from urllib.parse import urlencode
+
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from flask import abort, jsonify, redirect, render_template_string, request, Response
+
+OIDC_HOST = "identity.umn.internal"
+OIDC_ISSUER = "https://identity.umn.internal"
+OIDC_CLIENT_ID = "umn-nextcloud"
+OIDC_REDIRECT_URI = "https://cloud.umn.internal/apps/user_oidc/code"
+OIDC_AUTH_CODE_TTL = 180
+OIDC_ACCESS_TOKEN_TTL = 300
+OIDC_ID_TOKEN_TTL = 300
+OIDC_KEY_LOCK = threading.RLock()
+OIDC_KEY_CACHE = {}
+
+def ensure_oidc_schema(conn):
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS oidc_signing_keys (
+        key_id TEXT PRIMARY KEY,
+        encrypted_private_key BLOB NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS oidc_auth_requests (
+        request_hash BLOB PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        state TEXT NOT NULL,
+        nonce TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        csrf_hash BLOB NOT NULL,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS oidc_authorization_codes (
+        code_hash BLOB PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        nonce TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        consumed_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_oidc_auth_expiry ON oidc_auth_requests(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_oidc_code_expiry ON oidc_authorization_codes(expires_at);
+    """)
+
+def _b64url(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+def _client_secret(pepper) -> str:
+    return hmac.new(pepper(), b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest()
+
+def _key_for_db(db, pepper):
+    cache_key = str(getattr(db, "__name__", "db")) + ":" + hashlib.sha256(pepper()).hexdigest()
+    with OIDC_KEY_LOCK:
+        cached = OIDC_KEY_CACHE.get(cache_key)
+        if cached:
+            return cached
+        with db() as conn:
+            row = conn.execute(
+                "SELECT key_id,encrypted_private_key FROM oidc_signing_keys ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+        if row:
+            key_id = str(row["key_id"])
+            envelope = bytes(row["encrypted_private_key"])
+            if len(envelope) < 13:
+                raise RuntimeError("Stored UMN OIDC signing-key envelope is corrupt.")
+            nonce, ciphertext = envelope[:12], envelope[12:]
+            private_pem = AESGCM(pepper()).decrypt(
+                nonce, ciphertext, ("UMN-OIDC-SIGNING-KEY-v1:" + key_id).encode("ascii")
+            )
+            private_key = serialization.load_pem_private_key(private_pem, password=None)
+        else:
+            private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            private_pem = private_key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            )
+            public_der = private_key.public_key().public_bytes(
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+            key_id = hashlib.sha256(public_der).hexdigest()[:24]
+            nonce = secrets.token_bytes(12)
+            ciphertext = AESGCM(pepper()).encrypt(
+                nonce, private_pem, ("UMN-OIDC-SIGNING-KEY-v1:" + key_id).encode("ascii")
+            )
+            with db() as conn:
+                conn.execute(
+                    "INSERT OR IGNORE INTO oidc_signing_keys(key_id,encrypted_private_key,created_at) VALUES(?,?,strftime('%s','now'))",
+                    (key_id, nonce + ciphertext),
+                )
+                row = conn.execute(
+                    "SELECT key_id,encrypted_private_key FROM oidc_signing_keys ORDER BY created_at DESC LIMIT 1"
+                ).fetchone()
+            if str(row["key_id"]) != key_id:
+                key_id = str(row["key_id"])
+                envelope = bytes(row["encrypted_private_key"])
+                private_pem = AESGCM(pepper()).decrypt(
+                    envelope[:12], envelope[12:],
+                    ("UMN-OIDC-SIGNING-KEY-v1:" + key_id).encode("ascii"),
+                )
+                private_key = serialization.load_pem_private_key(private_pem, password=None)
+        result = (key_id, private_key)
+        OIDC_KEY_CACHE[cache_key] = result
+        return result
+
+def _public_key_jwk(public_key, key_id):
+    numbers = public_key.public_numbers()
+    return {
+        "kty": "RSA", "use": "sig", "alg": "RS256", "kid": key_id,
+        "n": _b64url(numbers.n.to_bytes((numbers.n.bit_length() + 7) // 8, "big")),
+        "e": _b64url(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big")),
+    }
+
+def _no_store(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+def _oauth_error(error, status=400):
+    return _no_store((jsonify(error=error), status)[0]), status
+
+def _request_hash(token, token_digest):
+    return token_digest(token)
+
+def _login_page(request_id, csrf, error=""):
+    page = """
+    <!doctype html><html lang="ro"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>UMN Identity · Autentificare</title>
+    <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;
+    padding:24px;background:#08111f;color:#eaf3ff;font:16px Arial,sans-serif}
+    main{width:min(440px,100%);padding:32px;background:#12213a;border:1px solid #2b4567;
+    border-radius:20px;box-shadow:0 24px 70px #0006}h1{margin:0 0 8px;font-size:26px}
+    p{color:#b5c7df;line-height:1.55}label{display:block;margin:18px 0 7px;font-size:14px}
+    input{width:100%;padding:13px;border-radius:10px;border:1px solid #49617e;background:#081426;color:white}
+    button{width:100%;margin-top:24px;padding:14px;border:0;border-radius:10px;background:#65dccc;
+    color:#071321;font-weight:700;font-size:15px;cursor:pointer}.error{color:#ffb4b4}
+    .brand{font-size:12px;letter-spacing:4px;color:#65e8d8;font-weight:bold;margin-bottom:22px}
+    </style></head><body><main><div class="brand">UMN · IDENTITY</div>
+    <h1>Autentificare UMN</h1><p>Folosește contul tău UMN existent. Nu se creează un cont separat pentru Nextcloud.</p>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <form method="post" action="/oidc/login" autocomplete="on">
+    <input type="hidden" name="request_id" value="{{ request_id }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="identity">Nume de utilizator sau email UMN</label>
+    <input id="identity" name="identity" autocomplete="username" required autofocus>
+    <label for="password">Parolă</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Continuă către UMN Cloud</button></form>
+    </main></body></html>
+    """
+    return _no_store(Response(render_template_string(
+        page, request_id=request_id, csrf=csrf, error=error
+    ), content_type="text/html; charset=utf-8"))
+
+def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
+    """Register the private UMN OIDC issuer routes on the UMN Cloud blueprint."""
+    ensure = lambda: _key_for_db(db, pepper)
+    ensure()
+
+    @bp.after_request
+    def oidc_headers(response):
+        if request.path.startswith("/oidc/") or request.path == "/.well-known/openid-configuration":
+            return _no_store(response)
+        return response
+
+    @bp.get("/.well-known/openid-configuration")
+    def oidc_discovery():
+        return jsonify({
+            "issuer": OIDC_ISSUER,
+            "authorization_endpoint": OIDC_ISSUER + "/oidc/authorize",
+            "token_endpoint": OIDC_ISSUER + "/oidc/token",
+            "userinfo_endpoint": OIDC_ISSUER + "/oidc/userinfo",
+            "jwks_uri": OIDC_ISSUER + "/oidc/jwks",
+            "response_types_supported": ["code"],
+            "response_modes_supported": ["query"],
+            "subject_types_supported": ["public"],
+            "id_token_signing_alg_values_supported": ["RS256"],
+            "scopes_supported": ["openid", "profile", "email"],
+            "claims_supported": [
+                "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce",
+                "preferred_username", "name", "email", "email_verified",
+            ],
+            "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
+            "code_challenge_methods_supported": ["S256"],
+            "grant_types_supported": ["authorization_code"],
+        })
+
+    @bp.get("/oidc/jwks")
+    def oidc_jwks():
+        key_id, private_key = ensure()
+        return jsonify({"keys": [_public_key_jwk(private_key.public_key(), key_id)]})
+
+    @bp.get("/oidc/authorize")
+    def oidc_authorize():
+        args = request.args
+        client_id = str(args.get("client_id", ""))
+        redirect_uri = str(args.get("redirect_uri", ""))
+        state = str(args.get("state", ""))
+        nonce = str(args.get("nonce", ""))
+        scope = str(args.get("scope", ""))
+        challenge = str(args.get("code_challenge", ""))
+        if client_id != OIDC_CLIENT_ID:
+            return _oauth_error("unauthorized_client", 401)
+        if redirect_uri != OIDC_REDIRECT_URI:
+            return _oauth_error("invalid_request", 400)
+        if args.get("response_type") != "code" or "openid" not in scope.split():
+            return _oauth_error("unsupported_response_type", 400)
+        if not state or len(state) > 512 or not nonce or len(nonce) > 512:
+            return _oauth_error("invalid_request", 400)
+        if args.get("code_challenge_method") != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge):
+            return _oauth_error("invalid_request", 400)
+        requested_scopes = set(scope.split())
+        if not requested_scopes.issubset({"openid", "profile", "email"}):
+            return _oauth_error("invalid_scope", 400)
+        request_id = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(32)
+        with db() as conn:
+            conn.execute("DELETE FROM oidc_auth_requests WHERE expires_at<? OR consumed_at IS NOT NULL", (now(),))
+            conn.execute("DELETE FROM oidc_authorization_codes WHERE expires_at<? OR consumed_at IS NOT NULL", (now(),))
+            conn.execute(
+                "INSERT INTO oidc_auth_requests(request_hash,client_id,redirect_uri,state,nonce,scope,code_challenge,csrf_hash,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (_request_hash(request_id, token_digest), client_id, redirect_uri, state, nonce,
+                 " ".join(sorted(requested_scopes)), challenge,
+                 _request_hash(csrf, token_digest), now() + 600),
+            )
+        return redirect("/oidc/login?request_id=" + request_id, code=303)
+
+    @bp.get("/oidc/login")
+    def oidc_login_page():
+        request_id = str(request.args.get("request_id", ""))
+        if not request_id or len(request_id) > 128:
+            abort(400)
+        with db() as conn:
+            row = conn.execute(
+                "SELECT expires_at,consumed_at FROM oidc_auth_requests WHERE request_hash=?",
+                (_request_hash(request_id, token_digest),),
+            ).fetchone()
+            if not row or row["consumed_at"] is not None or int(row["expires_at"]) < now():
+                abort(410)
+            csrf = secrets.token_urlsafe(32)
+            conn.execute(
+                "UPDATE oidc_auth_requests SET csrf_hash=? WHERE request_hash=? AND consumed_at IS NULL",
+                (_request_hash(csrf, token_digest), _request_hash(request_id, token_digest)),
+            )
+        return _login_page(request_id, csrf)
+
+    @bp.post("/oidc/login")
+    def oidc_login_submit():
+        request_id = str(request.form.get("request_id", ""))
+        csrf = str(request.form.get("csrf", ""))
+        identity = str(request.form.get("identity", "")).strip()
+        password = str(request.form.get("password", ""))
+        if not request_id or len(request_id) > 128 or not csrf or len(password) > 256 or len(identity) > 256:
+            abort(400)
+        request_digest = _request_hash(request_id, token_digest)
+        with db() as conn:
+            auth_request = conn.execute(
+                "SELECT * FROM oidc_auth_requests WHERE request_hash=? AND consumed_at IS NULL AND expires_at>=?",
+                (request_digest, now()),
+            ).fetchone()
+        if not auth_request or not hmac.compare_digest(
+            bytes(auth_request["csrf_hash"]), _request_hash(csrf, token_digest)
+        ):
+            return _login_page(request_id, csrf, "Cererea de autentificare a expirat. Reîncarcă pagina și încearcă din nou."), 400
+
+        ip_hash = hmac.new(pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()
+        with db() as conn:
+            recent = int(conn.execute(
+                "SELECT COUNT(*) AS n FROM login_attempts WHERE ip_hash=? AND created_at>=?",
+                (ip_hash, now() - 900),
+            ).fetchone()["n"])
+            account = conn.execute(
+                "SELECT user_id,username,email,password_salt,password_hash,status "
+                "FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) LIMIT 1",
+                (identity, identity),
+            ).fetchone() if recent < 10 else None
+        salt = bytes(account["password_salt"]) if account else b"umn-oidc-dummy!"
+        expected = bytes(account["password_hash"]) if account else hash_password("dummy-password-not-valid", salt)
+        supplied = hash_password(password, salt)
+        if recent >= 10 or not account or account["status"] != "active" or not hmac.compare_digest(expected, supplied):
+            with db() as conn:
+                conn.execute("INSERT INTO login_attempts(ip_hash,created_at) VALUES(?,?)", (ip_hash, now()))
+                conn.execute("DELETE FROM login_attempts WHERE created_at<?", (now() - 86400,))
+            return _login_page(request_id, csrf, "Numele de utilizator sau parola sunt incorecte."), 401
+
+        code = secrets.token_urlsafe(40)
+        stamp = now()
+        with db() as conn:
+            current = conn.execute(
+                "SELECT consumed_at,expires_at,csrf_hash FROM oidc_auth_requests WHERE request_hash=?",
+                (request_digest,),
+            ).fetchone()
+            if (not current or current["consumed_at"] is not None or int(current["expires_at"]) < stamp
+                    or not hmac.compare_digest(bytes(current["csrf_hash"]), _request_hash(csrf, token_digest))):
+                abort(410)
+            conn.execute(
+                "INSERT INTO oidc_authorization_codes(code_hash,user_id,client_id,redirect_uri,nonce,scope,code_challenge,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (_request_hash(code, token_digest), account["user_id"], auth_request["client_id"],
+                 auth_request["redirect_uri"], auth_request["nonce"], auth_request["scope"],
+                 auth_request["code_challenge"], stamp + OIDC_AUTH_CODE_TTL),
+            )
+            conn.execute(
+                "UPDATE oidc_auth_requests SET consumed_at=? WHERE request_hash=? AND consumed_at IS NULL",
+                (stamp, request_digest),
+            )
+            conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (stamp, account["user_id"]))
+            conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
+            conn.execute(
+                "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                (account["user_id"], "oidc_login", "UMN Identity OIDC authentication", stamp),
+            )
+        separator = "&" if "?" in auth_request["redirect_uri"] else "?"
+        return redirect(
+            auth_request["redirect_uri"] + separator + urlencode({"code": code, "state": auth_request["state"]}),
+            code=303,
+        )
+
+    @bp.post("/oidc/token")
+    def oidc_token():
+        auth = request.authorization
+        client_id = str(auth.username if auth and auth.type.lower() == "basic" else request.form.get("client_id", ""))
+        client_secret = str(auth.password if auth and auth.type.lower() == "basic" else request.form.get("client_secret", ""))
+        if client_id != OIDC_CLIENT_ID or not hmac.compare_digest(client_secret, _client_secret(pepper)):
+            return _oauth_error("invalid_client", 401)
+        if request.form.get("grant_type") != "authorization_code":
+            return _oauth_error("unsupported_grant_type", 400)
+        code = str(request.form.get("code", ""))
+        redirect_uri = str(request.form.get("redirect_uri", ""))
+        verifier = str(request.form.get("code_verifier", ""))
+        if not code or len(code) > 160 or redirect_uri != OIDC_REDIRECT_URI:
+            return _oauth_error("invalid_grant", 400)
+        if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier):
+            return _oauth_error("invalid_grant", 400)
+        challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+        digest = _request_hash(code, token_digest)
+        with db() as conn:
+            row = conn.execute(
+                "SELECT * FROM oidc_authorization_codes WHERE code_hash=? AND consumed_at IS NULL AND expires_at>=?",
+                (digest, now()),
+            ).fetchone()
+            if (not row or row["client_id"] != client_id or row["redirect_uri"] != redirect_uri
+                    or not hmac.compare_digest(str(row["code_challenge"]), challenge)):
+                if row:
+                    conn.execute(
+                        "UPDATE oidc_authorization_codes SET consumed_at=? WHERE code_hash=? AND consumed_at IS NULL",
+                        (now(), digest),
+                    )
+                return _oauth_error("invalid_grant", 400)
+            account = conn.execute(
+                "SELECT user_id,username,email,status FROM accounts WHERE user_id=?",
+                (row["user_id"],),
+            ).fetchone()
+            if not account or account["status"] != "active":
+                conn.execute(
+                    "UPDATE oidc_authorization_codes SET consumed_at=? WHERE code_hash=?",
+                    (now(), digest),
+                )
+                return _oauth_error("invalid_grant", 400)
+            conn.execute(
+                "UPDATE oidc_authorization_codes SET consumed_at=? WHERE code_hash=? AND consumed_at IS NULL",
+                (now(), digest),
+            )
+        stamp = now()
+        key_id, private_key = ensure()
+        common = {"iss": OIDC_ISSUER, "sub": account["user_id"], "aud": client_id, "iat": stamp}
+        access_token = jwt.encode(
+            {**common, "exp": stamp + OIDC_ACCESS_TOKEN_TTL, "scope": row["scope"],
+             "jti": secrets.token_urlsafe(18), "token_use": "access"},
+            private_key, algorithm="RS256", headers={"kid": key_id, "typ": "at+jwt"},
+        )
+        id_token = jwt.encode(
+            {**common, "exp": stamp + OIDC_ID_TOKEN_TTL, "auth_time": stamp,
+             "nonce": row["nonce"], "preferred_username": account["username"],
+             "name": account["username"], "email": account["email"], "email_verified": True},
+            private_key, algorithm="RS256", headers={"kid": key_id},
+        )
+        return jsonify(
+            access_token=access_token, token_type="Bearer", expires_in=OIDC_ACCESS_TOKEN_TTL,
+            id_token=id_token, scope=row["scope"],
+        )
+
+    @bp.route("/oidc/userinfo", methods=["GET", "POST"])
+    def oidc_userinfo():
+        header = str(request.headers.get("Authorization", ""))
+        if not header.lower().startswith("bearer "):
+            return _oauth_error("invalid_token", 401)
+        token = header[7:].strip()
+        key_id, private_key = ensure()
+        try:
+            claims = jwt.decode(
+                token, private_key.public_key(), algorithms=["RS256"],
+                issuer=OIDC_ISSUER, audience=OIDC_CLIENT_ID,
+                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use"]},
+            )
+        except jwt.PyJWTError:
+            return _oauth_error("invalid_token", 401)
+        if claims.get("token_use") != "access":
+            return _oauth_error("invalid_token", 401)
+        with db() as conn:
+            account = conn.execute(
+                "SELECT user_id,username,email,status FROM accounts WHERE user_id=?",
+                (claims["sub"],),
+            ).fetchone()
+        if not account or account["status"] != "active":
+            return _oauth_error("invalid_token", 401)
+        scopes = set(str(claims.get("scope", "")).split())
+        result = {"sub": account["user_id"]}
+        if "profile" in scopes:
+            result.update({"preferred_username": account["username"], "name": account["username"]})
+        if "email" in scopes:
+            result.update({"email": account["email"], "email_verified": True})
+        return jsonify(result)
