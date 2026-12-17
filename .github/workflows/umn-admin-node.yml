@@ -1658,6 +1658,24 @@ jobs:
             docker exec -u www-data umn-nextcloud php occ files_external:delete "${OLD_UMN_MOUNTS[0]}" --yes
             echo "Removed the incompatible legacy mount configuration only; UMN Cloud user files were not touched."
           fi
+          docker exec -u www-data umn-nextcloud php occ app:list --enabled | grep -F 'umn_cloud_sso'
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text(encoding="utf-8"))
+          def find_legacy(value):
+              if isinstance(value, dict):
+                  if value.get("mount_point") == "/UMN Cloud":
+                      return True
+                  return any(find_legacy(child) for child in value.values())
+              if isinstance(value, list):
+                  return any(find_legacy(child) for child in value)
+              return False
+          if find_legacy(data):
+              raise SystemExit("The incompatible password::sessioncredentials UMN Cloud mount is still configured.")
+          print("Verified: no legacy session-credentials mount conflicts with the token-aware per-user SSO mount.")
+          PY
 
           docker exec -u www-data umn-nextcloud php occ config:app:get user_oidc store_login_token | grep -Fx '1'
           docker exec -u www-data umn-nextcloud php -r '
