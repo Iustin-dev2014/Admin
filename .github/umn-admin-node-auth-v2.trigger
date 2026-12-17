@@ -4,3 +4,5 @@ Deploy Nextcloud root mount with verified read/write/public-share permissions, b
 Run Nextcloud OCC upgrade before all app-specific setup; verify root external storage, full sharing/write permissions, branded login, share.cloud public download, and in-Nextcloud cache progress.
 
 Deploy the final Cloud performance and reliability fixes: background Admin-Vault sync, live upload throughput, Nextcloud native password recovery with synced UMN mailboxes, real cache progress and per-key logs in the always-on Admin service. Verify every critical step and keep Minecraft Hosting untouched.
+
+Repair Nextcloud appdata: create and verify the writable appdata_<instanceid>/theming/global/images directory before applying the UMN logo. Then re-run the full Admin workflow and verify every critical step. Minecraft Hosting remains untouched.
