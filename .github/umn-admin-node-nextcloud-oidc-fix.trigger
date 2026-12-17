@@ -1,1 +1,1 @@
-Correct Nextcloud OIDC startup dependency: install and verify Bulwark/Stalwart SNI listener on TCP/443 before Nextcloud validates the UMN discovery URL. Preserve the existing Nginx HTTP SNI configuration.
+Split UMN Mail setup into pre-Nextcloud SNI activation and post-Nextcloud full health. Configure Nginx/API ingress first; only test cloud.umn.internal/status.php after Nextcloud is installed.
