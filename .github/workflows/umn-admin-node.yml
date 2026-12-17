@@ -2702,6 +2702,8 @@ jobs:
           if [ -f logs/umn-state-github-bridge.log ]; then tail -n 150 logs/umn-state-github-bridge.log; else echo "No state bridge log file."; fi
           echo "========== UMN CLOUD CACHE BRIDGE LOG (last 150 lines) =========="
           if [ -f logs/umn-cloud-cache-bridge.log ]; then tail -n 150 logs/umn-cloud-cache-bridge.log; else echo "No Cloud cache bridge log file."; fi
+          echo "========== UMN CLOUD VAULT SYNC LOG (last 150 lines) =========="
+          if [ -f logs/umn-cloud-vault-sync.log ]; then tail -n 150 logs/umn-cloud-vault-sync.log; else echo "No Cloud Vault sync log file."; fi
 
       - name: Stop UMN Admin services
         if: always()
