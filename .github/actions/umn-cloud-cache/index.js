@@ -88,9 +88,10 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     }
     const alreadyCommitted=caches.find(item=>item.key===key && item.ref==="refs/heads/main" && Number(item.size_in_bytes)>0);
     if(alreadyCommitted) {
-      console.log("[UMN Cloud Cache] Immutable key already exists in this run/repository; skipping duplicate save: "+key);
-      await deleteOld(repo,token,caches,prefix,key);
-      return;
+      // The repository API proves that a key exists, but not that its payload
+      // is readable or intact. Never advance the index or delete the previous
+      // object until this immutable entry has been restored and SHA-256 checked.
+      throw new Error("An immutable UMN Cloud cache key exists but could not be restored for integrity verification; preserving the previous version: "+key);
     }
     fs.rmSync(item,{recursive:true,force:true});
     fs.mkdirSync(item);
