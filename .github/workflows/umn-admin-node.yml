@@ -1420,7 +1420,6 @@ jobs:
 
       - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
         id: umn-nextcloud-service
-        continue-on-error: true
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
@@ -1774,7 +1773,7 @@ jobs:
           
       - name: Install and start private UMN Filestash frontend
         id: umn-filestash-service
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
@@ -1865,6 +1864,7 @@ jobs:
           fi
           
       - name: Start encrypted GitHub Contents state bridge
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
@@ -1890,6 +1890,7 @@ jobs:
           cat logs/umn-state-github-bridge.log
 
       - name: Automatically configure UMN split DNS in Tailscale
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           TS_API_CLIENT_ID: ${{ secrets.UMN_TS_ADMIN_CLIENT_ID }}
@@ -1937,6 +1938,7 @@ jobs:
 
       - name: Confirm private DASHBIRD dashboard and Admin API
         id: umn-dashboard-health
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -euo pipefail
@@ -2021,6 +2023,7 @@ jobs:
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -2038,6 +2041,7 @@ jobs:
 
       - name: Finalize Nextcloud HTTPS sessions and authenticated password-reset email
         id: umn-nextcloud-auth-mail
+        if: ${{ !cancelled() && steps.umn-nextcloud-service.outcome == 'success' && steps.umn-mail-service.outcome == 'success' }}
         shell: bash
         env:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
