@@ -2,6 +2,7 @@
 """UMN Cloud beta: isolated accounts, verified signup, private file spaces and sharing."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import html
@@ -20,8 +21,6 @@ import json
 import zipfile
 import tarfile
 import requests
-import jwt
-import umn_oidc
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote, urlsplit
 from contextlib import contextmanager
@@ -34,7 +33,6 @@ from flask import (
     render_template_string, request, send_file, session, url_for, Response,
 )
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from umn_oidc import ensure_oidc_schema, register_oidc_routes
 
 bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
@@ -257,7 +255,12 @@ def init_db():
             conn.execute("ALTER TABLE accounts ADD COLUMN billing_owner TEXT NOT NULL DEFAULT ''")
         if "quota_source" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN quota_source TEXT NOT NULL DEFAULT 'plan'")
-        ensure_oidc_schema(conn)
+        pending_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_signups)")}
+        if "encrypted_password" not in pending_columns:
+            conn.execute("ALTER TABLE pending_signups ADD COLUMN encrypted_password BLOB")
+        for table in ("oidc_refresh_tokens", "oidc_authorization_codes",
+                      "oidc_auth_requests", "oidc_signing_keys"):
+            conn.execute("DROP TABLE IF EXISTS " + table)
         share_columns = {row["name"] for row in conn.execute("PRAGMA table_info(shares)")}
         if "password_salt" not in share_columns:
             conn.execute("ALTER TABLE shares ADD COLUMN password_salt BLOB")
@@ -275,6 +278,150 @@ def _pepper():
 
 def _hash_password(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS, dklen=32)
+
+
+def _pending_password_aad(pending_id, email):
+    return ("UMN-NEXTCLOUD-PENDING-PASSWORD-v1:" + str(pending_id) + ":" + str(email).lower()).encode("utf-8")
+
+
+def _encrypt_pending_password(password, pending_id, email):
+    nonce = os.urandom(12)
+    return nonce + AESGCM(_pepper()).encrypt(
+        nonce, str(password).encode("utf-8"), _pending_password_aad(pending_id, email)
+    )
+
+
+def _decrypt_pending_password(envelope, pending_id, email):
+    value = bytes(envelope or b"")
+    if len(value) < 28:
+        raise RuntimeError("The verified signup no longer has a recoverable encrypted password. Restart signup.")
+    try:
+        return AESGCM(_pepper()).decrypt(
+            value[:12], value[12:], _pending_password_aad(pending_id, email)
+        ).decode("utf-8")
+    except Exception as exc:
+        raise RuntimeError("The encrypted signup password could not be authenticated.") from exc
+
+
+def _nextcloud_public_base():
+    base = os.environ.get("UMN_CLOUD_NEXTCLOUD_BASE_URL", "https://" + NEXTCLOUD_HOST).rstrip("/")
+    parsed = urlsplit(base)
+    if (parsed.scheme != "https" or parsed.hostname != NEXTCLOUD_HOST
+            or parsed.port not in (None, 443) or parsed.path or parsed.query or parsed.fragment):
+        raise RuntimeError("Nextcloud must be reached through its canonical public HTTPS address.")
+    return base
+
+
+def _nextcloud_public_session():
+    ca_path = Path(os.environ.get(
+        "UMN_CLOUD_NEXTCLOUD_CA_FILE", ROOT / "runtime" / "umn-root-ca.crt"
+    ))
+    if not ca_path.is_file():
+        raise RuntimeError("The UMN Root CA required to verify public Nextcloud HTTPS is unavailable.")
+    client = requests.Session()
+    client.trust_env = False
+    client.verify = str(ca_path)
+    return client
+
+
+def _nextcloud_occ(arguments, password=None):
+    command = ["docker", "exec"]
+    stdin = None
+    if password is None:
+        command += ["-u", "www-data", "umn-nextcloud", "php", "occ", *arguments]
+    else:
+        script = (
+            'IFS= read -r OC_PASS_B64 || exit 64; '
+            'OC_PASS="$(printf "%s" "$OC_PASS_B64" | base64 -d)" || exit 65; '
+            'export OC_PASS; unset OC_PASS_B64; exec php occ "$@"'
+        )
+        command += ["-i", "-u", "www-data", "umn-nextcloud", "bash", "-c",
+                    script, "umn-nextcloud-occ", *arguments]
+        stdin = base64.b64encode(str(password).encode("utf-8")).decode("ascii") + "\n"
+    try:
+        return subprocess.run(command, input=stdin, text=True, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError("The local Nextcloud account-management command is unavailable.") from exc
+
+
+def _nextcloud_login_probe(client, username, email, password):
+    url = _nextcloud_public_base() + "/remote.php/dav/files/" + quote(username, safe="") + "/"
+    try:
+        response = client.request(
+            "PROPFIND", url, headers={"Depth": "0"}, auth=(email, password), timeout=(5, 20)
+        )
+    except requests.RequestException as exc:
+        raise RuntimeError("Nextcloud public HTTPS/WebDAV login verification failed.") from exc
+    if response.status_code == 207:
+        return True
+    if response.status_code == 401:
+        return False
+    raise RuntimeError("Nextcloud public WebDAV verification returned HTTP " + str(response.status_code) + ".")
+
+
+def _provision_nextcloud_user(username, email, password, *, reset_existing=True):
+    """Provision a local Nextcloud user and verify email+password through public HTTPS."""
+    username = str(username).strip()
+    email = str(email).strip().lower()
+    password = str(password)
+    if not USERNAME_RE.fullmatch(username) or not EMAIL_RE.fullmatch(email) or not password:
+        raise RuntimeError("The UMN account details are not valid for Nextcloud provisioning.")
+
+    base = _nextcloud_public_base()
+    with _nextcloud_public_session() as client:
+        try:
+            status = client.get(base + "/status.php", timeout=(5, 15))
+            status.raise_for_status()
+            status_data = status.json()
+        except (requests.RequestException, ValueError) as exc:
+            raise RuntimeError("Nextcloud is not reachable at its public HTTPS address.") from exc
+        if status_data.get("installed") is not True or status_data.get("maintenance") is True:
+            raise RuntimeError("Nextcloud public HTTPS health check did not report an installed, ready instance.")
+
+        info_result = _nextcloud_occ(["user:info", "--output=json", username])
+        if info_result.returncode == 0:
+            try:
+                info = json.loads((info_result.stdout or "").strip())
+            except ValueError as exc:
+                raise RuntimeError("Nextcloud returned invalid user metadata during account synchronization.") from exc
+            if str(info.get("email", "")).strip().lower() != email:
+                raise RuntimeError("A different Nextcloud account already uses this UMN username; refusing to overwrite it.")
+            if not _nextcloud_login_probe(client, username, email, password):
+                if not reset_existing:
+                    raise RuntimeError("The existing Nextcloud account needs a password synchronization.")
+                reset = _nextcloud_occ(
+                    ["user:resetpassword", "--password-from-env", username], password=password
+                )
+                if reset.returncode != 0:
+                    raise RuntimeError("Nextcloud could not synchronize the existing account password.")
+        else:
+            if "user not found" not in ((info_result.stdout or "") + (info_result.stderr or "")).lower():
+                raise RuntimeError("Nextcloud could not determine whether the UMN account already exists.")
+            created = _nextcloud_occ(
+                ["user:add", "--password-from-env", "--display-name=" + username,
+                 "--email=" + email, "--group=users", username],
+                password=password,
+            )
+            if created.returncode != 0:
+                retry_info = _nextcloud_occ(["user:info", "--output=json", username])
+                if retry_info.returncode != 0:
+                    raise RuntimeError("Nextcloud could not create the local UMN account.")
+                try:
+                    retry_data = json.loads((retry_info.stdout or "").strip())
+                except ValueError as exc:
+                    raise RuntimeError("Nextcloud returned invalid metadata for the existing account.") from exc
+                if str(retry_data.get("email", "")).strip().lower() != email:
+                    raise RuntimeError("A different Nextcloud account already uses this UMN username.")
+                if not _nextcloud_login_probe(client, username, email, password):
+                    reset = _nextcloud_occ(
+                        ["user:resetpassword", "--password-from-env", username], password=password
+                    )
+                    if reset.returncode != 0:
+                        raise RuntimeError("Nextcloud could not recover the interrupted account creation.")
+
+        if not _nextcloud_login_probe(client, username, email, password):
+            raise RuntimeError("Nextcloud account exists but the supplied UMN email/password did not authenticate.")
+    return True
 
 
 def _otp_digest(code, pending_id):
@@ -741,33 +888,6 @@ def _send_verification(send_email, recipient, code, username):
 
 
 def _webdav_auth_user():
-    authorization = str(request.headers.get("Authorization", "")).strip()
-    if authorization.lower().startswith("bearer "):
-        token = authorization[7:].strip()
-        if not token or len(token) > 16384:
-            return None
-        try:
-            _, signing_key = umn_oidc._key_for_db(db, _pepper)
-            claims = jwt.decode(
-                token, signing_key.public_key(), algorithms=["RS256"],
-                issuer=umn_oidc.OIDC_ISSUER, audience=umn_oidc.OIDC_CLIENT_ID,
-                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use", "session_version"]},
-            )
-        except (jwt.PyJWTError, OSError, RuntimeError, sqlite3.Error):
-            return None
-        if claims.get("token_use") != "access" or "cloud" not in set(str(claims.get("scope", "")).split()):
-            return None
-        with db() as conn:
-            row = conn.execute(
-                "SELECT user_id,username,email,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled,session_version "
-                "FROM accounts WHERE user_id=? LIMIT 1",
-                (str(claims.get("sub", "")),),
-            ).fetchone()
-        if (not row or row["status"] != "active"
-                or int(row["session_version"]) != int(claims["session_version"])):
-            return None
-        return _refresh_plan_entitlement(dict(row))
-
     auth = request.authorization
     if not auth or str(auth.type or "").lower() != "basic" or not auth.username or auth.password is None:
         return None
@@ -968,9 +1088,10 @@ def register_cloud_routes(app, send_email):
             password_hash = _hash_password(password, salt)
             code = f"{secrets.randbelow(1000000):06d}"
             conn.execute(
-                "INSERT INTO pending_signups(pending_id,username,email,password_salt,password_hash,otp_hash,expires_at,resend_after,attempts,created_at,ip_hash) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO pending_signups(pending_id,username,email,password_salt,password_hash,otp_hash,expires_at,resend_after,attempts,created_at,ip_hash,encrypted_password) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 (pending_id, username, email, salt, password_hash, _otp_digest(code, pending_id),
-                 now() + OTP_TTL, now() + OTP_RESEND_SECONDS, 0, now(), ip_hash),
+                 now() + OTP_TTL, now() + OTP_RESEND_SECONDS, 0, now(), ip_hash,
+                 _encrypt_pending_password(password, pending_id, email)),
             )
         try:
             _send_verification(send_email, email, code, username)
@@ -1042,33 +1163,53 @@ def register_cloud_routes(app, send_email):
         pending_id = str(request.form.get("pending_id", ""))
         if request.form.get("agree") != "yes":
             return _render("<h1>Acordul este necesar</h1><p>Contul nu poate fi creat fără acceptarea acordului.</p>"), 400
-        with db() as conn:
-            row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
-            if not row or not row["verified_at"] or int(row["expires_at"]) < now():
-                return _render("<h1>Înregistrare expirată</h1><p>Reia procesul de înregistrare.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
-            if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
-                return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p>"), 409
-            allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
-            billing_owner, assigned_plan, plan_quota = _account_entitlement(
-                row["username"], row["email"]
-            )
-            assigned_quota = plan_quota
-            if allocated + assigned_quota > MAX_REPOSITORY_QUOTA:
-                return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
-            user_id = uuid.uuid4().hex
-            stamp = now()
-            conn.execute(
-                "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,plan,billing_owner,quota_source,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (user_id, row["username"], row["email"], row["password_salt"], row["password_hash"],
-                 assigned_quota, assigned_plan, billing_owner, "plan", "active", row["verified_at"],
-                 TERMS_VERSION, stamp, stamp),
-            )
-            handoff = secrets.token_urlsafe(32)
-            conn.execute("INSERT INTO handoffs(token_hash,user_id,expires_at) VALUES(?,?,?)",
-                         (_token_digest(handoff), user_id, stamp + 300))
-            conn.execute("DELETE FROM pending_signups WHERE pending_id=?", (pending_id,))
-            conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
-                         (user_id, "account_created", "Email verified; terms accepted " + TERMS_VERSION, stamp))
+        try:
+            with db() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
+                if not row or not row["verified_at"] or int(row["expires_at"]) < now():
+                    return _render("<h1>Înregistrare expirată</h1><p>Reia procesul de înregistrare.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
+                if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
+                    return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p><a class='btn' href='/cloud/sign-up'>Înapoi</a>"), 409
+                allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
+                billing_owner, assigned_plan, plan_quota = _account_entitlement(row["username"], row["email"])
+                assigned_quota = plan_quota
+                if allocated + assigned_quota > MAX_REPOSITORY_QUOTA:
+                    return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
+
+                password = _decrypt_pending_password(row["encrypted_password"], pending_id, row["email"])
+                try:
+                    _provision_nextcloud_user(row["username"], row["email"], password, reset_existing=True)
+                finally:
+                    password = None
+
+                user_id = uuid.uuid4().hex
+                stamp = now()
+                conn.execute(
+                    "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,plan,billing_owner,quota_source,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (user_id, row["username"], row["email"], row["password_salt"], row["password_hash"],
+                     assigned_quota, assigned_plan, billing_owner, "plan", "active", row["verified_at"],
+                     TERMS_VERSION, stamp, stamp),
+                )
+                handoff = secrets.token_urlsafe(32)
+                conn.execute("INSERT INTO handoffs(token_hash,user_id,expires_at) VALUES(?,?,?)",
+                             (_token_digest(handoff), user_id, stamp + 300))
+                conn.execute("DELETE FROM pending_signups WHERE pending_id=?", (pending_id,))
+                conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                             (user_id, "account_created", "Email verified; local Nextcloud account provisioned; terms accepted " + TERMS_VERSION, stamp))
+        except RuntimeError as exc:
+            current_app.logger.warning("UMN signup could not finish Nextcloud provisioning: %s", str(exc)[:240])
+            body = """
+            <h1>Pregătim contul Nextcloud</h1>
+            <p>Adresa de email a fost verificată. Nextcloud nu a confirmat încă înregistrarea contului cu aceeași parolă. Datele tale de înregistrare sunt păstrate în siguranță; apasă din nou pentru a reîncerca.</p>
+            <form method="post" action="/cloud/complete">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="pending_id" value="{{ pending_id }}">
+              <input type="hidden" name="agree" value="yes">
+              <button type="submit">Reîncearcă provisionarea →</button>
+            </form>
+            """
+            return _render(render_template_string(body, csrf=_csrf(), pending_id=html.escape(pending_id)), "Nextcloud account provisioning"), 503
         return redirect(CLOUD_BASE.rstrip("/") + "/cloud/auth/complete?token=" + handoff, code=303)
 
     @bp.get("/cloud/auth/complete")
@@ -1145,6 +1286,13 @@ def register_cloud_routes(app, send_email):
                 conn.execute("INSERT INTO login_attempts(ip_hash,created_at) VALUES(?,?)", (ip_hash, now()))
                 conn.execute("DELETE FROM login_attempts WHERE created_at<?", (now() - 86400,))
             return _render("<h1>Autentificare eșuată</h1><p>Datele introduse nu sunt corecte sau contul este suspendat.</p><a class='btn' href='/cloud/sign-in'>Încearcă din nou</a>"), 401
+        try:
+            _provision_nextcloud_user(row["username"], row["email"], password, reset_existing=True)
+        except Exception as exc:
+            current_app.logger.warning(
+                "Nextcloud password synchronization deferred for UMN user %s (%s).",
+                row["username"], type(exc).__name__,
+            )
         session.clear()
         response = redirect("/", code=303)
         _set_cloud_session(response, row["user_id"])
@@ -2109,11 +2257,6 @@ def register_cloud_routes(app, send_email):
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
-    register_oidc_routes(
-        bp, db=db, now=now, pepper=_pepper, hash_password=_hash_password,
-        token_digest=_token_digest,
-    )
-
     @bp.before_app_request
     def _cloud_host_guard():
         endpoint = request.endpoint or ""
@@ -2130,9 +2273,6 @@ def register_cloud_routes(app, send_email):
                 abort(404)
         elif name == "shared_file":
             if host not in {CLOUD_HOST, NEXTCLOUD_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")}:
-                abort(404)
-        elif name.startswith("oidc_"):
-            if host != IDENTITY_HOST:
                 abort(404)
         elif name.startswith("admin_cloud_"):
             if host not in {"admin.umn.internal", "api.umn.internal"}:
