@@ -1421,7 +1421,7 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=False, error="invalid_username"), 400
         with db() as conn:
             account = conn.execute(
-                "SELECT user_id FROM accounts WHERE lower(username)=lower(?) AND status='active' LIMIT 1",
+                "SELECT user_id FROM accounts WHERE lower(username)=lower(?) AND lower(status)='active' LIMIT 1",
                 (username,),
             ).fetchone()
         if not account:
@@ -2340,7 +2340,7 @@ def register_cloud_routes(app, send_email):
         if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
-        if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
+        if name in {"webdav", "cache_snapshot_latest_internal"} and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
             return None
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete",
                     "signup_sync_nextcloud_legacy_redirect"}:
