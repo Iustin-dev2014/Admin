@@ -332,6 +332,14 @@ def main() -> int:
                     "Nextcloud public share URL did not stay on the UMN share hostname: "
                     f"HTTP {public_page.status_code}; final URL={public_page.url}."
                 )
+            public_download = dav_session.get(
+                share_url.rstrip("/") + "/download", timeout=(8, 25)
+            )
+            if public_download.status_code != 200 or public_download.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit(
+                    "Nextcloud public share link did not download the UMN Cloud file: "
+                    f"HTTP {public_download.status_code}."
+                )
             print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
         finally:
             if share_id:
