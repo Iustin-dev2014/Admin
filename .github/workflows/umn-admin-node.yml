@@ -1222,9 +1222,30 @@ jobs:
           UMN_DASHBOARD_RECOVERY_PASSWORD: ${{ secrets.UMN_DASHBOARD_RECOVERY_PASSWORD }}
           UMN_ADMIN_REPOSITORY_ID: ${{ github.repository_id }}
           UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
-          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud.sqlite3
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
         run: |
           set -euo pipefail
+          # Keep the one shared account database in its own directory. The
+          # Nextcloud container mounts only this directory, never Admin's
+          # wider database folder. Preserve the existing SQLite file and WAL.
+          umask 0002
+          mkdir -p database/umn-cloud
+          if [ -f database/umn-cloud.sqlite3 ]; then
+            if [ -e database/umn-cloud/umn-cloud.sqlite3 ]; then
+              echo "::error::Both legacy and shared UMN Cloud databases exist; refusing to guess or overwrite either."
+              exit 1
+            fi
+            mv database/umn-cloud.sqlite3 database/umn-cloud/umn-cloud.sqlite3
+            for suffix in -wal -shm; do
+              if [ -e "database/umn-cloud.sqlite3${suffix}" ]; then
+                mv "database/umn-cloud.sqlite3${suffix}" "database/umn-cloud/umn-cloud.sqlite3${suffix}"
+              fi
+            done
+            echo "Migrated the existing UMN Cloud SQLite database and WAL sidecars without changing its contents."
+          fi
+          sudo chgrp -R 33 database/umn-cloud
+          sudo chmod 2770 database/umn-cloud
+          sudo find database/umn-cloud -maxdepth 1 -type f -exec chmod 0660 {} +
           ADMIN_IP="$(tailscale ip -4 | head -n 1)"
           if [ -z "$ADMIN_IP" ]; then
             echo "::error::Tailscale did not assign an IPv4 address to the Admin node."
@@ -1512,11 +1533,11 @@ jobs:
           '
           # Nextcloud reads identities and PBKDF2 hashes from the exact same
           # SQLite database used by signup.api and UMN Cloud WebDAV.
-          test -s database/umn-cloud.sqlite3
+          test -s database/umn-cloud/umn-cloud.sqlite3
           python - <<'PY'
           import sqlite3
           from pathlib import Path
-          path = Path("database/umn-cloud.sqlite3")
+          path = Path("database/umn-cloud/umn-cloud.sqlite3")
           with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as db:
               tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
               if "accounts" not in tables:
