@@ -6,3 +6,4 @@ Fix: authorization-code token exchange now inserts all eight OIDC refresh-token 
 Fix: import the UMN OIDC module in the WebDAV bearer validator used by the SSO storage bridge.
 Diagnostics: upload Nextcloud install output and full frontend/service logs as a private GitHub Actions artifact for immediate inspection.
 Use the official Nextcloud Releases user_oidc 8.13.0 archive with SHA-256 verification; lint its real lib/AppInfo/Application.php bootstrap class.
+Cleanup: remove every exact /UMN Cloud mount only when authentication_type is password::sessioncredentials; retain all remote file data and reject any different backend.
