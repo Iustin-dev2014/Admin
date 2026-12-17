@@ -633,7 +633,7 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl default_server;
-    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal share.cloud.umn.internal signup.api.umn.internal umn.internal;
+    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal legacy.cloud.umn.internal share.cloud.umn.internal signup.api.umn.internal umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -863,6 +863,7 @@ def verify_admin_https_routes(admin_ip, *, include_cloud=True):
         # Nextcloud is provisioned after the initial SNI router configuration.
         # Full mail health runs after Nextcloud and verifies its HTTPS route too.
         checks.insert(3, ("cloud.umn.internal", "/status.php", {200}))
+        checks.insert(4, ("legacy.cloud.umn.internal", "/cloud/", {200}))
     for hostname, path, accepted in checks:
         raw = socket.create_connection((admin_ip, 443), timeout=10)
         with context.wrap_socket(raw, server_hostname=hostname) as tls:
