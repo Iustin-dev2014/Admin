@@ -1913,10 +1913,15 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ config:system:delete lost_password_link >/dev/null 2>&1 || true
           test "$(docker exec -u www-data umn-nextcloud php occ config:app:get theming name)" = "UMN Cloud"
           test "$(docker exec -u www-data umn-nextcloud php occ config:system:get defaultapp)" = "files"
-          if docker exec -u www-data umn-nextcloud php occ config:system:get lost_password_link >/dev/null 2>&1; then
-            echo "::error::Nextcloud must use its native password-reset controller backed by UMN identities and SMTP."
-            exit 1
-          fi
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          if (array_key_exists("lost_password_link", $CONFIG)) {
+              fwrite(STDERR, "Nextcloud lost_password_link override is still configured; native UMN password recovery must remain enabled.\\n");
+              exit(1);
+          }
+          echo "Verified: Nextcloud native password recovery remains enabled.\\n";
+          '
           echo "Verified UMN Cloud login branding and Files as the default Nextcloud landing app."
           docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
