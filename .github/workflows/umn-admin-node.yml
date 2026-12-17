@@ -1433,9 +1433,10 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/umn-mail-service.py server/umn_api.py
           echo "UMN Mail and Admin JMAP modules passed Python syntax validation."
+          # Configure Bulwark/Nginx first so standard HTTPS port 443 is live
+          # before Nextcloud performs its UMN OIDC discovery request.
+          # The full Cloud health check runs after Nextcloud has been installed.
           python scripts/umn-mail-service.py configure
-          python scripts/umn-mail-service.py health
-          python scripts/umn-mail-backup.py backup
 
 
       - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
@@ -1823,6 +1824,15 @@ jobs:
           echo "Nextcloud is online at https://cloud.umn.internal; the existing UMN Cloud UI remains available at https://legacy.cloud.umn.internal/cloud/."
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
+      - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
+        id: umn-mail-post-nextcloud-health
+        if: ${{ success() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/umn-mail-service.py health
+          python scripts/umn-mail-backup.py backup
+
       - name: Install and start private UMN Filestash frontend
         id: umn-filestash-service
         if: ${{ !cancelled() }}
