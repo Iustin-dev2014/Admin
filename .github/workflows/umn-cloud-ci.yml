@@ -1,5 +1,5 @@
 name: UMN Cloud CI
-# Regression gate includes explicit signup.api-to-Nextcloud sync for existing UMN accounts.
+# Regression gate validates one shared UMN identity database for signup, Nextcloud and WebDAV.
 
 'on':
   push:
@@ -14,7 +14,6 @@ name: UMN Cloud CI
       - 'scripts/umn-nextcloud-auth-smoke.py'
       - 'nextcloud/umn_auth/**'
       - '.github/workflows/umn-admin-node.yml'
-      - 'nextcloud/umn_auth/**'
       - '.github/workflows/umn-cloud-ci.yml'
   workflow_dispatch:
 
