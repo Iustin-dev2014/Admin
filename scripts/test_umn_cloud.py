@@ -653,6 +653,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("client_max_body_size 64m", proxy_source)
         self.assertIn("proxy_request_buffering off", proxy_source)
         self.assertIn("proxy_send_timeout 3600s", proxy_source)
+        self.assertIn("legacy.cloud.umn.internal", proxy_source)
+        self.assertIn('("/legacy.cloud.umn.internal", "/cloud/", {200})', proxy_source)
         self.assertIn("$data . \"/appdata_\" . $instance", workflow)
         self.assertIn('CACHE_LOG_LINE=1', workflow)
         self.assertIn('emit_cloud_cache_logs', workflow)
