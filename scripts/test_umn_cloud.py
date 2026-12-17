@@ -638,7 +638,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('theming:config name "UMN Cloud"', workflow)
         self.assertIn('theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg', workflow)
         self.assertIn('config:system:set defaultapp --value=files', workflow)
-        self.assertIn('config:system:set lost_password_link --value="https://cloud.test/cloud/password/forgot"', workflow)
+        self.assertIn('config:system:set lost_password_link --value="https://legacy.cloud.umn.internal/cloud/password/forgot"', workflow)
         self.assertIn('config:app:get theming name', workflow)
         self.assertIn('CACHE_LOG_LINE=1', workflow)
         self.assertIn('emit_cloud_cache_logs', workflow)
