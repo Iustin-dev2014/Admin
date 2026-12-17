@@ -54,7 +54,7 @@ function runSnapshotQueue(){
  });
 }
 const server=http.createServer(async(req,res)=>{
- if(req.method==="GET"&&req.url==="/health"){send(res,200,{ok:true});return;}
+ if(req.method==="GET"&&req.url==="/health"){send(res,200,{ok:true,snapshot_worker:"ready",snapshot_active:activeSnapshot,queued_snapshots:queue.length});return;}
  if(!authorized(req)){send(res,401,{error:"unauthorized"});return;}
  if(req.method==="POST"&&req.url==="/snapshot"){
   let raw="";
