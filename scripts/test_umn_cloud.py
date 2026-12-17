@@ -133,8 +133,8 @@ class UmnCloudTests(unittest.TestCase):
         connection.execute("CREATE TABLE subscriptions(owner TEXT,plan TEXT,status TEXT,period_end INTEGER,created_at INTEGER)")
         connection.executemany(
             "INSERT INTO subscriptions VALUES(?,?,?,?,?)",
-            [("premiumuser", "annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()),
-             ("maxuser", "max_annual", "ACTIVE", umn_cloud.now()+86400, umn_cloud.now()),
+            [("PREMIUMUSER", "annual", "active", umn_cloud.now()+86400, umn_cloud.now()),
+             ("MAXUSER", "max_annual", "active", umn_cloud.now()+86400, umn_cloud.now()),
              ("clouduser@mail.umn.internal", "max_annual", "active", umn_cloud.now()+86400, umn_cloud.now())],
         )
         connection.commit()
