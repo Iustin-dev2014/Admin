@@ -52,14 +52,17 @@ jobs:
       - name: Validate the Nextcloud shared identity app
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends php-cli php-sqlite3
+          sudo apt-get install -y --no-install-recommends php-cli php-sqlite3 php-curl
           php -l nextcloud/umn_auth/lib/UserBackend.php
           php -l nextcloud/umn_auth/lib/AppInfo/Application.php
-          php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is missing.\\n"); exit(1); } echo "PHP PDO SQLite available.\\n";'
+          php -l nextcloud/umn_auth/lib/Controller/CacheProgressController.php
+          php -l nextcloud/umn_auth/appinfo/routes.php
+          php -r 'if (!extension_loaded("pdo_sqlite") || !extension_loaded("curl")) { fwrite(STDERR, "pdo_sqlite or curl is missing.\\n"); exit(1); } echo "PHP PDO SQLite and cURL available.\\n";'
       - name: Validate live Cloud cache bridge and snapshot engine syntax
         run: |
           node --check .github/actions/umn-cloud-cache/bridge.js
           node --check .github/actions/umn-cloud-cache/index.js
+          node --check nextcloud/umn_auth/js/cache-progress.js
 
       - name: Compile Nextcloud authentication and public-share smoke test
         run: python -m py_compile scripts/umn-nextcloud-auth-smoke.py
