@@ -44,6 +44,7 @@ CACHE_BRIDGE_TOKEN_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE
 CACHE_RESTORE_JOBS = {}
 CACHE_RESTORE_LOCK = threading.RLock()
 CACHE_SNAPSHOT_JOBS = {}
+CACHE_SNAPSHOT_LATEST = {}
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")
@@ -565,6 +566,7 @@ def _cache_snapshot_start(user, relative, kind):
                 "user_id": str(user["user_id"]), "path": str(relative),
                 "kind": str(kind), "created_at": now(),
             }
+            CACHE_SNAPSHOT_LATEST[str(user["user_id"])] = job_id
             if len(CACHE_SNAPSHOT_JOBS) > 500:
                 oldest = sorted(CACHE_SNAPSHOT_JOBS, key=lambda key: CACHE_SNAPSHOT_JOBS[key]["created_at"])
                 for stale in oldest[:-400]:
@@ -1285,7 +1287,12 @@ def register_cloud_routes(app, send_email):
                 temporary.replace(target)
                 _audit(user["user_id"], "webdav_put", str(relative))
                 synced = _sync_vault()
-                return Response(status=204 if previous else 201, headers={"X-UMN-Vault-Synced": "true" if synced else "false"})
+                cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "file")
+                return Response(status=204 if previous else 201, headers={
+                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Cache-Job-ID": cache_job_id or "",
+                    "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
+                })
             if method == "MKCOL":
                 if target.exists():
                     return Response(status=405)
@@ -1294,11 +1301,17 @@ def register_cloud_routes(app, send_email):
                 target.mkdir()
                 (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
                 _audit(user["user_id"], "webdav_mkcol", str(relative))
-                _sync_vault()
-                return Response(status=201)
+                synced = _sync_vault()
+                cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "folder")
+                return Response(status=201, headers={
+                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Cache-Job-ID": cache_job_id or "",
+                    "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
+                })
             if method == "DELETE":
                 if not target.exists() or target == _user_root(user):
                     return Response(status=404)
+                was_directory = target.is_dir()
                 trash_id = uuid.uuid4().hex
                 trash_root = _user_root(user) / ".trash"
                 trash_root.mkdir(exist_ok=True)
@@ -1309,8 +1322,13 @@ def register_cloud_routes(app, send_email):
                     conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                                  (trash_id, user["user_id"], original, ".trash/" + trash_id, now()))
                 _audit(user["user_id"], "webdav_delete", original)
-                _sync_vault()
-                return Response(status=204)
+                synced = _sync_vault()
+                cache_job_id, cache_error = _cache_snapshot_start(user, original, "folder" if was_directory else "file")
+                return Response(status=204, headers={
+                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Cache-Job-ID": cache_job_id or "",
+                    "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
+                })
             if method in {"MOVE", "COPY"}:
                 destination_header = request.headers.get("Destination", "")
                 destination_url = urlsplit(destination_header)
@@ -1324,6 +1342,7 @@ def register_cloud_routes(app, send_email):
                     return Response(status=409)
                 if destination.exists() and request.headers.get("Overwrite", "T").upper() == "F":
                     return Response(status=412)
+                was_directory = target.is_dir()
                 if method == "MOVE":
                     target.rename(destination)
                 elif target.is_file():
@@ -1337,8 +1356,13 @@ def register_cloud_routes(app, send_email):
                 else:
                     return Response(status=501)
                 _audit(user["user_id"], "webdav_" + method.lower(), str(relative) + " -> " + str(dest_relative))
-                _sync_vault()
-                return Response(status=201 if method == "COPY" else 204)
+                synced = _sync_vault()
+                cache_job_id, cache_error = _cache_snapshot_start(user, str(dest_relative), "folder" if was_directory else "file")
+                return Response(status=201 if method == "COPY" else 204, headers={
+                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Cache-Job-ID": cache_job_id or "",
+                    "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
+                })
             return Response(status=405)
         except FileNotFoundError:
             return Response(status=404)
@@ -1382,6 +1406,46 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=True, job_id=job_id), 202
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
+
+    @bp.get("/cloud/internal/cache/latest")
+    def cache_snapshot_latest_internal():
+        supplied = str(request.headers.get("Authorization", ""))
+        try:
+            expected = CACHE_BRIDGE_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        except OSError:
+            return jsonify(ok=False, error="cache_status_secret_unavailable"), 503
+        if not expected or not hmac.compare_digest(supplied, "Bearer " + expected):
+            return jsonify(ok=False, error="unauthorized"), 401
+        username = str(request.args.get("username", "")).strip()
+        if not username or len(username) > 128:
+            return jsonify(ok=False, error="invalid_username"), 400
+        with db() as conn:
+            account = conn.execute(
+                "SELECT user_id FROM accounts WHERE lower(username)=lower(?) AND status='active' LIMIT 1",
+                (username,),
+            ).fetchone()
+        if not account:
+            return jsonify(ok=False, error="account_not_found"), 404
+        user_id = str(account["user_id"])
+        with CACHE_RESTORE_LOCK:
+            job_id = CACHE_SNAPSHOT_LATEST.get(user_id)
+        if not job_id:
+            return jsonify(ok=True, job={"status": "idle"})
+        try:
+            with requests.Session() as client:
+                client.trust_env = False
+                response = client.get(
+                    "http://127.0.0.1:8765/snapshot/status",
+                    params={"job_id": job_id},
+                    headers={"Authorization": "Bearer " + expected},
+                    timeout=(2, 5),
+                )
+            if response.status_code != 200:
+                return jsonify(ok=False, error="cache_snapshot_status_unavailable"), 503
+            return jsonify(ok=True, job=response.json().get("job", {}))
+        except Exception:
+            logging.getLogger(__name__).exception("Internal UMN Cloud cache status lookup failed.")
+            return jsonify(ok=False, error="cache_snapshot_status_unavailable"), 503
 
     @bp.get("/cloud/api/cache/snapshot/status")
     def cache_snapshot_status():
