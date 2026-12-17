@@ -1835,7 +1835,7 @@ jobs:
           db_path = Path("database/umn-cloud/umn-cloud.sqlite3")
           with sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True) as db:
               usernames = [row[0] for row in db.execute(
-                  "SELECT username FROM accounts WHERE status='active' AND email_verified_at IS NOT NULL"
+                  "SELECT username FROM accounts"
               )]
           if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}", name) for name in usernames):
               raise SystemExit("A UMN account username is outside the safe SQL identifier format.")
