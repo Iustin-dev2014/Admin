@@ -1,4 +1,5 @@
 name: UMN Premium Entitlement Integration
+# Includes case-insensitive owner aliases and status normalization for Premium/MAX.
 
 'on':
   push:
