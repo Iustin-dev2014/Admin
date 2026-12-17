@@ -689,6 +689,32 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(response.headers.getlist("Set-Cookie"),
                          ["a=first; Path=/; Secure", "b=second; Path=/; Secure"])
 
+    def test_nextcloud_proxy_forwards_webdav_propfind_method(self):
+        class FakeUpstream:
+            status_code = 207
+            headers = {"Content-Type": "application/xml"}
+            def iter_content(self, chunk_size):
+                yield b"<d:multistatus/>"
+            def close(self):
+                pass
+
+        body = b"<d:propfind xmlns:d='DAV:'><d:prop/></d:propfind>"
+        with patch("umn_cloud.requests.Session.request", autospec=True, return_value=FakeUpstream()) as mocked:
+            response = self.app.test_client(use_cookies=False).open(
+                "/remote.php/dav/files/clouduser/",
+                base_url="https://cloud.umn.internal",
+                method="PROPFIND",
+                data=body,
+                content_type="application/xml",
+                headers={"Depth": "0"},
+            )
+        self.assertEqual(response.status_code, 207)
+        self.assertEqual(mocked.call_args.args[1], "PROPFIND")
+        self.assertEqual(mocked.call_args.args[2],
+                         "http://127.0.0.1:8081/remote.php/dav/files/clouduser/")
+        self.assertEqual(mocked.call_args.kwargs["data"], body)
+        self.assertEqual(mocked.call_args.kwargs["headers"]["Depth"], "0")
+
     def test_nextcloud_proxy_forwards_login_form_body_bytes(self):
         class FakeUpstream:
             status_code = 303
