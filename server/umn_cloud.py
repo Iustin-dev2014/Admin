@@ -1061,8 +1061,77 @@ def register_cloud_routes(app, send_email):
           <button type="submit">Trimite codul de verificare →</button>
         </form>
         <p class="hint">Prin continuare nu se creează încă un cont. Contul va fi creat numai după verificarea emailului și acceptarea acordului UMN Cloud.</p>
+        <p class="hint">Ai deja un cont UMN? <a href="/cloud/sync-nextcloud">Activează sau sincronizează accesul Nextcloud</a>.</p>
         """
         return _render(render_template_string(body, csrf=_csrf()), "Create account")
+
+    @bp.get("/cloud/sync-nextcloud")
+    def signup_sync_nextcloud_form():
+        body = """
+        <h1>Activează accesul Nextcloud</h1>
+        <p>Folosește contul UMN deja existent. Verificăm parola în baza UMN, apoi creăm sau sincronizăm contul local Nextcloud cu aceeași adresă și parolă.</p>
+        <form method="post" action="/cloud/sync-nextcloud">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <label>Email sau username UMN</label><input name="identity" autocomplete="username" required>
+          <label>Parola contului UMN</label><input type="password" name="password" autocomplete="current-password" required>
+          <button type="submit">Sincronizează Nextcloud →</button>
+        </form>
+        <p class="hint">Parola este folosită doar pentru verificare și sincronizare. Nu este salvată în clar.</p>
+        """
+        return _render(render_template_string(body, csrf=_csrf()), "Activate Nextcloud")
+
+    @bp.post("/cloud/sync-nextcloud")
+    def signup_sync_nextcloud():
+        if not _check_csrf():
+            abort(400)
+        identity = str(request.form.get("identity", "")).strip()
+        password = str(request.form.get("password", ""))
+        if not identity or len(identity) > 256 or not password or len(password) > 256:
+            return _render("<h1>Autentificare eșuată</h1><p>Datele contului UMN nu sunt corecte.</p><a class='btn' href='/cloud/sync-nextcloud'>Încearcă din nou</a>"), 401
+
+        ip_hash = hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()
+        with db() as conn:
+            recent_attempts = conn.execute(
+                "SELECT COUNT(*) AS n FROM login_attempts WHERE ip_hash=? AND created_at>=?",
+                (ip_hash, now() - 900),
+            ).fetchone()["n"]
+            if int(recent_attempts) >= 10:
+                return _render("<h1>Prea multe încercări</h1><p>Sincronizarea este temporar limitată. Încearcă din nou peste 15 minute.</p>"), 429
+            row = conn.execute(
+                "SELECT * FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='active'",
+                (identity, identity),
+            ).fetchone()
+
+        salt = bytes(row["password_salt"]) if row else b"umn-cloud-dummy!"
+        expected = bytes(row["password_hash"]) if row else _hash_password("dummy-password-not-valid", salt)
+        supplied = _hash_password(password, salt)
+        if not row or not hmac.compare_digest(expected, supplied):
+            with db() as conn:
+                conn.execute("INSERT INTO login_attempts(ip_hash,created_at) VALUES(?,?)", (ip_hash, now()))
+                conn.execute("DELETE FROM login_attempts WHERE created_at<?", (now() - 86400,))
+            return _render("<h1>Autentificare eșuată</h1><p>Datele contului UMN nu sunt corecte sau contul este suspendat.</p><a class='btn' href='/cloud/sync-nextcloud'>Încearcă din nou</a>"), 401
+
+        try:
+            _provision_nextcloud_user(row["username"], row["email"], password, reset_existing=True)
+        except Exception as exc:
+            current_app.logger.warning(
+                "Explicit Nextcloud account synchronization failed for UMN user %s (%s).",
+                row["username"], type(exc).__name__,
+            )
+            return _render(
+                "<h1>Nextcloud nu este încă sincronizat</h1>"
+                "<p>Contul UMN este valid, dar Nextcloud nu a confirmat crearea sau sincronizarea. "
+                "Nicio parolă nu a fost salvată; poți reîncerca în siguranță.</p>"
+                "<a class='btn' href='/cloud/sync-nextcloud'>Reîncearcă</a>"
+            ), 503
+
+        with db() as conn:
+            conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
+            conn.execute(
+                "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                (row["user_id"], "nextcloud_account_sync", "Existing UMN credentials verified; local Nextcloud account synchronized", now()),
+            )
+        return redirect("https://" + NEXTCLOUD_HOST + "/index.php/login", code=303)
 
     @bp.post("/cloud/sign-up")
     def signup_start():
@@ -1277,7 +1346,7 @@ def register_cloud_routes(app, send_email):
           <label>Username sau email</label><input name="identity" autocomplete="username" required>
           <label>Parolă</label><input type="password" name="password" autocomplete="current-password" required>
           <button type="submit">Sign in →</button>
-        </form><p class="hint"><a href="/">Înapoi la Cloud</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sign-up">Creează cont</a></p>
+        </form><p class="hint"><a href="/">Înapoi la Cloud</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sign-up">Creează cont</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sync-nextcloud">Sincronizează Nextcloud</a></p>
         """
         return _render(body, "Sign in")
 
@@ -2290,7 +2359,8 @@ def register_cloud_routes(app, send_email):
         name = endpoint.split(".", 1)[1]
         if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
             return None
-        if name in {"signup_form", "signup_start", "signup_verify", "signup_complete"}:
+        if name in {"signup_form", "signup_start", "signup_verify", "signup_complete",
+                    "signup_sync_nextcloud_form", "signup_sync_nextcloud"}:
             if host != SIGNUP_HOST:
                 abort(404)
         elif name == "shared_file":
