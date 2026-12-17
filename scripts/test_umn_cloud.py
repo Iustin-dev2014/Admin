@@ -613,7 +613,7 @@ class UmnCloudTests(unittest.TestCase):
         body = response.get_data(as_text=True)
         pending_id = self.hidden_value(body, "pending_id")
         csrf = self.hidden_value(body, "csrf")
-        code = re.search(r"(?<!\\d)(\\d{6})(?!\\d)", self.mail[0][2]).group(1)
+        code = re.search(r"(?<!\d)(\d{6})(?!\d)", self.mail[0][2]).group(1)
         verified = self.signup_client.post(
             "/cloud/verify", base_url="https://signup.test",
             data={"csrf": csrf, "pending_id": pending_id, "code": code},
