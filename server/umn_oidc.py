@@ -73,7 +73,8 @@ def _client_secret(pepper) -> str:
     return hmac.new(pepper(), b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest()
 
 def _key_for_db(db, pepper):
-    cache_key = str(getattr(db, "__name__", "db")) + ":" + hashlib.sha256(pepper()).hexdigest()
+    db_path = getattr(db, "__globals__", {}).get("DB_PATH", "umn-cloud-db")
+    cache_key = str(db_path) + ":" + hashlib.sha256(pepper()).hexdigest()
     with OIDC_KEY_LOCK:
         cached = OIDC_KEY_CACHE.get(cache_key)
         if cached:
