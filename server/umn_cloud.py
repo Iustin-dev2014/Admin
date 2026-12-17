@@ -46,7 +46,6 @@ CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
 FILESTASH_HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal")
-IDENTITY_HOST = os.environ.get("UMN_CLOUD_IDENTITY_HOST", "api.umn.internal")
 CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://legacy.cloud.umn.internal")
 SIGNUP_BASE = os.environ.get("UMN_CLOUD_SIGNUP_BASE_URL", "https://signup.api.umn.internal")
 TERMS_VERSION = "2026-12-15"
@@ -2263,7 +2262,7 @@ def register_cloud_routes(app, send_email):
         if not endpoint.startswith("umn_cloud."):
             return None
         host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
-        if host in {CLOUD_HOST, SIGNUP_HOST, IDENTITY_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
+        if host in {CLOUD_HOST, SIGNUP_HOST, os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")} and not request.is_secure:
             return redirect("https://" + host + request.full_path, code=308)
         name = endpoint.split(".", 1)[1]
         if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
