@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import html
 import html.parser
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 import requests
 import secrets
@@ -68,8 +68,10 @@ def main() -> int:
     parser.add_argument("--valid-password", required=True, help="Shared UMN password; never printed.")
     parser.add_argument("--valid-uid", required=True, help="Canonical UMN username used as the Nextcloud/WebDAV user ID.")
     parser.add_argument("--legacy-host", required=True, help="UMN Cloud WebDAV hostname serving the same files.")
+    parser.add_argument("--share-host", default="share.cloud.umn.internal", help="Nextcloud public-share hostname.")
     args = parser.parse_args()
     base = f"https://{args.host}"
+    share_base = f"https://{args.share_host}"
 
     session = requests.Session()
     session.trust_env = False
@@ -266,7 +268,7 @@ def main() -> int:
                     f"HTTP {downloaded.status_code}."
                 )
             share_response = dav_session.post(
-                base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
+                share_base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
                 data={"path": smoke_folder + "/after.txt", "shareType": "3", "permissions": "1"},
                 headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                 auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
@@ -289,11 +291,22 @@ def main() -> int:
                     "Nextcloud rejected public sharing on the UMN Cloud root mount: "
                     + str(share_meta.get("message") or "share response was incomplete")
                 )
+            if urlsplit(share_url).hostname != args.share_host:
+                raise SystemExit(
+                    "Nextcloud public link was not generated on the UMN share hostname: "
+                    + share_url
+                )
+            public_page = dav_session.get(share_url, timeout=(8, 25))
+            if public_page.status_code != 200:
+                raise SystemExit(
+                    "Nextcloud public share URL did not resolve on the UMN share hostname: "
+                    f"HTTP {public_page.status_code}."
+                )
             print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
         finally:
             if share_id:
                 dav_session.delete(
-                    base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
+                    share_base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
                     headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                     auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
                 )
