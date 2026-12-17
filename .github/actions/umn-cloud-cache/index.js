@@ -95,6 +95,7 @@ function treeDigest(root) {
 async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches, prefix) {
   const kindLabel=isFolder?"complete folder tree":"file";
   reportProgress("Creating unique cache key for "+kindLabel,key,{kind:isFolder?"folder":"file"});
+  console.log("[UMN Cloud Cache] CREATE unique key: "+key+" | object="+path.basename(source)+" | type="+kindLabel+" | sha256="+expectedHash);
   // Cache paths are part of the Actions cache version hash. A random /tmp path
   // changes on every run, making every previously saved entry impossible to hit.
   // Use a deterministic workspace path derived from the immutable object key.
