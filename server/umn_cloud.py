@@ -42,6 +42,7 @@ CACHE_INDEX_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_INDEX_PATH", ROOT / "run
 CACHE_BRIDGE_TOKEN_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE", ROOT / "runtime" / "umn-cloud-cache-bridge.token"))
 CACHE_RESTORE_JOBS = {}
 CACHE_RESTORE_LOCK = threading.RLock()
+CACHE_SNAPSHOT_JOBS = {}
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
@@ -534,6 +535,43 @@ def _cache_tree_digest(root):
             rel = (Path(base) / directory).relative_to(root).as_posix()
             records.append("D\0" + rel)
     return hashlib.sha256("\n".join(sorted(records)).encode("utf-8")).hexdigest()
+
+
+def _cache_snapshot_start(user, relative, kind):
+    """Queue an immediate immutable GitHub Actions cache snapshot for a Cloud mutation."""
+    if not CACHE_BRIDGE_TOKEN_PATH.is_file():
+        return None, "cache_bridge_unavailable"
+    try:
+        token = CACHE_BRIDGE_TOKEN_PATH.read_text(encoding="utf-8").strip()
+        if not token:
+            return None, "cache_bridge_auth_unavailable"
+        with requests.Session() as client:
+            client.trust_env = False
+            response = client.post(
+                "http://127.0.0.1:8765/snapshot",
+                json={"path": str(relative), "kind": str(kind)},
+                headers={"Authorization": "Bearer " + token},
+                timeout=(2, 8),
+            )
+        if response.status_code != 202:
+            return None, "cache_snapshot_rejected"
+        job_id = str(response.json().get("job_id") or "")
+        if not re.fullmatch(r"[a-f0-9]{32}", job_id):
+            return None, "cache_snapshot_invalid_job"
+        with CACHE_RESTORE_LOCK:
+            CACHE_SNAPSHOT_JOBS[job_id] = {
+                "user_id": str(user["user_id"]), "path": str(relative),
+                "kind": str(kind), "created_at": now(),
+            }
+            if len(CACHE_SNAPSHOT_JOBS) > 500:
+                oldest = sorted(CACHE_SNAPSHOT_JOBS, key=lambda key: CACHE_SNAPSHOT_JOBS[key]["created_at"])
+                for stale in oldest[:-400]:
+                    CACHE_SNAPSHOT_JOBS.pop(stale, None)
+        current_app.logger.info("UMN Cloud cache snapshot queued for %s (%s).", str(relative), str(kind))
+        return job_id, None
+    except Exception:
+        current_app.logger.exception("UMN Cloud cache snapshot could not be queued.")
+        return None, "cache_snapshot_unavailable"
 
 
 def _cache_job_update(job_id, **values):
@@ -1464,7 +1502,9 @@ def register_cloud_routes(app, send_email):
             temp.replace(target)
             _audit(user["user_id"], "upload", str(relative / name))
             synced = _sync_vault()
-            return jsonify(ok=True, name=name, size=size, vault_synced=synced)
+            cache_job_id, cache_error = _cache_snapshot_start(user, str(relative / name), "file")
+            return jsonify(ok=True, name=name, size=size, vault_synced=synced,
+                           cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1486,9 +1526,11 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error="already_exists"), 409
             target.mkdir()
             (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
-            _audit(user["user_id"], "mkdir", str(target.relative_to(_user_root(user))))
+            relative = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
+            _audit(user["user_id"], "mkdir", relative)
             synced = _sync_vault()
-            return jsonify(ok=True, vault_synced=synced)
+            cache_job_id, cache_error = _cache_snapshot_start(user, relative, "folder")
+            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
