@@ -662,6 +662,17 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(sso_location.scheme, "https")
         self.assertEqual(sso_location.netloc, "cloud.umn.internal")
         self.assertEqual(parse_qs(sso_location.query)["state"][0], second_state)
+        sso_code = parse_qs(sso_location.query)["code"][0]
+        sso_token = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            headers={"Authorization": "Basic " + basic},
+            data={
+                "grant_type": "authorization_code", "code": sso_code,
+                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
+                "code_verifier": verifier,
+            },
+        )
+        self.assertEqual(sso_token.status_code, 200, sso_token.get_data(as_text=True))
 
         logout = client.get("/oidc/logout", base_url="https://identity.umn.internal")
         self.assertEqual(logout.status_code, 200)
@@ -674,7 +685,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(after_logout.status_code, 303)
         self.assertTrue(urlsplit(after_logout.headers["Location"]).path.startswith("/oidc/login"))
 
-    def test_umn_identity_oidc_rejects_unregistered_redirect_and_bad_pkce(self):
+    def test_umn_identity_oidc_rejects_unregistered_redirect_uri(self):
         self.create_account()
         client = self.app.test_client()
         params = {
