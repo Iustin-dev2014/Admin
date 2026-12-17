@@ -12,6 +12,7 @@ name: UMN Cloud CI
       - 'scripts/umn-mail-backup.py'
       - 'scripts/test_umn_cloud.py'
       - 'scripts/umn-nextcloud-auth-smoke.py'
+      - 'nextcloud/umn_auth/**'
       - '.github/workflows/umn-cloud-ci.yml'
   workflow_dispatch:
 
