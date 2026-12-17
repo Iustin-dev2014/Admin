@@ -1196,7 +1196,7 @@ def register_cloud_routes(app, send_email):
                 conn.execute("DELETE FROM pending_signups WHERE pending_id=?", (pending_id,))
                 conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
                              (user_id, "account_created", "Email verified; local Nextcloud account provisioned; terms accepted " + TERMS_VERSION, stamp))
-        except RuntimeError as exc:
+        except Exception as exc:
             current_app.logger.warning("UMN signup could not finish Nextcloud provisioning: %s", str(exc)[:240])
             body = """
             <h1>Pregătim contul Nextcloud</h1>
