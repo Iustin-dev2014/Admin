@@ -620,6 +620,23 @@ class UmnCloudTests(unittest.TestCase):
         tokens = token_response.get_json()
         self.assertEqual(tokens["token_type"], "Bearer")
         self.assertIn("id_token", tokens)
+        self.assertIn("refresh_token", tokens)
+        self.assertGreater(tokens["refresh_expires_in"], 0)
+        refresh_response = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
+                  "client_secret": secret, "refresh_token": tokens["refresh_token"]},
+        )
+        self.assertEqual(refresh_response.status_code, 200, refresh_response.get_data(as_text=True))
+        refreshed_tokens = refresh_response.get_json()
+        self.assertNotEqual(refreshed_tokens["refresh_token"], tokens["refresh_token"])
+        old_refresh_replay = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
+                  "client_secret": secret, "refresh_token": tokens["refresh_token"]},
+        )
+        self.assertEqual(old_refresh_replay.status_code, 400)
+        self.assertEqual(old_refresh_replay.get_json()["error"], "invalid_grant")
         key_id, signing_key = umn_oidc._key_for_db(umn_cloud.db, umn_cloud._pepper)
         id_claims = __import__("jwt").decode(
             tokens["id_token"], signing_key.public_key(), algorithms=["RS256"],
@@ -637,7 +654,7 @@ class UmnCloudTests(unittest.TestCase):
         # The same OIDC access token authorizes the account-isolated UMN Cloud WebDAV endpoint.
         dav = client.open(
             "/cloud/webdav/", method="PROPFIND", base_url="http://127.0.0.1",
-            headers={"Authorization": "Bearer " + tokens["access_token"], "Depth": "1"},
+            headers={"Authorization": "Bearer " + refreshed_tokens["access_token"], "Depth": "1"},
         )
         self.assertEqual(dav.status_code, 207, dav.get_data(as_text=True))
 
@@ -684,6 +701,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(logout.status_code, 200)
         self.assertTrue(any("umn_identity_session=" in value and "Max-Age=0" in value
                             for value in logout.headers.getlist("Set-Cookie")))
+        refresh_after_logout = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
+                  "client_secret": secret, "refresh_token": sso_token.get_json()["refresh_token"]},
+        )
+        self.assertEqual(refresh_after_logout.status_code, 400)
+        self.assertEqual(refresh_after_logout.get_json()["error"], "invalid_grant")
         after_logout = client.get(
             "/oidc/authorize", query_string=dict(params, state=secrets.token_urlsafe(24)),
             base_url="https://identity.umn.internal",
