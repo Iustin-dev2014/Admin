@@ -956,8 +956,8 @@ def _webdav_xml(user, relative, depth):
 filestash_proxy_bp = Blueprint("umn_filestash_proxy", __name__)
 
 
-@filestash_proxy_bp.route("/", defaults={"filestash_path": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
-@filestash_proxy_bp.route("/<path:filestash_path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+@filestash_proxy_bp.route("/", defaults={"filestash_path": ""}, methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK", "REPORT", "SEARCH", "MKCALENDAR", "ACL"])
+@filestash_proxy_bp.route("/<path:filestash_path>", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK", "REPORT", "SEARCH", "MKCALENDAR", "ACL"])
 def filestash_proxy(filestash_path):
     host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
     if host == CLOUD_HOST:
