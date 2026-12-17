@@ -1431,7 +1431,7 @@ jobs:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: |
           set -euo pipefail
-          python -m py_compile scripts/umn-mail-service.py server/umn_api.py
+          python -m py_compile scripts/umn-mail-service.py scripts/umn-nextcloud-auth-smoke.py server/umn_api.py
           echo "UMN Mail and Admin JMAP modules passed Python syntax validation."
           # Configure Bulwark/Nginx first so every Nextcloud check uses its canonical public HTTPS address.
           # The full Cloud health check runs after Nextcloud has been installed.
@@ -1805,8 +1805,10 @@ jobs:
               os.environ["SMOKE_USER"], os.environ["SMOKE_EMAIL"],
               os.environ["SMOKE_PASSWORD"], reset_existing=False,
           )
-          print("PASS: a classic local Nextcloud account was created and authenticated by email/password through https://cloud.umn.internal.")
+          print("PASS: a classic local Nextcloud account was created and authenticated by email/password through public WebDAV.")
           PY
+          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
+            --valid-user "$SMOKE_EMAIL" --valid-password "$SMOKE_PASSWORD"
           docker exec -u www-data umn-nextcloud php occ user:delete --no-interaction "$SMOKE_USER"
           trap - EXIT
           unset SMOKE_PASSWORD
