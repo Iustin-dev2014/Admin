@@ -434,6 +434,27 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
     def oidc_logout():
         target = str(request.values.get("post_logout_redirect_uri", ""))
         state = str(request.values.get("state", ""))
+        user = _identity_session_user(db, now, pepper)
+        user_id = str(user["user_id"]) if user else ""
+        if not user_id:
+            id_token_hint = str(request.values.get("id_token_hint", ""))
+            if id_token_hint:
+                try:
+                    _, signing_key = ensure()
+                    hint_claims = jwt.decode(
+                        id_token_hint, signing_key.public_key(), algorithms=["RS256"],
+                        issuer=OIDC_ISSUER, audience=OIDC_CLIENT_ID,
+                        options={"require": ["iss", "sub", "aud", "iat", "exp"]},
+                    )
+                    user_id = str(hint_claims.get("sub", ""))
+                except jwt.PyJWTError:
+                    user_id = ""
+        if user_id:
+            with db() as conn:
+                conn.execute(
+                    "UPDATE oidc_refresh_tokens SET revoked_at=COALESCE(revoked_at,?) WHERE user_id=? AND client_id=?",
+                    (now(), user_id, OIDC_CLIENT_ID),
+                )
         if target:
             parsed = urlsplit(target)
             if parsed.scheme != "https" or parsed.netloc != "cloud.umn.internal" or parsed.username or parsed.password:
@@ -442,17 +463,12 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 target += ("&" if "?" in target else "?") + urlencode({"state": state})
             response = redirect(target, code=303)
         else:
-            response = Response(
-                "<!doctype html><html lang='ro'><meta charset='utf-8'><title>UMN Identity</title>"
-                "<p>Sesiunea UMN Identity a fost închisă.</p></html>",
-                content_type="text/html; charset=utf-8",
-            )
+            response = Response("<!doctype html><html><meta charset=\"utf-8\"><p>Sesiunea UMN Identity a fost închisă.</p></html>", content_type="text/html; charset=utf-8")
         response.delete_cookie(
             "umn_identity_session", path="/", secure=True,
             httponly=True, samesite="Lax",
         )
         return _no_store(response)
-
     @bp.post("/oidc/token")
     def oidc_token():
         auth = request.authorization
