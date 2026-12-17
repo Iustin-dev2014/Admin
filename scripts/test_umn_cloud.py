@@ -453,7 +453,7 @@ class UmnCloudTests(unittest.TestCase):
             umn_cloud.CACHE_RESTORE_JOBS[job_id]["status"] = "complete"
 
         locked = self.app.test_client()
-        with patch.object(umn_cloud, "_read_cache_index", return_value=cache_index), \\
+        with patch.object(umn_cloud, "_read_cache_index", return_value=cache_index), \
              patch.object(umn_cloud, "_cache_restore_worker", side_effect=restore_public_share):
             page = locked.get(share_url, base_url="https://share.cloud.umn.internal")
             self.assertEqual(page.status_code, 200)
