@@ -608,7 +608,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             claims = jwt.decode(
                 token, private_key.public_key(), algorithms=["RS256"],
                 issuer=OIDC_ISSUER, audience=OIDC_CLIENT_ID,
-                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use"]},
+                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use", "session_version"]},
             )
         except jwt.PyJWTError:
             return _oauth_error("invalid_token", 401)
@@ -616,10 +616,11 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             return _oauth_error("invalid_token", 401)
         with db() as conn:
             account = conn.execute(
-                "SELECT user_id,username,email,status FROM accounts WHERE user_id=?",
+                "SELECT user_id,username,email,status,session_version FROM accounts WHERE user_id=?",
                 (claims["sub"],),
             ).fetchone()
-        if not account or account["status"] != "active":
+        if (not account or account["status"] != "active"
+                or int(account["session_version"]) != int(claims["session_version"])):
             return _oauth_error("invalid_token", 401)
         scopes = set(str(claims.get("scope", "")).split())
         result = {"sub": account["user_id"]}
