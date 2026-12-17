@@ -837,6 +837,11 @@ def _webdav_xml(user, relative, depth):
             stat.st_mtime, timezone.utc
         ).strftime("%a, %d %b %Y %H:%M:%S GMT")
         ET.SubElement(prop, "{DAV:}getetag").text = '"' + str(stat.st_mtime_ns) + "-" + str(stat.st_size) + '"'
+        if rel in {"", "."}:
+            used_bytes, _ = _usage(user)
+            quota_bytes = max(0, int(user.get("quota_bytes", FREE_QUOTA)))
+            ET.SubElement(prop, "{DAV:}quota-used-bytes").text = str(used_bytes)
+            ET.SubElement(prop, "{DAV:}quota-available-bytes").text = str(max(0, quota_bytes - used_bytes))
         ET.SubElement(propstat, "{DAV:}status").text = "HTTP/1.1 200 OK"
     body = ET.tostring(multistatus, encoding="utf-8", xml_declaration=True)
     return Response(body, status=207, content_type="application/xml; charset=utf-8")
