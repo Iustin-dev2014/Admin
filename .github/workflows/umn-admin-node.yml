@@ -1958,12 +1958,14 @@ jobs:
           docker inspect -f 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}}' umn-nextcloud 2>&1 || true
           echo "========== NEXTCLOUD LOG (last 300 lines) =========="
           docker logs --tail 300 umn-nextcloud 2>&1 || true
-          echo "========== NEXTCLOUD LOOPBACK STATUS =========="
-          curl --noproxy '*' -sS -D - --max-time 10 http://127.0.0.1:8081/status.php 2>&1 || true
-          echo "========== NEXTCLOUD HTTPS PROXY STATUS =========="
+          echo "========== NEXTCLOUD PUBLIC HTTPS STATUS =========="
           if [ -n "${UMN_ADMIN_TAILSCALE_IP:-}" ] && [ -s runtime/umn-root-ca.crt ]; then
-            curl --noproxy '*' -sS -D - --max-time 15 --resolve "cloud.umn.internal:8443:${UMN_ADMIN_TAILSCALE_IP}" --cacert runtime/umn-root-ca.crt https://cloud.umn.internal/status.php 2>&1 || true
+            curl --noproxy '*' -sS -D - --max-time 15 --resolve "cloud.umn.internal:443:${UMN_ADMIN_TAILSCALE_IP}" --cacert runtime/umn-root-ca.crt https://cloud.umn.internal/status.php 2>&1 || true
+            echo "========== NEXTCLOUD PUBLIC HTTPS LOGIN =========="
+            curl --noproxy '*' -sS -D - --max-time 15 --resolve "cloud.umn.internal:443:${UMN_ADMIN_TAILSCALE_IP}" --cacert runtime/umn-root-ca.crt https://cloud.umn.internal/index.php/login 2>&1 | head -c 10000 || true
           fi
+          echo "========== NEXTCLOUD APPLICATION LOG (last 240 lines) =========="
+          docker exec umn-nextcloud sh -lc "tail -n 240 /var/www/html/data/nextcloud.log 2>/dev/null" 2>&1 || true
           echo "========== FILESTASH CONTAINER STATE =========="
           docker inspect -f 'status={{.State.Status}} running={{.State.Running}} exit={{.State.ExitCode}}' umn-filestash 2>&1 || true
           echo "========== FILESTASH LOG (last 300 lines) =========="
