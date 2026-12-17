@@ -1114,13 +1114,16 @@ def _ai_premium_subscription_for_account(account_id):
     """Read the active Premium entitlement from the Admin-owned UMN Bank database."""
     try:
         registry = _AI_REGISTRY_LOADER() if callable(_AI_REGISTRY_LOADER) else {}
-        owner = ""
+        owner_aliases = []
         for instance in (registry.get("instances", {}) or {}).values():
-            if isinstance(instance, dict) and str(instance.get("account_id") or "") == str(account_id):
-                owner = str(instance.get("account_login") or "").strip()
-                if owner:
-                    break
-        if not owner:
+            if not isinstance(instance, dict) or str(instance.get("account_id") or "") != str(account_id):
+                continue
+            for field in ("account_login", "account", "account_email", "email"):
+                value = str(instance.get(field) or "").strip()
+                if value and value.casefold() not in {item.casefold() for item in owner_aliases}:
+                    owner_aliases.append(value)
+            break
+        if not owner_aliases:
             return None
         path = Path(os.environ.get("UMN_BANK_DATA") or (Path(__file__).resolve().parents[1] / "database" / "finance-shop")) / "bank.sqlite3"
         if not path.is_file():
@@ -1130,9 +1133,10 @@ def _ai_premium_subscription_for_account(account_id):
         try:
             if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
                 return None
+            placeholders = ",".join("lower(owner)=lower(?)" for _ in owner_aliases)
             row = connection.execute(
-                "SELECT subscription_id,owner,plan,period_end,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? ORDER BY created_at DESC LIMIT 1",
-                (owner, int(time.time()))
+                "SELECT subscription_id,owner,plan,period_end,allowance_tokens,allowance_messages,allowance_processing,carry_tokens,carry_messages,carry_processing,used_tokens,used_messages,used_processing FROM subscriptions WHERE (" + placeholders + ") AND upper(status)='ACTIVE' AND period_end>? ORDER BY CASE WHEN lower(plan) LIKE 'max_%' THEN 0 ELSE 1 END, created_at DESC LIMIT 1",
+                (*owner_aliases, int(time.time()))
             ).fetchone()
             return dict(row) if row else None
         finally:
