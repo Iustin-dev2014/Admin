@@ -625,6 +625,8 @@ server {{
         proxy_set_header X-Forwarded-Proto https;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
+        proxy_request_buffering off;
+        proxy_send_timeout 3600s;
         proxy_read_timeout 3600s;
         proxy_buffering off;
     }}
@@ -637,6 +639,10 @@ server {{
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:UMNADMIN:10m;
     ssl_session_timeout 10m;
+    # UMN Cloud permits 50 MiB objects; leave room for DAV/multipart framing.
+    # Stream request bodies directly to Admin instead of buffering large uploads to disk.
+    client_max_body_size 64m;
+    client_body_timeout 300s;
     location / {{
         proxy_pass https://{admin_ip}:8443;
         proxy_http_version 1.1;
