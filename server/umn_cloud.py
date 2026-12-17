@@ -1163,25 +1163,40 @@ def register_cloud_routes(app, send_email):
         if request.form.get("agree") != "yes":
             return _render("<h1>Acordul este necesar</h1><p>Contul nu poate fi creat fără acceptarea acordului.</p>"), 400
         try:
+            # Read and validate first, then provision Nextcloud without holding a
+            # SQLite write lock during HTTPS or Docker operations.
             with db() as conn:
-                conn.execute("BEGIN IMMEDIATE")
                 row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
                 if not row or not row["verified_at"] or int(row["expires_at"]) < now():
                     return _render("<h1>Înregistrare expirată</h1><p>Reia procesul de înregistrare.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
                 if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
                     return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p><a class='btn' href='/cloud/sign-up'>Înapoi</a>"), 409
                 allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
-                billing_owner, assigned_plan, plan_quota = _account_entitlement(row["username"], row["email"])
-                assigned_quota = plan_quota
-                if allocated + assigned_quota > MAX_REPOSITORY_QUOTA:
+                _, _, plan_quota = _account_entitlement(row["username"], row["email"])
+                if allocated + int(plan_quota) > MAX_REPOSITORY_QUOTA:
                     return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
+                username = str(row["username"])
+                email = str(row["email"]).lower()
+                password = _decrypt_pending_password(row["encrypted_password"], pending_id, email)
+            try:
+                _provision_nextcloud_user(username, email, password, reset_existing=True)
+            finally:
+                password = None
 
-                password = _decrypt_pending_password(row["encrypted_password"], pending_id, row["email"])
-                try:
-                    _provision_nextcloud_user(row["username"], row["email"], password, reset_existing=True)
-                finally:
-                    password = None
-
+            # Recheck under a short write transaction. Concurrent completion
+            # attempts are safe: the Nextcloud provisioner is idempotent and
+            # refuses to overwrite a different email/identity.
+            with db() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute("SELECT * FROM pending_signups WHERE pending_id=?", (pending_id,)).fetchone()
+                if not row or not row["verified_at"] or int(row["expires_at"]) < now():
+                    return _render("<h1>Înregistrarea a expirat</h1><p>Nextcloud a fost pregătit, dar cererea UMN a expirat. Reia înregistrarea pentru a sincroniza parola.</p><a class='btn' href='/cloud/sign-up'>Începe din nou</a>"), 410
+                if conn.execute("SELECT 1 FROM accounts WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE", (row["username"], row["email"])).fetchone():
+                    return _render("<h1>Cont deja existent</h1><p>Numele sau emailul au fost deja utilizate.</p><a class='btn' href='/cloud/sign-up'>Înapoi</a>"), 409
+                allocated = int(conn.execute("SELECT COALESCE(SUM(quota_bytes),0) AS n FROM accounts").fetchone()["n"])
+                billing_owner, assigned_plan, assigned_quota = _account_entitlement(row["username"], row["email"])
+                if allocated + int(assigned_quota) > MAX_REPOSITORY_QUOTA:
+                    return _render("<h1>Capacitatea beta este ocupată</h1><p>Nu mai există suficient spațiu rezervabil pentru un cont nou. Încearcă mai târziu sau contactează administratorul UMN.</p>"), 507
                 user_id = uuid.uuid4().hex
                 stamp = now()
                 conn.execute(
