@@ -1291,7 +1291,7 @@ def register_cloud_routes(app, send_email):
                  hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()),
             )
             username, recipient = str(row["username"]), str(row["email"])
-        reset_url = "https://legacy.cloud.umn.internal/cloud/password/reset?token=" + quote(raw_token, safe="")
+        reset_url = CLOUD_BASE.rstrip("/") + "/cloud/password/reset?token=" + quote(raw_token, safe="")
         subject = "UMN Cloud — resetarea parolei"
         plain = (
             f"Salut, {username}!\n\n"
