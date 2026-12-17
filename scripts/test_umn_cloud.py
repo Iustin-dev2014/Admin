@@ -554,14 +554,14 @@ class UmnCloudTests(unittest.TestCase):
         self.create_account()
         client = self.app.test_client()
         discovery = client.get(
-            "/.well-known/openid-configuration",
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/.well-known/openid-configuration",
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(discovery.status_code, 200)
         metadata = discovery.get_json()
         self.assertEqual(metadata["issuer"], umn_oidc.OIDC_ISSUER)
         self.assertIn("S256", metadata["code_challenge_methods_supported"])
-        self.assertEqual(metadata["jwks_uri"], umn_oidc.OIDC_ISSUER + "/oidc/jwks")
+        self.assertEqual(metadata["jwks_uri"], umn_oidc.OIDC_ISSUER + "/jwks")
 
         verifier = secrets.token_urlsafe(32)
         challenge = base64.urlsafe_b64encode(
@@ -580,19 +580,19 @@ class UmnCloudTests(unittest.TestCase):
             "code_challenge_method": "S256",
         }
         authorization = client.get(
-            "/oidc/authorize", query_string=params,
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/authorize", query_string=params,
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(authorization.status_code, 303)
         request_id = parse_qs(urlsplit(authorization.headers["Location"]).query)["request_id"][0]
         login_page = client.get(
-            "/oidc/login", query_string={"request_id": request_id},
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/login", query_string={"request_id": request_id},
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(login_page.status_code, 200)
         csrf = self.hidden_value(login_page.get_data(as_text=True), "csrf")
         login = client.post(
-            "/oidc/login", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/login", base_url="https://api.umn.internal",
             data={
                 "request_id": request_id, "csrf": csrf, "identity": "clouduser",
                 "password": "Correct-Horse-Battery-1!",
@@ -608,7 +608,7 @@ class UmnCloudTests(unittest.TestCase):
             (umn_oidc.OIDC_CLIENT_ID + ":" + secret).encode("ascii")
         ).decode("ascii")
         token_response = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             headers={"Authorization": "Basic " + basic},
             data={
                 "grant_type": "authorization_code", "code": code,
@@ -623,7 +623,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("refresh_token", tokens)
         self.assertGreater(tokens["refresh_expires_in"], 0)
         refresh_response = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
                   "client_secret": secret, "refresh_token": tokens["refresh_token"]},
         )
@@ -631,7 +631,7 @@ class UmnCloudTests(unittest.TestCase):
         refreshed_tokens = refresh_response.get_json()
         self.assertNotEqual(refreshed_tokens["refresh_token"], tokens["refresh_token"])
         old_refresh_replay = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
                   "client_secret": secret, "refresh_token": tokens["refresh_token"]},
         )
@@ -645,7 +645,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(id_claims["nonce"], nonce)
         self.assertEqual(id_claims["preferred_username"], "clouduser")
         userinfo = client.get(
-            "/oidc/userinfo", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/userinfo", base_url="https://api.umn.internal",
             headers={"Authorization": "Bearer " + tokens["access_token"]},
         )
         self.assertEqual(userinfo.status_code, 200)
@@ -659,7 +659,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(dav.status_code, 207, dav.get_data(as_text=True))
 
         replay = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             headers={"Authorization": "Basic " + basic},
             data={
                 "grant_type": "authorization_code", "code": code,
@@ -677,8 +677,8 @@ class UmnCloudTests(unittest.TestCase):
         second_nonce = secrets.token_urlsafe(24)
         second_params = dict(params, state=second_state, nonce=second_nonce)
         sso = client.get(
-            "/oidc/authorize", query_string=second_params,
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/authorize", query_string=second_params,
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(sso.status_code, 303)
         sso_location = urlsplit(sso.headers["Location"])
@@ -687,7 +687,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(parse_qs(sso_location.query)["state"][0], second_state)
         sso_code = parse_qs(sso_location.query)["code"][0]
         sso_token = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             headers={"Authorization": "Basic " + basic},
             data={
                 "grant_type": "authorization_code", "code": sso_code,
@@ -697,23 +697,23 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(sso_token.status_code, 200, sso_token.get_data(as_text=True))
 
-        logout = client.get("/oidc/logout", base_url="https://identity.umn.internal")
+        logout = client.get("/nextcloud/openid/logout", base_url="https://api.umn.internal")
         self.assertEqual(logout.status_code, 200)
         self.assertTrue(any("umn_identity_session=" in value and "Max-Age=0" in value
                             for value in logout.headers.getlist("Set-Cookie")))
         refresh_after_logout = client.post(
-            "/oidc/token", base_url="https://identity.umn.internal",
+            "/nextcloud/openid/token", base_url="https://api.umn.internal",
             data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
                   "client_secret": secret, "refresh_token": sso_token.get_json()["refresh_token"]},
         )
         self.assertEqual(refresh_after_logout.status_code, 400)
         self.assertEqual(refresh_after_logout.get_json()["error"], "invalid_grant")
         after_logout = client.get(
-            "/oidc/authorize", query_string=dict(params, state=secrets.token_urlsafe(24)),
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/authorize", query_string=dict(params, state=secrets.token_urlsafe(24)),
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(after_logout.status_code, 303)
-        self.assertTrue(urlsplit(after_logout.headers["Location"]).path.startswith("/oidc/login"))
+        self.assertTrue(urlsplit(after_logout.headers["Location"]).path.startswith("/nextcloud/openid/login"))
 
     def test_umn_identity_oidc_rejects_unregistered_redirect_uri(self):
         self.create_account()
@@ -726,8 +726,8 @@ class UmnCloudTests(unittest.TestCase):
             "code_challenge_method": "S256",
         }
         response = client.get(
-            "/oidc/authorize", query_string=params,
-            base_url="https://identity.umn.internal",
+            "/nextcloud/openid/authorize", query_string=params,
+            base_url="https://api.umn.internal",
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.get_json()["error"], "invalid_request")
