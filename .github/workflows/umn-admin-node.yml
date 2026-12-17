@@ -1621,7 +1621,7 @@ jobs:
             php occ user_oidc:provider UMN \
               --clientid=umn-nextcloud \
               --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
-              --discoveryuri=https://identity.umn.internal:8443/.well-known/openid-configuration \
+              --discoveryuri=https://api.umn.internal:8443/nextcloud/openid/.well-known/openid-configuration \
               --mapping-uid=preferred_username \
               --mapping-display-name=name \
               --mapping-email=email \
@@ -1721,12 +1721,12 @@ jobs:
           # Verify OIDC discovery from inside the same network namespace and
           # CA trust store that Nextcloud uses for provider metadata and tokens.
           docker exec umn-nextcloud php -r '
-          $url = "https://identity.umn.internal:8443/.well-known/openid-configuration";
+          $url = "https://api.umn.internal:8443/nextcloud/openid/.well-known/openid-configuration";
           $context = stream_context_create(["http" => ["timeout" => 10], "ssl" => ["verify_peer" => true, "verify_peer_name" => true]]);
           $raw = file_get_contents($url, false, $context);
           $data = is_string($raw) ? json_decode($raw, true) : null;
-          if (!is_array($data) || ($data["issuer"] ?? "") !== "https://identity.umn.internal"
-              || ($data["authorization_endpoint"] ?? "") !== "https://identity.umn.internal:8443/oidc/authorize"
+          if (!is_array($data) || ($data["issuer"] ?? "") !== "https://api.umn.internal:8443/nextcloud/openid"
+              || ($data["authorization_endpoint"] ?? "") !== "https://api.umn.internal:8443/nextcloud/openid/authorize"
               || !in_array("S256", $data["code_challenge_methods_supported"] ?? [], true)
               || !in_array("refresh_token", $data["grant_types_supported"] ?? [], true)
               || !in_array("cloud", $data["scopes_supported"] ?? [], true)) {
@@ -1791,7 +1791,7 @@ jobs:
             -D /tmp/umn-nextcloud-oidc-route.headers -o /dev/null -w '%{http_code}' \
             "https://cloud.umn.internal:8443$OIDC_LOGIN_PATH")"
           OIDC_ROUTE_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-nextcloud-oidc-route.headers)"
-          if [[ "$OIDC_ROUTE_CODE" != "302" && "$OIDC_ROUTE_CODE" != "303" ]] || [[ "$OIDC_ROUTE_LOCATION" != https://identity.umn.internal:8443/oidc/authorize* ]]; then
+          if [[ "$OIDC_ROUTE_CODE" != "302" && "$OIDC_ROUTE_CODE" != "303" ]] || [[ "$OIDC_ROUTE_LOCATION" != https://api.umn.internal:8443/nextcloud/openid/authorize* ]]; then
             echo "::error::Nextcloud UMN OIDC login route did not redirect to UMN Identity (HTTP $OIDC_ROUTE_CODE; Location: $OIDC_ROUTE_LOCATION)."
             docker logs --tail 200 umn-nextcloud || true
             exit 1
