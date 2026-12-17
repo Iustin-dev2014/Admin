@@ -1,1 +1,1 @@
-Deploy the public share cache-restore fix and refreshed per-object cache metadata index; validate end-to-end on Admin.
+Deploy final public-share lazy restore behavior for files and folders, explicit share hostname routing, and corrected per-object cache index merge.
