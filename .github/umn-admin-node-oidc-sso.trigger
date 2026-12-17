@@ -4,3 +4,4 @@ Full token lifecycle repair: rotating 30-day refresh tokens, refresh replay prot
 Deployment health policy: Nextcloud/Filestash failures now fail the workflow honestly while independent Admin services and the Admin keep-alive loop continue.
 Fix: authorization-code token exchange now inserts all eight OIDC refresh-token columns with matching SQL placeholders and values.
 Fix: import the UMN OIDC module in the WebDAV bearer validator used by the SSO storage bridge.
+Diagnostics: upload Nextcloud install output and full frontend/service logs as a private GitHub Actions artifact for immediate inspection.
