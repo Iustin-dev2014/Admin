@@ -1607,7 +1607,6 @@ jobs:
             exit 1
           fi
           unset OIDC_CLIENT_SECRET
-          docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
           docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
           # Install the UMN token-aware mount provider. It obtains the signed-in user's
           # refreshed OIDC access token from user_oidc; no second password is requested.
