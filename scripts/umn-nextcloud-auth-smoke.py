@@ -8,6 +8,7 @@ import html.parser
 from urllib.parse import quote, urljoin
 
 import requests
+import secrets
 
 
 class LoginFormParser(html.parser.HTMLParser):
@@ -215,6 +216,95 @@ def main() -> int:
             raise SystemExit(
                 "Nextcloud DAV did not authenticate the shared UMN username; "
                 f"expected HTTP 207, received {nextcloud_dav.status_code}."
+            )
+
+        # Exercise the actual root-mounted UMN Cloud storage through Nextcloud:
+        # create a directory, upload, rename, read, create/revoke a public share,
+        # then remove the smoke data. This proves write and sharing permissions,
+        # not merely successful authentication.
+        smoke_folder = "umn-cloud-permission-smoke-" + secrets.token_hex(6)
+        folder_url = nextcloud_dav_url + quote(smoke_folder, safe="")
+        source_url = folder_url + "/before.txt"
+        renamed_url = folder_url + "/after.txt"
+        share_id = ""
+        try:
+            created_folder = dav_session.request(
+                "MKCOL", folder_url, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if created_folder.status_code != 201:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied folder creation: "
+                    f"HTTP {created_folder.status_code}."
+                )
+            uploaded = dav_session.put(
+                source_url, data=b"UMN Cloud Nextcloud permission smoke",
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if uploaded.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied file upload: "
+                    f"HTTP {uploaded.status_code}."
+                )
+            moved = dav_session.request(
+                "MOVE", source_url,
+                headers={"Destination": renamed_url, "Overwrite": "F"},
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if moved.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied file rename: "
+                    f"HTTP {moved.status_code}."
+                )
+            downloaded = dav_session.get(
+                renamed_url, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if downloaded.status_code != 200 or downloaded.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount could not read back the renamed file: "
+                    f"HTTP {downloaded.status_code}."
+                )
+            share_response = dav_session.post(
+                base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
+                data={"path": smoke_folder + "/after.txt", "shareType": "3", "permissions": "1"},
+                headers={"OCS-APIRequest": "true", "Accept": "application/json"},
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if share_response.status_code != 200:
+                raise SystemExit(
+                    "Nextcloud could not create a public share for the UMN Cloud root mount: "
+                    f"HTTP {share_response.status_code}."
+                )
+            try:
+                share_payload = share_response.json().get("ocs", {})
+                share_meta = share_payload.get("meta", {})
+                share_data = share_payload.get("data", {})
+                share_id = str(share_data.get("id") or "")
+                share_url = str(share_data.get("url") or "")
+            except (ValueError, AttributeError):
+                share_meta, share_id, share_url = {}, "", ""
+            if str(share_meta.get("statuscode")) != "100" or not share_id or not share_url:
+                raise SystemExit(
+                    "Nextcloud rejected public sharing on the UMN Cloud root mount: "
+                    + str(share_meta.get("message") or "share response was incomplete")
+                )
+            print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
+        finally:
+            if share_id:
+                dav_session.delete(
+                    base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
+                    headers={"OCS-APIRequest": "true", "Accept": "application/json"},
+                    auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+                )
+            dav_session.delete(
+                renamed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
+            dav_session.delete(
+                source_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
+            dav_session.delete(
+                folder_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
             )
 
         legacy_dav_url = f"https://{args.legacy_host}/cloud/webdav/"
