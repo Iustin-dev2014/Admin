@@ -563,13 +563,12 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["Location"], "https://cloud.umn.internal/index.php/login")
+        call = self.nextcloud_provisioner_mock.call_args
         self.assertEqual(
-            self.nextcloud_provisioner_mock.call_args,
-            __import__("unittest").mock.call(
-                "clouduser", "clouduser@mail.umn.internal",
-                "Correct-Horse-Battery-1!", reset_existing=True,
-            ),
+            call.args,
+            ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"),
         )
+        self.assertEqual(call.kwargs, {"reset_existing": True})
 
     def test_existing_umn_account_sync_rejects_wrong_password_without_touching_nextcloud(self):
         self.create_account()
