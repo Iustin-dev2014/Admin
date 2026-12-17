@@ -1720,10 +1720,44 @@ def register_cloud_routes(app, send_email):
                                "Password protected share"), 403
         owner = {"user_id": row["owner_id"]}
         try:
-            path = _resolve_user_path(owner, row["relative_path"])
+            # Public links outlive an Admin runner restart. Their file/folder
+            # payload may therefore be staged out of the live tree while its
+            # immutable GitHub Actions cache entry remains indexed. Restore it
+            # on first public access, after validating the share password.
+            path = _resolve_user_path(owner, row["relative_path"], allow_missing=True)
+            if not path.exists():
+                entry = (_cache_object(owner["user_id"], row["relative_path"], "file")
+                         or _cache_object(owner["user_id"], row["relative_path"], "folder"))
+                if not entry:
+                    abort(404)
+                kind = str(entry.get("kind", ""))
+                if kind not in {"file", "folder"}:
+                    abort(404)
+                job_id = uuid.uuid4().hex
+                with CACHE_RESTORE_LOCK:
+                    CACHE_RESTORE_JOBS[job_id] = {
+                        "status": "running", "stage": "Restoring public share",
+                        "percent": 0, "transferred": 0, "total": 0,
+                        "speed": 0, "eta": None, "cancel_requested": False,
+                    }
+                    _cache_restore_worker(job_id, owner, row["relative_path"], kind, entry)
+                    restore_result = dict(CACHE_RESTORE_JOBS.get(job_id, {}))
+                    CACHE_RESTORE_JOBS.pop(job_id, None)
+                if restore_result.get("status") != "complete":
+                    current_app.logger.error(
+                        "Public share cache restore failed for share %s: %s",
+                        row["share_id"], restore_result.get("error", "unknown restore error"),
+                    )
+                    return Response(
+                        "This shared item is temporarily unavailable while UMN Cloud restores it. Please retry shortly.",
+                        status=503, headers={"Cache-Control": "no-store"},
+                    )
+                path = _resolve_user_path(owner, row["relative_path"])
             if path.is_file():
-                return send_file(io.BytesIO(_decrypt_file(owner["user_id"], path.read_bytes())),
-                                 as_attachment=True, download_name=path.name, conditional=True)
+                response = send_file(io.BytesIO(_decrypt_file(owner["user_id"], path.read_bytes())),
+                                     as_attachment=True, download_name=path.name, conditional=True)
+                response.headers["Cache-Control"] = "private, no-store"
+                return response
             if not path.is_dir():
                 abort(404)
             archive = io.BytesIO()
@@ -1745,6 +1779,7 @@ def register_cloud_routes(app, send_email):
                 archive.seek(0)
                 response = send_file(archive, mimetype="application/zip", as_attachment=True,
                                      download_name=path.name + ".zip", conditional=False)
+                response.headers["Cache-Control"] = "private, no-store"
                 response.call_on_close(archive.close)
                 return response
             except OverflowError:
