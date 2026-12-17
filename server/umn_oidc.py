@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import abort, jsonify, redirect, render_template_string, request, Response
 
 OIDC_HOST = "identity.umn.internal"
-OIDC_ISSUER = "https://identity.umn.internal"
+OIDC_ISSUER = "https://identity.umn.internal:8443"
 OIDC_CLIENT_ID = "umn-nextcloud"
 OIDC_REDIRECT_URI = "https://cloud.umn.internal/apps/user_oidc/code"
 OIDC_AUTH_CODE_TTL = 180
