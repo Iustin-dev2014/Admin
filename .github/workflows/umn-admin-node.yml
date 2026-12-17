@@ -1575,6 +1575,40 @@ jobs:
           unset($CONFIG["user_backends"]);
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           PHP
+          docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
+          docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          # UMN Identity remains the only password authority. Nextcloud creates
+          # its local user record on first OIDC login; no password is copied to oc_users.
+          if ! docker exec -u www-data umn-nextcloud php occ app:list --output=json | grep -q '"user_oidc"'; then
+            docker exec -u www-data umn-nextcloud php occ app:install user_oidc
+          fi
+          docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
+          docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
+          OIDC_CLIENT_SECRET="$(python - <<'PY'
+          import hashlib, hmac, os
+          raw = os.environ["UMN_GH_APP_PRIVATE_KEY"].strip().replace("\\r\\n", "\\n").replace("\\n", "\n")
+          pepper = hashlib.sha256(b"UMN-CLOUD-OTP-PEPPER-v1\0" + raw.encode("utf-8")).digest()
+          print(hmac.new(pepper, b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest())
+          PY
+          )"
+          echo "::add-mask::$OIDC_CLIENT_SECRET"
+          if ! docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
+            php occ user_oidc:provider UMN \
+              --clientid=umn-nextcloud \
+              --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
+              --discoveryuri=https://identity.umn.internal/.well-known/openid-configuration \
+              --mapping-uid=preferred_username \
+              --mapping-display-name=name \
+              --mapping-email=email \
+              --scope="openid profile email cloud" \
+              --no-interaction
+          ' >/dev/null 2>&1; then
+            echo "::error::Nextcloud could not register the UMN Identity OIDC provider. Provider credentials were withheld from logs."
+            exit 1
+          fi
+          unset OIDC_CLIENT_SECRET
+          docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
+          docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
           # Install the UMN token-aware mount provider. It obtains the signed-in user's
           # refreshed OIDC access token from user_oidc; no second password is requested.
           docker exec umn-nextcloud mkdir -p /var/www/html/apps/umn_cloud_sso
@@ -1622,40 +1656,7 @@ jobs:
             docker exec -u www-data umn-nextcloud php occ files_external:delete "${OLD_UMN_MOUNTS[0]}" --yes
             echo "Removed the incompatible legacy mount configuration only; UMN Cloud user files were not touched."
           fi
-          docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
-          docker exec -u www-data umn-nextcloud php occ maintenance:repair
-          # UMN Identity remains the only password authority. Nextcloud creates
-          # its local user record on first OIDC login; no password is copied to oc_users.
-          if ! docker exec -u www-data umn-nextcloud php occ app:list --output=json | grep -q '"user_oidc"'; then
-            docker exec -u www-data umn-nextcloud php occ app:install user_oidc
-          fi
-          docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
-          docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
-          OIDC_CLIENT_SECRET="$(python - <<'PY'
-          import hashlib, hmac, os
-          raw = os.environ["UMN_GH_APP_PRIVATE_KEY"].strip().replace("\\r\\n", "\\n").replace("\\n", "\n")
-          pepper = hashlib.sha256(b"UMN-CLOUD-OTP-PEPPER-v1\0" + raw.encode("utf-8")).digest()
-          print(hmac.new(pepper, b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest())
-          PY
-          )"
-          echo "::add-mask::$OIDC_CLIENT_SECRET"
-          if ! docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
-            php occ user_oidc:provider UMN \
-              --clientid=umn-nextcloud \
-              --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
-              --discoveryuri=https://identity.umn.internal/.well-known/openid-configuration \
-              --mapping-uid=preferred_username \
-              --mapping-display-name=name \
-              --mapping-email=email \
-              --scope="openid profile email cloud" \
-              --no-interaction
-          ' >/dev/null 2>&1; then
-            echo "::error::Nextcloud could not register the UMN Identity OIDC provider. Provider credentials were withheld from logs."
-            exit 1
-          fi
-          unset OIDC_CLIENT_SECRET
-          docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
-          docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
+
           docker exec -u www-data umn-nextcloud php occ config:app:get user_oidc store_login_token | grep -Fx '1'
           docker exec -u www-data umn-nextcloud php -r '
           $CONFIG = [];
