@@ -5,10 +5,6 @@ from __future__ import annotations
 import argparse
 import html
 import html.parser
-import hashlib
-import json
-import re
-import uuid
 from urllib.parse import quote, urljoin
 
 import requests
@@ -62,50 +58,16 @@ class LoginFormParser(html.parser.HTMLParser):
                 self.login_form_action = str(self.current_form["action"] or "")
             self.current_form = None
 
-def extract_login_error_state(document: str):
-    """Return Nextcloud's server-rendered login error codes without exposing tokens."""
-    match = re.search(
-        r"""<script[^>]*id=["']initial-state["'][^>]*>(.*?)</script>""",
-        document,
-        re.IGNORECASE | re.DOTALL,
-    )
-    if not match:
-        return None, []
-    try:
-        state = json.loads(match.group(1).strip())
-    except (json.JSONDecodeError, TypeError):
-        return None, []
-    core = state.get("core", {}) if isinstance(state, dict) else {}
-    if not isinstance(core, dict):
-        return [], []
-    keys = sorted(str(key) for key in core.keys() if "login" in str(key).lower())
-    errors = core.get("loginErrors")
-    if isinstance(errors, str):
-        try:
-            errors = json.loads(errors)
-        except json.JSONDecodeError:
-            pass
-    if errors is None:
-        errors = []
-    if not isinstance(errors, list):
-        errors = [errors]
-    return errors, keys
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="cloud.umn.internal")
     parser.add_argument("--ca", required=True)
-    parser.add_argument("--valid-user", default="", help="UMN email address for a successful native Nextcloud browser login.")
-    parser.add_argument("--valid-username", default="", help="UMN username for a second successful native Nextcloud browser login.")
-    parser.add_argument("--valid-password", default="", help="Shared UMN password; never printed.")
-    parser.add_argument("--valid-uid", default="", help="Canonical UMN username used as the Nextcloud/WebDAV user ID.")
-    parser.add_argument("--legacy-host", default="", help="UMN Cloud WebDAV hostname serving the same files.")
+    parser.add_argument("--valid-user", required=True, help="UMN email address for a successful native Nextcloud browser login.")
+    parser.add_argument("--valid-username", required=True, help="UMN username for a second successful native Nextcloud browser login.")
+    parser.add_argument("--valid-password", required=True, help="Shared UMN password; never printed.")
+    parser.add_argument("--valid-uid", required=True, help="Canonical UMN username used as the Nextcloud/WebDAV user ID.")
+    parser.add_argument("--legacy-host", required=True, help="UMN Cloud WebDAV hostname serving the same files.")
     args = parser.parse_args()
-    if bool(args.valid_user) != bool(args.valid_password):
-        parser.error("--valid-user and --valid-password must be supplied together.")
-    if args.valid_user and (not args.valid_username or not args.valid_uid or not args.legacy_host):
-        parser.error("A successful shared-identity test also requires --valid-username, --valid-uid and --legacy-host.")
     base = f"https://{args.host}"
 
     session = requests.Session()
@@ -164,115 +126,6 @@ def main() -> int:
     print("Session cookie metadata (values withheld): " + repr(cookie_metadata))
     if not cookie_metadata:
         raise SystemExit("Nextcloud login page did not set any session/security cookies.")
-
-    if not args.valid_user:
-        post_url = urljoin(page.url, form.login_form_action or "/index.php/login")
-        payload = {
-            "user": "umn-auth-smoke-" + uuid.uuid4().hex[:16],
-            "password": uuid.uuid4().hex,
-            "requesttoken": form.request_token,
-            "timezone": "Europe/Bucharest",
-            "timezone_offset": "120",
-            "remember_login": "0",
-        }
-        session_cookie_name = next(
-            (cookie.name for cookie in session.cookies
-             if cookie.name.startswith("oc") and cookie.name != "oc_sessionPassphrase"),
-            None,
-        )
-        before_session_cookie = (
-            session.cookies.get(session_cookie_name) if session_cookie_name else None
-        )
-        before_session_hash = (
-            hashlib.sha256(before_session_cookie.encode()).hexdigest()[:12]
-            if before_session_cookie else "missing"
-        )
-        result = session.post(
-            post_url,
-            data=payload,
-            headers={
-                "Origin": base,
-                "Referer": page.url,
-                # Nextcloud's client-rendered login flow uses the requesttoken
-                # header as well as the form field for CSRF validation.
-                "requesttoken": form.request_token,
-            },
-            timeout=(8, 25),
-            allow_redirects=True,
-        )
-        after_session_cookie = (
-            session.cookies.get(session_cookie_name) if session_cookie_name else None
-        )
-        after_session_hash = (
-            hashlib.sha256(after_session_cookie.encode()).hexdigest()[:12]
-            if after_session_cookie else "missing"
-        )
-        print(
-            f"PHP session cookie continuity: name={session_cookie_name!r}; "
-            f"before_sha256={before_session_hash}; after_sha256={after_session_hash}; "
-            f"unchanged={before_session_cookie == after_session_cookie}"
-        )
-        print(f"Login POST with intentionally invalid account: HTTP {result.status_code}")
-        for hop in result.history:
-            print(f"Login redirect: HTTP {hop.status_code}; path={hop.url.split('?', 1)[0]}; "
-                  f"location={hop.headers.get('Location', '').split('?', 1)[0]}")
-        print(f"Login final response path={result.url.split('?', 1)[0]}")
-        visible = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", result.text)
-        visible = html.unescape(re.sub(r"(?s)<[^>]+>", " ", visible)).lower()
-        response_lower = result.text.lower()
-        login_errors, initial_state_keys = extract_login_error_state(result.text)
-        print(
-            f"Nextcloud initial-state login keys={initial_state_keys}; "
-            f"login_error_codes={login_errors!r}"
-        )
-        csrf_markers = (
-            "session has expired",
-            "session token has expired",
-            "token has expired",
-            "could not verify token",
-            "csrfcheckfailed",
-            "csrf check failed",
-            "csrf token mismatch",
-            "tokenul sesiunii a expirat",
-            "eroare de sesiune",
-        )
-        if any(marker in visible or marker in response_lower for marker in csrf_markers):
-            raise SystemExit("Nextcloud rejected the freshly issued login CSRF/session token.")
-        if result.status_code >= 500:
-            raise SystemExit(f"Nextcloud login POST returned server error HTTP {result.status_code}.")
-        if result.status_code not in (200, 400, 401, 403, 303):
-            raise SystemExit(f"Unexpected Nextcloud login POST status: HTTP {result.status_code}.")
-        # Nextcloud reports a deliberately invalid account as invalidpassword only
-        # after its CSRF check has passed. A CSRF failure is csrfCheckFailed.
-        accepted_markers = (
-            "invalidpassword",
-            "wrong username or password",
-            "user not found",
-            "invalid username or password",
-        )
-        if login_errors is None:
-            login_errors = []
-        if "csrfCheckFailed" in login_errors or "csrfcheckfailed" in response_lower:
-            raise SystemExit("Nextcloud explicitly reported csrfCheckFailed for the login POST.")
-        if not (
-            any(marker in response_lower or marker in visible for marker in accepted_markers)
-            or "invalidpassword" in login_errors
-            or (before_session_cookie is not None and before_session_cookie == after_session_cookie)
-        ):
-            raise SystemExit(
-                "INCONCLUSIVE: Nextcloud did not expose an invalid-account result and "
-                "the PHP session cookie changed; CSRF acceptance was not proven."
-            )
-        if before_session_cookie == after_session_cookie:
-            print(
-                "PASS: Nextcloud preserved the original PHP session across the login POST; "
-                "the freshly issued CSRF token did not trigger a session reset."
-            )
-        else:
-            print("PASS: Nextcloud returned the expected invalid-account result; CSRF token accepted.")
-
-    else:
-        print("PASS: valid browser-login mode skips the deliberately invalid login to avoid tripping Nextcloud brute-force protection.")
 
     if args.valid_user:
         # Use separate clean sessions to prove that both accepted UMN
