@@ -1426,6 +1426,8 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          mkdir -p runtime/umn-nextcloud
+          exec > >(tee -a runtime/umn-nextcloud/install.log) 2>&1
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s identity.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
@@ -1833,6 +1835,8 @@ jobs:
         shell: bash
         run: |
           set +e
+          mkdir -p runtime/umn-nextcloud
+          exec > >(tee -a runtime/umn-nextcloud/diagnostics.log) 2>&1
           echo "========== SERVICE STEP OUTCOMES =========="
           echo "Nextcloud outcome: ${{ steps.umn-nextcloud-service.outcome }}"
           echo "Filestash outcome: ${{ steps.umn-filestash-service.outcome }}"
@@ -1862,7 +1866,18 @@ jobs:
           if [ "${{ steps.umn-nextcloud-service.outcome }}" = "failure" ] || [ "${{ steps.umn-filestash-service.outcome }}" = "failure" ]; then
             echo "::error::At least one UMN Cloud frontend startup command failed; full container and proxy diagnostics are printed above."
           fi
-          
+
+      - name: Upload Nextcloud and Filestash diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-cloud-frontend-diagnostics-${{ github.run_number }}
+          path: |
+            runtime/umn-nextcloud/install.log
+            runtime/umn-nextcloud/diagnostics.log
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Start encrypted GitHub Contents state bridge
         if: ${{ !cancelled() }}
         shell: bash
