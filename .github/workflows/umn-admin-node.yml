@@ -1607,6 +1607,17 @@ jobs:
           PHP
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          # Admin's trusted provisioning flow can perform several legitimate
+          # account checks from one runner IP. Keep Nextcloud brute-force
+          # protection enabled, but raise its per-IP threshold from the default
+          # 10 to 30 to avoid false-positive 429s during signup/synchronization.
+          docker exec -u www-data umn-nextcloud php occ config:system:set auth.bruteforce.max-attempts --type=integer --value=30
+          NEXTCLOUD_BRUTE_FORCE_LIMIT="$(docker exec -u www-data umn-nextcloud php occ config:system:get auth.bruteforce.max-attempts)"
+          if [ "$NEXTCLOUD_BRUTE_FORCE_LIMIT" != "30" ]; then
+            echo "::error::Nextcloud brute-force threshold did not persist (expected 30, got ${NEXTCLOUD_BRUTE_FORCE_LIMIT:-empty})."
+            exit 1
+          fi
+          echo "[Nextcloud] Brute-force protection remains enabled; verified per-IP threshold: $NEXTCLOUD_BRUTE_FORCE_LIMIT attempts."
           # This is a classic local-account Nextcloud. Remove only the abandoned
           # OIDC apps/configuration; do not delete any Nextcloud user files or databases.
           for app_id in user_oidc umn_cloud_sso; do
