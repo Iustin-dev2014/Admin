@@ -1,1 +1,1 @@
-Deploy the integrity-verified Cloud cache index merge and public share lazy restoration; validate the full Admin startup.
+Fix Actions cache restore into an existing directory, retain the per-file/full-folder index, and rerun Admin startup plus public-share verification.
