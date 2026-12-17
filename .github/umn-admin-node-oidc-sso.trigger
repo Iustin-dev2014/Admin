@@ -1,1 +1,1 @@
-UMN Identity SSO final validation: persistent IdP session cookie, session-version revocation, OIDC logout, PKCE and Nextcloud provider integration.
+UMN SSO full repair: OIDC login button, cloud-scoped bearer tokens, token-refreshing WebDAV mount, per-user account isolation and end-to-end startup verification.
