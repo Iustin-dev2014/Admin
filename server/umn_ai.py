@@ -1158,7 +1158,7 @@ def _ai_premium_reserve_usage(premium, tokens, messages, processing_seconds):
                 """UPDATE subscriptions
                    SET used_tokens=used_tokens+?,used_messages=used_messages+?,
                        used_processing=used_processing+?,updated_at=?
-                   WHERE subscription_id=? AND status='ACTIVE' AND period_end>?
+                   WHERE subscription_id=? AND upper(status)='ACTIVE' AND period_end>?
                      AND allowance_tokens+carry_tokens-used_tokens>=?
                      AND allowance_messages+carry_messages-used_messages>=?
                      AND allowance_processing+carry_processing-used_processing>=?""",
@@ -1882,7 +1882,7 @@ def register_ai_routes(app, require_tag, owner_mailbox_context, instance_id_re, 
                 if not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='subscriptions'").fetchone():
                     return False
                 row = connection.execute(
-                    "SELECT plan FROM subscriptions WHERE owner=? AND status='ACTIVE' AND period_end>? LIMIT 1",
+                    "SELECT plan FROM subscriptions WHERE lower(owner)=lower(?) AND upper(status)='ACTIVE' AND period_end>? ORDER BY CASE WHEN lower(plan) LIKE 'max_%' THEN 0 ELSE 1 END LIMIT 1",
                     (str(owner_login or ""), int(time.time()))
                 ).fetchone()
                 return 60 if row and str(row["plan"] or "").startswith("max_") else 40 if row else 0
