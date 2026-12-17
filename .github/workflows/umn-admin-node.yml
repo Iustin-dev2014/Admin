@@ -1777,6 +1777,20 @@ jobs:
 
           docker exec umn-nextcloud php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is required for the shared UMN identity database.\\n"); exit(1); } echo "pdo_sqlite available for shared UMN identity reads.\\n";'
           docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/UserBackend.php
+          docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/AppInfo/Application.php
+          # Prove the www-data account can read the live shared SQLite database
+          # (including its current journal mode) before enabling authentication.
+          docker exec -u www-data umn-nextcloud php -r '
+          $path = (string)getenv("UMN_AUTH_DATABASE_PATH");
+          if ($path === "" || !is_readable($path)) {
+              fwrite(STDERR, "The shared UMN identity database is not readable by www-data.\\n");
+              exit(1);
+          }
+          $pdo = new PDO("sqlite:file:" . $path . "?mode=ro", null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+          $pdo->exec("PRAGMA query_only=ON");
+          $count = (int)$pdo->query("SELECT COUNT(*) FROM accounts WHERE status = \'active\' AND email_verified_at IS NOT NULL")->fetchColumn();
+          echo "Shared UMN database readable by Nextcloud; active verified identities=" . $count . PHP_EOL;
+          '
           docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
           grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
