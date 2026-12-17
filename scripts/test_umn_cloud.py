@@ -5,6 +5,9 @@ This suite is intentionally network-free; live Vault sync is verified by Admin s
 The same suite is run again whenever the Cloud account security model changes.
 """
 import io
+import base64
+import hashlib
+import secrets
 import os
 import re
 import importlib.util
@@ -12,6 +15,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from flask import Flask
@@ -19,6 +23,7 @@ from flask import Flask
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import umn_cloud
+import umn_oidc
 
 
 class UmnCloudTests(unittest.TestCase):
@@ -544,6 +549,120 @@ class UmnCloudTests(unittest.TestCase):
         blocked = self.app.test_client().get("/about", base_url="https://other.test")
         self.assertEqual(blocked.status_code, 404)
 
+
+    def test_umn_identity_oidc_authorization_code_pkce_userinfo_and_replay_protection(self):
+        self.create_account()
+        client = self.app.test_client()
+        discovery = client.get(
+            "/.well-known/openid-configuration",
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(discovery.status_code, 200)
+        metadata = discovery.get_json()
+        self.assertEqual(metadata["issuer"], umn_oidc.OIDC_ISSUER)
+        self.assertIn("S256", metadata["code_challenge_methods_supported"])
+        self.assertEqual(metadata["jwks_uri"], umn_oidc.OIDC_ISSUER + "/oidc/jwks")
+
+        verifier = secrets.token_urlsafe(32)
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode("ascii")).digest()
+        ).decode("ascii").rstrip("=")
+        state = secrets.token_urlsafe(24)
+        nonce = secrets.token_urlsafe(24)
+        params = {
+            "response_type": "code",
+            "client_id": umn_oidc.OIDC_CLIENT_ID,
+            "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
+            "scope": "openid profile email",
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+        }
+        authorization = client.get(
+            "/oidc/authorize", query_string=params,
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(authorization.status_code, 303)
+        request_id = parse_qs(urlsplit(authorization.headers["Location"]).query)["request_id"][0]
+        login_page = client.get(
+            "/oidc/login", query_string={"request_id": request_id},
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(login_page.status_code, 200)
+        csrf = self.hidden_value(login_page.get_data(as_text=True), "csrf")
+        login = client.post(
+            "/oidc/login", base_url="https://identity.umn.internal",
+            data={
+                "request_id": request_id, "csrf": csrf, "identity": "clouduser",
+                "password": "Correct-Horse-Battery-1!",
+            },
+        )
+        self.assertEqual(login.status_code, 303)
+        callback = parse_qs(urlsplit(login.headers["Location"]).query)
+        self.assertEqual(callback["state"][0], state)
+        code = callback["code"][0]
+
+        secret = umn_oidc._client_secret(umn_cloud._pepper)
+        basic = base64.b64encode(
+            (umn_oidc.OIDC_CLIENT_ID + ":" + secret).encode("ascii")
+        ).decode("ascii")
+        token_response = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            headers={"Authorization": "Basic " + basic},
+            data={
+                "grant_type": "authorization_code", "code": code,
+                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
+                "code_verifier": verifier,
+            },
+        )
+        self.assertEqual(token_response.status_code, 200, token_response.get_data(as_text=True))
+        tokens = token_response.get_json()
+        self.assertEqual(tokens["token_type"], "Bearer")
+        self.assertIn("id_token", tokens)
+        key_id, signing_key = umn_oidc._key_for_db(umn_cloud.db, umn_cloud._pepper)
+        id_claims = __import__("jwt").decode(
+            tokens["id_token"], signing_key.public_key(), algorithms=["RS256"],
+            issuer=umn_oidc.OIDC_ISSUER, audience=umn_oidc.OIDC_CLIENT_ID,
+        )
+        self.assertEqual(id_claims["nonce"], nonce)
+        self.assertEqual(id_claims["preferred_username"], "clouduser")
+        userinfo = client.get(
+            "/oidc/userinfo", base_url="https://identity.umn.internal",
+            headers={"Authorization": "Bearer " + tokens["access_token"]},
+        )
+        self.assertEqual(userinfo.status_code, 200)
+        self.assertEqual(userinfo.get_json()["preferred_username"], "clouduser")
+        self.assertEqual(userinfo.get_json()["email"], "clouduser@mail.umn.internal")
+
+        replay = client.post(
+            "/oidc/token", base_url="https://identity.umn.internal",
+            headers={"Authorization": "Basic " + basic},
+            data={
+                "grant_type": "authorization_code", "code": code,
+                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
+                "code_verifier": verifier,
+            },
+        )
+        self.assertEqual(replay.status_code, 400)
+        self.assertEqual(replay.get_json()["error"], "invalid_grant")
+
+    def test_umn_identity_oidc_rejects_unregistered_redirect_and_bad_pkce(self):
+        self.create_account()
+        client = self.app.test_client()
+        params = {
+            "response_type": "code", "client_id": umn_oidc.OIDC_CLIENT_ID,
+            "redirect_uri": "https://attacker.invalid/callback",
+            "scope": "openid profile email", "state": "state-value",
+            "nonce": "nonce-value", "code_challenge": "A" * 43,
+            "code_challenge_method": "S256",
+        }
+        response = client.get(
+            "/oidc/authorize", query_string=params,
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error"], "invalid_request")
 
     def test_nextcloud_proxy_preserves_duplicate_cookie_headers(self):
         class RawHeaders:
