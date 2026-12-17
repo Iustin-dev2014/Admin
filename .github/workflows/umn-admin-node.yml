@@ -1848,7 +1848,7 @@ jobs:
           if len(found)!=1: raise SystemExit("Expected exactly one UMN Cloud root mount after permission configuration.")
           options=found[0].get("options",{}) or {}
           enabled=options.get("enable_sharing") in (True,"true","1",1)
-          writable=options.get("readonly") in (False,"false","0",0,None)
+          writable=options.get("readonly") in (False,"false","0",0,"",None)
           refresh=options.get("filesystem_check_changes") in (1,"1",True)
           if not enabled: raise SystemExit("Nextcloud external-storage sharing is not enabled on the UMN Cloud root.")
           if not writable: raise SystemExit("Nextcloud UMN Cloud root mount is configured read-only.")
