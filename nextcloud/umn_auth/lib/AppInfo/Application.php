@@ -47,13 +47,13 @@ final class Application extends App implements IBootstrap {
             return;
         }
 
-        $config = $this->getContainer()->get(IConfig::class);
-        $lastSync = (int)$config->getAppValue(self::APP_ID, 'email_sync_at', '0');
-        if (time() - $lastSync < 5) {
-            return;
-        }
-
         try {
+            $config = $this->getContainer()->get(IConfig::class);
+            $lastSync = (int)$config->getAppValue(self::APP_ID, 'email_sync_at', '0');
+            if (time() - $lastSync < 5) {
+                return;
+            }
+
             $pdo = new \PDO('sqlite:file:' . $databasePath . '?mode=ro', null, null, [
                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                 \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
