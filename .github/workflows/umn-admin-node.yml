@@ -1424,9 +1424,11 @@ jobs:
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          printf '%s identity.umn.internal\\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           # The official image validates its data directory before running occ.
           # Keep the existing persistent Nextcloud data directory and required marker;
@@ -1541,6 +1543,8 @@ jobs:
             docker exec umn-nextcloud ss -ltnp 2>&1 || true
             exit 1
           fi
+          docker cp runtime/umn-root-ca.crt umn-nextcloud:/usr/local/share/ca-certificates/umn-root-ca.crt
+          docker exec umn-nextcloud update-ca-certificates
           # Verify the PHP session backend actually loaded inside Apache. Only
           # non-secret configuration is printed; session IDs and token values stay private.
           docker exec -u www-data umn-nextcloud php -r '
@@ -1577,6 +1581,36 @@ jobs:
           fi
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          # UMN Identity remains the only password authority. Nextcloud creates
+          # its local user record on first OIDC login; no password is copied to oc_users.
+          if ! docker exec -u www-data umn-nextcloud php occ app:list --output=json | grep -q '"user_oidc"'; then
+            docker exec -u www-data umn-nextcloud php occ app:install user_oidc
+          fi
+          docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
+          docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
+          OIDC_CLIENT_SECRET="$(python - <<'PY'
+          import hashlib, hmac, os
+          raw = os.environ["UMN_GH_APP_PRIVATE_KEY"].strip().replace("\\r\\n", "\\n").replace("\\n", "\n")
+          pepper = hashlib.sha256(b"UMN-CLOUD-OTP-PEPPER-v1\0" + raw.encode("utf-8")).digest()
+          print(hmac.new(pepper, b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest())
+          PY
+          )"
+          echo "::add-mask::$OIDC_CLIENT_SECRET"
+          docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
+            php occ user_oidc:provider UMN \
+              --clientid=umn-nextcloud \
+              --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
+              --discoveryuri=https://identity.umn.internal/.well-known/openid-configuration \
+              --mapping-uid=preferred_username \
+              --mapping-display-name=name \
+              --mapping-email=email \
+              --scope="openid profile email" \
+              --no-interaction
+          '
+          unset OIDC_CLIENT_SECRET
+          docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
+          docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
+          docker exec -u www-data umn-nextcloud php occ user_oidc:provider UMN
           NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
           echo "$NEXTCLOUD_STATUS" | grep -q '"installed":true'
           NEXTCLOUD_HTTPS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
