@@ -31,10 +31,11 @@ const queuedUserJobs=new Map();
 let activeSnapshot=false;
 function enqueueSnapshot(id,origin,userId=""){
  if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return null;
- if(userId&&queuedUserJobs.has(userId))return queuedUserJobs.get(userId);
+ if(userId&&queuedUserJobs.has(userId)){const existing=queuedUserJobs.get(userId);console.log("[UMN Cloud Cache] Coalesced file mutation into queued snapshot job="+existing+" account="+crypto.createHash("sha256").update(userId).digest("hex").slice(0,16)+" path="+origin.path);return existing;}
  writeJob(id,{status:"queued",stage:"Waiting for the cache worker",percent:0,origin});
  queue.push({id,origin,userId});
  if(userId)queuedUserJobs.set(userId,id);
+ console.log("[UMN Cloud Cache] Snapshot queued job="+id+" account="+(userId?crypto.createHash("sha256").update(userId).digest("hex").slice(0,16):"all")+" kind="+origin.kind+" path="+(origin.path||"/")+". A unique key will be created for each changed file and folder.");
  runSnapshotQueue();
  return id;
 }
@@ -45,10 +46,15 @@ function runSnapshotQueue(){
  if(job.userId){queuedUserJobs.delete(job.userId);activeUserJobs.set(job.userId,job.id);}
  const progressFile=jobPath(job.id);
  writeJob(job.id,{status:"running",stage:"Starting per-file and folder cache scan",percent:1,origin:job.origin});
+ const workerLogPath=path.resolve(process.env.GITHUB_WORKSPACE||process.cwd(),"logs","umn-cloud-cache-bridge.log");
+ fs.mkdirSync(path.dirname(workerLogPath),{recursive:true});
+ const workerLogFd=fs.openSync(workerLogPath,"a");
  const child=spawn(process.execPath,[path.join(__dirname,"index.js")],{
   env:{...process.env,UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile,UMN_CLOUD_CACHE_USER_ID:job.userId||""},
-  stdio:"ignore"
+  stdio:["ignore",workerLogFd,workerLogFd]
  });
+ fs.closeSync(workerLogFd);
+ console.log("[UMN Cloud Cache] Worker started job="+job.id+" pid="+child.pid+"; detailed key creation, verification and retirement logs follow.");
  let settled=false;
  const finish=(code,error=null)=>{
   if(settled)return;
@@ -56,6 +62,7 @@ function runSnapshotQueue(){
   const latest=readJob(job.id)||{};
   if(code===0)writeJob(job.id,{...latest,status:"complete",stage:"Unique cache keys saved and metadata index committed",percent:100,origin:job.origin});
   else writeJob(job.id,{...latest,status:"failed",stage:error?"Cache worker could not start":"Cache snapshot failed",error:String(error?.message||("Cache worker exited with code "+code)).slice(0,300),origin:job.origin});
+  console.log("[UMN Cloud Cache] Worker finished job="+job.id+" status="+(code===0?"complete":"failed")+" exit_code="+code+(error?" error="+String(error.message||error):""));
   if(job.userId)activeUserJobs.delete(job.userId);
   activeSnapshot=false;runSnapshotQueue();
  };
