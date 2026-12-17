@@ -207,6 +207,15 @@ def init_db():
             created_at INTEGER NOT NULL,
             ip_hash TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS password_reset_tokens (
+            token_hash BLOB PRIMARY KEY,
+            user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+            expires_at INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            used_at INTEGER,
+            request_ip_hash TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_password_reset_user ON password_reset_tokens(user_id,created_at);
         CREATE TABLE IF NOT EXISTS handoffs (
             token_hash BLOB PRIMARY KEY,
             user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
@@ -1236,6 +1245,132 @@ def register_cloud_routes(app, send_email):
             conn.execute("INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
                          (row["user_id"], "login", "Password authentication", now()))
         return response
+
+    @bp.get("/cloud/password/forgot")
+    def password_forgot_form():
+        csrf = html.escape(_csrf())
+        body = f"""
+        <h1>Recuperează accesul UMN</h1>
+        <p>Introdu numele contului UMN sau adresa ta @mail.umn.internal. Verificăm contul înainte să trimitem un mesaj.</p>
+        <form method="post" action="/cloud/password/forgot">
+          <input type="hidden" name="csrf" value="{csrf}">
+          <label>Cont UMN sau email</label>
+          <input name="identity" autocomplete="username" required maxlength="256">
+          <button type="submit">Verifică și trimite emailul →</button>
+        </form>
+        <p class="hint"><a href="/cloud/sign-in">Înapoi la autentificare</a></p>
+        """
+        return _render(body, "Recuperare parolă")
+
+    @bp.post("/cloud/password/forgot")
+    def password_forgot():
+        if not _check_csrf():
+            abort(400)
+        identity = str(request.form.get("identity", "")).strip()
+        if not identity or len(identity) > 256:
+            return _render("<h1>Date invalide</h1><p>Introdu un username sau un email UMN valid.</p><a class='btn' href='/cloud/password/forgot'>Încearcă din nou</a>"), 400
+        with db() as conn:
+            row = conn.execute(
+                "SELECT user_id,username,email FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) AND status='active' AND email_verified_at IS NOT NULL LIMIT 1",
+                (identity, identity),
+            ).fetchone()
+            if not row:
+                return _render("<h1>Cont UMN inexistent</h1><p>Nu există un cont UMN activ și verificat cu acest username sau email. Verifică datele introduse.</p><a class='btn' href='/cloud/password/forgot'>Încearcă din nou</a>"), 404
+            recent = conn.execute(
+                "SELECT COUNT(*) AS n FROM password_reset_tokens WHERE user_id=? AND created_at>=?",
+                (row["user_id"], now() - 900),
+            ).fetchone()["n"]
+            if int(recent) >= 3:
+                return _render("<h1>Prea multe solicitări</h1><p>Ai solicitat deja mai multe mesaje de recuperare. Încearcă peste 15 minute.</p><a class='btn' href='/cloud/sign-in'>Autentificare</a>"), 429
+            raw_token = secrets.token_urlsafe(32)
+            token_hash = hmac.new(_pepper(), raw_token.encode("utf-8"), hashlib.sha256).digest()
+            conn.execute("DELETE FROM password_reset_tokens WHERE expires_at<? OR used_at IS NOT NULL", (now(),))
+            conn.execute(
+                "INSERT INTO password_reset_tokens(token_hash,user_id,expires_at,created_at,request_ip_hash) VALUES(?,?,?,?,?)",
+                (token_hash, row["user_id"], now() + 1800, now(),
+                 hmac.new(_pepper(), str(request.remote_addr or "").encode(), hashlib.sha256).hexdigest()),
+            )
+            username, recipient = str(row["username"]), str(row["email"])
+        reset_url = "https://legacy.cloud.umn.internal/cloud/password/reset?token=" + quote(raw_token, safe="")
+        subject = "UMN Cloud — resetarea parolei"
+        plain = (
+            f"Salut, {username}!\n\n"
+            "Am primit o solicitare de resetare a parolei contului tău UMN Cloud.\n"
+            f"Deschide acest link în următoarele 30 de minute:\n{reset_url}\n\n"
+            "Linkul poate fi folosit o singură dată. Dacă nu ai solicitat resetarea, ignoră acest mesaj.\n\nUMN Cloud"
+        )
+        email_html = (
+            '<div style="background:#071426;color:#edf5ff;padding:32px;font-family:Arial,sans-serif">'
+            '<div style="max-width:620px;margin:auto;padding:30px;background:#102039;border:1px solid #315273;border-radius:20px">'
+            '<div style="color:#55dccc;font-weight:900;letter-spacing:4px">UMN CLOUD</div>'
+            '<h1>Resetează parola contului tău</h1>'
+            '<p>Salut, ' + html.escape(username) + '!</p>'
+            '<p>Linkul securizat este valabil 30 de minute și poate fi folosit o singură dată.</p>'
+            '<p><a style="display:inline-block;padding:14px 20px;background:#55dccc;color:#071426;border-radius:10px;font-weight:bold;text-decoration:none" href="' + html.escape(reset_url, quote=True) + '">Resetează parola</a></p>'
+            '<p style="color:#9bb0cc;font-size:12px">Dacă nu ai solicitat resetarea, ignoră acest email.</p>'
+            '</div></div>'
+        )
+        try:
+            accepted = send_email(recipient, subject, plain, email_html)
+            if accepted is False:
+                raise RuntimeError("UMN Mail did not accept the password-reset message.")
+        except Exception:
+            with db() as conn:
+                conn.execute("DELETE FROM password_reset_tokens WHERE token_hash=?", (token_hash,))
+            logging.getLogger(__name__).exception("UMN Cloud password-reset email was not accepted by UMN Mail for account %s.", username)
+            return _render("<h1>Emailul nu a fost trimis</h1><p>UMN Mail nu a confirmat acceptarea mesajului. Nu am schimbat parola. Încearcă din nou mai târziu sau contactează administratorul UMN.</p><a class='btn' href='/cloud/password/forgot'>Reîncearcă</a>"), 502
+        logging.getLogger(__name__).info("UMN Cloud password-reset email accepted by UMN Mail for account %s.", username)
+        return _render("<h1>Email acceptat de UMN Mail</h1><p>Serverul UMN Mail a acceptat mesajul pentru livrare către adresa UMN asociată contului. Verifică Inbox și Spam. Linkul expiră în 30 de minute.</p><a class='btn' href='/cloud/sign-in'>Înapoi la autentificare</a>")
+
+    @bp.route("/cloud/password/reset", methods=["GET", "POST"])
+    def password_reset():
+        raw_token = str(request.values.get("token", "")).strip()
+        if len(raw_token) < 32 or len(raw_token) > 256:
+            return _render("<h1>Link invalid</h1><p>Linkul de resetare nu este valid. Solicită unul nou.</p><a class='btn' href='/cloud/password/forgot'>Solicită resetare</a>"), 400
+        token_hash = hmac.new(_pepper(), raw_token.encode("utf-8"), hashlib.sha256).digest()
+        with db() as conn:
+            token_row = conn.execute(
+                "SELECT user_id FROM password_reset_tokens WHERE token_hash=? AND expires_at>? AND used_at IS NULL",
+                (token_hash, now()),
+            ).fetchone()
+        if not token_row:
+            return _render("<h1>Link expirat sau folosit</h1><p>Acest link nu mai poate fi utilizat. Solicită un link nou.</p><a class='btn' href='/cloud/password/forgot'>Solicită resetare</a>"), 410
+        if request.method == "GET":
+            csrf = html.escape(_csrf())
+            body = f"""
+            <h1>Alege o parolă nouă</h1>
+            <p>Parola trebuie să aibă între 12 și 256 de caractere.</p>
+            <form method="post" action="/cloud/password/reset">
+              <input type="hidden" name="csrf" value="{csrf}">
+              <input type="hidden" name="token" value="{html.escape(raw_token)}">
+              <label>Parolă nouă</label><input type="password" name="password" autocomplete="new-password" minlength="12" maxlength="256" required>
+              <label>Confirmă parola</label><input type="password" name="password_confirm" autocomplete="new-password" minlength="12" maxlength="256" required>
+              <button type="submit">Salvează parola →</button>
+            </form>
+            """
+            return _render(body, "Resetare parolă")
+        if not _check_csrf():
+            abort(400)
+        password = str(request.form.get("password", ""))
+        confirmation = str(request.form.get("password_confirm", ""))
+        if len(password) < 12 or len(password) > 256 or "\0" in password or password != confirmation:
+            return _render("<h1>Parolă invalidă</h1><p>Parolele trebuie să coincidă și să aibă între 12 și 256 de caractere.</p><a class='btn' href='/cloud/password/reset?token=" + quote(raw_token, safe="") + "'>Încearcă din nou</a>"), 400
+        salt = secrets.token_bytes(16)
+        password_hash = _hash_password(password, salt)
+        with db() as conn:
+            changed = conn.execute(
+                "UPDATE accounts SET password_salt=?,password_hash=?,session_version=session_version+1 WHERE user_id=? AND status='active'",
+                (salt, password_hash, token_row["user_id"]),
+            ).rowcount
+            if changed != 1:
+                return _render("<h1>Cont indisponibil</h1><p>Contul nu mai este activ. Contactează administratorul UMN.</p>"), 404
+            conn.execute("UPDATE password_reset_tokens SET used_at=? WHERE token_hash=? AND used_at IS NULL", (now(), token_hash))
+            conn.execute("DELETE FROM password_reset_tokens WHERE user_id=? AND token_hash<>?", (token_row["user_id"], token_hash))
+            conn.execute(
+                "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                (token_row["user_id"], "password_reset", "Password reset via UMN Mail", now()),
+            )
+        return _render("<h1>Parola a fost schimbată</h1><p>Noua parolă este activă în întregul ecosistem UMN, inclusiv Nextcloud și WebDAV. Te poți autentifica acum.</p><a class='btn' href='https://cloud.umn.internal/index.php/login'>Deschide UMN Cloud</a>")
 
     @bp.post("/cloud/sign-out")
     def signout():
