@@ -5,3 +5,4 @@ Deployment health policy: Nextcloud/Filestash failures now fail the workflow hon
 Fix: authorization-code token exchange now inserts all eight OIDC refresh-token columns with matching SQL placeholders and values.
 Fix: import the UMN OIDC module in the WebDAV bearer validator used by the SSO storage bridge.
 Diagnostics: upload Nextcloud install output and full frontend/service logs as a private GitHub Actions artifact for immediate inspection.
+Use the official Nextcloud Releases user_oidc 8.13.0 archive with SHA-256 verification; lint its real lib/AppInfo/Application.php bootstrap class.
