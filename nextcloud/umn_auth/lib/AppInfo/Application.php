@@ -43,6 +43,6 @@ final class Application extends App implements IBootstrap {
 
     public function boot(IBootContext $context): void {
         // Add the UMN-branded per-file cache progress panel to the Files UI.
-        \\OCP\\Util::addScript(self::APP_ID, "cache-progress");
+        \OCP\Util::addScript(self::APP_ID, "cache-progress");
     }
 }
