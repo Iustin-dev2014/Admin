@@ -601,6 +601,55 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(provisioner.call_args.args,
                          ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"))
 
+    def test_signup_waits_for_nextcloud_and_keeps_encrypted_retry_state(self):
+        page = self.signup_client.get("/cloud/sign-up", base_url="https://signup.test")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = self.signup_client.post(
+            "/cloud/sign-up", base_url="https://signup.test",
+            data={"csrf": csrf, "username": "retryuser", "email": "retryuser@mail.umn.internal",
+                  "password": "Correct-Horse-Battery-2!", "password_confirm": "Correct-Horse-Battery-2!"},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        pending_id = self.hidden_value(body, "pending_id")
+        csrf = self.hidden_value(body, "csrf")
+        code = re.search(r"(?<!\\d)(\\d{6})(?!\\d)", self.mail[0][2]).group(1)
+        verified = self.signup_client.post(
+            "/cloud/verify", base_url="https://signup.test",
+            data={"csrf": csrf, "pending_id": pending_id, "code": code},
+        )
+        csrf = self.hidden_value(verified.get_data(as_text=True), "csrf")
+        self.nextcloud_provisioner_mock.side_effect = RuntimeError("Nextcloud temporarily unavailable")
+        failed = self.signup_client.post(
+            "/cloud/complete", base_url="https://signup.test",
+            data={"csrf": csrf, "pending_id": pending_id, "agree": "yes"},
+        )
+        self.assertEqual(failed.status_code, 503)
+        self.assertIn("Reîncearcă provisionarea", failed.get_data(as_text=True))
+        with umn_cloud.db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 0)
+            pending = conn.execute(
+                "SELECT encrypted_password FROM pending_signups WHERE pending_id=?", (pending_id,)
+            ).fetchone()
+        self.assertTrue(pending["encrypted_password"])
+        self.assertEqual(
+            umn_cloud._decrypt_pending_password(
+                pending["encrypted_password"], pending_id, "retryuser@mail.umn.internal"
+            ),
+            "Correct-Horse-Battery-2!",
+        )
+        self.nextcloud_provisioner_mock.side_effect = None
+        retry_body = failed.get_data(as_text=True)
+        retry_csrf = self.hidden_value(retry_body, "csrf")
+        retried = self.signup_client.post(
+            "/cloud/complete", base_url="https://signup.test",
+            data={"csrf": retry_csrf, "pending_id": pending_id, "agree": "yes"},
+        )
+        self.assertEqual(retried.status_code, 303)
+        with umn_cloud.db() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM pending_signups").fetchone()[0], 0)
+
     def test_nextcloud_oidc_routes_and_database_tables_are_removed(self):
         response = self.app.test_client().get(
             "/nextcloud/openid/.well-known/openid-configuration",
