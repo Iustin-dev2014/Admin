@@ -1,1 +1,1 @@
-Apply the unified UMN shared-identity Nextcloud backend and run full Admin validation.
+Fix shared SQLite WAL/SHM access for both Nextcloud and Admin Vault; validate password rotation and WebDAV again.
