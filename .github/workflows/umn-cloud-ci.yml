@@ -46,5 +46,12 @@ jobs:
         run: |
           python -m py_compile server/umn_cloud.py server/umn_api.py scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py scripts/umn-nextcloud-auth-smoke.py
 
+      - name: Validate the Nextcloud shared identity app
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends php-cli php-sqlite3
+          php -l nextcloud/umn_auth/lib/UserBackend.php
+          php -l nextcloud/umn_auth/lib/AppInfo/Application.php
+          php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is missing.\\n"); exit(1); } echo "PHP PDO SQLite available.\\n";'
       - name: Run Cloud signup, session, isolation and encryption tests
         run: python scripts/test_umn_cloud.py
