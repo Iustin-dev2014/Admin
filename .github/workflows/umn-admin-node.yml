@@ -1900,6 +1900,30 @@ jobs:
           $count = (int)$pdo->query("SELECT COUNT(*) FROM accounts WHERE lower(status) = char(97,99,116,105,118,101) AND email_verified_at IS NOT NULL")->fetchColumn();
           echo "Shared UMN database readable by Nextcloud; active verified identities=" . $count . PHP_EOL;
           '
+          # The restored instance config can predate the current appdata tree.
+          # Recreate only Nextcloud's generated appdata directories as www-data;
+          # never touch the user's data or the external UMN Cloud root mount.
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          $data = rtrim((string)($CONFIG["datadirectory"] ?? ""), "/");
+          $instance = (string)($CONFIG["instanceid"] ?? "");
+          if ($data === "" || $instance === "" || !is_dir($data) || !is_writable($data)) {
+              fwrite(STDERR, "Nextcloud data directory is unavailable or not writable by www-data.\\n");
+              exit(1);
+          }
+          $appdata = $data . "/appdata_" . $instance;
+          $images = $appdata . "/theming/global/images";
+          if (!is_dir($images) && !mkdir($images, 0750, true) && !is_dir($images)) {
+              fwrite(STDERR, "Could not initialize the Nextcloud theming appdata image directory.\\n");
+              exit(1);
+          }
+          if (!is_writable($images)) {
+              fwrite(STDERR, "Nextcloud theming appdata image directory is not writable by www-data.\\n");
+              exit(1);
+          }
+          echo "Verified writable Nextcloud appdata path: " . $images . PHP_EOL;
+          '
           # Apply UMN branding to the Nextcloud login page, header, favicon and footer.
           docker exec umn-nextcloud test -s /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg
           docker exec -u www-data umn-nextcloud php occ theming:config name "UMN Cloud"
