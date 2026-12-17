@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 
-namespace OCA\\UMNAuth\\AppInfo;
+namespace OCA\UMNAuth\AppInfo;
 
-use OCA\\UMNAuth\\UserBackend;
-use OCP\\AppFramework\\App;
-use OCP\\AppFramework\\Bootstrap\\IBootstrap;
-use OCP\\AppFramework\\Bootstrap\\IBootContext;
-use OCP\\AppFramework\\Bootstrap\\IRegistrationContext;
-use OCP\\IConfig;
-use OCP\\IUserManager;
+use OCA\UMNAuth\UserBackend;
+use OCP\AppFramework\App;
+use OCP\AppFramework\Bootstrap\IBootstrap;
+use OCP\AppFramework\Bootstrap\IBootContext;
+use OCP\AppFramework\Bootstrap\IRegistrationContext;
+use OCP\IConfig;
+use OCP\IUserManager;
 
 /**
  * Register UMN as the authoritative identity backend before Nextcloud handles
@@ -29,7 +29,7 @@ final class Application extends App implements IBootstrap {
         $version = $config->getSystemValueString('version', '0.0.0');
 
         if (version_compare($version, '32.0.0', '<')) {
-            throw new RuntimeException('UMN Shared Identity requires Nextcloud 32 or newer.');
+            throw new \RuntimeException('UMN Shared Identity requires Nextcloud 32 or newer.');
         }
 
         $existingBackends = $userManager->getBackends();
@@ -42,7 +42,6 @@ final class Application extends App implements IBootstrap {
     }
 
     public function boot(IBootContext $context): void {
-        // The backend is registered in the early registration phase, before
-        // Nextcloud processes the login request. No per-request hooks required.
+        // Registration occurs before Nextcloud processes authentication.
     }
 }
