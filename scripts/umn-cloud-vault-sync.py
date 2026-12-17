@@ -5,6 +5,7 @@ Only Nextcloud user data is committed. Generated previews, temporary upload chun
 logs and updater files stay local and can be regenerated.
 """
 import argparse
+import fcntl
 import base64
 import json
 import os
@@ -264,11 +265,22 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("restore", "sync"))
     args = parser.parse_args()
+    lock_path = DATA_DIR.parent / ".umn-cloud-vault-sync.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if args.action == "restore":
-            restore()
-        else:
-            sync()
+        with lock_path.open("a+") as lock_file:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                log("Another Admin-Vault operation is already active; this overlapping checkpoint is coalesced.")
+                return 0
+            try:
+                if args.action == "restore":
+                    restore()
+                else:
+                    sync()
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
     except Exception as exc:
         log("ERROR: " + str(exc))
         try:
