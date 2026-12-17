@@ -269,11 +269,16 @@ def main():
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     try:
         with lock_path.open("a+") as lock_file:
-            try:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                log("Another Admin-Vault operation is already active; this overlapping checkpoint is coalesced.")
-                return 0
+            while True:
+                try:
+                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if os.environ.get("UMN_CLOUD_VAULT_SYNC_WAIT") != "1":
+                        log("Another Admin-Vault operation is already active; this overlapping checkpoint is coalesced.")
+                        return 0
+                    log("Waiting for the active Admin-Vault sync to finish before the final persistence checkpoint.")
+                    time.sleep(2)
             try:
                 if args.action == "restore":
                     restore()
