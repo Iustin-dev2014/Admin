@@ -1,1 +1,1 @@
-Deploy final public-share lazy restore behavior for files and folders, explicit share hostname routing, and corrected per-object cache index merge.
+Deploy the integrity-verified Cloud cache index merge and public share lazy restoration; validate the full Admin startup.
