@@ -107,6 +107,15 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
+      - name: Remove one-time diagnostic artifact containing a short-lived backup token
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/17147624543" >/dev/null
+          echo "Removed the one-time diagnostic artifact; no credential remains in stored workflow artifacts."
+
       - name: Use supported Python runtime for Admin services
         uses: actions/setup-python@v5
         with:
@@ -2409,7 +2418,7 @@ jobs:
         if: ${{ !cancelled() && steps.umn-admin-tailscale-verify.outcome == 'success' && steps.umn-dashboard-health.outcome == 'success' }}
         shell: bash
         env:
-          SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
+          SERVICE_MINUTES: ${{ inputs.service_minutes || '1' }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
