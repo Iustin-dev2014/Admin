@@ -14,6 +14,7 @@ import importlib.util
 import subprocess
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
@@ -606,6 +607,17 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(listing.status_code, 207)
         self.assertIn("webdav.txt", listing.get_data(as_text=True))
         self.assertIn(">22</", listing.get_data(as_text=True))
+        with umn_cloud.db() as conn:
+            quota_user = dict(conn.execute(
+                "SELECT user_id,quota_bytes FROM accounts WHERE username='clouduser'"
+            ).fetchone())
+        used_bytes, _ = umn_cloud._usage(quota_user)
+        root_properties = ET.fromstring(listing.data).find(".//{DAV:}prop")
+        self.assertEqual(root_properties.find("{DAV:}quota-used-bytes").text, str(used_bytes))
+        self.assertEqual(
+            root_properties.find("{DAV:}quota-available-bytes").text,
+            str(max(0, quota_user["quota_bytes"] - used_bytes)),
+        )
         downloaded = webdav.get(
             "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
             headers=headers,
