@@ -174,14 +174,7 @@
                 }, { once: true });
             }
             this.addEventListener('load', () => {
-                if (this.status >= 200 && this.status < 300) {
-                    const queued = this.getResponseHeader('X-UMN-Vault-Sync-Queued') === 'true';
-                    const node = ensureDialog();
-                    node.querySelector('.umn-stage').textContent = queued
-                        ? 'File committed. Admin-Vault synchronization is queued; verifying the unique GitHub cache key…'
-                        : 'File committed, but Admin-Vault sync could not be queued. The Admin supervisor will retry; checking cache status…';
-                    triggerPoll();
-                }
+                if (this.status >= 200 && this.status < 300) triggerPoll();
             }, { once: true });
         }
         return originalSend.apply(this, arguments);
