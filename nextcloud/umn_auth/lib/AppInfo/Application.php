@@ -83,7 +83,7 @@ final class Application extends App implements IBootstrap {
             }
             $config->setAppValue(self::APP_ID, 'email_sync_at', (string)time());
         } catch (\Throwable $exception) {
-            \OC::$server->get(\Psr\\Log\\LoggerInterface::class)->warning(
+            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
                 'UMN shared identity email synchronization failed.',
                 ['app' => self::APP_ID, 'exception' => $exception]
             );
@@ -95,6 +95,6 @@ final class Application extends App implements IBootstrap {
         // UMN mailbox stored in the shared identity database.
         $this->syncSharedIdentityEmails();
         // Add the UMN-branded per-file cache progress panel to the Files UI.
-        \OCP\\Util::addScript(self::APP_ID, "cache-progress");
+        \OCP\Util::addScript(self::APP_ID, "cache-progress");
     }
 }
