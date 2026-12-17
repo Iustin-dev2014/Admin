@@ -1,1 +1,1 @@
-Fix Actions cache restore into an existing directory, retain the per-file/full-folder index, and rerun Admin startup plus public-share verification.
+Audit and repair every Admin workflow step; migrate UMN Cloud per-file and full-folder cache entries to stable workspace paths with verified immutable v2 keys.
