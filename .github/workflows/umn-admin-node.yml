@@ -2494,20 +2494,25 @@ jobs:
           NEXT_MAIL_BACKUP=$(( $(date +%s) + 60 ))
           NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
           mkdir -p logs runtime
+          cloud_cache_bridge_healthy() {
+            local payload
+            payload="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health)" || return 1
+            python -c "import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get('ok') is True and d.get('snapshot_worker')=='ready' else 1)" "$payload"
+          }
           if [ ! -s runtime/umn-cloud-cache-bridge.pid ]; then
             echo "::error::UMN Cloud Actions Cache restore bridge was not started by the authenticated cache action."
             exit 1
           fi
           for attempt in $(seq 1 20); do
-            if curl -fsS --max-time 2 http://127.0.0.1:8765/health >/dev/null; then break; fi
+            if cloud_cache_bridge_healthy; then break; fi
             sleep 1
           done
-          if ! kill -0 "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || ! curl -fsS --max-time 2 http://127.0.0.1:8765/health >/dev/null; then
+          if ! kill -0 "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || ! cloud_cache_bridge_healthy; then
             echo "::error::UMN Cloud Actions Cache restore bridge failed to start."
             cat logs/umn-cloud-cache-bridge.log || true
             exit 1
           fi
-          echo "[UMN Cloud Cache] Live restore bridge is online."
+          echo "[UMN Cloud Cache] Live restore + snapshot worker is online; per-object snapshots run after each upload and every 60 seconds."
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
           echo "UMN Mail PostgreSQL snapshots and UMN Cloud file synchronization are scheduled every 60 seconds.";
           while [ "$(date +%s)" -lt "$END" ]; do
@@ -2537,7 +2542,7 @@ jobs:
               exit 1
             fi
             if [ -s runtime/umn-cloud-cache-bridge.pid ]; then
-              if ! kill -0 "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || ! curl -fsS --max-time 3 http://127.0.0.1:8765/health >/dev/null; then
+              if ! kill -0 "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || ! cloud_cache_bridge_healthy; then
                 echo "::error::UMN Cloud Actions Cache restore bridge stopped unexpectedly."
                 tail -n 100 logs/umn-cloud-cache-bridge.log || true
                 exit 1
