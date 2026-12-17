@@ -573,7 +573,7 @@ class UmnCloudTests(unittest.TestCase):
             "response_type": "code",
             "client_id": umn_oidc.OIDC_CLIENT_ID,
             "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
-            "scope": "openid profile email",
+            "scope": "openid profile email cloud",
             "state": state,
             "nonce": nonce,
             "code_challenge": challenge,
@@ -634,6 +634,12 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(userinfo.status_code, 200)
         self.assertEqual(userinfo.get_json()["preferred_username"], "clouduser")
         self.assertEqual(userinfo.get_json()["email"], "clouduser@mail.umn.internal")
+        # The same OIDC access token authorizes the account-isolated UMN Cloud WebDAV endpoint.
+        dav = client.open(
+            "/cloud/webdav/", method="PROPFIND", base_url="http://127.0.0.1",
+            headers={"Authorization": "Bearer " + tokens["access_token"], "Depth": "1"},
+        )
+        self.assertEqual(dav.status_code, 207, dav.get_data(as_text=True))
 
         replay = client.post(
             "/oidc/token", base_url="https://identity.umn.internal",
