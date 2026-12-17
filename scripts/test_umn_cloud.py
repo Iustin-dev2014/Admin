@@ -521,6 +521,8 @@ class UmnCloudTests(unittest.TestCase):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         self.assertIn('SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")', cloud_source)
         self.assertIn("if host in {NEXTCLOUD_HOST, SHARE_HOST}", cloud_source)
+        self.assertIn("share_create_response", cloud_source)
+        self.assertIn("share.cloud.umn.internal", cloud_source)
 
     def test_upload_limit_is_configured_and_413_is_json(self):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
