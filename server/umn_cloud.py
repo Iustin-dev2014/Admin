@@ -46,6 +46,7 @@ CACHE_RESTORE_LOCK = threading.RLock()
 CACHE_SNAPSHOT_JOBS = {}
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
+SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")
 SIGNUP_HOST = os.environ.get("UMN_CLOUD_SIGNUP_HOST", "signup.api.umn.internal")
 FILESTASH_HOST = os.environ.get("UMN_CLOUD_FILESTASH_HOST", "files.cloud.umn.internal")
 CLOUD_BASE = os.environ.get("UMN_CLOUD_BASE_URL", "https://legacy.cloud.umn.internal")
@@ -852,7 +853,7 @@ def filestash_proxy(filestash_path):
     host = (request.host or "").split(":", 1)[0].lower().rstrip(".")
     if host == CLOUD_HOST:
         return redirect("https://" + CLOUD_HOST + "/cloud/", code=308)
-    if host == NEXTCLOUD_HOST:
+    if host in {NEXTCLOUD_HOST, SHARE_HOST}:
         upstream_url = "http://127.0.0.1:8081/" + filestash_path
     elif host == FILESTASH_HOST:
         upstream_url = "http://127.0.0.1:8334/" + filestash_path
