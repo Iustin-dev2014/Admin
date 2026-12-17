@@ -49,7 +49,7 @@ final class Application extends App implements IBootstrap {
 
         $config = $this->getContainer()->get(IConfig::class);
         $lastSync = (int)$config->getAppValue(self::APP_ID, 'email_sync_at', '0');
-        if (time() - $lastSync < 30) {
+        if (time() - $lastSync < 5) {
             return;
         }
 
@@ -62,7 +62,7 @@ final class Application extends App implements IBootstrap {
             $users = $this->getContainer()->get(IUserManager::class);
             $rows = $pdo->query(
                 "SELECT username, email FROM accounts
-                 WHERE status = 'active' AND email_verified_at IS NOT NULL"
+                 WHERE lower(status) = 'active' AND email_verified_at IS NOT NULL"
             );
             foreach ($rows as $row) {
                 $username = (string)($row['username'] ?? '');
