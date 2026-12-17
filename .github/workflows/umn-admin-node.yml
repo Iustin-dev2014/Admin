@@ -1910,8 +1910,10 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg
           docker exec -u www-data umn-nextcloud php occ theming:config disable-user-theming true
           docker exec -u www-data umn-nextcloud php occ config:system:set defaultapp --value=files
+          docker exec -u www-data umn-nextcloud php occ config:system:set lost_password_link --value="https://legacy.cloud.umn.internal/cloud/password/forgot"
           test "$(docker exec -u www-data umn-nextcloud php occ config:app:get theming name)" = "UMN Cloud"
           test "$(docker exec -u www-data umn-nextcloud php occ config:system:get defaultapp)" = "files"
+          test "$(docker exec -u www-data umn-nextcloud php occ config:system:get lost_password_link)" = "https://legacy.cloud.umn.internal/cloud/password/forgot"
           echo "Verified UMN Cloud login branding and Files as the default Nextcloud landing app."
           docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
