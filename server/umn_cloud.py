@@ -385,6 +385,10 @@ def _provision_nextcloud_user(username, email, password, *, reset_existing=True)
                 raise RuntimeError("Nextcloud returned invalid user metadata during account synchronization.") from exc
             if str(info.get("email", "")).strip().lower() != email:
                 raise RuntimeError("A different Nextcloud account already uses this UMN username; refusing to overwrite it.")
+            if "users" not in set(info.get("groups", []) or []):
+                group_result = _nextcloud_occ(["group:adduser", "users", username])
+                if group_result.returncode != 0:
+                    raise RuntimeError("Nextcloud could not add the UMN account to its standard users group.")
             if not _nextcloud_login_probe(client, username, email, password):
                 if not reset_existing:
                     raise RuntimeError("The existing Nextcloud account needs a password synchronization.")
@@ -411,6 +415,10 @@ def _provision_nextcloud_user(username, email, password, *, reset_existing=True)
                     raise RuntimeError("Nextcloud returned invalid metadata for the existing account.") from exc
                 if str(retry_data.get("email", "")).strip().lower() != email:
                     raise RuntimeError("A different Nextcloud account already uses this UMN username.")
+                if "users" not in set(retry_data.get("groups", []) or []):
+                    group_result = _nextcloud_occ(["group:adduser", "users", username])
+                    if group_result.returncode != 0:
+                        raise RuntimeError("Nextcloud could not add the UMN account to its standard users group.")
                 if not _nextcloud_login_probe(client, username, email, password):
                     reset = _nextcloud_occ(
                         ["user:resetpassword", "--password-from-env", username], password=password
