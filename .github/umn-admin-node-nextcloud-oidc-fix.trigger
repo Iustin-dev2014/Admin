@@ -1,1 +1,1 @@
-Repair Nextcloud OIDC discovery connectivity on TCP/443 with SNI passthrough; accept canonical UMN Nextcloud callback URI variants; configure user_oidc private-provider access.
+Correct Nextcloud OIDC startup dependency: install and verify Bulwark/Stalwart SNI listener on TCP/443 before Nextcloud validates the UMN discovery URL. Preserve the existing Nginx HTTP SNI configuration.
