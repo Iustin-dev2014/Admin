@@ -836,7 +836,7 @@ def start_bulwark_proxy():
     print("[UMN Mail] Bulwark Full is now the primary HTTPS site on mail.umn.internal:443.", flush=True)
 
 
-def verify_admin_https_routes(admin_ip):
+def verify_admin_https_routes(admin_ip, *, include_cloud=True):
     """Verify SNI routes for Admin, API, Cloud and signup through the shared 443 ingress."""
     root_ca = Path("runtime/umn-root-ca.crt")
     if not root_ca.is_file():
@@ -848,11 +848,12 @@ def verify_admin_https_routes(admin_ip):
         ("admin.umn.internal", "/health", {200}),
         ("api.umn.internal", "/health", {200}),
         ("auth.api.umn.internal", "/health", {200}),
-        # Nextcloud intentionally redirects its root to the login page (302).
-        # Probe its non-redirecting health endpoint to verify the shared 443 SNI route.
-        ("cloud.umn.internal", "/status.php", {200}),
         ("signup.api.umn.internal", "/cloud/sign-up", {200}),
     ]
+    if include_cloud:
+        # Nextcloud is provisioned after the initial SNI router configuration.
+        # Full mail health runs after Nextcloud and verifies its HTTPS route too.
+        checks.insert(3, ("cloud.umn.internal", "/status.php", {200}))
     for hostname, path, accepted in checks:
         raw = socket.create_connection((admin_ip, 443), timeout=10)
         with context.wrap_socket(raw, server_hostname=hostname) as tls:
@@ -1090,7 +1091,7 @@ def configure():
               verify=str(MAIL_CA_CERT))
     start_bulwark_proxy()
     verify_bulwark_full(admin_ip)
-    verify_admin_https_routes(admin_ip)
+    verify_admin_https_routes(admin_ip, include_cloud=False)
     park_bulwark_lite(password)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
