@@ -75,7 +75,11 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     if(isFolder) copyCloudTree(source,payload);
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
+    // restoreCache validates that every destination path already exists. Restore into
+    // a clean, pre-created directory rather than deleting it and causing every
+    // existing immutable key to look unreadable.
     fs.rmSync(item,{recursive:true,force:true});
+    fs.mkdirSync(item,{recursive:true});
     let restored=null;
     try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup missed: "+key); }
     if(restored===key) {
