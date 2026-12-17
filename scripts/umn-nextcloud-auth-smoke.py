@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Nextcloud's real login CSRF/session flow through the public private-HTTPS ingress.
-
-A deliberately nonexistent account is used: this verifies that the session token
-is accepted without attempting to authenticate a real user or sending email.
-"""
+"""Verify the shared UMN identity backend through real Nextcloud and UMN WebDAV logins."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +9,7 @@ import hashlib
 import json
 import re
 import uuid
-from urllib.parse import urljoin
+from urllib.parse import quote, urljoin
 
 import requests
 
@@ -100,11 +96,16 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="cloud.umn.internal")
     parser.add_argument("--ca", required=True)
-    parser.add_argument("--valid-user", default="", help="Optional real local Nextcloud login identifier for a successful browser-form smoke test.")
-    parser.add_argument("--valid-password", default="", help="Password paired with --valid-user; never printed.")
+    parser.add_argument("--valid-user", default="", help="UMN email address for a successful native Nextcloud browser login.")
+    parser.add_argument("--valid-username", default="", help="UMN username for a second successful native Nextcloud browser login.")
+    parser.add_argument("--valid-password", default="", help="Shared UMN password; never printed.")
+    parser.add_argument("--valid-uid", default="", help="Canonical UMN username used as the Nextcloud/WebDAV user ID.")
+    parser.add_argument("--legacy-host", default="", help="UMN Cloud WebDAV hostname serving the same files.")
     args = parser.parse_args()
     if bool(args.valid_user) != bool(args.valid_password):
         parser.error("--valid-user and --valid-password must be supplied together.")
+    if args.valid_user and (not args.valid_username or not args.valid_uid or not args.legacy_host):
+        parser.error("A successful shared-identity test also requires --valid-username, --valid-uid and --legacy-host.")
     base = f"https://{args.host}"
 
     session = requests.Session()
@@ -274,73 +275,109 @@ def main() -> int:
         print("PASS: valid browser-login mode skips the deliberately invalid login to avoid tripping Nextcloud brute-force protection.")
 
     if args.valid_user:
-        # A separate clean browser session verifies the actual native login
-        # form, not merely WebDAV Basic Auth. This catches email-login and
-        # password mismatches that a PROPFIND probe cannot detect.
-        valid_session = requests.Session()
-        valid_session.trust_env = False
-        valid_session.verify = args.ca
-        valid_session.headers.update({"User-Agent": "UMN-Nextcloud-Valid-Login-Smoke/1.0"})
-        valid_page = valid_session.get(
-            urljoin(base, "/index.php/login"), timeout=(8, 25), allow_redirects=True
-        )
-        if valid_page.status_code != 200:
-            raise SystemExit(
-                "Valid-login smoke could not load the native Nextcloud login page: "
-                f"HTTP {valid_page.status_code}."
+        # Use separate clean sessions to prove that both accepted UMN
+        # identifiers work through Nextcloud's actual browser login form.
+        for identifier in (args.valid_user, args.valid_username):
+            valid_session = requests.Session()
+            valid_session.trust_env = False
+            valid_session.verify = args.ca
+            valid_session.headers.update({"User-Agent": "UMN-Nextcloud-Valid-Login-Smoke/1.0"})
+            valid_page = valid_session.get(
+                urljoin(base, "/index.php/login"), timeout=(8, 25), allow_redirects=True
             )
-        valid_form = LoginFormParser()
-        valid_form.feed(valid_page.text)
-        if not valid_form.request_token:
-            raise SystemExit(
-                "Valid-login smoke could not obtain a fresh Nextcloud login CSRF token."
+            if valid_page.status_code != 200:
+                raise SystemExit(
+                    "Valid-login smoke could not load the native Nextcloud login page: "
+                    f"HTTP {valid_page.status_code}."
+                )
+            valid_form = LoginFormParser()
+            valid_form.feed(valid_page.text)
+            if not valid_form.request_token:
+                raise SystemExit(
+                    "Valid-login smoke could not obtain a fresh Nextcloud login CSRF token."
+                )
+            valid_post_url = urljoin(
+                valid_page.url, valid_form.login_form_action or "/index.php/login"
             )
-        valid_post_url = urljoin(
-            valid_page.url, valid_form.login_form_action or "/index.php/login"
+            valid_result = valid_session.post(
+                valid_post_url,
+                data={
+                    "user": identifier,
+                    "password": args.valid_password,
+                    "requesttoken": valid_form.request_token,
+                    "timezone": "Europe/Bucharest",
+                    "timezone_offset": "120",
+                    "remember_login": "0",
+                },
+                headers={
+                    "Origin": base,
+                    "Referer": valid_page.url,
+                    "requesttoken": valid_form.request_token,
+                },
+                timeout=(8, 25),
+                allow_redirects=True,
+            )
+            final_path = valid_result.url.split("?", 1)[0].lower()
+            print(
+                "Native Nextcloud browser login using "
+                + ("email" if identifier == args.valid_user else "username")
+                + f": HTTP {valid_result.status_code}; final path={final_path}"
+            )
+            if valid_result.status_code >= 400 or "/login" in final_path:
+                raise SystemExit(
+                    "Nextcloud rejected a valid UMN email/username and shared password "
+                    "through its native browser login form."
+                )
+            files_page = valid_session.get(
+                urljoin(base, "/index.php/apps/files/"),
+                timeout=(8, 25), allow_redirects=True,
+            )
+            files_path = files_page.url.split("?", 1)[0].lower()
+            files_form = LoginFormParser()
+            files_form.feed(files_page.text)
+            if (files_page.status_code != 200 or "/login" in files_path
+                    or files_form.login_form_count > 0):
+                raise SystemExit(
+                    "Native Nextcloud login did not establish a browser session: "
+                    f"Files app HTTP {files_page.status_code}; final path={files_path}."
+                )
+            print(
+                "PASS: Nextcloud browser login accepted "
+                + ("email" if identifier == args.valid_user else "username")
+                + "; authenticated Files app returned HTTP 200."
+            )
+
+        dav_session = requests.Session()
+        dav_session.trust_env = False
+        dav_session.verify = args.ca
+        nextcloud_dav_url = (
+            base + "/remote.php/dav/files/" + quote(args.valid_uid, safe="") + "/"
         )
-        valid_result = valid_session.post(
-            valid_post_url,
-            data={
-                "user": args.valid_user,
-                "password": args.valid_password,
-                "requesttoken": valid_form.request_token,
-                "timezone": "Europe/Bucharest",
-                "timezone_offset": "120",
-                "remember_login": "0",
-            },
-            headers={
-                "Origin": base,
-                "Referer": valid_page.url,
-                "requesttoken": valid_form.request_token,
-            },
-            timeout=(8, 25),
-            allow_redirects=True,
+        nextcloud_dav = dav_session.request(
+            "PROPFIND", nextcloud_dav_url, headers={"Depth": "0"},
+            auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
         )
+        print(f"Nextcloud DAV using UMN username: HTTP {nextcloud_dav.status_code}")
+        if nextcloud_dav.status_code != 207:
+            raise SystemExit(
+                "Nextcloud DAV did not authenticate the shared UMN username; "
+                f"expected HTTP 207, received {nextcloud_dav.status_code}."
+            )
+
+        legacy_dav_url = f"https://{args.legacy_host}/cloud/webdav/"
+        legacy_dav = dav_session.request(
+            "PROPFIND", legacy_dav_url, headers={"Depth": "0"},
+            auth=(args.valid_user, args.valid_password), timeout=(8, 25),
+        )
+        print(f"UMN Cloud DAV using the same UMN email/password: HTTP {legacy_dav.status_code}")
+        if legacy_dav.status_code != 207:
+            raise SystemExit(
+                "UMN Cloud WebDAV did not authenticate against the shared UMN account; "
+                f"expected HTTP 207, received {legacy_dav.status_code}."
+            )
         print(
-            "Native Nextcloud login POST using the supplied account identifier: "
-            f"HTTP {valid_result.status_code}; "
-            f"final path={valid_result.url.split('?', 1)[0]}"
-        )
-        if valid_result.status_code >= 400 or "/login" in valid_result.url.split("?", 1)[0].lower():
-            raise SystemExit(
-                "Nextcloud rejected the supplied email/username and password in its native browser login form."
-            )
-        files_page = valid_session.get(
-            urljoin(base, "/index.php/apps/files/"),
-            timeout=(8, 25), allow_redirects=True,
-        )
-        files_path = files_page.url.split("?", 1)[0].lower()
-        files_form = LoginFormParser()
-        files_form.feed(files_page.text)
-        if (files_page.status_code != 200 or "/login" in files_path
-                or files_form.login_form_count > 0):
-            raise SystemExit(
-                "Native Nextcloud login did not establish a browser session: "
-                f"Files app HTTP {files_page.status_code}; final path={files_path}."
-            )
-        print(
-            "PASS: native Nextcloud browser login accepted the supplied identifier/password; "
-            "the authenticated Files app returned HTTP 200."
+            "PASS: Nextcloud and UMN Cloud both accepted the same database identity; "
+            "the existing UMN Cloud file tree remains the shared storage source."
         )
     return 0
 
