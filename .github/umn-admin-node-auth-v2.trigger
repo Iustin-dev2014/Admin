@@ -6,3 +6,5 @@ Run Nextcloud OCC upgrade before all app-specific setup; verify root external st
 Deploy the final Cloud performance and reliability fixes: background Admin-Vault sync, live upload throughput, Nextcloud native password recovery with synced UMN mailboxes, real cache progress and per-key logs in the always-on Admin service. Verify every critical step and keep Minecraft Hosting untouched.
 
 Repair Nextcloud appdata: create and verify the writable appdata_<instanceid>/theming/global/images directory before applying the UMN logo. Then re-run the full Admin workflow and verify every critical step. Minecraft Hosting remains untouched.
+
+Fix Nextcloud DAV 413: Nginx Admin/legacy Cloud ingress now accepts 64 MiB request bodies and streams uploads without request buffering; verify legacy.cloud HTTPS SNI. Re-run the full Admin workflow and complete the Nextcloud authentication smoke test. Keep Minecraft Hosting untouched.
