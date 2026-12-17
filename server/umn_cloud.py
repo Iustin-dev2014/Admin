@@ -243,6 +243,11 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_shares_user ON shares(user_id);
         CREATE INDEX IF NOT EXISTS idx_audit_created ON audit(created_at);
         """)
+        pending_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_signups)")}
+        if "encrypted_password" in pending_columns:
+            # New signup flow stores only the salted password hash in the
+            # shared accounts database; the old encrypted duplicate is obsolete.
+            conn.execute("ALTER TABLE pending_signups DROP COLUMN encrypted_password")
         account_columns = {row["name"] for row in conn.execute("PRAGMA table_info(accounts)")}
         if "session_version" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
