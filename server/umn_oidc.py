@@ -161,6 +161,24 @@ def _public_key_jwk(public_key, key_id):
         "e": _b64url(numbers.e.to_bytes((numbers.e.bit_length() + 7) // 8, "big")),
     }
 
+def _valid_nextcloud_redirect_uri(value: str) -> bool:
+    """Accept only the UMN Nextcloud OIDC callback on its canonical HTTPS host."""
+    try:
+        parsed = urlsplit(value)
+        port = parsed.port
+    except (TypeError, ValueError):
+        return False
+    return (
+        parsed.scheme == "https"
+        and parsed.hostname == "cloud.umn.internal"
+        and port in (None, 443, 8443)
+        and parsed.path in ("/apps/user_oidc/code", "/index.php/apps/user_oidc/code")
+        and not parsed.username
+        and not parsed.password
+        and not parsed.query
+        and not parsed.fragment
+    )
+
 def _no_store(response):
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     response.headers["Pragma"] = "no-cache"
@@ -332,7 +350,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
         challenge = str(args.get("code_challenge", ""))
         if client_id != OIDC_CLIENT_ID:
             return _oauth_error("unauthorized_client", 401)
-        if redirect_uri != OIDC_REDIRECT_URI:
+        if not _valid_nextcloud_redirect_uri(redirect_uri):
             return _oauth_error("invalid_request", 400)
         if args.get("response_type") != "code" or "openid" not in scope.split():
             return _oauth_error("unsupported_response_type", 400)
@@ -543,7 +561,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
         code = str(request.form.get("code", ""))
         redirect_uri = str(request.form.get("redirect_uri", ""))
         verifier = str(request.form.get("code_verifier", ""))
-        if not code or len(code) > 160 or redirect_uri != OIDC_REDIRECT_URI:
+        if not code or len(code) > 160 or not _valid_nextcloud_redirect_uri(redirect_uri):
             return _oauth_error("invalid_grant", 400)
         if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier):
             return _oauth_error("invalid_grant", 400)
