@@ -245,7 +245,7 @@ jobs:
               detail=str(exc).replace(key, "[redacted]")[:250]
               print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
-          python -m py_compile server/umn_api.py server/umn_cloud.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_api.py server/umn_cloud.py server/umn_oidc.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
           BASE_PACKAGES_MISSING=0
           for package in dnsutils iptables libcap2-bin; do
@@ -1254,7 +1254,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -1309,7 +1309,7 @@ jobs:
             exit 1
           fi
           echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
-          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal; do
+          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal identity.umn.internal; do
             for DNS_MODE in udp tcp; do
               if [ "$DNS_MODE" = "tcp" ]; then
                 CLOUD_DNS_RESULT="$(dig +tcp +time=3 +tries=1 +short @"$ADMIN_IP" "$CLOUD_NAME" A)"
@@ -1803,7 +1803,7 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal legacy.cloud.umn.internal umn.internal; do
+          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal share.cloud.umn.internal files.cloud.umn.internal legacy.cloud.umn.internal umn.internal; do
             openssl verify -CAfile runtime/umn-root-ca.crt -verify_hostname "$hostname" runtime/umn-admin-tls.crt
           done
 
