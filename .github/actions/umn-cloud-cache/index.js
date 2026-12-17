@@ -10,6 +10,32 @@ const fileHash = file => sha(fs.readFileSync(file));
 const ownerHash = userId => sha("umn-cloud-owner-v1\\0" + userId).slice(0, 24);
 const safeName = name => String(name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "folder";
 const transientName = name => name === ".umn-folder" || /\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$/i.test(name);
+let progressTotal=0,progressDone=0;
+function reportProgress(stage,key=null,extra={}) {
+  const file=process.env.UMN_CLOUD_CACHE_PROGRESS_FILE;
+  if(!file) return;
+  const percent=progressTotal>0?Math.min(98,Math.floor(4+(progressDone/progressTotal)*92)):4;
+  const payload={status:"running",stage,percent,completed:progressDone,total:progressTotal,key,...extra,updated_at:Date.now()};
+  try {
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    const tmp=file+".progress-tmp";
+    fs.writeFileSync(tmp,JSON.stringify(payload),{mode:0o600});
+    fs.renameSync(tmp,file);
+  } catch(error) { console.error("[UMN Cloud Cache] Progress update could not be written:",error.message); }
+}
+function countCacheObjects(root) {
+  let total=0;
+  function walk(dir) {
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+      if(transientName(entry.name)) continue;
+      if(entry.isSymbolicLink()) throw new Error("Symbolic link found in Cloud tree: "+path.join(dir,entry.name));
+      if(entry.isDirectory()) { total++; walk(path.join(dir,entry.name)); }
+      else if(entry.isFile()) total++;
+    }
+  }
+  walk(root);
+  return total;
+}
 function copyCloudTree(source,destination) {
   fs.mkdirSync(destination,{recursive:true});
   for(const entry of fs.readdirSync(source,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
@@ -67,6 +93,8 @@ function treeDigest(root) {
   return sha(records.sort().join("\\n"));
 }
 async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches, prefix) {
+  const kindLabel=isFolder?"complete folder tree":"file";
+  reportProgress("Creating unique cache key for "+kindLabel,key,{kind:isFolder?"folder":"file"});
   // Cache paths are part of the Actions cache version hash. A random /tmp path
   // changes on every run, making every previously saved entry impossible to hit.
   // Use a deterministic workspace path derived from the immutable object key.
@@ -86,6 +114,7 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     // existing immutable key to look unreadable.
     fs.rmSync(item,{recursive:true,force:true});
     fs.mkdirSync(item,{recursive:true});
+    reportProgress("Checking whether this immutable cache key already exists",key);
     let restored=null;
     try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup error for "+key+": "+String(error?.message||error)); }
     if(restored===key) {
@@ -93,7 +122,10 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
       const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
       if(actual!==expectedHash) throw new Error("Cached object failed SHA-256 verification: "+key);
       console.log("[UMN Cloud Cache] Existing immutable cache verified: "+key);
+      reportProgress("Verifying existing cached payload SHA-256",key);
       await deleteOld(repo,token,caches,prefix,key);
+      progressDone++;
+      reportProgress("Cache key verified and ready",key);
       return;
     }
     const alreadyCommitted=caches.find(item=>item.key===key && item.ref==="refs/heads/main" && Number(item.size_in_bytes)>0);
@@ -108,17 +140,22 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     if(isFolder) copyCloudTree(source,payload);
     else fs.copyFileSync(source,payload);
     fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
+    reportProgress("Uploading encrypted "+kindLabel+" to GitHub Actions Cache",key);
     const cacheId=await saveCache([item],key);
     if(typeof cacheId!=="number" || cacheId<0) throw new Error("GitHub Actions did not confirm a committed Cloud cache upload: "+key);
+    reportProgress("Waiting for GitHub to commit the unique cache key",key);
     const committed=await waitForCommittedCache(repo,token,key);
     // Re-check the exact staged bytes locally. A subsequent run performs the
     // independent restore-and-SHA-256 verification before trusting this object.
     const stagedPath=path.join(item,isFolder?"tree":"payload");
     const stagedHash=isFolder?treeDigest(stagedPath):fileHash(stagedPath);
     if(stagedHash!==expectedHash) throw new Error("Staged Cloud cache payload changed during upload: "+key);
+    reportProgress("Verifying committed cache metadata and SHA-256",key,{cache_id:committed.id,cache_bytes:Number(committed.size_in_bytes)||0});
     console.log("[UMN Cloud Cache] Upload committed and cache record verified (id "+committed.id+", "+committed.size_in_bytes+" bytes): "+key);
     fs.rmSync(item,{recursive:true,force:true});
     await deleteOld(repo,token,caches,prefix,key);
+    progressDone++;
+    reportProgress("Unique cache key committed; previous version retired safely",key,{cache_id:committed.id,cache_bytes:Number(committed.size_in_bytes)||0});
   } finally { fs.rmSync(work,{recursive:true,force:true}); }
 }
 async function main() {
@@ -151,6 +188,9 @@ async function main() {
   const catalog=[];
   const preservedUnloaded=[];
   const usersRoot=path.join(dataDir,"users");
+  progressTotal=fs.readdirSync(usersRoot).reduce((sum,userId)=>{const root=path.join(usersRoot,userId);try{const st=fs.lstatSync(root);return st.isDirectory()&&!st.isSymbolicLink()?sum+countCacheObjects(root):sum;}catch{return sum;}},0);
+  progressDone=0;
+  reportProgress("Scanning each account for files and complete folder trees");
   for(const userId of fs.readdirSync(usersRoot)) {
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
     if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
@@ -192,6 +232,8 @@ async function main() {
       if(hasUnloadedDescendant) {
         const previous=existingIndexEntries.find(entry=>entry.user_id===userId && entry.kind==="folder" && entry.path===folder.rel && entry.loaded===false);
         if(previous?.key) protectedKeys.add(previous.key);
+        progressDone++;
+        reportProgress("Preserving the existing immutable cache key for an unloaded folder",previous?.key||null);
         continue;
       }
       const name=folder.rel.split("/").pop(), pathId=sha(userId+"\\0"+folder.rel).slice(0,12), digest=treeDigest(folder.dir);
@@ -231,6 +273,7 @@ async function main() {
     schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries
   },null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
+  reportProgress("Saving the refreshed per-file and full-folder cache index");
   console.log("[UMN Cloud Cache] Wrote merged metadata index: "+catalog.length+
     " current objects and "+preservedUnloaded.length+" intentionally unloaded objects.");
   const pidPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.pid");
@@ -252,10 +295,11 @@ async function main() {
   } else {
     console.log("[UMN Cloud Cache] Existing live restore bridge is already running.");
   }
+  reportProgress("All unique file and folder cache keys are saved; metadata index committed",null,{status:"complete",percent:100,files,folders});
   console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
   } finally {
     try { fs.closeSync(lockFd); } catch {}
     fs.rmSync(lockPath,{force:true});
   }
 }
-main().catch(error=>{console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
+main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
