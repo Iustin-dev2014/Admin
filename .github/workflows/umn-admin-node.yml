@@ -2635,6 +2635,19 @@ jobs:
           emit_cloud_cache_logs
           echo "UMN Admin service window completed."
 
+      - name: Flush all queued UMN Cloud file writes to Admin-Vault
+        if: always()
+        timeout-minutes: 5
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+          UMN_CLOUD_VAULT_SYNC_WAIT: "1"
+        run: |
+          set -euo pipefail
+          python scripts/umn-cloud-vault-sync.py sync
+
       - name: Ensure UMN Cloud Actions Cache dependency for final checkpoint
         if: always()
         shell: bash
@@ -2689,6 +2702,8 @@ jobs:
           if [ -f logs/umn-state-github-bridge.log ]; then tail -n 150 logs/umn-state-github-bridge.log; else echo "No state bridge log file."; fi
           echo "========== UMN CLOUD CACHE BRIDGE LOG (last 150 lines) =========="
           if [ -f logs/umn-cloud-cache-bridge.log ]; then tail -n 150 logs/umn-cloud-cache-bridge.log; else echo "No Cloud cache bridge log file."; fi
+          echo "========== UMN CLOUD VAULT SYNC LOG (last 150 lines) =========="
+          if [ -f logs/umn-cloud-vault-sync.log ]; then tail -n 150 logs/umn-cloud-vault-sync.log; else echo "No Cloud Vault sync log file."; fi
 
       - name: Stop UMN Admin services
         if: always()
