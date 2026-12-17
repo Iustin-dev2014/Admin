@@ -1616,6 +1616,36 @@ jobs:
             docker exec umn-nextcloud rm -rf "/var/www/html/apps/$app_id"
           done
           docker exec -u www-data umn-nextcloud php occ config:system:delete user_oidc >/dev/null 2>&1 || true
+          # user_oidc has no uninstall migration in its pinned release. Remove
+          # only its four app-owned tables; core Nextcloud users and file tables
+          # are deliberately not touched.
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          if (($CONFIG["dbtype"] ?? "") !== "pgsql") {
+            fwrite(STDERR, "Unexpected Nextcloud database type; refusing OIDC table cleanup.\\n");
+            exit(1);
+          }
+          $host = (string)$CONFIG["dbhost"];
+          $port = null;
+          if (preg_match("/^(.+):([0-9]+)$/", $host, $m)) { $host = $m[1]; $port = $m[2]; }
+          $dsn = "pgsql:host=" . $host . ";dbname=" . $CONFIG["dbname"] . ($port ? ";port=" . $port : "");
+          $pdo = new PDO($dsn, $CONFIG["dbuser"], $CONFIG["dbpassword"], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+          $prefix = (string)($CONFIG["dbtableprefix"] ?? "oc_");
+          if (!preg_match("/^[A-Za-z0-9_]+$/", $prefix)) {
+            fwrite(STDERR, "Unexpected Nextcloud database table prefix.\\n");
+            exit(1);
+          }
+          foreach (["user_oidc", "user_oidc_id4me", "user_oidc_providers", "user_oidc_sessions"] as $suffix) {
+            $table = $prefix . $suffix;
+            $exists = $pdo->prepare("SELECT to_regclass(?)");
+            $exists->execute([$table]);
+            if ($exists->fetchColumn()) {
+              $pdo->exec("DROP TABLE IF EXISTS \"" . str_replace("\"", "\"\"", $table) . "\" CASCADE");
+              echo "Removed obsolete Nextcloud OIDC table " . $table . "; user files were not touched.\\n";
+            }
+          }
+          '
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
 
