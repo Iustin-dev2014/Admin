@@ -61,5 +61,8 @@ jobs:
           node --check .github/actions/umn-cloud-cache/bridge.js
           node --check .github/actions/umn-cloud-cache/index.js
 
+      - name: Compile Nextcloud authentication and public-share smoke test
+        run: python -m py_compile scripts/umn-nextcloud-auth-smoke.py
+
       - name: Run Cloud signup, session, isolation and encryption tests
         run: python scripts/test_umn_cloud.py
