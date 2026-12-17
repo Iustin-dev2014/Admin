@@ -1635,8 +1635,9 @@ jobs:
           def visit(value):
               if isinstance(value, dict):
                   mount = value.get("mount_point", value.get("mountPoint", value.get("mountpoint")))
-                  if mount == "/UMN Cloud" and value.get("id") is not None:
-                      found.append(str(value["id"]))
+                  mount_id = value.get("mount_id", value.get("id"))
+                  if mount == "/UMN Cloud" and mount_id is not None:
+                      found.append(str(mount_id))
                   for child in value.values():
                       visit(child)
               elif isinstance(value, list):
@@ -1678,7 +1679,9 @@ jobs:
           $data = is_string($raw) ? json_decode($raw, true) : null;
           if (!is_array($data) || ($data["issuer"] ?? "") !== "https://identity.umn.internal"
               || ($data["authorization_endpoint"] ?? "") !== "https://identity.umn.internal/oidc/authorize"
-              || !in_array("S256", $data["code_challenge_methods_supported"] ?? [], true)) {
+              || !in_array("S256", $data["code_challenge_methods_supported"] ?? [], true)
+              || !in_array("refresh_token", $data["grant_types_supported"] ?? [], true)
+              || !in_array("cloud", $data["scopes_supported"] ?? [], true)) {
             fwrite(STDERR, "Nextcloud could not validate the UMN Identity OIDC discovery document.\n");
             exit(1);
           }
