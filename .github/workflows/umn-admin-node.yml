@@ -1991,11 +1991,17 @@ jobs:
         if: ${{ success() }}
         shell: bash
         env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
           UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
         run: |
           set -euo pipefail
-          python scripts/umn-mail-service.py health
-          python scripts/umn-mail-backup.py backup
+          mkdir -p runtime/umn-mail
+          python scripts/umn-mail-service.py health 2>&1 | tee runtime/umn-mail/health.log
+          python scripts/umn-mail-backup.py backup 2>&1 | tee runtime/umn-mail/backup.log
 
       - name: Install and start private UMN Filestash frontend
         id: umn-filestash-service
@@ -2103,6 +2109,8 @@ jobs:
             runtime/umn-nextcloud/diagnostics.log
             runtime/umn-nextcloud/external-mounts.json
             runtime/umn-nextcloud/external-mounts-after.json
+            runtime/umn-mail/health.log
+            runtime/umn-mail/backup.log
           if-no-files-found: warn
           retention-days: 7
 
