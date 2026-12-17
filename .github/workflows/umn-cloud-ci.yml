@@ -11,6 +11,7 @@ name: UMN Cloud CI
       - 'scripts/umn-cloud-vault-sync.py'
       - 'scripts/umn-mail-backup.py'
       - 'scripts/test_umn_cloud.py'
+      - 'scripts/umn-nextcloud-auth-smoke.py'
       - '.github/workflows/umn-cloud-ci.yml'
   workflow_dispatch:
 
@@ -42,7 +43,7 @@ jobs:
 
       - name: Compile Cloud services and backup tools
         run: |
-          python -m py_compile server/umn_cloud.py server/umn_api.py scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
+          python -m py_compile server/umn_cloud.py server/umn_api.py scripts/umn-cloud-vault-sync.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py scripts/umn-nextcloud-auth-smoke.py
 
       - name: Run Cloud signup, session, isolation and encryption tests
         run: python scripts/test_umn_cloud.py
