@@ -1,1 +1,1 @@
-Run a complete one-minute Admin audit to verify all 55 steps and final Cloud cache checkpoint; remove the one-time token-bearing diagnostic artifact.
+Restore normal 340-minute UMN Admin service window after successful full-step audit; keep Minecraft Hosting untouched.
