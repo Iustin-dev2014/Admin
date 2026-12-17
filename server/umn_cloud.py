@@ -254,9 +254,6 @@ def init_db():
             conn.execute("ALTER TABLE accounts ADD COLUMN billing_owner TEXT NOT NULL DEFAULT ''")
         if "quota_source" not in account_columns:
             conn.execute("ALTER TABLE accounts ADD COLUMN quota_source TEXT NOT NULL DEFAULT 'plan'")
-        pending_columns = {row["name"] for row in conn.execute("PRAGMA table_info(pending_signups)")}
-        if "encrypted_password" not in pending_columns:
-            conn.execute("ALTER TABLE pending_signups ADD COLUMN encrypted_password BLOB")
         for table in ("oidc_refresh_tokens", "oidc_authorization_codes",
                       "oidc_auth_requests", "oidc_signing_keys"):
             conn.execute("DROP TABLE IF EXISTS " + table)
