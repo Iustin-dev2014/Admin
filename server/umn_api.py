@@ -11785,7 +11785,7 @@ def _umn_cloud_send_email(recipient, subject, plain_body, html_body):
     message["To"] = recipient
     message["Reply-To"] = "admin@admin.umn.internal"
     message["Auto-Submitted"] = "auto-generated"
-    message["X-UMN-Notification"] = "cloud-email-verification"
+    message["X-UMN-Notification"] = "cloud-account-security"
     message.set_content(str(plain_body))
     message.add_alternative(str(html_body), subtype="html")
     with smtplib.SMTP_SSL("127.0.0.1", 465, context=ssl._create_unverified_context(), timeout=25) as smtp:
@@ -11793,7 +11793,9 @@ def _umn_cloud_send_email(recipient, subject, plain_body, html_body):
         smtp.login(sender, password)
         refused = smtp.sendmail(sender, [recipient], message.as_bytes())
         if refused:
-            raise RuntimeError("Stalwart refused the UMN Cloud verification email.")
+            raise RuntimeError("Stalwart refused the UMN Cloud notification email.")
+    logging.getLogger(__name__).info("UMN Cloud email accepted by authenticated Stalwart SMTP for %s (message=%s).", recipient, subject)
+    return True
 
 
 app.config["UMN_DASHBOARD_AUTH_CHECK"] = dashboard_authenticated
