@@ -67,7 +67,13 @@ function treeDigest(root) {
   return sha(records.sort().join("\\n"));
 }
 async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches, prefix) {
-  const work=fs.mkdtempSync(path.join(os.tmpdir(),"umn-cloud-cache-"));
+  // Cache paths are part of the Actions cache version hash. A random /tmp path
+  // changes on every run, making every previously saved entry impossible to hit.
+  // Use a deterministic workspace path derived from the immutable object key.
+  const workRoot=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),".umn-cloud-cache-work");
+  const work=path.join(workRoot,sha(key));
+  fs.rmSync(work,{recursive:true,force:true});
+  fs.mkdirSync(work,{recursive:true});
   const item=path.join(work,"item");
   try {
     fs.mkdirSync(item);
@@ -81,7 +87,7 @@ async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches
     fs.rmSync(item,{recursive:true,force:true});
     fs.mkdirSync(item,{recursive:true});
     let restored=null;
-    try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup missed: "+key); }
+    try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup error for "+key+": "+String(error?.message||error)); }
     if(restored===key) {
       const restoredPath=path.join(item,isFolder?"tree":"payload");
       const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
@@ -165,7 +171,7 @@ async function main() {
         else if(entry.isFile() && !transientName(entry.name)) {
           const pathId=sha("umn-cloud-file-path-v2\\0"+userId+"\\0"+next).slice(0,24);
           const digest=fileHash(full), versionId=sha("umn-cloud-file-version-v2\\0"+userId+"\\0"+next+"\\0"+digest);
-          const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId;
+          const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2";
           liveKeys.add(key);
           const fileStat=fs.statSync(full);
           catalog.push({user_id:userId,path:next,kind:"file",key,sha256:digest,size:fileStat.size,modified:Math.floor(fileStat.mtimeMs/1000),loaded:true});
@@ -189,7 +195,7 @@ async function main() {
         continue;
       }
       const name=folder.rel.split("/").pop(), pathId=sha(userId+"\\0"+folder.rel).slice(0,12), digest=treeDigest(folder.dir);
-      const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest;
+      const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest+"-v2";
       liveKeys.add(key);
       let folderBytes=0;
       function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && !transientName(entry.name)) folderBytes+=fs.statSync(full).size; } }
