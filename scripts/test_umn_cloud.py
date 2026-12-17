@@ -503,11 +503,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(fake.request[0], "http://127.0.0.1:8765/snapshot")
         self.assertEqual(fake.request[1], {"path": "Reports/annual.pdf", "kind": "file"})
         self.assertEqual(fake.request[2]["Authorization"], "Bearer test-bridge-secret")
+        self.assertFalse(fake.trust_env)
         self.assertEqual(umn_cloud.CACHE_SNAPSHOT_JOBS[job_id]["user_id"], "cloud-user-1")
 
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
-        self.assertIn("files_external:create \\\\n              / dav password::logincredentials", workflow)
+        workflow_compact = workflow.replace("\\\n", " ")
+        self.assertIn("files_external:create / dav password::logincredentials", workflow_compact)
         self.assertIn('set enable_sharing true', workflow)
         self.assertIn('set readonly false', workflow)
         self.assertIn('set filesystem_check_changes 1', workflow)
