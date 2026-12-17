@@ -138,6 +138,7 @@ async function main() {
   const caches=await listCaches(repo,token);
   let files=0,folders=0;
   const catalog=[];
+  const preservedUnloaded=[];
   const usersRoot=path.join(dataDir,"users");
   for(const userId of fs.readdirSync(usersRoot)) {
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
@@ -193,6 +194,14 @@ async function main() {
       await cacheOne(folder.dir,key,digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");
       folders++;
     }
+    // Keep only unloaded entries whose payload is still intentionally staged
+    // out of the live tree. Loaded objects are always refreshed from the current
+    // Vault worktree above, so their metadata must advance to the new immutable key.
+    for(const entry of existingIndexEntries) {
+      if(entry.user_id===userId && entry.loaded===false && entry.key && protectedKeys.has(entry.key)) {
+        preservedUnloaded.push(entry);
+      }
+    }
     for(const old of caches) {
       const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-file-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-");
       if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key) && !protectedKeys.has(old.key)) {
@@ -202,14 +211,17 @@ async function main() {
       }
     }
   }
-  if(!preserveExistingIndex) {
-    const indexTemp=indexPath+".tmp";
-    fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:catalog},null,2)+"",{mode:0o600});
-    fs.renameSync(indexTemp,indexPath);
-    console.log("[UMN Cloud Cache] Wrote metadata index: "+catalog.length+" objects.");
-  } else {
-    console.log("[UMN Cloud Cache] Existing metadata index preserved during final checkpoint.");
-  }
+  // Merge freshly verified live objects with only the unloaded entries that
+  // are still absent by design. Preserving the entire old index would leave
+  // changed files pointing at cache keys that have just been superseded/deleted.
+  const mergedEntries=[...catalog,...preservedUnloaded];
+  const indexTemp=indexPath+".tmp";
+  fs.writeFileSync(indexTemp,JSON.stringify({
+    schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries
+  },null,2)+"",{mode:0o600});
+  fs.renameSync(indexTemp,indexPath);
+  console.log("[UMN Cloud Cache] Wrote merged metadata index: "+catalog.length+
+    " current objects and "+preservedUnloaded.length+" intentionally unloaded objects.");
   const pidPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.pid");
   let bridgeAlive=false;
   try { const pid=Number(fs.readFileSync(pidPath,"utf8").trim()); if(pid>0) { process.kill(pid,0); bridgeAlive=true; } } catch {}
