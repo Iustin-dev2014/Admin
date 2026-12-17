@@ -1116,9 +1116,9 @@ def _ai_premium_subscription_for_account(account_id):
         registry = _AI_REGISTRY_LOADER() if callable(_AI_REGISTRY_LOADER) else {}
         owner_aliases = []
         for instance in (registry.get("instances", {}) or {}).values():
-            if not isinstance(instance, dict) or str(instance.get("account_id") or "") != str(account_id):
+            if not isinstance(instance, dict) or str(instance.get("account_id") or "").casefold() != str(account_id).casefold():
                 continue
-            for field in ("account_login", "account", "account_email", "email"):
+            for field in ("account_login", "account", "account_email", "email", "billing_owner", "username"):
                 value = str(instance.get(field) or "").strip()
                 if value and value.casefold() not in {item.casefold() for item in owner_aliases}:
                     owner_aliases.append(value)
