@@ -57,7 +57,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         connection = sqlite3.connect(str(bank_path))
         connection.execute("CREATE TABLE subscriptions(subscription_id TEXT PRIMARY KEY, owner TEXT, plan TEXT, status TEXT, period_end INTEGER, created_at INTEGER, allowance_tokens INTEGER, allowance_messages INTEGER, allowance_processing INTEGER, carry_tokens INTEGER, carry_messages INTEGER, carry_processing INTEGER, used_tokens INTEGER, used_messages INTEGER, used_processing INTEGER, updated_at INTEGER)")
         connection.execute("INSERT INTO subscriptions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            ("UMN-PREMIUM-TEST", "owner", "annual", "ACTIVE", int(time.time()) + 86400,
+            ("UMN-PREMIUM-TEST", "owner", "annual", "active", int(time.time()) + 86400,
              int(time.time()), 1000000, 10000, 600000, 0, 0, 0, 0, 0, 0, int(time.time())))
         connection.commit()
         connection.close()
