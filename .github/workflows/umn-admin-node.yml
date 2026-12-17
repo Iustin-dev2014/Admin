@@ -2541,7 +2541,19 @@ jobs:
           echo "[UMN Cloud Cache] Live restore + snapshot worker is online; per-object snapshots run after each upload and every 60 seconds."
           echo "UMN Admin services will remain active for $SERVICE_MINUTES minutes."
           echo "UMN Mail PostgreSQL snapshots and UMN Cloud file synchronization are scheduled every 60 seconds.";
+          CACHE_LOG_LINE=1
+          emit_cloud_cache_logs() {
+            local total
+            [ -f logs/umn-cloud-cache-bridge.log ] || return 0
+            total="$(wc -l < logs/umn-cloud-cache-bridge.log)"
+            if [ "$total" -ge "$CACHE_LOG_LINE" ]; then
+              echo "========== LIVE UMN CLOUD CACHE EVENTS (lines $CACHE_LOG_LINE-$total) =========="
+              sed -n "${CACHE_LOG_LINE},${total}p" logs/umn-cloud-cache-bridge.log
+              CACHE_LOG_LINE=$((total + 1))
+            fi
+          }
           while [ "$(date +%s)" -lt "$END" ]; do
+            emit_cloud_cache_logs
             if ! kill -0 "$(cat runtime/umn-api.pid)" 2>/dev/null; then
               echo "::error::UMN registry API stopped unexpectedly."
               cat logs/umn-api.log || true
@@ -2607,8 +2619,10 @@ jobs:
                 NEXT_CLOUD_SYNC=$(( $(date +%s) + 60 ))
               fi
             fi
+            emit_cloud_cache_logs
             sleep 10
           done
+          emit_cloud_cache_logs
           echo "UMN Admin service window completed."
 
       - name: Ensure UMN Cloud Actions Cache dependency for final checkpoint
