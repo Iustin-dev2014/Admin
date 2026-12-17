@@ -246,7 +246,6 @@ jobs:
               print("::warning::UMN AI provider validation encountered a temporary network error; AI remains enabled for live requests: "+type(exc).__name__+": "+detail)
           PY
           python -m py_compile server/umn_api.py server/umn_cloud.py server/umn_oidc.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
-          python scripts/test_umn_cloud.py
           APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
           BASE_PACKAGES_MISSING=0
           for package in dnsutils iptables libcap2-bin; do
@@ -973,7 +972,7 @@ jobs:
           UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_cloud.py scripts/umn-cloud-vault-sync.py scripts/umn-cloud-filestash.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
+          python -m py_compile server/umn_cloud.py server/umn_oidc.py scripts/umn-cloud-vault-sync.py scripts/umn-cloud-filestash.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
           python scripts/test_umn_cloud.py
           python scripts/umn-cloud-vault-sync.py restore
           rm -f runtime/umn-cloud-cache-index.json
