@@ -563,6 +563,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('theming:config name "UMN Cloud"', workflow)
         self.assertIn('theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg', workflow)
         self.assertIn('config:system:set defaultapp --value=files', workflow)
+        self.assertIn("php occ upgrade --no-interaction", workflow)
+        self.assertLess(workflow.index("php occ upgrade --no-interaction"), workflow.index("php occ app:enable files_external"))
         self.assertIn('nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro', workflow)
         self.assertIn("overwrite.cli.url --type=string --value=https://share.cloud.umn.internal", workflow)
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
