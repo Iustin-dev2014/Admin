@@ -1681,8 +1681,9 @@ jobs:
           docker exec -u www-data umn-nextcloud php -r '
           $CONFIG = [];
           require "/var/www/html/config/config.php";
-          if (($CONFIG["user_oidc"]["login_label"] ?? "") !== "UMN Account") {
-            fwrite(STDERR, "UMN OIDC login label is not configured in Nextcloud system config.\\n");
+          if (($CONFIG["user_oidc"]["login_label"] ?? "") !== "UMN Account"
+              || empty($CONFIG["davstorage_allow_local_address"])) {
+            fwrite(STDERR, "UMN OIDC login label or trusted loopback DAV policy is not configured in Nextcloud system config.\\n");
             exit(1);
           }
           echo "Nextcloud system-level UMN OIDC login label verified.\\n";
