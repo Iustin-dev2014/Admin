@@ -37,7 +37,7 @@ class UmnCloudTests(unittest.TestCase):
             patch.object(umn_cloud, "SIGNUP_HOST", "signup.test"),
             patch.object(umn_cloud, "CLOUD_BASE", "https://cloud.test"),
             patch.object(umn_cloud, "SIGNUP_BASE", "https://signup.test"),
-            patch.object(umn_cloud, "_sync_vault", lambda: True),
+            patch.object(umn_cloud, "_queue_vault_sync", lambda: True),
             patch.dict(os.environ, {"UMN_GH_APP_PRIVATE_KEY": "test-cloud-encryption-key"}),
         ]
         for item in self.patches:
@@ -327,7 +327,8 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 200)
         payload = response.get_json()
-        self.assertTrue(payload["vault_synced"])
+        self.assertFalse(payload["vault_synced"])
+        self.assertTrue(payload["vault_sync_queued"])
         stored = next((Path(umn_cloud.DATA_ROOT) / "users").glob("*/secret.txt"))
         raw = stored.read_bytes()
         self.assertTrue(raw.startswith(umn_cloud.FILE_MAGIC))
@@ -727,7 +728,7 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(unauthorized.status_code, 401)
         webdav = self.app.test_client()
-        with patch.object(umn_cloud, "_sync_vault", return_value=True), \
+        with patch.object(umn_cloud, "_queue_vault_sync", return_value=True), \
              patch.object(umn_cloud, "_cache_snapshot_start", return_value=("b" * 32, None)) as snapshot:
             created = webdav.put(
                 "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
@@ -740,7 +741,7 @@ class UmnCloudTests(unittest.TestCase):
             "/cloud/webdav/", base_url="http://127.0.0.1:8787", headers=headers,
         )
         self.assertEqual(authenticated_head.status_code, 200)
-        with patch.object(umn_cloud, "_sync_vault", return_value=True), \
+        with patch.object(umn_cloud, "_queue_vault_sync", return_value=True), \
              patch.object(umn_cloud, "_cache_snapshot_start", return_value=("c" * 32, None)) as folder_snapshot:
             folder = webdav.open(
                 "/cloud/webdav/Reports", base_url="http://127.0.0.1:8787",
