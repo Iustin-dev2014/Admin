@@ -1797,13 +1797,20 @@ jobs:
                   super().__init__(convert_charrefs=True)
                   self.text = []
                   self.links = []
+                  self.all_links = []
+                  self.login_elements = []
                   self.current = None
               def handle_starttag(self, tag, attrs):
+                  values = dict(attrs)
                   if tag == "a":
-                      href = dict(attrs).get("href", "")
+                      href = values.get("href", "")
+                      self.all_links.append((href, values.get("class", ""), values.get("aria-label", "")))
                       if "/apps/user_oidc/login/" in href:
                           self.current = [href, []]
                           self.links.append(self.current)
+                  marker = " ".join(str(values.get(k, "")) for k in ("id", "class", "aria-label", "data-testid"))
+                  if "login" in marker.lower() or "alternative" in marker.lower():
+                      self.login_elements.append((tag, marker))
               def handle_data(self, data):
                   value = data.strip()
                   if value:
@@ -1818,6 +1825,8 @@ jobs:
           visible = " ".join(parser.text)
           print("Nextcloud login visible text: " + repr(" | ".join(x for x in parser.text if "UMN" in x or "Login with" in x)), file=__import__("sys").stderr)
           print("Nextcloud OIDC login links: " + repr(parser.links), file=__import__("sys").stderr)
+          print("Nextcloud login-related elements: " + repr(parser.login_elements[:40]), file=__import__("sys").stderr)
+          print("Nextcloud login page anchors: " + repr(parser.all_links[:40]), file=__import__("sys").stderr)
           if "UMN Account" not in visible or not parser.links:
               raise SystemExit("Nextcloud login page is missing the configured UMN Account label or user_oidc login link.")
           print(parser.links[0][0])
@@ -1826,8 +1835,14 @@ jobs:
             echo "::error::Nextcloud did not render the UMN Account OIDC alternative login."
             echo "allow_multiple_user_backends:"
             docker exec -u www-data umn-nextcloud php occ config:app:get user_oidc allow_multiple_user_backends || true
+            echo "UMN login label:"
+            docker exec -u www-data umn-nextcloud php occ config:system:get user_oidc login_label || true
             echo "UMN provider configuration (secret fields omitted):"
             docker exec -u www-data umn-nextcloud php occ user_oidc:provider UMN 2>&1 | grep -vi secret || true
+            echo "user_oidc app status:"
+            docker exec -u www-data umn-nextcloud php occ app:list 2>&1 | grep -A3 -B2 user_oidc || true
+            echo "user_oidc / login errors from Nextcloud application log:"
+            docker exec umn-nextcloud sh -lc "tail -n 160 /var/www/html/data/nextcloud.log 2>/dev/null | grep -Ei 'user_oidc|AlternativeLogin|login|provider|exception' | tail -n 80" || true
             docker logs --tail 200 umn-nextcloud || true
             exit 1
           }
