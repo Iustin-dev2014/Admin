@@ -36,7 +36,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 bp = Blueprint("umn_cloud", __name__)
 ROOT = Path(__file__).resolve().parents[1]
-DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-cloud.sqlite3"))
+DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", ROOT / "database" / "umn-cloud" / "umn-cloud.sqlite3"))
 DATA_ROOT = Path(os.environ.get("UMN_CLOUD_DATA_DIR", ROOT / "runtime" / "umn-cloud-data"))
 CACHE_INDEX_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_INDEX_PATH", ROOT / "runtime" / "umn-cloud-cache-index.json"))
 CACHE_BRIDGE_TOKEN_PATH = Path(os.environ.get("UMN_CLOUD_CACHE_BRIDGE_TOKEN_FILE", ROOT / "runtime" / "umn-cloud-cache-bridge.token"))
