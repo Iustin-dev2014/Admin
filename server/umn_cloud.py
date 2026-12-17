@@ -1725,7 +1725,7 @@ def register_cloud_routes(app, send_email):
             # immutable GitHub Actions cache entry remains indexed. Restore it
             # on first public access, after validating the share password.
             path = _resolve_user_path(owner, row["relative_path"], allow_missing=True)
-            if not path.exists():
+            if not path.exists() or not _cache_is_loaded(owner["user_id"], row["relative_path"]):
                 entry = (_cache_object(owner["user_id"], row["relative_path"], "file")
                          or _cache_object(owner["user_id"], row["relative_path"], "folder"))
                 if not entry:
