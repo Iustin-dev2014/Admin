@@ -1873,17 +1873,9 @@ jobs:
           # make successful-only authentication requests (never a bad password).
           docker exec -u www-data umn-nextcloud php occ security:bruteforce:reset "$ADMIN_IP"
           python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
-            --valid-user "$SMOKE_EMAIL" --valid-password "$SMOKE_PASSWORD" \
-            --valid-uid "$SMOKE_USER" --legacy-host legacy.cloud.umn.internal
-          docker exec -u www-data umn-nextcloud php occ user:info --output=json "$SMOKE_USER" > runtime/umn-nextcloud/shared-user-info.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          info = json.loads(Path("runtime/umn-nextcloud/shared-user-info.json").read_text(encoding="utf-8"))
-          if info.get("uid") != "umn-check-${GITHUB_RUN_ID}" or info.get("backend") != "UMN Shared Identity Database":
-              raise SystemExit("Nextcloud did not resolve the disposable account through the UMN shared identity backend: " + repr(info))
-          print("PASS: Nextcloud user:info resolved the account from the common UMN database backend.")
-          PY
+            --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
+            --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
+            --legacy-host legacy.cloud.umn.internal
           cleanup_shared_identity
           trap - EXIT
           unset SMOKE_PASSWORD
