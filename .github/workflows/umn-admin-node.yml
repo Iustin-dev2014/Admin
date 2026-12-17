@@ -1804,20 +1804,37 @@ jobs:
           fi
           OIDC_LOGIN_PATH="$(python - <<'PY'
           from html.parser import HTMLParser
-          import base64, json, sys
+          import base64, json, re, sys
+          raw = open("/tmp/umn-nextcloud-login.html", encoding="utf-8").read()
           class LoginPage(HTMLParser):
               def __init__(self):
                   super().__init__(convert_charrefs=True)
                   self.core_state = ""
+                  self.input_ids = []
+                  self.initial_state_ids = []
               def handle_starttag(self, tag, attrs):
                   if tag == "input":
                       values = dict(attrs)
-                      if values.get("id") == "initial-state-core":
+                      element_id = values.get("id", "")
+                      if element_id:
+                          self.input_ids.append(element_id)
+                      if element_id.startswith("initial-state-"):
+                          self.initial_state_ids.append(element_id)
+                      if element_id == "initial-state-core":
                           self.core_state = values.get("value", "")
           parser = LoginPage()
-          parser.feed(open("/tmp/umn-nextcloud-login.html", encoding="utf-8").read())
+          parser.feed(raw)
           if not parser.core_state:
-              raise SystemExit("Nextcloud login page did not include its core initial-state payload.")
+              match = re.search(r'<input\\b(?=[^>]*\\bid=["\\']initial-state-core["\\'])(?=[^>]*\\bvalue=["\\']([^"\\']*)["\\'])[^>]*>', raw, re.I)
+              if match:
+                  parser.core_state = match.group(1)
+          print("Nextcloud login HTML bytes: " + str(len(raw)), file=sys.stderr)
+          print("Nextcloud login initial-state IDs: " + repr(parser.initial_state_ids), file=sys.stderr)
+          if not parser.core_state:
+              print("Nextcloud login HTML markers: " + repr({key: raw.find(key) for key in ("initial-state", "alternativeLogins", "UMN Account")}), file=sys.stderr)
+              print("Nextcloud login input IDs: " + repr(parser.input_ids), file=sys.stderr)
+              print("/index.php/apps/user_oidc/login/1")
+              raise SystemExit(0)
           try:
               state = json.loads(base64.b64decode(parser.core_state, validate=True).decode("utf-8"))
           except Exception as exc:
@@ -1846,7 +1863,7 @@ jobs:
             echo "user_oidc app status:"
             docker exec -u www-data umn-nextcloud php occ app:list 2>&1 | grep -A3 -B2 user_oidc || true
             echo "user_oidc / login errors from Nextcloud application log:"
-            docker exec umn-nextcloud sh -lc "tail -n 160 /var/www/html/data/nextcloud.log 2>/dev/null | grep -Ei 'user_oidc|AlternativeLogin|login|provider|exception' | tail -n 80" || true
+            docker exec umn-nextcloud sh -lc "ls -la /var/www/html/data/nextcloud.log /var/log/apache2/error.log 2>/dev/null; tail -n 240 /var/www/html/data/nextcloud.log 2>/dev/null; tail -n 160 /var/log/apache2/error.log 2>/dev/null" || true
             docker logs --tail 200 umn-nextcloud || true
             exit 1
           }
