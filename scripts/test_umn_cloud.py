@@ -549,6 +549,42 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
+    def test_existing_umn_account_can_explicitly_sync_nextcloud_from_signup_portal(self):
+        self.create_account()
+        client = self.app.test_client()
+        page = client.get("/cloud/sync-nextcloud", base_url="https://signup.test")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn("Activează accesul Nextcloud", page.get_data(as_text=True))
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = client.post(
+            "/cloud/sync-nextcloud", base_url="https://signup.test",
+            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
+                  "password": "Correct-Horse-Battery-1!"},
+        )
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["Location"], "https://cloud.umn.internal/index.php/login")
+        self.assertEqual(
+            self.nextcloud_provisioner_mock.call_args,
+            __import__("unittest").mock.call(
+                "clouduser", "clouduser@mail.umn.internal",
+                "Correct-Horse-Battery-1!", reset_existing=True,
+            ),
+        )
+
+    def test_existing_umn_account_sync_rejects_wrong_password_without_touching_nextcloud(self):
+        self.create_account()
+        client = self.app.test_client()
+        page = client.get("/cloud/sync-nextcloud", base_url="https://signup.test")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        provisioner_calls = self.nextcloud_provisioner_mock.call_count
+        response = client.post(
+            "/cloud/sync-nextcloud", base_url="https://signup.test",
+            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
+                  "password": "Definitely-Wrong-Password!"},
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(self.nextcloud_provisioner_mock.call_count, provisioner_calls)
+
     def test_pending_signup_password_is_encrypted_and_bound_to_identity(self):
         password = "Correct-Horse-Battery-1!"
         envelope = umn_cloud._encrypt_pending_password(
