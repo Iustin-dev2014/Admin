@@ -1,1 +1,1 @@
-Validate the actual Nextcloud-generated authorization request against UMN Identity and normalize CRLF in Location headers so redirect checks are exact.
+Check the normal Nextcloud login page without direct=1 so the OIDC alternative login button is rendered and its real authorization request can be validated.
