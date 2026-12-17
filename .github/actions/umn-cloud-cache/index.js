@@ -75,7 +75,7 @@ async function deleteOld(repo, token, caches, prefix, keepKey) {
     if(item.ref==="refs/heads/main" && item.key.startsWith(prefix) && item.key!==keepKey) {
       const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
       if(!response.ok && response.status!==404) throw new Error("Could not remove superseded Cloud cache "+item.key+" (HTTP "+response.status+").");
-      console.log("[UMN Cloud Cache] Removed superseded version after verifying "+keepKey+".");
+      console.log("[UMN Cloud Cache] DELETED old cache key: "+item.key+" | replacement verified: "+keepKey);
     }
   }
 }
@@ -263,7 +263,7 @@ async function main() {
       if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key) && !protectedKeys.has(old.key)) {
         const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
         if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
-        console.log("[UMN Cloud Cache] Removed superseded/renamed object after current and unloaded objects for account "+owner+" were accounted for.");
+        console.log("[UMN Cloud Cache] DELETED obsolete cache key: "+old.key+" | account="+owner+" | all current and unloaded objects accounted for.");
       }
     }
   }
