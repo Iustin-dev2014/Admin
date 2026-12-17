@@ -1362,6 +1362,34 @@ def register_cloud_routes(app, send_email):
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
+    @bp.get("/cloud/api/cache/snapshot/status")
+    def cache_snapshot_status():
+        user = _current_user()
+        if not user:
+            return jsonify(ok=False, error="authentication_required"), 401
+        job_id = str(request.args.get("job_id", ""))
+        with CACHE_RESTORE_LOCK:
+            metadata = CACHE_SNAPSHOT_JOBS.get(job_id)
+            if not metadata or metadata.get("user_id") != str(user["user_id"]):
+                return jsonify(ok=False, error="snapshot_job_not_found"), 404
+        try:
+            token = CACHE_BRIDGE_TOKEN_PATH.read_text(encoding="utf-8").strip()
+            with requests.Session() as client:
+                client.trust_env = False
+                response = client.get(
+                    "http://127.0.0.1:8765/snapshot/status",
+                    params={"job_id": job_id},
+                    headers={"Authorization": "Bearer " + token},
+                    timeout=(2, 5),
+                )
+            if response.status_code != 200:
+                return jsonify(ok=False, error="cache_snapshot_status_unavailable"), 503
+            payload = response.json()
+            return jsonify(ok=True, job=payload.get("job", {}))
+        except Exception:
+            current_app.logger.exception("UMN Cloud cache snapshot status lookup failed.")
+            return jsonify(ok=False, error="cache_snapshot_status_unavailable"), 503
+
     @bp.post("/cloud/api/cache/cancel")
     def cache_restore_cancel():
         user = _current_user()
