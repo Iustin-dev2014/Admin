@@ -45,6 +45,7 @@ CACHE_RESTORE_JOBS = {}
 CACHE_RESTORE_LOCK = threading.RLock()
 CACHE_SNAPSHOT_JOBS = {}
 CACHE_SNAPSHOT_LATEST = {}
+CACHE_SNAPSHOT_LATEST_ERRORS = {}
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")
@@ -542,12 +543,18 @@ def _cache_tree_digest(root):
 
 def _cache_snapshot_start(user, relative, kind):
     """Queue an immediate immutable GitHub Actions cache snapshot for a Cloud mutation."""
+    user_id = str(user["user_id"])
+    def fail(code):
+        with CACHE_RESTORE_LOCK:
+            CACHE_SNAPSHOT_LATEST[user_id] = None
+            CACHE_SNAPSHOT_LATEST_ERRORS[user_id] = str(code)
+        return None, str(code)
     if not CACHE_BRIDGE_TOKEN_PATH.is_file():
-        return None, "cache_bridge_unavailable"
+        return fail("cache_bridge_unavailable")
     try:
         token = CACHE_BRIDGE_TOKEN_PATH.read_text(encoding="utf-8").strip()
         if not token:
-            return None, "cache_bridge_auth_unavailable"
+            return fail("cache_bridge_auth_unavailable")
         with requests.Session() as client:
             client.trust_env = False
             response = client.post(
@@ -557,16 +564,17 @@ def _cache_snapshot_start(user, relative, kind):
                 timeout=(2, 8),
             )
         if response.status_code != 202:
-            return None, "cache_snapshot_rejected"
+            return fail("cache_snapshot_rejected")
         job_id = str(response.json().get("job_id") or "")
         if not re.fullmatch(r"[a-f0-9]{32}", job_id):
-            return None, "cache_snapshot_invalid_job"
+            return fail("cache_snapshot_invalid_job")
         with CACHE_RESTORE_LOCK:
             CACHE_SNAPSHOT_JOBS[job_id] = {
                 "user_id": str(user["user_id"]), "path": str(relative),
                 "kind": str(kind), "created_at": now(),
             }
-            CACHE_SNAPSHOT_LATEST[str(user["user_id"])] = job_id
+            CACHE_SNAPSHOT_LATEST[user_id] = job_id
+            CACHE_SNAPSHOT_LATEST_ERRORS.pop(user_id, None)
             if len(CACHE_SNAPSHOT_JOBS) > 500:
                 oldest = sorted(CACHE_SNAPSHOT_JOBS, key=lambda key: CACHE_SNAPSHOT_JOBS[key]["created_at"])
                 for stale in oldest[:-400]:
@@ -575,7 +583,7 @@ def _cache_snapshot_start(user, relative, kind):
         return job_id, None
     except Exception:
         logging.getLogger(__name__).exception("UMN Cloud cache snapshot could not be queued.")
-        return None, "cache_snapshot_unavailable"
+        return fail("cache_snapshot_unavailable")
 
 
 def _cache_job_update(job_id, **values):
@@ -1429,7 +1437,10 @@ def register_cloud_routes(app, send_email):
         user_id = str(account["user_id"])
         with CACHE_RESTORE_LOCK:
             job_id = CACHE_SNAPSHOT_LATEST.get(user_id)
+            latest_error = CACHE_SNAPSHOT_LATEST_ERRORS.get(user_id)
         if not job_id:
+            if latest_error:
+                return jsonify(ok=True, job={"status": "failed", "error": latest_error})
             return jsonify(ok=True, job={"status": "idle"})
         try:
             with requests.Session() as client:
