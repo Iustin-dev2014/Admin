@@ -586,15 +586,28 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(unauthorized.status_code, 401)
         webdav = self.app.test_client()
-        created = webdav.put(
-            "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
-            headers=headers, data=b"WebDAV private content",
-        )
+        with patch.object(umn_cloud, "_sync_vault", return_value=True), \\
+             patch.object(umn_cloud, "_cache_snapshot_start", return_value=("b" * 32, None)) as snapshot:
+            created = webdav.put(
+                "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
+                headers=headers, data=b"WebDAV private content",
+            )
         self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.headers.get("X-UMN-Cache-Job-ID"), "b" * 32)
+        self.assertEqual(snapshot.call_args.args[1:], ("webdav.txt", "file"))
         authenticated_head = webdav.head(
             "/cloud/webdav/", base_url="http://127.0.0.1:8787", headers=headers,
         )
         self.assertEqual(authenticated_head.status_code, 200)
+        with patch.object(umn_cloud, "_sync_vault", return_value=True), \\
+             patch.object(umn_cloud, "_cache_snapshot_start", return_value=("c" * 32, None)) as folder_snapshot:
+            folder = webdav.open(
+                "/cloud/webdav/Reports", base_url="http://127.0.0.1:8787",
+                method="MKCOL", headers=headers,
+            )
+        self.assertEqual(folder.status_code, 201)
+        self.assertEqual(folder.headers.get("X-UMN-Cache-Job-ID"), "c" * 32)
+        self.assertEqual(folder_snapshot.call_args.args[1:], ("Reports", "folder"))
         with umn_cloud.db() as conn:
             user_id = conn.execute("SELECT user_id FROM accounts WHERE username='clouduser'").fetchone()["user_id"]
         stored = Path(umn_cloud.DATA_ROOT) / "users" / user_id / "webdav.txt"
