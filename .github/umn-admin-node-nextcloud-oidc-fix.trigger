@@ -1,1 +1,0 @@
-Run Nextcloud 35 SSO route diagnostics: parse all core initial-state IDs, verify exact OIDC discovery token endpoint, call the UMN Account user_oidc provider route, follow its authorization redirect, and capture Nextcloud/PHP/Apache errors. All Nextcloud health checks must use https://cloud.umn.internal on port 443.
