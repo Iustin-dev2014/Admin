@@ -63,7 +63,7 @@ class AIUsageQuotaTests(unittest.TestCase):
         connection.close()
         os.environ["UMN_BANK_DATA"] = str(bank_root)
         umn_ai._AI_REGISTRY_LOADER = lambda: {"instances": {
-            "umn-test-1": {"account_id": "premium-account", "account_login": "owner"}
+            "umn-test-1": {"account_id": "premium-account", "account_login": "OWNER"}
         }}
 
         store = umn_ai._ai_usage_load()
