@@ -1813,11 +1813,14 @@ def register_cloud_routes(app, send_email):
             if target.exists():
                 return jsonify(ok=False, error="already_exists"), 409
             old_relative = str(source.relative_to(_user_root(user))).replace(os.sep, "/")
+            kind = "folder" if source.is_dir() else "file"
             source.rename(target)
+            new_relative = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
             _cache_index_remove(user["user_id"], old_relative)
             _audit(user["user_id"], "rename", str(source.name) + " -> " + name)
             synced = _sync_vault()
-            return jsonify(ok=True, vault_synced=synced)
+            cache_job_id, cache_error = _cache_snapshot_start(user, new_relative, kind)
+            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1834,6 +1837,7 @@ def register_cloud_routes(app, send_email):
             if not _cache_is_loaded(user["user_id"], relative):
                 return jsonify(ok=False, error="item_unloaded", message="Load this item before deleting it."), 409
             source = _resolve_user_path(user, relative)
+            was_directory = source.is_dir()
             if source == _user_root(user):
                 return jsonify(ok=False, error="cannot_delete_root"), 400
             trash_id = uuid.uuid4().hex
@@ -1848,7 +1852,8 @@ def register_cloud_routes(app, send_email):
                              (trash_id, user["user_id"], relative, ".trash/" + trash_id, now()))
             _audit(user["user_id"], "trash", relative)
             synced = _sync_vault()
-            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced)
+            cache_job_id, cache_error = _cache_snapshot_start(user, ".trash", "folder")
+            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1880,6 +1885,7 @@ def register_cloud_routes(app, send_email):
                 if source.exists():
                     return jsonify(ok=False, error="restore_conflict"), 409
                 stored = _resolve_user_path(user, row["stored_path"])
+                restored_kind = "folder" if stored.is_dir() else "file"
                 source.parent.mkdir(parents=True, exist_ok=True)
                 stored.rename(source)
                 conn.execute("DELETE FROM trash WHERE trash_id=?", (row["trash_id"],))
@@ -1887,7 +1893,8 @@ def register_cloud_routes(app, send_email):
                 return jsonify(ok=False, error=str(exc)), 400
         _audit(user["user_id"], "restore", row["original_path"])
         synced = _sync_vault()
-        return jsonify(ok=True, vault_synced=synced)
+        cache_job_id, cache_error = _cache_snapshot_start(user, row["original_path"], restored_kind)
+        return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
 
     @bp.get("/cloud/api/history")
     def file_history():
@@ -1946,7 +1953,8 @@ def register_cloud_routes(app, send_email):
             temporary.replace(path)
             _audit(user["user_id"], "history_restore", relative + " @ " + commit[:12])
             synced = _sync_vault()
-            return jsonify(ok=True, vault_synced=synced)
+            cache_job_id, cache_error = _cache_snapshot_start(user, relative, "file")
+            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
