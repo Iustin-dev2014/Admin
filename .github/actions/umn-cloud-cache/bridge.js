@@ -28,6 +28,7 @@ function writeJob(id,value){
 const queue=[];
 let activeSnapshot=false;
 function enqueueSnapshot(id,origin,userId=""){
+ if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return;
  writeJob(id,{status:"queued",stage:"Waiting for the cache worker",percent:0,origin});
  queue.push({id,origin,userId});
  runSnapshotQueue();
@@ -42,16 +43,17 @@ function runSnapshotQueue(){
   env:{...process.env,UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile,UMN_CLOUD_CACHE_USER_ID:job.userId||""},
   stdio:"ignore"
  });
- child.on("error",error=>{
-  writeJob(job.id,{status:"failed",stage:"Cache worker could not start",percent:0,error:String(error.message||error).slice(0,300),origin:job.origin});
-  activeSnapshot=false;runSnapshotQueue();
- });
- child.on("close",code=>{
+ let settled=false;
+ const finish=(code,error=null)=>{
+  if(settled)return;
+  settled=true;
   const latest=readJob(job.id)||{};
   if(code===0)writeJob(job.id,{...latest,status:"complete",stage:"Unique cache keys saved and metadata index committed",percent:100,origin:job.origin});
-  else writeJob(job.id,{...latest,status:"failed",stage:"Cache snapshot failed",error:"Cache worker exited with code "+code,origin:job.origin});
+  else writeJob(job.id,{...latest,status:"failed",stage:error?"Cache worker could not start":"Cache snapshot failed",error:String(error?.message||("Cache worker exited with code "+code)).slice(0,300),origin:job.origin});
   activeSnapshot=false;runSnapshotQueue();
- });
+ };
+ child.on("error",error=>finish(-1,error));
+ child.on("close",code=>finish(code));
 }
 const server=http.createServer(async(req,res)=>{
  if(req.method==="GET"&&req.url==="/health"){send(res,200,{ok:true,snapshot_worker:"ready",snapshot_active:activeSnapshot,queued_snapshots:queue.length});return;}
