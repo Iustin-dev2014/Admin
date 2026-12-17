@@ -1612,6 +1612,21 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
           docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
           docker exec -u www-data umn-nextcloud php occ user_oidc:provider UMN
+          # Verify OIDC discovery from inside the same network namespace and
+          # CA trust store that Nextcloud uses for provider metadata and tokens.
+          docker exec umn-nextcloud php -r '
+          $url = "https://identity.umn.internal/.well-known/openid-configuration";
+          $context = stream_context_create(["http" => ["timeout" => 10], "ssl" => ["verify_peer" => true, "verify_peer_name" => true]]);
+          $raw = file_get_contents($url, false, $context);
+          $data = is_string($raw) ? json_decode($raw, true) : null;
+          if (!is_array($data) || ($data["issuer"] ?? "") !== "https://identity.umn.internal"
+              || ($data["authorization_endpoint"] ?? "") !== "https://identity.umn.internal/oidc/authorize"
+              || !in_array("S256", $data["code_challenge_methods_supported"] ?? [], true)) {
+            fwrite(STDERR, "Nextcloud could not validate the UMN Identity OIDC discovery document.\n");
+            exit(1);
+          }
+          echo "Nextcloud verified UMN Identity discovery, issuer, HTTPS trust and PKCE/S256.\n";
+          '
           NEXTCLOUD_STATUS="$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:8081/status.php)"
           echo "$NEXTCLOUD_STATUS" | grep -q '"installed":true'
           NEXTCLOUD_HTTPS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
