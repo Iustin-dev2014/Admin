@@ -57,7 +57,10 @@ class UmnCloudTests(unittest.TestCase):
         self.temp.cleanup()
 
     def mailer(self, recipient, subject, plain, html):
+        if getattr(self, "mail_failure", False):
+            raise RuntimeError("Simulated Stalwart SMTP rejection")
         self.mail.append((recipient, subject, plain, html))
+        return True
 
     @staticmethod
     def hidden_value(body, name):
@@ -112,6 +115,77 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(row["terms_version"], umn_cloud.TERMS_VERSION)
         self.assertTrue(row["email_verified_at"])
         self.assertEqual(client.get("/cloud/api/list", base_url="https://cloud.test").status_code, 200)
+
+    def test_password_recovery_checks_account_and_sends_real_um_n_mail(self):
+        self.create_account()
+        client = self.app.test_client()
+        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        missing = client.post(
+            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            data={"csrf": csrf, "identity": "does-not-exist"},
+        )
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn("Cont UMN inexistent", missing.get_data(as_text=True))
+        self.assertEqual(len(self.mail), 1)
+
+        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        accepted = client.post(
+            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            data={"csrf": csrf, "identity": "clouduser"},
+        )
+        self.assertEqual(accepted.status_code, 200)
+        self.assertIn("Email acceptat de UMN Mail", accepted.get_data(as_text=True))
+        self.assertEqual(self.mail[-1][0], "clouduser@mail.umn.internal")
+        self.assertIn("resetarea parolei", self.mail[-1][1].lower())
+        token_match = re.search(r"/cloud/password/reset\?token=([A-Za-z0-9_-]+)", self.mail[-1][2])
+        self.assertIsNotNone(token_match)
+        token = token_match.group(1)
+
+        reset_page = client.get(
+            "/cloud/password/reset?token=" + token,
+            base_url="https://legacy.cloud.umn.internal",
+        )
+        self.assertEqual(reset_page.status_code, 200)
+        csrf = self.hidden_value(reset_page.get_data(as_text=True), "csrf")
+        changed = client.post(
+            "/cloud/password/reset", base_url="https://legacy.cloud.umn.internal",
+            data={"csrf": csrf, "token": token,
+                  "password": "New-UMN-Cloud-Password-2026!",
+                  "password_confirm": "New-UMN-Cloud-Password-2026!"},
+        )
+        self.assertEqual(changed.status_code, 200)
+        self.assertIn("parola a fost schimbată", changed.get_data(as_text=True).lower())
+        with umn_cloud.db() as conn:
+            account = conn.execute(
+                "SELECT password_salt,password_hash,session_version FROM accounts WHERE username='clouduser'"
+            ).fetchone()
+        self.assertEqual(
+            bytes(account["password_hash"]),
+            umn_cloud._hash_password("New-UMN-Cloud-Password-2026!", bytes(account["password_salt"])),
+        )
+        expired = client.get(
+            "/cloud/password/reset?token=" + token,
+            base_url="https://legacy.cloud.umn.internal",
+        )
+        self.assertEqual(expired.status_code, 410)
+
+    def test_password_recovery_never_claims_success_when_smtp_rejects(self):
+        self.create_account()
+        self.mail_failure = True
+        client = self.app.test_client()
+        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = client.post(
+            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            data={"csrf": csrf, "identity": "clouduser"},
+        )
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("Emailul nu a fost trimis", response.get_data(as_text=True))
+        with umn_cloud.db() as conn:
+            count = conn.execute("SELECT COUNT(*) FROM password_reset_tokens").fetchone()[0]
+        self.assertEqual(count, 0)
 
     def test_signin_sets_the_persistent_cloud_session_cookie(self):
         self.create_account()
