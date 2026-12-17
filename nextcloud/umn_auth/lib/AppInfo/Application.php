@@ -54,9 +54,9 @@ final class Application extends App implements IBootstrap {
         }
 
         try {
-            $pdo = new \\PDO('sqlite:file:' . $databasePath . '?mode=ro', null, null, [
-                \\PDO::ATTR_ERRMODE => \\PDO::ERRMODE_EXCEPTION,
-                \\PDO::ATTR_DEFAULT_FETCH_MODE => \\PDO::FETCH_ASSOC,
+            $pdo = new \PDO('sqlite:file:' . $databasePath . '?mode=ro', null, null, [
+                \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
+                \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
             ]);
             $pdo->exec('PRAGMA query_only=ON');
             $users = $this->getContainer()->get(IUserManager::class);
@@ -82,8 +82,8 @@ final class Application extends App implements IBootstrap {
                 }
             }
             $config->setAppValue(self::APP_ID, 'email_sync_at', (string)time());
-        } catch (\\Throwable $exception) {
-            \\OC::$server->get(\\Psr\\Log\\LoggerInterface::class)->warning(
+        } catch (\Throwable $exception) {
+            \OC::$server->get(\Psr\\Log\\LoggerInterface::class)->warning(
                 'UMN shared identity email synchronization failed.',
                 ['app' => self::APP_ID, 'exception' => $exception]
             );
@@ -95,6 +95,6 @@ final class Application extends App implements IBootstrap {
         // UMN mailbox stored in the shared identity database.
         $this->syncSharedIdentityEmails();
         // Add the UMN-branded per-file cache progress panel to the Files UI.
-        \\OCP\\Util::addScript(self::APP_ID, "cache-progress");
+        \OCP\\Util::addScript(self::APP_ID, "cache-progress");
     }
 }
