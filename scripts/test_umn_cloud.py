@@ -646,6 +646,33 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(replay.status_code, 400)
         self.assertEqual(replay.get_json()["error"], "invalid_grant")
+        self.assertTrue(any("umn_identity_session=" in value for value in login.headers.getlist("Set-Cookie")))
+
+        # The identity-host session is reused for a second OIDC client request,
+        # so the browser returns directly to Nextcloud without another password form.
+        second_state = secrets.token_urlsafe(24)
+        second_nonce = secrets.token_urlsafe(24)
+        second_params = dict(params, state=second_state, nonce=second_nonce)
+        sso = client.get(
+            "/oidc/authorize", query_string=second_params,
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(sso.status_code, 303)
+        sso_location = urlsplit(sso.headers["Location"])
+        self.assertEqual(sso_location.scheme, "https")
+        self.assertEqual(sso_location.netloc, "cloud.umn.internal")
+        self.assertEqual(parse_qs(sso_location.query)["state"][0], second_state)
+
+        logout = client.get("/oidc/logout", base_url="https://identity.umn.internal")
+        self.assertEqual(logout.status_code, 200)
+        self.assertTrue(any("umn_identity_session=" in value and "Max-Age=0" in value
+                            for value in logout.headers.getlist("Set-Cookie")))
+        after_logout = client.get(
+            "/oidc/authorize", query_string=dict(params, state=secrets.token_urlsafe(24)),
+            base_url="https://identity.umn.internal",
+        )
+        self.assertEqual(after_logout.status_code, 303)
+        self.assertTrue(urlsplit(after_logout.headers["Location"]).path.startswith("/oidc/login"))
 
     def test_umn_identity_oidc_rejects_unregistered_redirect_and_bad_pkce(self):
         self.create_account()
