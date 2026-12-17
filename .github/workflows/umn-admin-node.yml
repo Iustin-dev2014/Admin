@@ -1580,10 +1580,32 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
           # UMN Identity remains the only password authority. Nextcloud creates
           # its local user record on first OIDC login; no password is copied to oc_users.
-          if ! docker exec -u www-data umn-nextcloud php occ app:list --output=json | grep -q '"user_oidc"'; then
-            docker exec -u www-data umn-nextcloud php occ app:install user_oidc
-          fi
+          # The Nextcloud App Store lookup is currently returning "user_oidc not found".
+          # Install the official signed release directly from nextcloud-releases and pin its digest.
+          OIDC_APP_ARCHIVE="runtime/umn-nextcloud/user_oidc-v8.13.0.tar.gz"
+          OIDC_APP_URL="https://github.com/nextcloud-releases/user_oidc/releases/download/v8.13.0/user_oidc-v8.13.0.tar.gz"
+          OIDC_APP_SHA256="6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775"
+          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 \
+            --output "$OIDC_APP_ARCHIVE" "$OIDC_APP_URL"
+          printf '%s  %s\n' "$OIDC_APP_SHA256" "$OIDC_APP_ARCHIVE" | sha256sum --check --status
+          OIDC_APP_STAGE="runtime/umn-nextcloud/user-oidc-release"
+          rm -rf "$OIDC_APP_STAGE"
+          mkdir -p "$OIDC_APP_STAGE"
+          tar -xzf "$OIDC_APP_ARCHIVE" -C "$OIDC_APP_STAGE"
+          python - "$OIDC_APP_STAGE/user_oidc/appinfo/info.xml" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          if root.findtext("id") != "user_oidc" or root.findtext("version") != "8.13.0":
+              raise SystemExit("Pinned official user_oidc release has an unexpected app ID or version.")
+          print("Verified official user_oidc 8.13.0 package metadata.")
+          PY
+          docker exec umn-nextcloud mkdir -p /var/www/html/apps/user_oidc
+          docker cp "$OIDC_APP_STAGE/user_oidc/." umn-nextcloud:/var/www/html/apps/user_oidc/
+          docker exec umn-nextcloud chown -R www-data:www-data /var/www/html/apps/user_oidc
+          docker exec -u www-data umn-nextcloud php -l /var/www/html/apps/user_oidc/appinfo/app.php
           docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
+          docker exec -u www-data umn-nextcloud php occ app:list --enabled | grep -F 'user_oidc'
           docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
           # The built-in DAV client has a separate local-address SSRF guard; this is the explicitly trusted loopback WebDAV target.
           docker exec -u www-data umn-nextcloud php occ config:system:set davstorage_allow_local_address --type=boolean --value=true
