@@ -894,8 +894,21 @@ def filestash_proxy(filestash_path):
             "content-encoding", "content-length", "set-cookie"
         }:
             response_headers[key] = value
-    response = Response(upstream.iter_content(chunk_size=64 * 1024),
-                        status=upstream.status_code, headers=response_headers)
+    share_create_response = (
+        host == NEXTCLOUD_HOST and request.method == "POST"
+        and request.path.rstrip("/").endswith("/ocs/v2.php/apps/files_sharing/api/v1/shares")
+    )
+    if share_create_response:
+        # Keep the Nextcloud UI on cloud.umn.internal while publishing every
+        # generated public URL on the dedicated share.cloud.umn.internal host.
+        body = upstream.content.replace(
+            ("https://" + NEXTCLOUD_HOST).encode("utf-8"),
+            ("https://" + SHARE_HOST).encode("utf-8"),
+        )
+        response = Response(body, status=upstream.status_code, headers=response_headers)
+    else:
+        response = Response(upstream.iter_content(chunk_size=64 * 1024),
+                            status=upstream.status_code, headers=response_headers)
     raw_headers = getattr(getattr(upstream, "raw", None), "headers", None)
     if raw_headers is not None:
         get_all = getattr(raw_headers, "getlist", None)
