@@ -1760,6 +1760,9 @@ jobs:
           $data = is_string($raw) ? json_decode($raw, true) : null;
           if (!is_array($data) || ($data["issuer"] ?? "") !== "https://api.umn.internal/nextcloud/openid"
               || ($data["authorization_endpoint"] ?? "") !== "https://api.umn.internal/nextcloud/openid/authorize"
+              || ($data["token_endpoint"] ?? "") !== "https://api.umn.internal/nextcloud/openid/token"
+              || ($data["userinfo_endpoint"] ?? "") !== "https://api.umn.internal/nextcloud/openid/userinfo"
+              || ($data["jwks_uri"] ?? "") !== "https://api.umn.internal/nextcloud/openid/jwks"
               || !in_array("S256", $data["code_challenge_methods_supported"] ?? [], true)
               || !in_array("refresh_token", $data["grant_types_supported"] ?? [], true)
               || !in_array("cloud", $data["scopes_supported"] ?? [], true)) {
