@@ -1247,6 +1247,18 @@ jobs:
           sudo chgrp -R 33 database/umn-cloud
           sudo chmod 2770 database/umn-cloud
           sudo find database/umn-cloud -maxdepth 1 -type f -exec chmod 0660 {} +
+          # SQLite creates -wal/-shm sidecars as www-data inside the shared
+          # directory. The Admin runner must retain access to those files too:
+          # otherwise Admin's DB writer and the Vault snapshot worker can see
+          # "readonly database" / PermissionError after Nextcloud has opened it.
+          if ! command -v setfacl >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends acl
+          fi
+          RUNNER_USER="$(id -un)"
+          sudo setfacl -m "u:${RUNNER_USER}:rwx" database/umn-cloud
+          sudo setfacl -m "d:u:${RUNNER_USER}:rwx" database/umn-cloud
+          sudo find database/umn-cloud -maxdepth 1 -type f -exec setfacl -m "u:${RUNNER_USER}:rw" {} +
           ADMIN_IP="$(tailscale ip -4 | head -n 1)"
           if [ -z "$ADMIN_IP" ]; then
             echo "::error::Tailscale did not assign an IPv4 address to the Admin node."
