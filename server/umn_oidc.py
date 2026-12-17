@@ -14,7 +14,8 @@ import json
 import re
 import secrets
 import threading
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 import jwt
 from cryptography.hazmat.primitives import serialization
@@ -29,6 +30,7 @@ OIDC_REDIRECT_URI = "https://cloud.umn.internal/apps/user_oidc/code"
 OIDC_AUTH_CODE_TTL = 180
 OIDC_ACCESS_TOKEN_TTL = 300
 OIDC_ID_TOKEN_TTL = 300
+OIDC_IDENTITY_SESSION_TTL = 24 * 60 * 60
 OIDC_KEY_LOCK = threading.RLock()
 OIDC_KEY_CACHE = {}
 
@@ -152,6 +154,32 @@ def _oauth_error(error, status=400):
 def _request_hash(token, token_digest):
     return token_digest(token)
 
+def _identity_session_serializer(pepper):
+    secret = hashlib.sha256(b"UMN-IDENTITY-SESSION-KEY-v1\0" + pepper()).hexdigest()
+    return URLSafeTimedSerializer(secret, salt="umn-identity-session-v1")
+
+def _identity_session_user(db, now, pepper):
+    token = str(request.cookies.get("umn_identity_session", ""))
+    if not token:
+        return None
+    try:
+        payload = _identity_session_serializer(pepper).loads(
+            token, max_age=OIDC_IDENTITY_SESSION_TTL
+        )
+    except (BadSignature, SignatureExpired):
+        return None
+    if not isinstance(payload, dict) or not payload.get("user_id"):
+        return None
+    with db() as conn:
+        account = conn.execute(
+            "SELECT user_id,username,email,status,session_version FROM accounts WHERE user_id=?",
+            (str(payload["user_id"]),),
+        ).fetchone()
+    if (not account or account["status"] != "active"
+            or int(account["session_version"]) != int(payload.get("session_version", 0))):
+        return None
+    return account
+
 def _login_page(request_id, csrf, error=""):
     page = """
     <!doctype html><html lang="ro"><head><meta charset="utf-8">
@@ -188,6 +216,44 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
     """Register the private UMN OIDC issuer routes on the UMN Cloud blueprint."""
     ensure = lambda: _key_for_db(db, pepper)
 
+    def issue_authorization_code(request_digest, account, csrf=None, ip_hash=None):
+        stamp = now()
+        code = secrets.token_urlsafe(40)
+        with db() as conn:
+            auth_request = conn.execute(
+                "SELECT * FROM oidc_auth_requests WHERE request_hash=? AND consumed_at IS NULL AND expires_at>=?",
+                (request_digest, stamp),
+            ).fetchone()
+            if not auth_request:
+                return None
+            if csrf is not None and not hmac.compare_digest(
+                bytes(auth_request["csrf_hash"]), _request_hash(csrf, token_digest)
+            ):
+                return None
+            conn.execute(
+                "INSERT INTO oidc_authorization_codes(code_hash,user_id,client_id,redirect_uri,nonce,scope,code_challenge,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (_request_hash(code, token_digest), account["user_id"], auth_request["client_id"],
+                 auth_request["redirect_uri"], auth_request["nonce"], auth_request["scope"],
+                 auth_request["code_challenge"], stamp + OIDC_AUTH_CODE_TTL),
+            )
+            conn.execute(
+                "UPDATE oidc_auth_requests SET consumed_at=? WHERE request_hash=? AND consumed_at IS NULL",
+                (stamp, request_digest),
+            )
+            conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (stamp, account["user_id"]))
+            if ip_hash:
+                conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
+            conn.execute(
+                "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                (account["user_id"], "oidc_login", "UMN Identity OIDC authentication", stamp),
+            )
+        separator = "&" if "?" in auth_request["redirect_uri"] else "?"
+        return redirect(
+            auth_request["redirect_uri"] + separator + urlencode({"code": code, "state": auth_request["state"]}),
+            code=303,
+        )
+
     @bp.after_request
     def oidc_headers(response):
         if request.path.startswith("/oidc/") or request.path == "/.well-known/openid-configuration":
@@ -203,6 +269,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             "token_endpoint": OIDC_ISSUER + "/oidc/token",
             "userinfo_endpoint": OIDC_ISSUER + "/oidc/userinfo",
             "jwks_uri": OIDC_ISSUER + "/oidc/jwks",
+            "end_session_endpoint": OIDC_ISSUER + "/oidc/logout",
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
             "subject_types_supported": ["public"],
@@ -246,16 +313,22 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             return _oauth_error("invalid_scope", 400)
         request_id = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
+        request_digest = _request_hash(request_id, token_digest)
         with db() as conn:
             conn.execute("DELETE FROM oidc_auth_requests WHERE expires_at<? OR consumed_at IS NOT NULL", (now(),))
             conn.execute("DELETE FROM oidc_authorization_codes WHERE expires_at<? OR consumed_at IS NOT NULL", (now(),))
             conn.execute(
                 "INSERT INTO oidc_auth_requests(request_hash,client_id,redirect_uri,state,nonce,scope,code_challenge,csrf_hash,expires_at) "
                 "VALUES(?,?,?,?,?,?,?,?,?)",
-                (_request_hash(request_id, token_digest), client_id, redirect_uri, state, nonce,
+                (request_digest, client_id, redirect_uri, state, nonce,
                  " ".join(sorted(requested_scopes)), challenge,
                  _request_hash(csrf, token_digest), now() + 600),
             )
+        existing_account = _identity_session_user(db, now, pepper)
+        if existing_account:
+            sso_response = issue_authorization_code(request_digest, existing_account)
+            if sso_response is not None:
+                return sso_response
         return redirect("/oidc/login?request_id=" + request_id, code=303)
 
     @bp.get("/oidc/login")
@@ -303,7 +376,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 (ip_hash, now() - 900),
             ).fetchone()["n"])
             account = conn.execute(
-                "SELECT user_id,username,email,password_salt,password_hash,status "
+                "SELECT user_id,username,email,password_salt,password_hash,status,session_version "
                 "FROM accounts WHERE (username=? COLLATE NOCASE OR email=? COLLATE NOCASE) LIMIT 1",
                 (identity, identity),
             ).fetchone() if recent < 10 else None
@@ -316,38 +389,43 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 conn.execute("DELETE FROM login_attempts WHERE created_at<?", (now() - 86400,))
             return _login_page(request_id, csrf, "Numele de utilizator sau parola sunt incorecte."), 401
 
-        code = secrets.token_urlsafe(40)
-        stamp = now()
-        with db() as conn:
-            current = conn.execute(
-                "SELECT consumed_at,expires_at,csrf_hash FROM oidc_auth_requests WHERE request_hash=?",
-                (request_digest,),
-            ).fetchone()
-            if (not current or current["consumed_at"] is not None or int(current["expires_at"]) < stamp
-                    or not hmac.compare_digest(bytes(current["csrf_hash"]), _request_hash(csrf, token_digest))):
-                abort(410)
-            conn.execute(
-                "INSERT INTO oidc_authorization_codes(code_hash,user_id,client_id,redirect_uri,nonce,scope,code_challenge,expires_at) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (_request_hash(code, token_digest), account["user_id"], auth_request["client_id"],
-                 auth_request["redirect_uri"], auth_request["nonce"], auth_request["scope"],
-                 auth_request["code_challenge"], stamp + OIDC_AUTH_CODE_TTL),
-            )
-            conn.execute(
-                "UPDATE oidc_auth_requests SET consumed_at=? WHERE request_hash=? AND consumed_at IS NULL",
-                (stamp, request_digest),
-            )
-            conn.execute("UPDATE accounts SET last_login_at=? WHERE user_id=?", (stamp, account["user_id"]))
-            conn.execute("DELETE FROM login_attempts WHERE ip_hash=?", (ip_hash,))
-            conn.execute(
-                "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
-                (account["user_id"], "oidc_login", "UMN Identity OIDC authentication", stamp),
-            )
-        separator = "&" if "?" in auth_request["redirect_uri"] else "?"
-        return redirect(
-            auth_request["redirect_uri"] + separator + urlencode({"code": code, "state": auth_request["state"]}),
-            code=303,
+        response = issue_authorization_code(request_digest, account, csrf=csrf, ip_hash=ip_hash)
+        if response is None:
+            abort(410)
+        identity_cookie = _identity_session_serializer(pepper).dumps({
+            "user_id": account["user_id"],
+            "session_version": int(account["session_version"]),
+        })
+        response.set_cookie(
+            "umn_identity_session", identity_cookie,
+            max_age=OIDC_IDENTITY_SESSION_TTL, path="/", secure=True,
+            httponly=True, samesite="Lax",
         )
+        return response
+
+
+    @bp.route("/oidc/logout", methods=["GET", "POST"])
+    def oidc_logout():
+        target = str(request.values.get("post_logout_redirect_uri", ""))
+        state = str(request.values.get("state", ""))
+        if target:
+            parsed = urlsplit(target)
+            if parsed.scheme != "https" or parsed.netloc != "cloud.umn.internal" or parsed.username or parsed.password:
+                return _oauth_error("invalid_request", 400)
+            if state:
+                target += ("&" if "?" in target else "?") + urlencode({"state": state})
+            response = redirect(target, code=303)
+        else:
+            response = Response(
+                "<!doctype html><html lang='ro'><meta charset='utf-8'><title>UMN Identity</title>"
+                "<p>Sesiunea UMN Identity a fost închisă.</p></html>",
+                content_type="text/html; charset=utf-8",
+            )
+        response.delete_cookie(
+            "umn_identity_session", path="/", secure=True,
+            httponly=True, samesite="Lax",
+        )
+        return _no_store(response)
 
     @bp.post("/oidc/token")
     def oidc_token():
