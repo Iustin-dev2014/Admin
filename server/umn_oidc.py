@@ -472,11 +472,67 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
     @bp.post("/oidc/token")
     def oidc_token():
         auth = request.authorization
-        client_id = str(auth.username if auth and auth.type.lower() == "basic" else request.form.get("client_id", ""))
-        client_secret = str(auth.password if auth and auth.type.lower() == "basic" else request.form.get("client_secret", ""))
+        auth_type = str(auth.type or "").lower() if auth else ""
+        client_id = str(auth.username if auth and auth_type == "basic" else request.form.get("client_id", ""))
+        client_secret = str(auth.password if auth and auth_type == "basic" else request.form.get("client_secret", ""))
         if client_id != OIDC_CLIENT_ID or not hmac.compare_digest(client_secret, _client_secret(pepper)):
             return _oauth_error("invalid_client", 401)
-        if request.form.get("grant_type") != "authorization_code":
+        grant_type = str(request.form.get("grant_type", ""))
+        if grant_type == "refresh_token":
+            refresh_token = str(request.form.get("refresh_token", ""))
+            if not refresh_token or len(refresh_token) > 256:
+                return _oauth_error("invalid_grant", 400)
+            refresh_digest = _request_hash(refresh_token, token_digest)
+            with db() as conn:
+                row = conn.execute(
+                    "SELECT * FROM oidc_refresh_tokens WHERE token_hash=? AND client_id=? AND revoked_at IS NULL AND expires_at>=?",
+                    (refresh_digest, client_id, now()),
+                ).fetchone()
+                if not row:
+                    return _oauth_error("invalid_grant", 400)
+                account = conn.execute(
+                    "SELECT user_id,username,email,status,session_version FROM accounts WHERE user_id=?",
+                    (row["user_id"],),
+                ).fetchone()
+                if (not account or account["status"] != "active"
+                        or int(account["session_version"]) != int(row["session_version"])):
+                    conn.execute(
+                        "UPDATE oidc_refresh_tokens SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                        (now(), refresh_digest),
+                    )
+                    return _oauth_error("invalid_grant", 400)
+                conn.execute(
+                    "UPDATE oidc_refresh_tokens SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                    (now(), refresh_digest),
+                )
+                rotated_refresh_token = secrets.token_urlsafe(48)
+                conn.execute(
+                    "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                    (_request_hash(rotated_refresh_token, token_digest), account["user_id"], client_id,
+                     row["scope"], int(account["session_version"]), now(), now() + OIDC_REFRESH_TOKEN_TTL),
+                )
+                scope = str(row["scope"])
+            stamp = now()
+            key_id, private_key = ensure()
+            common = {"iss": OIDC_ISSUER, "sub": account["user_id"], "aud": client_id,
+                      "iat": stamp, "session_version": int(account["session_version"])}
+            access_token = jwt.encode(
+                {**common, "exp": stamp + OIDC_ACCESS_TOKEN_TTL, "scope": scope,
+                 "jti": secrets.token_urlsafe(18), "token_use": "access"},
+                private_key, algorithm="RS256", headers={"kid": key_id, "typ": "at+jwt"},
+            )
+            id_token = jwt.encode(
+                {**common, "exp": stamp + OIDC_ID_TOKEN_TTL, "auth_time": stamp,
+                 "preferred_username": account["username"], "name": account["username"],
+                 "email": account["email"], "email_verified": True},
+                private_key, algorithm="RS256", headers={"kid": key_id},
+            )
+            return jsonify(
+                access_token=access_token, token_type="Bearer", expires_in=OIDC_ACCESS_TOKEN_TTL,
+                refresh_token=rotated_refresh_token, refresh_expires_in=OIDC_REFRESH_TOKEN_TTL,
+                id_token=id_token, scope=scope,
+            )
+        if grant_type != "authorization_code":
             return _oauth_error("unsupported_grant_type", 400)
         code = str(request.form.get("code", ""))
         redirect_uri = str(request.form.get("redirect_uri", ""))
@@ -487,6 +543,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             return _oauth_error("invalid_grant", 400)
         challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
         digest = _request_hash(code, token_digest)
+        refresh_token = secrets.token_urlsafe(48)
         with db() as conn:
             row = conn.execute(
                 "SELECT * FROM oidc_authorization_codes WHERE code_hash=? AND consumed_at IS NULL AND expires_at>=?",
@@ -515,9 +572,15 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 "UPDATE oidc_authorization_codes SET consumed_at=? WHERE code_hash=? AND consumed_at IS NULL",
                 (now(), digest),
             )
+            conn.execute(
+                "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                (_request_hash(refresh_token, token_digest), account["user_id"], client_id,
+                 row["scope"], int(account["session_version"]), now(), now() + OIDC_REFRESH_TOKEN_TTL),
+            )
         stamp = now()
         key_id, private_key = ensure()
-        common = {"iss": OIDC_ISSUER, "sub": account["user_id"], "aud": client_id, "iat": stamp}
+        common = {"iss": OIDC_ISSUER, "sub": account["user_id"], "aud": client_id,
+                  "iat": stamp, "session_version": int(account["session_version"])}
         access_token = jwt.encode(
             {**common, "exp": stamp + OIDC_ACCESS_TOKEN_TTL, "scope": row["scope"],
              "jti": secrets.token_urlsafe(18), "token_use": "access"},
@@ -531,9 +594,9 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
         )
         return jsonify(
             access_token=access_token, token_type="Bearer", expires_in=OIDC_ACCESS_TOKEN_TTL,
+            refresh_token=refresh_token, refresh_expires_in=OIDC_REFRESH_TOKEN_TTL,
             id_token=id_token, scope=row["scope"],
         )
-
     @bp.route("/oidc/userinfo", methods=["GET", "POST"])
     def oidc_userinfo():
         header = str(request.headers.get("Authorization", ""))
