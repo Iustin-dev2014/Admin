@@ -1,1 +1,1 @@
-Diagnose Nextcloud user_oidc provider and rendered login-page alternative links without exposing session tokens or client secrets.
+Collect safe Nextcloud user_oidc provider and login-page diagnostics when the alternative login link is missing.
