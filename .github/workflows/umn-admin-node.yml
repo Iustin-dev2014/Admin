@@ -1810,6 +1810,50 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
           grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
           echo "Verified: Nextcloud UMN Shared Identity backend is enabled and reads the common UMN accounts database."
+
+          # Old releases may have copied UMN password hashes into Nextcloud's
+          # local oc_users table. Preserve those user rows and all file metadata,
+          # but replace only those obsolete local hashes with an unknown random
+          # password hash. This prevents a stale local password from bypassing
+          # the shared UMN database if an account is disabled or its password changes.
+          DB_PREFIX="$(docker exec -u www-data umn-nextcloud php occ config:system:get dbtableprefix 2>/dev/null || true)"
+          DB_PREFIX="${DB_PREFIX:-oc_}"
+          if [[ ! "$DB_PREFIX" =~ ^[A-Za-z0-9_]{1,32}$ ]]; then
+            echo "::error::Nextcloud database table prefix is invalid; refusing to alter local credentials."
+            exit 1
+          fi
+          DUMMY_HASH="$(docker exec umn-nextcloud php -r 'echo password_hash(bin2hex(random_bytes(32)), PASSWORD_DEFAULT);')"
+          if [[ ! "$DUMMY_HASH" =~ ^\$2[aby]\$ ]]; then
+            echo "::error::Could not generate an unmatchable legacy Nextcloud password hash."
+            exit 1
+          fi
+          echo "::add-mask::$DUMMY_HASH"
+          export UMN_DUMMY_HASH="$DUMMY_HASH" UMN_NEXTCLOUD_DB_PREFIX="$DB_PREFIX"
+          python - <<'PY'
+          import os, re, sqlite3
+          from pathlib import Path
+          db_path = Path("database/umn-cloud/umn-cloud.sqlite3")
+          with sqlite3.connect(f"file:{db_path.resolve()}?mode=ro", uri=True) as db:
+              usernames = [row[0] for row in db.execute(
+                  "SELECT username FROM accounts WHERE status='active' AND email_verified_at IS NOT NULL"
+              )]
+          if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}", name) for name in usernames):
+              raise SystemExit("A UMN account username is outside the safe SQL identifier format.")
+          prefix = os.environ["UMN_NEXTCLOUD_DB_PREFIX"]
+          dummy = os.environ["UMN_DUMMY_HASH"]
+          table = '"' + prefix + 'users"'
+          if usernames:
+              quoted = ",".join("'" + name.replace("'", "''").lower() + "'" for name in usernames)
+              sql = f'UPDATE {table} SET "password" = \'{dummy}\' WHERE lower("uid") IN ({quoted});\n'
+          else:
+              sql = "SELECT 0;\n"
+          Path("/tmp/umn-neutralize-legacy-nextcloud-passwords.sql").write_text(sql, encoding="utf-8")
+          print(f"Prepared a safe credential-only migration for {len(usernames)} active UMN identities; user rows and files are preserved.")
+          PY
+          psql "$UMN_CLOUD_NEXTCLOUD_DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -f /tmp/umn-neutralize-legacy-nextcloud-passwords.sql
+          unset UMN_DUMMY_HASH UMN_NEXTCLOUD_DB_PREFIX DUMMY_HASH
+
           if grep -Eq 'user_oidc|umn_cloud_sso' runtime/umn-nextcloud/enabled-apps.txt; then
             echo "::error::A Nextcloud OIDC login/storage app is still enabled."
             cat runtime/umn-nextcloud/enabled-apps.txt
