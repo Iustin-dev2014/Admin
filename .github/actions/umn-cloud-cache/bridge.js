@@ -27,9 +27,9 @@ function writeJob(id,value){
 }
 const queue=[];
 let activeSnapshot=false;
-function enqueueSnapshot(id,origin){
+function enqueueSnapshot(id,origin,userId=""){
  writeJob(id,{status:"queued",stage:"Waiting for the cache worker",percent:0,origin});
- queue.push({id,origin});
+ queue.push({id,origin,userId});
  runSnapshotQueue();
 }
 function runSnapshotQueue(){
@@ -39,7 +39,7 @@ function runSnapshotQueue(){
  const progressFile=jobPath(job.id);
  writeJob(job.id,{status:"running",stage:"Starting per-file and folder cache scan",percent:1,origin:job.origin});
  const child=spawn(process.execPath,[path.join(__dirname,"index.js")],{
-  env:{...process.env,UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile},
+  env:{...process.env,UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile,UMN_CLOUD_CACHE_USER_ID:job.userId||""},
   stdio:"ignore"
  });
  child.on("error",error=>{
@@ -64,8 +64,9 @@ const server=http.createServer(async(req,res)=>{
    const id=crypto.randomUUID().replace(/-/g,"");
    const kind=String(body.kind||"file");
    const relative=String(body.path||"");
-   if(!["file","folder"].includes(kind)||relative.length>2048||relative.includes("..")){send(res,400,{error:"invalid_snapshot_request"});return;}
-   enqueueSnapshot(id,{kind,path:relative});
+   const userId=String(body.user_id||"");
+   if(!["file","folder"].includes(kind)||relative.length>2048||relative.includes("..")||!/^[A-Za-z0-9_-]{1,128}$/.test(userId)){send(res,400,{error:"invalid_snapshot_request"});return;}
+   enqueueSnapshot(id,{kind,path:relative},userId);
    send(res,202,{ok:true,job_id:id});
   });
   return;
@@ -116,6 +117,6 @@ server.listen(8765,"127.0.0.1",()=>{
 });
 const snapshotTimer=setInterval(()=>{
  const id=crypto.randomUUID().replace(/-/g,"");
- enqueueSnapshot(id,{kind:"periodic",path:""});
+ enqueueSnapshot(id,{kind:"periodic",path:""},"");
 },60*1000);
 snapshotTimer.unref();
