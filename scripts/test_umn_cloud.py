@@ -418,6 +418,60 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(legacy_opened.status_code, 200)
         self.assertEqual(legacy_opened.data, b"share secret")
 
+    def test_public_share_restores_unloaded_file_after_admin_restart(self):
+        client = self.create_account()
+        home = client.get("/cloud/", base_url="https://cloud.test")
+        csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
+        upload = client.post(
+            "/cloud/api/upload", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            data={"path": "", "file": (io.BytesIO(b"share secret"), "report.txt")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload.status_code, 200)
+        created = client.post(
+            "/cloud/api/share", base_url="https://cloud.test",
+            headers={"X-CSRF-Token": csrf},
+            json={"path": "report.txt", "days": 7, "password": "share-pass-123"},
+        )
+        self.assertEqual(created.status_code, 200)
+        token = created.get_json()["url"].rsplit("/", 1)[-1]
+        share_url = "/share/report.txt/" + token
+        with umn_cloud.db() as conn:
+            user_id = conn.execute("SELECT user_id FROM accounts").fetchone()["user_id"]
+        target = umn_cloud._resolve_user_path({"user_id": user_id}, "report.txt")
+        target.unlink()
+        cache_index = {"entries": [{
+            "user_id": user_id, "path": "report.txt", "kind": "file",
+            "key": "cloud-test-file", "sha256": "a" * 64, "loaded": False,
+        }]}
+
+        def restore_public_share(job_id, user, relative, kind, entry):
+            restored = umn_cloud._resolve_user_path(user, relative, allow_missing=True)
+            restored.parent.mkdir(parents=True, exist_ok=True)
+            restored.write_bytes(umn_cloud._encrypt_file(user["user_id"], b"share secret"))
+            umn_cloud.CACHE_RESTORE_JOBS[job_id]["status"] = "complete"
+
+        locked = self.app.test_client()
+        with patch.object(umn_cloud, "_read_cache_index", return_value=cache_index), \\
+             patch.object(umn_cloud, "_cache_restore_worker", side_effect=restore_public_share):
+            page = locked.get(share_url, base_url="https://share.cloud.umn.internal")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn("password protected", page.get_data(as_text=True).lower())
+            opened = locked.post(
+                share_url, base_url="https://share.cloud.umn.internal",
+                data={"password": "share-pass-123"},
+            )
+            self.assertEqual(opened.status_code, 200)
+            self.assertEqual(opened.data, b"share secret")
+            self.assertEqual(opened.headers.get("Cache-Control"), "private, no-store")
+            # Refreshing/reopening the same public URL must not invalidate the share.
+            reopened = locked.get(
+                share_url, base_url="https://share.cloud.umn.internal",
+            )
+            self.assertEqual(reopened.status_code, 200)
+            self.assertEqual(reopened.data, b"share secret")
+
     def test_upload_limit_is_configured_and_413_is_json(self):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
                                 umn_cloud.MAX_FILE_BYTES + 2 * 1024 * 1024)
