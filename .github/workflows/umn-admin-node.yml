@@ -1584,6 +1584,8 @@ jobs:
           fi
           docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
           docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
+          # The built-in DAV client has a separate local-address SSRF guard; this is the explicitly trusted loopback WebDAV target.
+          docker exec -u www-data umn-nextcloud php occ config:system:set davstorage_allow_local_address --type=boolean --value=true
           OIDC_CLIENT_SECRET="$(python - <<'PY'
           import hashlib, hmac, os
           raw = os.environ["UMN_GH_APP_PRIVATE_KEY"].strip().replace("\\r\\n", "\\n").replace("\\n", "\n")
