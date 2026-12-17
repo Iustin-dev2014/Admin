@@ -2134,7 +2134,7 @@ def register_cloud_routes(app, send_email):
         if name == "webdav" and request.remote_addr in {"127.0.0.1", "::1", os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")}:
             return None
         if name in {"signup_form", "signup_start", "signup_verify", "signup_complete",
-                    "signup_sync_nextcloud_form", "signup_sync_nextcloud"}:
+                    "signup_sync_nextcloud_legacy_redirect"}:
             if host != SIGNUP_HOST:
                 abort(404)
         elif name == "shared_file":
