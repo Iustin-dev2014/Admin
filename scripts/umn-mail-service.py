@@ -631,7 +631,7 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl default_server;
-    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal signup.api.umn.internal umn.internal;
+    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal share.cloud.umn.internal signup.api.umn.internal umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
     ssl_protocols TLSv1.2 TLSv1.3;
@@ -848,6 +848,9 @@ def verify_admin_https_routes(admin_ip, *, include_cloud=True):
         ("admin.umn.internal", "/health", {200}),
         ("api.umn.internal", "/health", {200}),
         ("auth.api.umn.internal", "/health", {200}),
+        # A deliberately invalid token must reach UMN Cloud's public-share
+        # handler and return its normal 404, not an ingress/default-vhost error.
+        ("share.cloud.umn.internal", "/share/health-check/invalid-token", {404}),
         ("signup.api.umn.internal", "/cloud/sign-up", {200}),
     ]
     if include_cloud:
@@ -874,7 +877,7 @@ def verify_admin_https_routes(admin_ip, *, include_cloud=True):
                 f"Shared HTTPS ingress routed {hostname} incorrectly: {status_line}; "
                 "expected the Admin/API/Cloud application behind port 8443."
             )
-    print("[UMN Mail] Shared HTTPS SNI routes verified for Admin, API, auth, Cloud and signup on port 443.", flush=True)
+    print("[UMN Mail] Shared HTTPS SNI routes verified for Admin, API, auth, Cloud, public shares and signup on port 443.", flush=True)
 
 
 def verify_bulwark_full(admin_ip):
