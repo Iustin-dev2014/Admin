@@ -119,20 +119,20 @@ class UmnCloudTests(unittest.TestCase):
     def test_password_recovery_checks_account_and_sends_real_um_n_mail(self):
         self.create_account()
         client = self.app.test_client()
-        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        page = client.get("/cloud/password/forgot", base_url="https://cloud.test")
         csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
         missing = client.post(
-            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            "/cloud/password/forgot", base_url="https://cloud.test",
             data={"csrf": csrf, "identity": "does-not-exist"},
         )
         self.assertEqual(missing.status_code, 404)
         self.assertIn("Cont UMN inexistent", missing.get_data(as_text=True))
         self.assertEqual(len(self.mail), 1)
 
-        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        page = client.get("/cloud/password/forgot", base_url="https://cloud.test")
         csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
         accepted = client.post(
-            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            "/cloud/password/forgot", base_url="https://cloud.test",
             data={"csrf": csrf, "identity": "clouduser"},
         )
         self.assertEqual(accepted.status_code, 200)
@@ -145,12 +145,12 @@ class UmnCloudTests(unittest.TestCase):
 
         reset_page = client.get(
             "/cloud/password/reset?token=" + token,
-            base_url="https://legacy.cloud.umn.internal",
+            base_url="https://cloud.test",
         )
         self.assertEqual(reset_page.status_code, 200)
         csrf = self.hidden_value(reset_page.get_data(as_text=True), "csrf")
         changed = client.post(
-            "/cloud/password/reset", base_url="https://legacy.cloud.umn.internal",
+            "/cloud/password/reset", base_url="https://cloud.test",
             data={"csrf": csrf, "token": token,
                   "password": "New-UMN-Cloud-Password-2026!",
                   "password_confirm": "New-UMN-Cloud-Password-2026!"},
@@ -167,7 +167,7 @@ class UmnCloudTests(unittest.TestCase):
         )
         expired = client.get(
             "/cloud/password/reset?token=" + token,
-            base_url="https://legacy.cloud.umn.internal",
+            base_url="https://cloud.test",
         )
         self.assertEqual(expired.status_code, 410)
 
@@ -175,10 +175,10 @@ class UmnCloudTests(unittest.TestCase):
         self.create_account()
         self.mail_failure = True
         client = self.app.test_client()
-        page = client.get("/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal")
+        page = client.get("/cloud/password/forgot", base_url="https://cloud.test")
         csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
         response = client.post(
-            "/cloud/password/forgot", base_url="https://legacy.cloud.umn.internal",
+            "/cloud/password/forgot", base_url="https://cloud.test",
             data={"csrf": csrf, "identity": "clouduser"},
         )
         self.assertEqual(response.status_code, 502)
@@ -637,7 +637,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('theming:config name "UMN Cloud"', workflow)
         self.assertIn('theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg', workflow)
         self.assertIn('config:system:set defaultapp --value=files', workflow)
-        self.assertIn('config:system:set lost_password_link --value="https://legacy.cloud.umn.internal/cloud/password/forgot"', workflow)
+        self.assertIn('config:system:set lost_password_link --value="https://cloud.test/cloud/password/forgot"', workflow)
         self.assertIn('config:app:get theming name', workflow)
         self.assertIn('CACHE_LOG_LINE=1', workflow)
         self.assertIn('emit_cloud_cache_logs', workflow)
@@ -921,7 +921,7 @@ class UmnCloudTests(unittest.TestCase):
             b"clouduser:Correct-Horse-Battery-1!"
         ).decode("ascii")
         response = self.app.test_client().open(
-            "/cloud/webdav/", base_url="https://legacy.cloud.umn.internal",
+            "/cloud/webdav/", base_url="https://cloud.test",
             method="PROPFIND", headers={
                 "Authorization": "Basic " + token,
                 "Depth": "0",
