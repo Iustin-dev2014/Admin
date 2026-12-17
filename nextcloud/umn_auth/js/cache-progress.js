@@ -48,6 +48,31 @@
         return dialog;
     }
 
+    function rateLabel(bytesPerSecond) {
+        const rate = Math.max(0, Number(bytesPerSecond) || 0);
+        if (rate >= 1048576) return (rate / 1048576).toFixed(2) + ' MB/s';
+        if (rate >= 1024) return (rate / 1024).toFixed(1) + ' KB/s';
+        return Math.round(rate) + ' B/s';
+    }
+
+    function renderTransfer(loaded, total, bytesPerSecond, url) {
+        const node = ensureDialog();
+        const percent = total > 0 ? Math.max(1, Math.min(25, Math.round(loaded / total * 25))) : 1;
+        node.hidden = false;
+        node.querySelector('.umn-title').textContent = 'Uploading to UMN Cloud';
+        node.querySelector('.umn-stage').textContent =
+            'Network transfer: ' + (loaded / 1048576).toFixed(2) + ' MB / ' +
+            (total / 1048576).toFixed(2) + ' MB · ' + rateLabel(bytesPerSecond);
+        node.querySelector('.umn-fill').style.width = percent + '%';
+        node.querySelector('.umn-percent').textContent = rateLabel(bytesPerSecond);
+        node.querySelector('.umn-count').textContent = total > 0 ? Math.round(loaded / total * 100) + '% of this transfer' : 'Transfer in progress';
+        node.querySelector('.umn-key').textContent =
+            'Network transfer is measured separately from server-side encryption, Vault synchronization and GitHub cache creation.\n' +
+            String(url || '').slice(-180);
+        node.querySelector('.umn-error').hidden = true;
+        node.querySelector('.umn-close').hidden = true;
+    }
+
     function render(job) {
         const node = ensureDialog();
         const percent = Math.max(0, Math.min(100, Number(job.percent || 0)));
@@ -123,7 +148,31 @@
     };
     const originalSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function () {
-        if (isCloudMutation(this.__umnCloudMethod || 'GET', this.__umnCloudUrl || '')) {
+        const method = this.__umnCloudMethod || 'GET';
+        const url = this.__umnCloudUrl || '';
+        if (isCloudMutation(method, url)) {
+            if (method === 'PUT' && this.upload) {
+                const started = performance.now();
+                let lastAt = started;
+                let lastLoaded = 0;
+                this.upload.addEventListener('progress', event => {
+                    if (!event.lengthComputable) return;
+                    const current = performance.now();
+                    const elapsed = Math.max(0.001, (current - lastAt) / 1000);
+                    const speed = Math.max(0, event.loaded - lastLoaded) / elapsed;
+                    lastAt = current;
+                    lastLoaded = event.loaded;
+                    renderTransfer(event.loaded, event.total, speed, url);
+                });
+                this.upload.addEventListener('load', () => {
+                    const node = ensureDialog();
+                    node.querySelector('.umn-stage').textContent =
+                        'Network transfer complete. Waiting for Nextcloud to commit the file and UMN Cloud to verify its cache…';
+                    node.querySelector('.umn-fill').style.width = '28%';
+                    node.querySelector('.umn-percent').textContent = '28%';
+                    node.querySelector('.umn-count').textContent = 'Server processing';
+                }, { once: true });
+            }
             this.addEventListener('load', () => {
                 if (this.status >= 200 && this.status < 300) triggerPoll();
             }, { once: true });
