@@ -167,7 +167,7 @@
                 this.upload.addEventListener('load', () => {
                     const node = ensureDialog();
                     node.querySelector('.umn-stage').textContent =
-                        'Network transfer complete. Waiting for Nextcloud to commit the file and UMN Cloud to verify its cache…';
+                        'Network transfer complete. Nextcloud is committing the file; Admin-Vault sync runs in the background and the immutable cache is being verified…';
                     node.querySelector('.umn-fill').style.width = '28%';
                     node.querySelector('.umn-percent').textContent = '28%';
                     node.querySelector('.umn-count').textContent = 'Server processing';
