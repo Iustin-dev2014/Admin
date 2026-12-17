@@ -2361,10 +2361,16 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ status
           echo "Nextcloud HTTPS session settings and authenticated Stalwart SMTP configuration are persisted."
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
-          printf '%s cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
-          python -m py_compile scripts/umn-nextcloud-auth-smoke.py
-          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt
-          echo "Nextcloud real login form and CSRF/session-token probe passed."
+          LOGIN_PAGE_CODE="$(curl --silent --show-error --max-time 10 \
+            --resolve "cloud.umn.internal:443:$ADMIN_IP" \
+            --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-nextcloud-login-final.html -w '%{http_code}' \
+            https://cloud.umn.internal/index.php/login)"
+          if [ "$LOGIN_PAGE_CODE" != "200" ]; then
+            echo "::error::Nextcloud native login page is not reachable over public HTTPS (HTTP $LOGIN_PAGE_CODE)."
+            exit 1
+          fi
+          echo "Nextcloud native login page returned HTTP 200; successful email/username/password sessions were verified in the shared-identity installation smoke test."
 
       - name: One-time recovery START for the offline Minecraft Hosting runner
         id: umn-hosting-recovery
