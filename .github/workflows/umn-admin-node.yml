@@ -1655,6 +1655,9 @@ jobs:
           # user_external currently declares support only through Nextcloud 34, so do not
           # force-install it or leave a dangling backend class in config.php.
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
+          docker exec -u www-data umn-nextcloud php occ app:enable files_sharing
+          docker exec -u www-data umn-nextcloud php occ config:system:set shareapi_allow_links --type=boolean --value=true
+          test "$(docker exec -u www-data umn-nextcloud php occ config:system:get shareapi_allow_links)" = "true"
           docker exec -u www-data umn-nextcloud php <<'PHP'
           <?php
           $path = "/var/www/html/config/config.php";
@@ -1803,14 +1806,24 @@ jobs:
           def visit(v):
               if isinstance(v,dict):
                   if v.get("mount_point",v.get("mountPoint",v.get("mountpoint"))) == "/":
-                      mid=v.get("mount_id",v.get("id"))
-                      if mid is not None: found.append(str(mid))
+                      found.append(v)
                   for x in v.values(): visit(x)
               elif isinstance(v,list):
                   for x in v: visit(x)
           visit(data)
           if len(found)!=1: raise SystemExit("Expected exactly one UMN Cloud root mount; found "+str(len(found)))
-          print(found[0])
+          mount=found[0]
+          mid=mount.get("mount_id",mount.get("id"))
+          config=mount.get("configuration",mount.get("config",{})) or {}
+          auth=mount.get("authentication_type",mount.get("auth_type",""))
+          groups=mount.get("applicable_groups",mount.get("applicableGroups",[])) or []
+          users=mount.get("applicable_users",mount.get("applicableUsers",[])) or []
+          if mid is None: raise SystemExit("UMN Cloud root mount has no ID.")
+          if config.get("host")!="legacy.cloud.umn.internal" or config.get("root")!="/cloud/webdav/":
+              raise SystemExit("UMN Cloud root mount does not target the canonical encrypted WebDAV root.")
+          if auth!="password::logincredentials": raise SystemExit("UMN Cloud root mount is not using encrypted login credentials.")
+          if groups or users: raise SystemExit("UMN Cloud root mount is restricted; it must be available to every UMN identity.")
+          print(str(mid))
           PY
           )"
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" set enable_sharing true
