@@ -1438,7 +1438,7 @@ jobs:
           python scripts/umn-mail-service.py configure
 
 
-      - name: Install and start private Nextcloud with classic local UMN accounts and WebDAV storage
+      - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service
         shell: bash
         env:
@@ -1510,6 +1510,23 @@ jobs:
           }
           echo "Restored Nextcloud config validated; first-install mode is prohibited.\n";
           '
+          # Nextcloud reads identities and PBKDF2 hashes from the exact same
+          # SQLite database used by signup.api and UMN Cloud WebDAV.
+          test -s database/umn-cloud.sqlite3
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          path = Path("database/umn-cloud.sqlite3")
+          with sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True) as db:
+              tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+              if "accounts" not in tables:
+                  raise SystemExit("The shared UMN accounts table is missing; refusing to start Nextcloud with a different identity source.")
+              columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
+              required = {"username", "email", "password_salt", "password_hash", "status", "email_verified_at"}
+              if not required.issubset(columns):
+                  raise SystemExit("The shared UMN accounts table is missing required identity fields: " + repr(sorted(required - columns)))
+              print("Shared UMN identity database validated: accounts table and password hash fields are present.")
+          PY
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --add-host "legacy.cloud.umn.internal:$ADMIN_IP" --restart=no \
@@ -1517,6 +1534,9 @@ jobs:
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
+            -e UMN_AUTH_DATABASE_PATH=/var/lib/umn-auth-db/umn-cloud.sqlite3 \
+            -v "$GITHUB_WORKSPACE/database:/var/lib/umn-auth-db:ro" \
+            -v "$GITHUB_WORKSPACE/nextcloud/umn_auth:/var/www/html/custom_apps/umn_auth:ro" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html/data:/var/www/html/data" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/php-sessions:/var/lib/php/sessions" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/umn-session.ini:/usr/local/etc/php/conf.d/zz-umn-session.ini:ro" \
@@ -1724,7 +1744,7 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ files_external:create \
             "/UMN Cloud" dav password::logincredentials \
             -c host=legacy.cloud.umn.internal \
-            -c root=/cloud/webdav/ -c secure=true --applicable-group=users
+            -c root=/cloud/webdav/ -c secure=true
 
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
           python - <<'PY'
@@ -1748,10 +1768,19 @@ jobs:
           auth_type = mount.get("authentication_type", mount.get("auth_type", ""))
           if auth_type != "password::logincredentials":
               raise SystemExit("The /UMN Cloud mount is not using encrypted Nextcloud login credentials: " + repr(auth_type))
-          print("Verified /UMN Cloud uses WebDAV with password::logincredentials; no OIDC token mount remains.")
+          groups = mount.get("applicable_groups", mount.get("applicableGroups", [])) or []
+          users = mount.get("applicable_users", mount.get("applicableUsers", [])) or []
+          if groups or users:
+              raise SystemExit("The /UMN Cloud mount must be global so every UMN shared-identity user can access the same file tree.")
+          print("Verified global /UMN Cloud WebDAV mount with login credentials; every shared UMN identity sees the same file tree.")
           PY
 
+          docker exec umn-nextcloud php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is required for the shared UMN identity database.\\n"); exit(1); } echo "pdo_sqlite available for shared UMN identity reads.\\n";'
+          docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/UserBackend.php
+          docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
+          grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
+          echo "Verified: Nextcloud UMN Shared Identity backend is enabled and reads the common UMN accounts database."
           if grep -Eq 'user_oidc|umn_cloud_sso' runtime/umn-nextcloud/enabled-apps.txt; then
             echo "::error::A Nextcloud OIDC login/storage app is still enabled."
             cat runtime/umn-nextcloud/enabled-apps.txt
@@ -1799,36 +1828,68 @@ jobs:
             exit 1
           fi
 
-          # Exercise real local-user creation and email/password authentication
-          # against the public Nextcloud hostname. Delete only this run-scoped
-          # disposable smoke-test user afterward.
+          # Create a disposable identity directly in the shared UMN accounts
+          # table. Nextcloud must discover it without occ user:add or a local copy.
           SMOKE_USER="umn-check-${GITHUB_RUN_ID}"
           SMOKE_EMAIL="${SMOKE_USER}@mail.umn.internal"
           SMOKE_PASSWORD="$(openssl rand -hex 24)"
           export SMOKE_USER SMOKE_EMAIL SMOKE_PASSWORD
-          trap 'docker exec -u www-data umn-nextcloud php occ user:delete --no-interaction "$SMOKE_USER" >/dev/null 2>&1 || true' EXIT
-          python - <<'PY'
+          cleanup_shared_identity() {
+            python - <<'PY'
           import os, sys
           from pathlib import Path
           sys.path.insert(0, str(Path("server").resolve()))
           import umn_cloud
-          umn_cloud._provision_nextcloud_user(
-              os.environ["SMOKE_USER"], os.environ["SMOKE_EMAIL"],
-              os.environ["SMOKE_PASSWORD"], reset_existing=False,
-          )
-          print("PASS: a classic local Nextcloud account was created and authenticated by email/password through public WebDAV.")
+          with umn_cloud.db() as conn:
+              conn.execute(
+                  "DELETE FROM accounts WHERE username=? AND email=?",
+                  (os.environ["SMOKE_USER"], os.environ["SMOKE_EMAIL"]),
+              )
+          print("Removed only the disposable shared-identity smoke account.")
           PY
-          # Clear only the Admin runner's own IP throttle; previous disposable
-          # invalid-login diagnostics can otherwise rate-limit this automated check.
+          }
+          trap cleanup_shared_identity EXIT
+          python - <<'PY'
+          import os, sys, time, uuid
+          from pathlib import Path
+          sys.path.insert(0, str(Path("server").resolve()))
+          import umn_cloud
+          username = os.environ["SMOKE_USER"]
+          email = os.environ["SMOKE_EMAIL"]
+          password = os.environ["SMOKE_PASSWORD"]
+          salt = os.urandom(16)
+          stamp = int(time.time())
+          with umn_cloud.db() as conn:
+              conn.execute(
+                  "INSERT INTO accounts(user_id,username,email,password_salt,password_hash,quota_bytes,plan,billing_owner,quota_source,status,email_verified_at,terms_version,terms_accepted_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (uuid.uuid4().hex, username, email, salt,
+                   umn_cloud._hash_password(password, salt), umn_cloud.FREE_QUOTA,
+                   "free", username, "plan", "active", stamp,
+                   umn_cloud.TERMS_VERSION, stamp, stamp),
+              )
+          print("Created one disposable identity in the shared UMN accounts database; no Nextcloud-local user was created.")
+          PY
+          # Clear only the Admin runner IP's old Nextcloud throttle state, then
+          # make successful-only authentication requests (never a bad password).
           docker exec -u www-data umn-nextcloud php occ security:bruteforce:reset "$ADMIN_IP"
           python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
-            --valid-user "$SMOKE_EMAIL" --valid-password "$SMOKE_PASSWORD"
-          docker exec -u www-data umn-nextcloud php occ user:delete --no-interaction "$SMOKE_USER"
+            --valid-user "$SMOKE_EMAIL" --valid-password "$SMOKE_PASSWORD" \
+            --valid-uid "$SMOKE_USER" --legacy-host legacy.cloud.umn.internal
+          docker exec -u www-data umn-nextcloud php occ user:info --output=json "$SMOKE_USER" > runtime/umn-nextcloud/shared-user-info.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          info = json.loads(Path("runtime/umn-nextcloud/shared-user-info.json").read_text(encoding="utf-8"))
+          if info.get("uid") != "umn-check-${GITHUB_RUN_ID}" or info.get("backend") != "UMN Shared Identity Database":
+              raise SystemExit("Nextcloud did not resolve the disposable account through the UMN shared identity backend: " + repr(info))
+          print("PASS: Nextcloud user:info resolved the account from the common UMN database backend.")
+          PY
+          cleanup_shared_identity
           trap - EXIT
           unset SMOKE_PASSWORD
 
-          echo "PASS: Nextcloud is online at https://cloud.umn.internal with classic local email/password authentication."
-          echo "PASS: UMN Cloud external storage uses encrypted login credentials and the public legacy.cloud.umn.internal WebDAV endpoint."
+          echo "PASS: Nextcloud authenticates directly against the shared UMN accounts database."
+          echo "PASS: /UMN Cloud points to the same UMN WebDAV file tree and uses the user's shared login credentials."
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
       - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
