@@ -473,6 +473,49 @@ class UmnCloudTests(unittest.TestCase):
             self.assertEqual(reopened.status_code, 200)
             self.assertEqual(reopened.data, b"share secret")
 
+    def test_cache_snapshot_jobs_are_bound_to_the_owning_cloud_account(self):
+        token_path = Path(self.temp.name) / "cache-bridge.token"
+        token_path.write_text("test-bridge-secret", encoding="utf-8")
+
+        class FakeResponse:
+            status_code = 202
+            def json(self):
+                return {"job_id": "a" * 32}
+
+        class FakeSession:
+            trust_env = True
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def post(self, url, json, headers, timeout):
+                self.request = (url, json, headers, timeout)
+                return FakeResponse()
+
+        fake = FakeSession()
+        with patch.object(umn_cloud, "CACHE_BRIDGE_TOKEN_PATH", token_path), \
+             patch.object(umn_cloud.requests, "Session", return_value=fake):
+            job_id, error = umn_cloud._cache_snapshot_start(
+                {"user_id": "cloud-user-1"}, "Reports/annual.pdf", "file"
+            )
+        self.assertIsNone(error)
+        self.assertEqual(job_id, "a" * 32)
+        self.assertEqual(fake.request[0], "http://127.0.0.1:8765/snapshot")
+        self.assertEqual(fake.request[1], {"path": "Reports/annual.pdf", "kind": "file"})
+        self.assertEqual(fake.request[2]["Authorization"], "Bearer test-bridge-secret")
+        self.assertEqual(umn_cloud.CACHE_SNAPSHOT_JOBS[job_id]["user_id"], "cloud-user-1")
+
+    def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn("files_external:create \\\\n              / dav password::logincredentials", workflow)
+        self.assertIn('set enable_sharing true', workflow)
+        self.assertIn('set readonly false', workflow)
+        self.assertIn('set filesystem_check_changes 1', workflow)
+        self.assertIn('theming:config name "UMN Cloud"', workflow)
+        self.assertIn('theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg', workflow)
+        self.assertIn('config:system:set defaultapp --value=files', workflow)
+        self.assertIn('nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro', workflow)
+
     def test_upload_limit_is_configured_and_413_is_json(self):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
                                 umn_cloud.MAX_FILE_BYTES + 2 * 1024 * 1024)
