@@ -46,6 +46,9 @@ CACHE_RESTORE_LOCK = threading.RLock()
 CACHE_SNAPSHOT_JOBS = {}
 CACHE_SNAPSHOT_LATEST = {}
 CACHE_SNAPSHOT_LATEST_ERRORS = {}
+VAULT_SYNC_STATE_LOCK = threading.Lock()
+VAULT_SYNC_PROCESS = None
+VAULT_SYNC_PENDING = False
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")
@@ -341,6 +344,51 @@ def _sync_vault():
             return True
         except Exception:
             current_app.logger.exception("UMN Cloud Vault sync could not run.")
+            return False
+
+
+def _queue_vault_sync():
+    """Queue a non-blocking Admin-Vault sync; the Admin supervisor retries every minute."""
+    global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING
+    def launch_locked():
+        global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING
+        log_path = ROOT / "logs" / "umn-cloud-vault-sync.log"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        stream = log_path.open("ab")
+        try:
+            process = subprocess.Popen(
+                [sys.executable, str(ROOT / "scripts" / "umn-cloud-vault-sync.py"), "sync"],
+                cwd=ROOT, env=os.environ.copy(), stdout=stream, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        finally:
+            stream.close()
+        VAULT_SYNC_PROCESS = process
+        logging.getLogger(__name__).info("UMN Cloud Admin-Vault sync queued in background (pid=%s).", process.pid)
+
+        def monitor():
+            global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING
+            code = process.wait()
+            with VAULT_SYNC_STATE_LOCK:
+                if VAULT_SYNC_PROCESS is process:
+                    VAULT_SYNC_PROCESS = None
+                logging.getLogger(__name__).info("UMN Cloud Admin-Vault background sync finished (pid=%s, exit=%s).", process.pid, code)
+                if VAULT_SYNC_PENDING:
+                    VAULT_SYNC_PENDING = False
+                    launch_locked()
+
+        threading.Thread(target=monitor, name="umn-cloud-vault-sync", daemon=True).start()
+
+    with VAULT_SYNC_STATE_LOCK:
+        if VAULT_SYNC_PROCESS is not None and VAULT_SYNC_PROCESS.poll() is None:
+            VAULT_SYNC_PENDING = True
+            logging.getLogger(__name__).info("UMN Cloud Admin-Vault sync coalesced; another pass is queued for new file changes.")
+            return True
+        try:
+            launch_locked()
+            return True
+        except Exception:
+            logging.getLogger(__name__).exception("UMN Cloud Admin-Vault background sync could not be queued.")
             return False
 
 
@@ -1429,10 +1477,10 @@ def register_cloud_routes(app, send_email):
                 os.chmod(temporary, 0o600)
                 temporary.replace(target)
                 _audit(user["user_id"], "webdav_put", str(relative))
-                synced = _sync_vault()
+                vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "file")
                 return Response(status=204 if previous else 201, headers={
-                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1444,10 +1492,10 @@ def register_cloud_routes(app, send_email):
                 target.mkdir()
                 (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
                 _audit(user["user_id"], "webdav_mkcol", str(relative))
-                synced = _sync_vault()
+                vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "folder")
                 return Response(status=201, headers={
-                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1465,10 +1513,10 @@ def register_cloud_routes(app, send_email):
                     conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                                  (trash_id, user["user_id"], original, ".trash/" + trash_id, now()))
                 _audit(user["user_id"], "webdav_delete", original)
-                synced = _sync_vault()
+                vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, original, "folder" if was_directory else "file")
                 return Response(status=204, headers={
-                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1499,10 +1547,10 @@ def register_cloud_routes(app, send_email):
                 else:
                     return Response(status=501)
                 _audit(user["user_id"], "webdav_" + method.lower(), str(relative) + " -> " + str(dest_relative))
-                synced = _sync_vault()
+                vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(dest_relative), "folder" if was_directory else "file")
                 return Response(status=201 if method == "COPY" else 204, headers={
-                    "X-UMN-Vault-Synced": "true" if synced else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1760,9 +1808,9 @@ def register_cloud_routes(app, send_email):
                                max_file_bytes=MAX_FILE_BYTES, quota=user["quota_bytes"], used=used), 413
             temp.replace(target)
             _audit(user["user_id"], "upload", str(relative / name))
-            synced = _sync_vault()
+            vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, str(relative / name), "file")
-            return jsonify(ok=True, name=name, size=size, vault_synced=synced,
+            return jsonify(ok=True, name=name, size=size, vault_synced=False, vault_sync_queued=vault_sync_queued,
                            cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
@@ -1787,9 +1835,9 @@ def register_cloud_routes(app, send_email):
             (target / ".umn-folder").write_text("UMN Cloud private folder marker\\n", encoding="utf-8")
             relative = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
             _audit(user["user_id"], "mkdir", relative)
-            synced = _sync_vault()
+            vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, relative, "folder")
-            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
+            return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1818,9 +1866,9 @@ def register_cloud_routes(app, send_email):
             new_relative = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
             _cache_index_remove(user["user_id"], old_relative)
             _audit(user["user_id"], "rename", str(source.name) + " -> " + name)
-            synced = _sync_vault()
+            vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, new_relative, kind)
-            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
+            return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1851,9 +1899,9 @@ def register_cloud_routes(app, send_email):
                 conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                              (trash_id, user["user_id"], relative, ".trash/" + trash_id, now()))
             _audit(user["user_id"], "trash", relative)
-            synced = _sync_vault()
+            vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, ".trash", "folder")
-            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
+            return jsonify(ok=True, trash_id=trash_id, vault_synced=False, vault_sync_queued=vault_sync_queued, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -1892,9 +1940,9 @@ def register_cloud_routes(app, send_email):
             except (ValueError, FileNotFoundError) as exc:
                 return jsonify(ok=False, error=str(exc)), 400
         _audit(user["user_id"], "restore", row["original_path"])
-        synced = _sync_vault()
+        vault_sync_queued = _queue_vault_sync()
         cache_job_id, cache_error = _cache_snapshot_start(user, row["original_path"], restored_kind)
-        return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
+        return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued, cache_job_id=cache_job_id, cache_error=cache_error)
 
     @bp.get("/cloud/api/history")
     def file_history():
@@ -1952,9 +2000,9 @@ def register_cloud_routes(app, send_email):
             os.chmod(temporary, 0o600)
             temporary.replace(path)
             _audit(user["user_id"], "history_restore", relative + " @ " + commit[:12])
-            synced = _sync_vault()
+            vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, relative, "file")
-            return jsonify(ok=True, vault_synced=synced, cache_job_id=cache_job_id, cache_error=cache_error)
+            return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued, cache_job_id=cache_job_id, cache_error=cache_error)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -2422,8 +2470,8 @@ def register_cloud_routes(app, send_email):
             os.chmod(temporary, 0o600)
             temporary.replace(path)
             _audit(None, "admin_history_restore", user_id + ":" + relative + " @ " + commit[:12])
-            synced = _sync_vault()
-            return jsonify(ok=True, vault_synced=synced)
+            vault_sync_queued = _queue_vault_sync()
+            return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -2454,8 +2502,8 @@ def register_cloud_routes(app, send_email):
                 conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                              (trash_id, user_id, relative, ".trash/" + trash_id, now()))
             _audit(None, "admin_file_trash", user_id + ":" + relative)
-            synced = _sync_vault()
-            return jsonify(ok=True, trash_id=trash_id, vault_synced=synced)
+            vault_sync_queued = _queue_vault_sync()
+            return jsonify(ok=True, trash_id=trash_id, vault_synced=False, vault_sync_queued=vault_sync_queued)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
@@ -2482,8 +2530,8 @@ def register_cloud_routes(app, send_email):
             with db() as conn:
                 conn.execute("DELETE FROM trash WHERE trash_id=?", (trash_id,))
             _audit(None, "admin_file_restore", row["user_id"] + ":" + row["original_path"])
-            synced = _sync_vault()
-            return jsonify(ok=True, vault_synced=synced)
+            vault_sync_queued = _queue_vault_sync()
+            return jsonify(ok=True, vault_synced=False, vault_sync_queued=vault_sync_queued)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify(ok=False, error=str(exc)), 400
 
