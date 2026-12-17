@@ -6,8 +6,6 @@ The same suite is run again whenever the Cloud account security model changes.
 """
 import io
 import base64
-import hashlib
-import secrets
 import os
 import re
 import importlib.util
@@ -15,7 +13,6 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 
 from flask import Flask
@@ -23,7 +20,6 @@ from flask import Flask
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 import umn_cloud
-import umn_oidc
 
 
 class UmnCloudTests(unittest.TestCase):
@@ -39,6 +35,7 @@ class UmnCloudTests(unittest.TestCase):
             patch.object(umn_cloud, "CLOUD_BASE", "https://cloud.test"),
             patch.object(umn_cloud, "SIGNUP_BASE", "https://signup.test"),
             patch.object(umn_cloud, "_sync_vault", lambda: True),
+            patch.object(umn_cloud, "_provision_nextcloud_user", return_value=True),
             patch.dict(os.environ, {"UMN_GH_APP_PRIVATE_KEY": "test-cloud-encryption-key"}),
         ]
         for item in self.patches:
@@ -472,7 +469,7 @@ class UmnCloudTests(unittest.TestCase):
     def test_webdav_bridge_authenticates_um_n_cloud_accounts_and_keeps_files_encrypted(self):
         client = self.create_account()
         credentials = __import__("base64").b64encode(
-            b"clouduser:Correct-Horse-Battery-1!"
+            b"clouduser@mail.umn.internal:Correct-Horse-Battery-1!"
         ).decode("ascii")
         headers = {"Authorization": "Basic " + credentials}
         unauthorized = self.app.test_client().put(
@@ -550,187 +547,77 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
-    def test_umn_identity_oidc_authorization_code_pkce_userinfo_and_replay_protection(self):
+    def test_pending_signup_password_is_encrypted_and_bound_to_identity(self):
+        password = "Correct-Horse-Battery-1!"
+        envelope = umn_cloud._encrypt_pending_password(
+            password, "pending-test-id", "clouduser@mail.umn.internal"
+        )
+        self.assertNotIn(password.encode("utf-8"), envelope)
+        self.assertEqual(
+            umn_cloud._decrypt_pending_password(
+                envelope, "pending-test-id", "clouduser@mail.umn.internal"
+            ),
+            password,
+        )
+        with self.assertRaises(RuntimeError):
+            umn_cloud._decrypt_pending_password(
+                envelope, "different-pending-id", "clouduser@mail.umn.internal"
+            )
+        with self.assertRaises(RuntimeError):
+            umn_cloud._decrypt_pending_password(
+                envelope, "pending-test-id", "other@mail.umn.internal"
+            )
+
+    def test_signup_provisions_nextcloud_with_the_exact_verified_email_and_password(self):
+        self.create_account()
+        provisioner = next(
+            item for item in self.patches
+            if getattr(item, "attribute", None) == "_provision_nextcloud_user"
+        )
+        self.assertEqual(provisioner.call_count, 1)
+        provisioner.assert_called_once_with(
+            "clouduser", "clouduser@mail.umn.internal",
+            "Correct-Horse-Battery-1!", reset_existing=True,
+        )
+        with umn_cloud.db() as conn:
+            pending = conn.execute("SELECT COUNT(*) AS n FROM pending_signups").fetchone()["n"]
+            account = conn.execute("SELECT email,password_hash FROM accounts WHERE username='clouduser'").fetchone()
+        self.assertEqual(pending, 0)
+        self.assertEqual(account["email"], "clouduser@mail.umn.internal")
+        self.assertNotIn(b"Correct-Horse-Battery-1!", bytes(account["password_hash"]))
+
+    def test_successful_umn_signin_retries_nextcloud_password_synchronization(self):
         self.create_account()
         client = self.app.test_client()
-        discovery = client.get(
+        page = client.get("/cloud/sign-in", base_url="https://cloud.test")
+        csrf = self.hidden_value(page.get_data(as_text=True), "csrf")
+        response = client.post(
+            "/cloud/sign-in", base_url="https://cloud.test",
+            data={"csrf": csrf, "identity": "clouduser@mail.umn.internal",
+                  "password": "Correct-Horse-Battery-1!"},
+        )
+        self.assertEqual(response.status_code, 303)
+        provisioner = next(
+            item for item in self.patches
+            if getattr(item, "attribute", None) == "_provision_nextcloud_user"
+        )
+        self.assertEqual(provisioner.call_count, 2)
+        self.assertEqual(provisioner.call_args.args,
+                         ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"))
+
+    def test_nextcloud_oidc_routes_and_database_tables_are_removed(self):
+        response = self.app.test_client().get(
             "/nextcloud/openid/.well-known/openid-configuration",
             base_url="https://api.umn.internal",
         )
-        self.assertEqual(discovery.status_code, 200)
-        metadata = discovery.get_json()
-        self.assertEqual(metadata["issuer"], umn_oidc.OIDC_ISSUER)
-        self.assertIn("S256", metadata["code_challenge_methods_supported"])
-        self.assertEqual(metadata["jwks_uri"], umn_oidc.OIDC_ISSUER + "/jwks")
-
-        verifier = secrets.token_urlsafe(32)
-        challenge = base64.urlsafe_b64encode(
-            hashlib.sha256(verifier.encode("ascii")).digest()
-        ).decode("ascii").rstrip("=")
-        state = secrets.token_urlsafe(24)
-        nonce = secrets.token_urlsafe(24)
-        params = {
-            "response_type": "code",
-            "client_id": umn_oidc.OIDC_CLIENT_ID,
-            "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
-            "scope": "openid profile email cloud",
-            "state": state,
-            "nonce": nonce,
-            "code_challenge": challenge,
-            "code_challenge_method": "S256",
-        }
-        authorization = client.get(
-            "/nextcloud/openid/authorize", query_string=params,
-            base_url="https://api.umn.internal",
-        )
-        self.assertEqual(authorization.status_code, 303)
-        request_id = parse_qs(urlsplit(authorization.headers["Location"]).query)["request_id"][0]
-        login_page = client.get(
-            "/nextcloud/openid/login", query_string={"request_id": request_id},
-            base_url="https://api.umn.internal",
-        )
-        self.assertEqual(login_page.status_code, 200)
-        csrf = self.hidden_value(login_page.get_data(as_text=True), "csrf")
-        login = client.post(
-            "/nextcloud/openid/login", base_url="https://api.umn.internal",
-            data={
-                "request_id": request_id, "csrf": csrf, "identity": "clouduser",
-                "password": "Correct-Horse-Battery-1!",
-            },
-        )
-        self.assertEqual(login.status_code, 303)
-        callback = parse_qs(urlsplit(login.headers["Location"]).query)
-        self.assertEqual(callback["state"][0], state)
-        code = callback["code"][0]
-
-        secret = umn_oidc._client_secret(umn_cloud._pepper)
-        basic = base64.b64encode(
-            (umn_oidc.OIDC_CLIENT_ID + ":" + secret).encode("ascii")
-        ).decode("ascii")
-        token_response = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            headers={"Authorization": "Basic " + basic},
-            data={
-                "grant_type": "authorization_code", "code": code,
-                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
-                "code_verifier": verifier,
-            },
-        )
-        self.assertEqual(token_response.status_code, 200, token_response.get_data(as_text=True))
-        tokens = token_response.get_json()
-        self.assertEqual(tokens["token_type"], "Bearer")
-        self.assertIn("id_token", tokens)
-        self.assertIn("refresh_token", tokens)
-        self.assertGreater(tokens["refresh_expires_in"], 0)
-        refresh_response = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
-                  "client_secret": secret, "refresh_token": tokens["refresh_token"]},
-        )
-        self.assertEqual(refresh_response.status_code, 200, refresh_response.get_data(as_text=True))
-        refreshed_tokens = refresh_response.get_json()
-        self.assertNotEqual(refreshed_tokens["refresh_token"], tokens["refresh_token"])
-        old_refresh_replay = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
-                  "client_secret": secret, "refresh_token": tokens["refresh_token"]},
-        )
-        self.assertEqual(old_refresh_replay.status_code, 400)
-        self.assertEqual(old_refresh_replay.get_json()["error"], "invalid_grant")
-        key_id, signing_key = umn_oidc._key_for_db(umn_cloud.db, umn_cloud._pepper)
-        id_claims = __import__("jwt").decode(
-            tokens["id_token"], signing_key.public_key(), algorithms=["RS256"],
-            issuer=umn_oidc.OIDC_ISSUER, audience=umn_oidc.OIDC_CLIENT_ID,
-        )
-        self.assertEqual(id_claims["nonce"], nonce)
-        self.assertEqual(id_claims["preferred_username"], "clouduser")
-        userinfo = client.get(
-            "/nextcloud/openid/userinfo", base_url="https://api.umn.internal",
-            headers={"Authorization": "Bearer " + tokens["access_token"]},
-        )
-        self.assertEqual(userinfo.status_code, 200)
-        self.assertEqual(userinfo.get_json()["preferred_username"], "clouduser")
-        self.assertEqual(userinfo.get_json()["email"], "clouduser@mail.umn.internal")
-        # The same OIDC access token authorizes the account-isolated UMN Cloud WebDAV endpoint.
-        dav = client.open(
-            "/cloud/webdav/", method="PROPFIND", base_url="http://127.0.0.1",
-            headers={"Authorization": "Bearer " + refreshed_tokens["access_token"], "Depth": "1"},
-        )
-        self.assertEqual(dav.status_code, 207, dav.get_data(as_text=True))
-
-        replay = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            headers={"Authorization": "Basic " + basic},
-            data={
-                "grant_type": "authorization_code", "code": code,
-                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
-                "code_verifier": verifier,
-            },
-        )
-        self.assertEqual(replay.status_code, 400)
-        self.assertEqual(replay.get_json()["error"], "invalid_grant")
-        self.assertTrue(any("umn_identity_session=" in value for value in login.headers.getlist("Set-Cookie")))
-
-        # The identity-host session is reused for a second OIDC client request,
-        # so the browser returns directly to Nextcloud without another password form.
-        second_state = secrets.token_urlsafe(24)
-        second_nonce = secrets.token_urlsafe(24)
-        second_params = dict(params, state=second_state, nonce=second_nonce)
-        sso = client.get(
-            "/nextcloud/openid/authorize", query_string=second_params,
-            base_url="https://api.umn.internal",
-        )
-        self.assertEqual(sso.status_code, 303)
-        sso_location = urlsplit(sso.headers["Location"])
-        self.assertEqual(sso_location.scheme, "https")
-        self.assertEqual(sso_location.netloc, "cloud.umn.internal")
-        self.assertEqual(parse_qs(sso_location.query)["state"][0], second_state)
-        sso_code = parse_qs(sso_location.query)["code"][0]
-        sso_token = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            headers={"Authorization": "Basic " + basic},
-            data={
-                "grant_type": "authorization_code", "code": sso_code,
-                "redirect_uri": umn_oidc.OIDC_REDIRECT_URI,
-                "code_verifier": verifier,
-            },
-        )
-        self.assertEqual(sso_token.status_code, 200, sso_token.get_data(as_text=True))
-
-        logout = client.get("/nextcloud/openid/logout", base_url="https://api.umn.internal")
-        self.assertEqual(logout.status_code, 200)
-        self.assertTrue(any("umn_identity_session=" in value and "Max-Age=0" in value
-                            for value in logout.headers.getlist("Set-Cookie")))
-        refresh_after_logout = client.post(
-            "/nextcloud/openid/token", base_url="https://api.umn.internal",
-            data={"grant_type": "refresh_token", "client_id": umn_oidc.OIDC_CLIENT_ID,
-                  "client_secret": secret, "refresh_token": sso_token.get_json()["refresh_token"]},
-        )
-        self.assertEqual(refresh_after_logout.status_code, 400)
-        self.assertEqual(refresh_after_logout.get_json()["error"], "invalid_grant")
-        after_logout = client.get(
-            "/nextcloud/openid/authorize", query_string=dict(params, state=secrets.token_urlsafe(24)),
-            base_url="https://api.umn.internal",
-        )
-        self.assertEqual(after_logout.status_code, 303)
-        self.assertTrue(urlsplit(after_logout.headers["Location"]).path.startswith("/nextcloud/openid/login"))
-
-    def test_umn_identity_oidc_rejects_unregistered_redirect_uri(self):
-        self.create_account()
-        client = self.app.test_client()
-        params = {
-            "response_type": "code", "client_id": umn_oidc.OIDC_CLIENT_ID,
-            "redirect_uri": "https://attacker.invalid/callback",
-            "scope": "openid profile email", "state": "state-value",
-            "nonce": "nonce-value", "code_challenge": "A" * 43,
-            "code_challenge_method": "S256",
-        }
-        response = client.get(
-            "/nextcloud/openid/authorize", query_string=params,
-            base_url="https://api.umn.internal",
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.get_json()["error"], "invalid_request")
+        self.assertEqual(response.status_code, 404)
+        with umn_cloud.db() as conn:
+            tables = {
+                row["name"] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
+        self.assertFalse(any(name.startswith("oidc_") for name in tables))
 
     def test_nextcloud_proxy_preserves_duplicate_cookie_headers(self):
         class RawHeaders:
