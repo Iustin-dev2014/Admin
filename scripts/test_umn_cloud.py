@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline security and lifecycle tests for the UMN Cloud beta.
 
+Includes recovery of existing UMN accounts into classic local Nextcloud authentication.
+
 This suite is intentionally network-free; live Vault sync is verified by Admin startup.
 The same suite is run again whenever the Cloud account security model changes.
 """
