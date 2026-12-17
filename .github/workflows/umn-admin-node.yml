@@ -1826,12 +1826,32 @@ jobs:
           print(str(mid))
           PY
           )"
-          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" set enable_sharing true
-          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" set readonly false
-          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" set filesystem_check_changes 1
-          test "$(docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" get enable_sharing)" = "true"
-          test "$(docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" get readonly)" = "false"
-          test "$(docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" get filesystem_check_changes)" = "1"
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" enable_sharing true
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" readonly false
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" filesystem_check_changes 1
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-permissions.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-permissions.json").read_text())
+          found=[]
+          def visit(v):
+              if isinstance(v,dict):
+                  if v.get("mount_point",v.get("mountPoint",v.get("mountpoint"))) == "/": found.append(v)
+                  for x in v.values(): visit(x)
+              elif isinstance(v,list):
+                  for x in v: visit(x)
+          visit(data)
+          if len(found)!=1: raise SystemExit("Expected exactly one UMN Cloud root mount after permission configuration.")
+          options=found[0].get("options",{}) or {}
+          enabled=options.get("enable_sharing") in (True,"true","1",1)
+          writable=options.get("readonly") in (False,"false","0",0,None)
+          refresh=options.get("filesystem_check_changes") in (1,"1",True)
+          if not enabled: raise SystemExit("Nextcloud external-storage sharing is not enabled on the UMN Cloud root.")
+          if not writable: raise SystemExit("Nextcloud UMN Cloud root mount is configured read-only.")
+          if not refresh: raise SystemExit("Nextcloud UMN Cloud root mount does not refresh external file changes.")
+          print("Verified root mount options: read/write enabled, public sharing enabled, filesystem change checks enabled.")
+          PY
           # Remove only the obsolete mount definition after the new root mount and
           # its permissions are verified. The remote UMN Cloud data is never deleted.
           mapfile -t OLD_UMN_MOUNTS < <(python - <<'PY'
