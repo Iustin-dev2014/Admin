@@ -1,4 +1,5 @@
 name: UMN Cloud CI
+# Regression gate includes explicit signup.api-to-Nextcloud sync for existing UMN accounts.
 
 'on':
   push:
