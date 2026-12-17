@@ -1911,6 +1911,22 @@ jobs:
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
             --legacy-host legacy.cloud.umn.internal
+
+          # Verify that a Nextcloud password change updates the same UMN
+          # SQLite account row, then authenticate both services with the new
+          # password. Send the secret only over stdin, never as a process arg.
+          SMOKE_PASSWORD_ROTATED="$(openssl rand -hex 24)"
+          echo "::add-mask::$SMOKE_PASSWORD_ROTATED"
+          printf '%s\n' "$SMOKE_PASSWORD_ROTATED" | docker exec -i -u www-data umn-nextcloud bash -lc \
+            'IFS= read -r OC_PASS; export OC_PASS; exec php occ user:resetpassword --password-from-env "$1"' \
+            -- "$SMOKE_USER"
+          SMOKE_PASSWORD="$SMOKE_PASSWORD_ROTATED"
+          export SMOKE_PASSWORD
+          python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
+            --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
+            --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
+            --legacy-host legacy.cloud.umn.internal
+          echo "PASS: Nextcloud password changes are written to the same UMN accounts database and work on UMN Cloud WebDAV."
           cleanup_shared_identity
           trap - EXIT
           unset SMOKE_PASSWORD
