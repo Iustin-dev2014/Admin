@@ -1,1 +1,1 @@
-Collect safe Nextcloud user_oidc provider and login-page diagnostics when the alternative login link is missing.
+Reinstall/verify Nextcloud 35 via https://cloud.umn.internal on standard HTTPS 443; decode the Nextcloud core initial-state alternativeLogins payload; test UMN Account login route and full UMN Identity authorization redirect; collect Nextcloud application logs on failure.
