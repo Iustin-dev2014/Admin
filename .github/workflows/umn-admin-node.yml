@@ -1450,7 +1450,6 @@ jobs:
           exec > >(tee -a runtime/umn-nextcloud/install.log) 2>&1
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s cloud.umn.internal legacy.cloud.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
-          WEBDAV_INTERNAL_URL="http://$ADMIN_IP:8787/cloud/webdav/"
           # The official image validates its data directory before running occ.
           # Keep the existing persistent Nextcloud data directory and required marker;
           # use image-owned application code so stale HTML/code volumes cannot corrupt occ.
@@ -1695,7 +1694,7 @@ jobs:
 
           docker exec -u www-data umn-nextcloud php occ files_external:create \
             "/UMN Cloud" dav password::logincredentials \
-            -c host=legacy.cloud.umn.internal:8443 \
+            -c host=legacy.cloud.umn.internal \
             -c root=/cloud/webdav/ -c secure=true --applicable-group=users
 
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
@@ -1762,9 +1761,9 @@ jobs:
           fi
 
           LEGACY_CLOUD_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
-            --resolve "legacy.cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
+            --resolve "legacy.cloud.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
             -o /tmp/umn-legacy-cloud.html -w '%{http_code}' \
-            https://legacy.cloud.umn.internal:8443/cloud/)"
+            https://legacy.cloud.umn.internal/cloud/)"
           if [ "$LEGACY_CLOUD_CODE" != "200" ]; then
             echo "::error::Legacy UMN Cloud WebDAV origin failed its public HTTPS check (HTTP $LEGACY_CLOUD_CODE)."
             cat logs/umn-api.log || true
