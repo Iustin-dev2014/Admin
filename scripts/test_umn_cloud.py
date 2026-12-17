@@ -508,8 +508,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
-        workflow_compact = workflow.replace("\\\n", " ")
-        self.assertIn("files_external:create / dav password::logincredentials", workflow_compact)
+        self.assertRegex(workflow, r"files_external:create\\s+/\\s+dav password::logincredentials")
         self.assertIn('set enable_sharing true', workflow)
         self.assertIn('set readonly false', workflow)
         self.assertIn('set filesystem_check_changes 1', workflow)
