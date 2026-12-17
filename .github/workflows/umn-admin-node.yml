@@ -1807,6 +1807,9 @@ jobs:
           )
           print("PASS: a classic local Nextcloud account was created and authenticated by email/password through public WebDAV.")
           PY
+          # Clear only the Admin runner's own IP throttle; previous disposable
+          # invalid-login diagnostics can otherwise rate-limit this automated check.
+          docker exec -u www-data umn-nextcloud php occ security:bruteforce:reset "$ADMIN_IP"
           python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
             --valid-user "$SMOKE_EMAIL" --valid-password "$SMOKE_PASSWORD"
           docker exec -u www-data umn-nextcloud php occ user:delete --no-interaction "$SMOKE_USER"
