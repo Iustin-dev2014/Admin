@@ -13,6 +13,8 @@ name: UMN Cloud CI
       - 'scripts/test_umn_cloud.py'
       - 'scripts/umn-nextcloud-auth-smoke.py'
       - 'nextcloud/umn_auth/**'
+      - '.github/workflows/umn-admin-node.yml'
+      - 'nextcloud/umn_auth/**'
       - '.github/workflows/umn-cloud-ci.yml'
   workflow_dispatch:
 
