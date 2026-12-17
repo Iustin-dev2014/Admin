@@ -2030,6 +2030,7 @@ jobs:
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
             --legacy-host legacy.cloud.umn.internal
+            --share-host share.cloud.umn.internal
 
           # Verify that a Nextcloud password change updates the same UMN
           # SQLite account row, then authenticate both services with the new
@@ -2045,6 +2046,7 @@ jobs:
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
             --legacy-host legacy.cloud.umn.internal
+            --share-host share.cloud.umn.internal
           echo "PASS: Nextcloud password changes are written to the same UMN accounts database and work on UMN Cloud WebDAV."
           cleanup_shared_identity
           trap - EXIT
