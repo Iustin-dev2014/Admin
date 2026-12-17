@@ -1648,19 +1648,20 @@ jobs:
           PHP
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
-          # Admin's trusted provisioning flow can perform several legitimate
-          # account checks from one runner IP. Keep Nextcloud brute-force
-          # protection enabled, but raise its per-IP threshold from the default
-          # 10 to 30 to avoid false-positive 429s during signup/synchronization.
-          docker exec -u www-data umn-nextcloud php occ config:system:set auth.bruteforce.max-attempts --type=integer --value=30
+          # Keep Nextcloud brute-force protection at its conservative default.
+          # The smoke test now uses only successful credentials; it never
+          # submits fake usernames or bad passwords.
+          docker exec -u www-data umn-nextcloud php occ config:system:set auth.bruteforce.max-attempts --type=integer --value=10
           NEXTCLOUD_BRUTE_FORCE_LIMIT="$(docker exec -u www-data umn-nextcloud php occ config:system:get auth.bruteforce.max-attempts)"
-          if [ "$NEXTCLOUD_BRUTE_FORCE_LIMIT" != "30" ]; then
-            echo "::error::Nextcloud brute-force threshold did not persist (expected 30, got ${NEXTCLOUD_BRUTE_FORCE_LIMIT:-empty})."
+          if [ "$NEXTCLOUD_BRUTE_FORCE_LIMIT" != "10" ]; then
+            echo "::error::Nextcloud brute-force threshold did not persist (expected 10, got ${NEXTCLOUD_BRUTE_FORCE_LIMIT:-empty})."
             exit 1
           fi
-          echo "[Nextcloud] Brute-force protection remains enabled; verified per-IP threshold: $NEXTCLOUD_BRUTE_FORCE_LIMIT attempts."
-          # This is a classic local-account Nextcloud. Remove only the abandoned
-          # OIDC apps/configuration; do not delete any Nextcloud user files or databases.
+          echo "[Nextcloud] Brute-force protection remains enabled at 10 attempts per IP."
+          # UMN Shared Identity is the authoritative backend for UMN accounts;
+          # keep Nextcloud's local database backend only for system accounts.
+          # Remove abandoned OIDC apps/configuration without deleting user files
+          # or any core Nextcloud account/file tables.
           for app_id in user_oidc umn_cloud_sso; do
             docker exec -u www-data umn-nextcloud php occ app:disable "$app_id" >/dev/null 2>&1 || true
             docker exec -u www-data umn-nextcloud php occ app:remove "$app_id" >/dev/null 2>&1 || true
@@ -1702,21 +1703,12 @@ jobs:
           # UMN already sends the verified signup/verification mail; do not let
           # Nextcloud send a second welcome message to an unprovisioned mailbox.
           docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
-          docker exec -u www-data umn-nextcloud php occ group:add users >/dev/null 2>&1 || true
           NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail)"
           if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then
             echo "::error::Nextcloud automatic welcome mail could not be disabled."
             exit 1
           fi
-          docker exec -u www-data umn-nextcloud php occ group:list --output=json > runtime/umn-nextcloud/groups.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          groups = json.loads(Path("runtime/umn-nextcloud/groups.json").read_text(encoding="utf-8"))
-          if "users" not in groups:
-              raise SystemExit("Nextcloud standard users group is missing after group creation.")
-          print("Verified Nextcloud users group exists and duplicate welcome mail is disabled.")
-          PY
+          echo "Verified duplicate Nextcloud welcome mail is disabled; shared UMN identities do not create local Nextcloud user records."
 
           # Nextcloud's built-in WebDAV backend supports the login-credentials
           # mechanism saved encrypted in its database. It reuses the exact
