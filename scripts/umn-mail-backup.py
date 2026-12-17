@@ -36,7 +36,7 @@ MAIL_CA_KEY_PATH = Path("runtime/umn-mail-ca.key")
 MAIL_CA_CERT_PATH = Path("runtime/umn-mail-ca.crt")
 MANAGED_CA_MARKER = Path("runtime/.umn-mail-ca-managed")
 NEXTCLOUD_CONFIG_PATH = Path(os.environ.get("UMN_CLOUD_NEXTCLOUD_CONFIG_PATH", "/var/lib/umn-cloud-nextcloud-config/config.php"))
-CLOUD_DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", "database/umn-cloud.sqlite3"))
+CLOUD_DB_PATH = Path(os.environ.get("UMN_CLOUD_DB_PATH", "database/umn-cloud/umn-cloud.sqlite3"))
 MAX_PAYLOAD_BYTES = 90 * 1024 * 1024
 
 
