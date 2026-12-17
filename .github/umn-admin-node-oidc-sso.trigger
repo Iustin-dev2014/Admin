@@ -1,3 +1,4 @@
 UMN SSO full repair: OIDC login button, cloud-scoped bearer tokens, token-refreshing WebDAV mount, per-user account isolation and end-to-end startup verification.
 Additional verified fix: Nextcloud DAV local-address policy explicitly permits only the trusted loopback UMN WebDAV target.
 Full token lifecycle repair: rotating 30-day refresh tokens, refresh replay protection, logout revocation, session-version binding, and token-refreshing per-user WebDAV.
+Deployment health policy: Nextcloud/Filestash failures now fail the workflow honestly while independent Admin services and the Admin keep-alive loop continue.
