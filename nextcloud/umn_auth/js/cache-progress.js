@@ -167,14 +167,21 @@
                 this.upload.addEventListener('load', () => {
                     const node = ensureDialog();
                     node.querySelector('.umn-stage').textContent =
-                        'Network transfer complete. Nextcloud is committing the file; Admin-Vault sync runs in the background and the immutable cache is being verified…';
+                        'Network transfer complete. Waiting for Nextcloud to confirm the file commit and Admin-Vault sync queue…';
                     node.querySelector('.umn-fill').style.width = '28%';
                     node.querySelector('.umn-percent').textContent = '28%';
                     node.querySelector('.umn-count').textContent = 'Server processing';
                 }, { once: true });
             }
             this.addEventListener('load', () => {
-                if (this.status >= 200 && this.status < 300) triggerPoll();
+                if (this.status >= 200 && this.status < 300) {
+                    const queued = this.getResponseHeader('X-UMN-Vault-Sync-Queued') === 'true';
+                    const node = ensureDialog();
+                    node.querySelector('.umn-stage').textContent = queued
+                        ? 'File committed. Admin-Vault synchronization is queued; verifying the unique GitHub cache key…'
+                        : 'File committed, but Admin-Vault sync could not be queued. The Admin supervisor will retry; checking cache status…';
+                    triggerPoll();
+                }
             }, { once: true });
         }
         return originalSend.apply(this, arguments);
