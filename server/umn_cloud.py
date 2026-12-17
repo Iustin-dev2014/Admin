@@ -750,7 +750,7 @@ def _webdav_auth_user():
             claims = jwt.decode(
                 token, signing_key.public_key(), algorithms=["RS256"],
                 issuer=umn_oidc.OIDC_ISSUER, audience=umn_oidc.OIDC_CLIENT_ID,
-                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use"]},
+                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use", "session_version"]},
             )
         except (jwt.PyJWTError, OSError, RuntimeError, sqlite3.Error):
             return None
@@ -758,11 +758,12 @@ def _webdav_auth_user():
             return None
         with db() as conn:
             row = conn.execute(
-                "SELECT user_id,username,email,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled "
+                "SELECT user_id,username,email,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled,session_version "
                 "FROM accounts WHERE user_id=? LIMIT 1",
                 (str(claims.get("sub", "")),),
             ).fetchone()
-        if not row or row["status"] != "active":
+        if (not row or row["status"] != "active"
+                or int(row["session_version"]) != int(claims["session_version"])):
             return None
         return _refresh_plan_entitlement(dict(row))
 
