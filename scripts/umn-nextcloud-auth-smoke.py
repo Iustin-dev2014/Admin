@@ -268,7 +268,7 @@ def main() -> int:
                     f"HTTP {downloaded.status_code}."
                 )
             share_response = dav_session.post(
-                share_base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
+                base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
                 data={"path": smoke_folder + "/after.txt", "shareType": "3", "permissions": "1"},
                 headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                 auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
@@ -306,7 +306,7 @@ def main() -> int:
         finally:
             if share_id:
                 dav_session.delete(
-                    share_base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
+                    base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
                     headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                     auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
                 )
