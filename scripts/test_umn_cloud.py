@@ -548,15 +548,11 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(blocked.status_code, 404)
 
 
-    def test_legacy_nextcloud_sync_url_redirects_to_shared_identity_login(self):
+    def test_legacy_nextcloud_password_sync_route_is_removed(self):
         response = self.app.test_client().get(
             "/cloud/sync-nextcloud", base_url="https://signup.test"
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(
-            response.headers["Location"],
-            "https://cloud.umn.internal/index.php/login",
-        )
+        self.assertEqual(response.status_code, 404)
 
     def test_signup_creates_one_shared_identity_without_local_nextcloud_provisioning(self):
         self.create_account()
