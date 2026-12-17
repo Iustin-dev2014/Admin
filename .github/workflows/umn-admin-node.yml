@@ -1564,6 +1564,8 @@ jobs:
               print("Shared UMN identity database validated: accounts table and password hash fields are present.")
           PY
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
+          test -s runtime/umn-cloud-cache-bridge.token
+          install -m 0644 runtime/umn-cloud-cache-bridge.token runtime/umn-nextcloud-cache-token
           docker pull nextcloud:35-apache
           docker run -d --name umn-nextcloud --network host --add-host "legacy.cloud.umn.internal:$ADMIN_IP" --restart=no \
             -e NEXTCLOUD_TRUSTED_DOMAINS="cloud.umn.internal share.cloud.umn.internal" \
@@ -1573,6 +1575,7 @@ jobs:
             -e UMN_AUTH_DATABASE_PATH=/var/lib/umn-auth-db/umn-cloud.sqlite3 \
             -v "$GITHUB_WORKSPACE/database/umn-cloud:/var/lib/umn-auth-db" \
             -v "$GITHUB_WORKSPACE/nextcloud/umn_auth:/var/www/html/custom_apps/umn_auth:ro" \
+            -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud-cache-token:/run/umn-cloud-cache-bridge.token:ro" \
             -v "$GITHUB_WORKSPACE/nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/html/data:/var/www/html/data" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud/php-sessions:/var/lib/php/sessions" \
