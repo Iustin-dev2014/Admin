@@ -1253,7 +1253,7 @@ def register_cloud_routes(app, send_email):
           <label>Username sau email</label><input name="identity" autocomplete="username" required>
           <label>Parolă</label><input type="password" name="password" autocomplete="current-password" required>
           <button type="submit">Sign in →</button>
-        </form><p class="hint"><a href="/">Înapoi la Cloud</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sign-up">Creează cont</a> · <a href="https://{NEXTCLOUD_HOST}/index.php/login">Deschide Nextcloud</a></p>
+        </form><p class="hint"><a href="/cloud/password/forgot">Ai uitat parola?</a> · <a href="/">Înapoi la Cloud</a> · <a href="{SIGNUP_BASE.rstrip("/")}/cloud/sign-up">Creează cont</a> · <a href="https://{NEXTCLOUD_HOST}/index.php/login">Deschide Nextcloud</a></p>
         """
         return _render(body, "Sign in")
 
