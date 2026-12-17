@@ -25,7 +25,7 @@ final class CacheProgressController extends Controller {
             return new JSONResponse(['ok' => false, 'error' => 'authentication_required'], 401);
         }
 
-        $tokenPath = '/run/umn/umn-cloud-cache-bridge.token';
+        $tokenPath = '/run/umn-cloud-cache-bridge.token';
         $token = @file_get_contents($tokenPath);
         if (!is_string($token) || trim($token) === '') {
             return new JSONResponse(['ok' => false, 'error' => 'cache_status_secret_unavailable'], 503);
