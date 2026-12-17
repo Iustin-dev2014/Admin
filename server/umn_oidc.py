@@ -23,8 +23,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import abort, jsonify, redirect, render_template_string, request, Response
 
-OIDC_HOST = "identity.umn.internal"
-OIDC_ISSUER = "https://identity.umn.internal:8443"
+OIDC_HOST = "api.umn.internal"
+OIDC_ISSUER = "https://api.umn.internal:8443/nextcloud/openid"
 OIDC_CLIENT_ID = "umn-nextcloud"
 OIDC_REDIRECT_URI = "https://cloud.umn.internal/apps/user_oidc/code"
 OIDC_AUTH_CODE_TTL = 180
@@ -222,7 +222,7 @@ def _login_page(request_id, csrf, error=""):
     </style></head><body><main><div class="brand">UMN · IDENTITY</div>
     <h1>Autentificare UMN</h1><p>Folosește contul tău UMN existent. Nu se creează un cont separat pentru Nextcloud.</p>
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
-    <form method="post" action="/oidc/login" autocomplete="on">
+    <form method="post" action="/nextcloud/openid/login" autocomplete="on">
     <input type="hidden" name="request_id" value="{{ request_id }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="identity">Nume de utilizator sau email UMN</label>
@@ -287,20 +287,20 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
 
     @bp.after_request
     def oidc_headers(response):
-        if request.path.startswith("/oidc/") or request.path == "/.well-known/openid-configuration":
+        if request.path.startswith("/nextcloud/openid/"):
             return _no_store(response)
         return response
 
-    @bp.get("/.well-known/openid-configuration")
+    @bp.get("/nextcloud/openid/.well-known/openid-configuration")
     def oidc_discovery():
         ensure()
         return jsonify({
             "issuer": OIDC_ISSUER,
-            "authorization_endpoint": OIDC_ISSUER + "/oidc/authorize",
-            "token_endpoint": OIDC_ISSUER + "/oidc/token",
-            "userinfo_endpoint": OIDC_ISSUER + "/oidc/userinfo",
-            "jwks_uri": OIDC_ISSUER + "/oidc/jwks",
-            "end_session_endpoint": OIDC_ISSUER + "/oidc/logout",
+            "authorization_endpoint": OIDC_ISSUER + "/authorize",
+            "token_endpoint": OIDC_ISSUER + "/token",
+            "userinfo_endpoint": OIDC_ISSUER + "/userinfo",
+            "jwks_uri": OIDC_ISSUER + "/jwks",
+            "end_session_endpoint": OIDC_ISSUER + "/logout",
             "response_types_supported": ["code"],
             "response_modes_supported": ["query"],
             "subject_types_supported": ["public"],
@@ -315,12 +315,12 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             "grant_types_supported": ["authorization_code", "refresh_token"],
         })
 
-    @bp.get("/oidc/jwks")
+    @bp.get("/nextcloud/openid/jwks")
     def oidc_jwks():
         key_id, private_key = ensure()
         return jsonify({"keys": [_public_key_jwk(private_key.public_key(), key_id)]})
 
-    @bp.get("/oidc/authorize")
+    @bp.get("/nextcloud/openid/authorize")
     def oidc_authorize():
         args = request.args
         client_id = str(args.get("client_id", ""))
@@ -360,9 +360,9 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             sso_response = issue_authorization_code(request_digest, existing_account)
             if sso_response is not None:
                 return sso_response
-        return redirect("/oidc/login?request_id=" + request_id, code=303)
+        return redirect("/nextcloud/openid/login?request_id=" + request_id, code=303)
 
-    @bp.get("/oidc/login")
+    @bp.get("/nextcloud/openid/login")
     def oidc_login_page():
         request_id = str(request.args.get("request_id", ""))
         if not request_id or len(request_id) > 128:
@@ -381,7 +381,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             )
         return _login_page(request_id, csrf)
 
-    @bp.post("/oidc/login")
+    @bp.post("/nextcloud/openid/login")
     def oidc_login_submit():
         request_id = str(request.form.get("request_id", ""))
         csrf = str(request.form.get("csrf", ""))
@@ -435,7 +435,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
         return response
 
 
-    @bp.route("/oidc/logout", methods=["GET", "POST"])
+    @bp.route("/nextcloud/openid/logout", methods=["GET", "POST"])
     def oidc_logout():
         target = str(request.values.get("post_logout_redirect_uri", ""))
         state = str(request.values.get("state", ""))
@@ -474,7 +474,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             httponly=True, samesite="Lax",
         )
         return _no_store(response)
-    @bp.post("/oidc/token")
+    @bp.post("/nextcloud/openid/token")
     def oidc_token():
         auth = request.authorization
         auth_type = str(auth.type or "").lower() if auth else ""
@@ -602,7 +602,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             refresh_token=refresh_token, refresh_expires_in=OIDC_REFRESH_TOKEN_TTL,
             id_token=id_token, scope=row["scope"],
         )
-    @bp.route("/oidc/userinfo", methods=["GET", "POST"])
+    @bp.route("/nextcloud/openid/userinfo", methods=["GET", "POST"])
     def oidc_userinfo():
         header = str(request.headers.get("Authorization", ""))
         if not header.lower().startswith("bearer "):
