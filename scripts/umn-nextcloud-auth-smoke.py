@@ -108,6 +108,9 @@ def main() -> int:
             f"token_source={diagnostic.token_source or 'none'}; content_type={content_type!r}; "
             f"response_bytes={len(candidate_page.content) if 'candidate_page' in locals() else 0}."
         )
+    if "UMN Cloud" not in page.text:
+        raise SystemExit("Nextcloud login page does not display the UMN Cloud brand name.")
+    print("PASS: Nextcloud login page displays the UMN Cloud brand.")
     print(
         f"Nextcloud login page token verified: source={form.token_source}; "
         f"static_forms={form.form_count}; "
@@ -196,6 +199,17 @@ def main() -> int:
                     "Native Nextcloud login did not establish a browser session: "
                     f"Files app HTTP {files_page.status_code}; final path={files_path}."
                 )
+            landing_page = valid_session.get(
+                urljoin(base, "/"), timeout=(8, 25), allow_redirects=True
+            )
+            landing_path = landing_page.url.split("?", 1)[0].lower()
+            if landing_page.status_code >= 400 or "/apps/files" not in landing_path:
+                raise SystemExit(
+                    "Nextcloud did not open the Files app as its default landing page: "
+                    f"HTTP {landing_page.status_code}; final path={landing_path}."
+                )
+            print("PASS: authenticated Nextcloud home opens the UMN Cloud Files root.")
+
             print(
                 "PASS: Nextcloud browser login accepted "
                 + ("email" if identifier == args.valid_user else "username")
@@ -257,6 +271,23 @@ def main() -> int:
                     "Nextcloud UMN Cloud root mount denied file rename: "
                     f"HTTP {moved.status_code}."
                 )
+            legacy_root_url = f"https://{args.legacy_host}/cloud/webdav/"
+            legacy_folder = dav_session.request(
+                "PROPFIND", legacy_root_url + quote(smoke_folder, safe="") + "/",
+                headers={"Depth": "0"}, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if legacy_folder.status_code != 207:
+                raise SystemExit(
+                    "Nextcloud root mount is not the same live UMN Cloud WebDAV storage: "
+                    f"legacy folder PROPFIND returned HTTP {legacy_folder.status_code}."
+                )
+            legacy_file = dav_session.get(
+                legacy_root_url + quote(smoke_folder, safe="") + "/after.txt",
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if legacy_file.status_code != 200 or legacy_file.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit("Nextcloud root mount did not write the file into the canonical UMN Cloud storage.")
             downloaded = dav_session.get(
                 renamed_url, auth=(args.valid_uid, args.valid_password),
                 timeout=(8, 25),
