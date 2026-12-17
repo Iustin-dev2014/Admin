@@ -20,6 +20,7 @@ import json
 import zipfile
 import tarfile
 import requests
+import jwt
 import xml.etree.ElementTree as ET
 from urllib.parse import quote, unquote, urlsplit
 from contextlib import contextmanager
@@ -739,6 +740,32 @@ def _send_verification(send_email, recipient, code, username):
 
 
 def _webdav_auth_user():
+    authorization = str(request.headers.get("Authorization", "")).strip()
+    if authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+        if not token or len(token) > 16384:
+            return None
+        try:
+            _, signing_key = umn_oidc._key_for_db(db, _pepper)
+            claims = jwt.decode(
+                token, signing_key.public_key(), algorithms=["RS256"],
+                issuer=umn_oidc.OIDC_ISSUER, audience=umn_oidc.OIDC_CLIENT_ID,
+                options={"require": ["iss", "sub", "aud", "iat", "exp", "scope", "token_use"]},
+            )
+        except (jwt.PyJWTError, OSError, RuntimeError, sqlite3.Error):
+            return None
+        if claims.get("token_use") != "access" or "cloud" not in set(str(claims.get("scope", "")).split()):
+            return None
+        with db() as conn:
+            row = conn.execute(
+                "SELECT user_id,username,email,quota_bytes,plan,billing_owner,quota_source,status,sharing_enabled "
+                "FROM accounts WHERE user_id=? LIMIT 1",
+                (str(claims.get("sub", "")),),
+            ).fetchone()
+        if not row or row["status"] != "active":
+            return None
+        return _refresh_plan_entitlement(dict(row))
+
     auth = request.authorization
     if not auth or str(auth.type or "").lower() != "basic" or not auth.username or auth.password is None:
         return None
@@ -754,7 +781,6 @@ def _webdav_auth_user():
                                _hash_password(str(auth.password), bytes(row["password_salt"]))):
         return None
     return _refresh_plan_entitlement(dict(row))
-
 
 def _webdav_error(status, message=""):
     response = Response(message, status=status)
