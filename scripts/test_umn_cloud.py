@@ -466,8 +466,9 @@ class UmnCloudTests(unittest.TestCase):
             self.assertEqual(opened.data, b"share secret")
             self.assertEqual(opened.headers.get("Cache-Control"), "private, no-store")
             # Refreshing/reopening the same public URL must not invalidate the share.
-            reopened = locked.get(
+            reopened = locked.post(
                 share_url, base_url="https://share.cloud.umn.internal",
+                data={"password": "share-pass-123"},
             )
             self.assertEqual(reopened.status_code, 200)
             self.assertEqual(reopened.data, b"share secret")
