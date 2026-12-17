@@ -358,7 +358,7 @@ def _queue_vault_sync():
         try:
             process = subprocess.Popen(
                 [sys.executable, str(ROOT / "scripts" / "umn-cloud-vault-sync.py"), "sync"],
-                cwd=ROOT, env=os.environ.copy(), stdout=stream, stderr=subprocess.STDOUT,
+                cwd=ROOT, env={**os.environ.copy(), "UMN_CLOUD_VAULT_SYNC_WAIT": "1"}, stdout=stream, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
         finally:
