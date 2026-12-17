@@ -1480,7 +1480,8 @@ def register_cloud_routes(app, send_email):
                 vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "file")
                 return Response(status=204 if previous else 201, headers={
-                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
+                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1495,7 +1496,8 @@ def register_cloud_routes(app, send_email):
                 vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "folder")
                 return Response(status=201, headers={
-                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
+                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1516,7 +1518,8 @@ def register_cloud_routes(app, send_email):
                 vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, original, "folder" if was_directory else "file")
                 return Response(status=204, headers={
-                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
+                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
@@ -1550,7 +1553,8 @@ def register_cloud_routes(app, send_email):
                 vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(dest_relative), "folder" if was_directory else "file")
                 return Response(status=201 if method == "COPY" else 204, headers={
-                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",\n                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
+                    "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
+                    "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
                     "X-UMN-Cache-Job-ID": cache_job_id or "",
                     "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
