@@ -2065,7 +2065,7 @@ jobs:
           python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
-            --legacy-host legacy.cloud.umn.internal
+            --legacy-host legacy.cloud.umn.internal \
             --share-host share.cloud.umn.internal
 
           # Verify that a Nextcloud password change updates the same UMN
@@ -2081,7 +2081,7 @@ jobs:
           python scripts/umn-nextcloud-auth-smoke.py --host cloud.umn.internal --ca runtime/umn-root-ca.crt \
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
-            --legacy-host legacy.cloud.umn.internal
+            --legacy-host legacy.cloud.umn.internal \
             --share-host share.cloud.umn.internal
           echo "PASS: Nextcloud password changes are written to the same UMN accounts database and work on UMN Cloud WebDAV."
           cleanup_shared_identity
