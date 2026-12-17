@@ -35,11 +35,13 @@ class UmnCloudTests(unittest.TestCase):
             patch.object(umn_cloud, "CLOUD_BASE", "https://cloud.test"),
             patch.object(umn_cloud, "SIGNUP_BASE", "https://signup.test"),
             patch.object(umn_cloud, "_sync_vault", lambda: True),
-            patch.object(umn_cloud, "_provision_nextcloud_user", return_value=True),
             patch.dict(os.environ, {"UMN_GH_APP_PRIVATE_KEY": "test-cloud-encryption-key"}),
         ]
         for item in self.patches:
             item.start()
+        self.nextcloud_provisioner = patch.object(umn_cloud, "_provision_nextcloud_user", return_value=True)
+        self.nextcloud_provisioner_mock = self.nextcloud_provisioner.start()
+        self.patches.append(self.nextcloud_provisioner)
         self.app = Flask(__name__)
         self.app.secret_key = "test-session-secret"
         self.app.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
@@ -570,10 +572,7 @@ class UmnCloudTests(unittest.TestCase):
 
     def test_signup_provisions_nextcloud_with_the_exact_verified_email_and_password(self):
         self.create_account()
-        provisioner = next(
-            item for item in self.patches
-            if getattr(item, "attribute", None) == "_provision_nextcloud_user"
-        )
+        provisioner = self.nextcloud_provisioner_mock
         self.assertEqual(provisioner.call_count, 1)
         provisioner.assert_called_once_with(
             "clouduser", "clouduser@mail.umn.internal",
@@ -597,10 +596,7 @@ class UmnCloudTests(unittest.TestCase):
                   "password": "Correct-Horse-Battery-1!"},
         )
         self.assertEqual(response.status_code, 303)
-        provisioner = next(
-            item for item in self.patches
-            if getattr(item, "attribute", None) == "_provision_nextcloud_user"
-        )
+        provisioner = self.nextcloud_provisioner_mock
         self.assertEqual(provisioner.call_count, 2)
         self.assertEqual(provisioner.call_args.args,
                          ("clouduser", "clouduser@mail.umn.internal", "Correct-Horse-Battery-1!"))
