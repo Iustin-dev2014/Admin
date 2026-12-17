@@ -288,7 +288,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             "response_modes_supported": ["query"],
             "subject_types_supported": ["public"],
             "id_token_signing_alg_values_supported": ["RS256"],
-            "scopes_supported": ["openid", "profile", "email"],
+            "scopes_supported": ["openid", "profile", "email", "cloud"],
             "claims_supported": [
                 "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce",
                 "preferred_username", "name", "email", "email_verified",
@@ -323,7 +323,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
         if args.get("code_challenge_method") != "S256" or not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge):
             return _oauth_error("invalid_request", 400)
         requested_scopes = set(scope.split())
-        if not requested_scopes.issubset({"openid", "profile", "email"}):
+        if not requested_scopes.issubset({"openid", "profile", "email", "cloud"}):
             return _oauth_error("invalid_scope", 400)
         request_id = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
