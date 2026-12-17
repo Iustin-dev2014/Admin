@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from flask import abort, jsonify, redirect, render_template_string, request, Response
 
 OIDC_HOST = "api.umn.internal"
-OIDC_ISSUER = "https://api.umn.internal:8443/nextcloud/openid"
+OIDC_ISSUER = "https://api.umn.internal/nextcloud/openid"
 OIDC_CLIENT_ID = "umn-nextcloud"
 OIDC_REDIRECT_URI = "https://cloud.umn.internal/apps/user_oidc/code"
 OIDC_AUTH_CODE_TTL = 180
@@ -293,8 +293,9 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
 
     @bp.get("/nextcloud/openid/.well-known/openid-configuration")
     def oidc_discovery():
-        ensure()
-        return jsonify({
+        # Discovery metadata is static and must not depend on database/key initialization.
+        # Signing-key availability is checked by JWKS and token-signing endpoints.
+        return _no_store(jsonify({
             "issuer": OIDC_ISSUER,
             "authorization_endpoint": OIDC_ISSUER + "/authorize",
             "token_endpoint": OIDC_ISSUER + "/token",
@@ -313,7 +314,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
             "code_challenge_methods_supported": ["S256"],
             "grant_types_supported": ["authorization_code", "refresh_token"],
-        })
+        }))
 
     @bp.get("/nextcloud/openid/jwks")
     def oidc_jwks():
