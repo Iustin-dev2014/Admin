@@ -121,7 +121,10 @@ def vault_installation_token():
     token = str(data.get("token", ""))
     if not token:
         raise RuntimeError("GitHub App returned an empty Admin-Vault token.")
-    print("::add-mask::" + token)
+    # Backup stdout is archived as a diagnostic artifact. Never emit the
+    # short-lived installation token (even as an Actions mask command), because
+    # mask directives would be copied verbatim into that artifact.
+    log("Created short-lived Admin-Vault installation token; credential value suppressed.")
     return token
 
 
