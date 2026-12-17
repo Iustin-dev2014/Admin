@@ -100,7 +100,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", default="cloud.umn.internal")
     parser.add_argument("--ca", required=True)
+    parser.add_argument("--valid-user", default="", help="Optional real local Nextcloud login identifier for a successful browser-form smoke test.")
+    parser.add_argument("--valid-password", default="", help="Password paired with --valid-user; never printed.")
     args = parser.parse_args()
+    if bool(args.valid_user) != bool(args.valid_password):
+        parser.error("--valid-user and --valid-password must be supplied together.")
     base = f"https://{args.host}"
 
     session = requests.Session()
@@ -264,6 +268,76 @@ def main() -> int:
         )
     else:
         print("PASS: Nextcloud returned the expected invalid-account result; CSRF token accepted.")
+
+    if args.valid_user:
+        # A separate clean browser session verifies the actual native login
+        # form, not merely WebDAV Basic Auth. This catches email-login and
+        # password mismatches that a PROPFIND probe cannot detect.
+        valid_session = requests.Session()
+        valid_session.trust_env = False
+        valid_session.verify = args.ca
+        valid_session.headers.update({"User-Agent": "UMN-Nextcloud-Valid-Login-Smoke/1.0"})
+        valid_page = valid_session.get(
+            urljoin(base, "/index.php/login"), timeout=(8, 25), allow_redirects=True
+        )
+        if valid_page.status_code != 200:
+            raise SystemExit(
+                "Valid-login smoke could not load the native Nextcloud login page: "
+                f"HTTP {valid_page.status_code}."
+            )
+        valid_form = LoginFormParser()
+        valid_form.feed(valid_page.text)
+        if not valid_form.request_token:
+            raise SystemExit(
+                "Valid-login smoke could not obtain a fresh Nextcloud login CSRF token."
+            )
+        valid_post_url = urljoin(
+            valid_page.url, valid_form.login_form_action or "/index.php/login"
+        )
+        valid_result = valid_session.post(
+            valid_post_url,
+            data={
+                "user": args.valid_user,
+                "password": args.valid_password,
+                "requesttoken": valid_form.request_token,
+                "timezone": "Europe/Bucharest",
+                "timezone_offset": "120",
+                "remember_login": "0",
+            },
+            headers={
+                "Origin": base,
+                "Referer": valid_page.url,
+                "requesttoken": valid_form.request_token,
+            },
+            timeout=(8, 25),
+            allow_redirects=True,
+        )
+        print(
+            "Native Nextcloud login POST using the supplied account identifier: "
+            f"HTTP {valid_result.status_code}; "
+            f"final path={valid_result.url.split('?', 1)[0]}"
+        )
+        if valid_result.status_code >= 400 or "/login" in valid_result.url.split("?", 1)[0].lower():
+            raise SystemExit(
+                "Nextcloud rejected the supplied email/username and password in its native browser login form."
+            )
+        files_page = valid_session.get(
+            urljoin(base, "/index.php/apps/files/"),
+            timeout=(8, 25), allow_redirects=True,
+        )
+        files_path = files_page.url.split("?", 1)[0].lower()
+        files_form = LoginFormParser()
+        files_form.feed(files_page.text)
+        if (files_page.status_code != 200 or "/login" in files_path
+                or files_form.login_form_count > 0):
+            raise SystemExit(
+                "Native Nextcloud login did not establish a browser session: "
+                f"Files app HTTP {files_page.status_code}; final path={files_path}."
+            )
+        print(
+            "PASS: native Nextcloud browser login accepted the supplied identifier/password; "
+            "the authenticated Files app returned HTTP 200."
+        )
     return 0
 
 
