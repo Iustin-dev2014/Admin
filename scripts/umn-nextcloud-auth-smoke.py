@@ -71,7 +71,6 @@ def main() -> int:
     parser.add_argument("--share-host", default="share.cloud.umn.internal", help="Nextcloud public-share hostname.")
     args = parser.parse_args()
     base = f"https://{args.host}"
-    share_base = f"https://{args.share_host}"
 
     session = requests.Session()
     session.trust_env = False
