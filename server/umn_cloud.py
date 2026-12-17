@@ -913,6 +913,7 @@ def register_cloud_routes(app, send_email):
     @bp.get("/cloud/sync-nextcloud")
     def signup_sync_nextcloud_legacy_redirect():
         # Compatibility redirect only: shared identity means no synchronization step exists.
+        # The Nextcloud login backend validates this account against the same live UMN accounts table.
         return redirect("https://" + NEXTCLOUD_HOST + "/index.php/login", code=302)
 
     @bp.post("/cloud/sign-up")
