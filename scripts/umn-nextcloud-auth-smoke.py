@@ -327,10 +327,10 @@ def main() -> int:
                     + share_url
                 )
             public_page = dav_session.get(share_url, timeout=(8, 25))
-            if public_page.status_code != 200:
+            if public_page.status_code != 200 or urlsplit(public_page.url).hostname != args.share_host:
                 raise SystemExit(
-                    "Nextcloud public share URL did not resolve on the UMN share hostname: "
-                    f"HTTP {public_page.status_code}."
+                    "Nextcloud public share URL did not stay on the UMN share hostname: "
+                    f"HTTP {public_page.status_code}; final URL={public_page.url}."
                 )
             print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
         finally:
