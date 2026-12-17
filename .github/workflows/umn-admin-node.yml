@@ -1785,30 +1785,52 @@ jobs:
             --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
             -o /tmp/umn-nextcloud-login.html -w '%{http_code}' \
             'https://cloud.umn.internal:8443/index.php/login')"
-          if [ "$LOGIN_PAGE_CODE" != "200" ] || ! grep -Fq 'UMN Account' /tmp/umn-nextcloud-login.html; then
-            echo "::error::Nextcloud login page does not expose the UMN Account OIDC login button (HTTP $LOGIN_PAGE_CODE)."
+          if [ "$LOGIN_PAGE_CODE" != "200" ]; then
+            echo "::error::Nextcloud login page failed (HTTP $LOGIN_PAGE_CODE)."
             docker logs --tail 200 umn-nextcloud || true
             exit 1
           fi
           OIDC_LOGIN_PATH="$(python - <<'PY'
           from html.parser import HTMLParser
-          from html import unescape
-          class Links(HTMLParser):
+          class LoginPage(HTMLParser):
               def __init__(self):
-                  super().__init__()
-                  self.href = ""
+                  super().__init__(convert_charrefs=True)
+                  self.text = []
+                  self.links = []
+                  self.current = None
               def handle_starttag(self, tag, attrs):
                   if tag == "a":
-                      href = unescape(dict(attrs).get("href", ""))
+                      href = dict(attrs).get("href", "")
                       if "/apps/user_oidc/login/" in href:
-                          self.href = href
-          parser = Links()
+                          self.current = [href, []]
+                          self.links.append(self.current)
+              def handle_data(self, data):
+                  value = data.strip()
+                  if value:
+                      self.text.append(value)
+                      if self.current is not None:
+                          self.current[1].append(value)
+              def handle_endtag(self, tag):
+                  if tag == "a":
+                      self.current = None
+          parser = LoginPage()
           parser.feed(open("/tmp/umn-nextcloud-login.html", encoding="utf-8").read())
-          if not parser.href:
-              raise SystemExit("UMN Account label exists but its user_oidc login route is missing.")
-          print(parser.href)
+          visible = " ".join(parser.text)
+          print("Nextcloud login visible text: " + repr(" | ".join(x for x in parser.text if "UMN" in x or "Login with" in x)), file=__import__("sys").stderr)
+          print("Nextcloud OIDC login links: " + repr(parser.links), file=__import__("sys").stderr)
+          if "UMN Account" not in visible or not parser.links:
+              raise SystemExit("Nextcloud login page is missing the configured UMN Account label or user_oidc login link.")
+          print(parser.links[0][0])
           PY
-          )"
+          )" || {
+            echo "::error::Nextcloud did not render the UMN Account OIDC alternative login."
+            echo "allow_multiple_user_backends:"
+            docker exec -u www-data umn-nextcloud php occ config:app:get user_oidc allow_multiple_user_backends || true
+            echo "UMN provider configuration (secret fields omitted):"
+            docker exec -u www-data umn-nextcloud php occ user_oidc:provider UMN 2>&1 | grep -vi secret || true
+            docker logs --tail 200 umn-nextcloud || true
+            exit 1
+          }
           OIDC_ROUTE_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
             --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
             -D /tmp/umn-nextcloud-oidc-route.headers -o /dev/null -w '%{http_code}' \
