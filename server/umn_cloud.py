@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 import html
 import os
 import re
@@ -567,10 +568,10 @@ def _cache_snapshot_start(user, relative, kind):
                 oldest = sorted(CACHE_SNAPSHOT_JOBS, key=lambda key: CACHE_SNAPSHOT_JOBS[key]["created_at"])
                 for stale in oldest[:-400]:
                     CACHE_SNAPSHOT_JOBS.pop(stale, None)
-        current_app.logger.info("UMN Cloud cache snapshot queued for %s (%s).", str(relative), str(kind))
+        logging.getLogger(__name__).info("UMN Cloud cache snapshot queued for %s (%s).", str(relative), str(kind))
         return job_id, None
     except Exception:
-        current_app.logger.exception("UMN Cloud cache snapshot could not be queued.")
+        logging.getLogger(__name__).exception("UMN Cloud cache snapshot could not be queued.")
         return None, "cache_snapshot_unavailable"
 
 
@@ -1388,7 +1389,7 @@ def register_cloud_routes(app, send_email):
             payload = response.json()
             return jsonify(ok=True, job=payload.get("job", {}))
         except Exception:
-            current_app.logger.exception("UMN Cloud cache snapshot status lookup failed.")
+            logging.getLogger(__name__).exception("UMN Cloud cache snapshot status lookup failed.")
             return jsonify(ok=False, error="cache_snapshot_status_unavailable"), 503
 
     @bp.post("/cloud/api/cache/cancel")
