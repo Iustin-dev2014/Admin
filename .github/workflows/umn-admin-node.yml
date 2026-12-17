@@ -961,6 +961,7 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
         run: python scripts/umn-mail-backup.py restore
 
 
@@ -1464,6 +1465,7 @@ jobs:
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -euo pipefail
@@ -1931,6 +1933,8 @@ jobs:
         id: umn-mail-post-nextcloud-health
         if: ${{ success() }}
         shell: bash
+        env:
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
         run: |
           set -euo pipefail
           python scripts/umn-mail-service.py health
