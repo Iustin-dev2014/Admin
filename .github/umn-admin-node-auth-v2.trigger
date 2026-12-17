@@ -1,3 +1,4 @@
 Restore normal 340-minute UMN Admin service window after successful full-step audit; keep Minecraft Hosting untouched.
 Implement branded Nextcloud root, full write/share permissions, Premium/MAX entitlement normalization, and live per-object cache progress. Keep Minecraft Hosting untouched.
 Deploy Nextcloud root mount with verified read/write/public-share permissions, branded login, share.cloud public links, live cache progress in Nextcloud and UMN Cloud, WebDAV quota propagation, and case-insensitive Premium/MAX entitlements. Keep Minecraft Hosting untouched.
+Run Nextcloud OCC upgrade before all app-specific setup; verify root external storage, full sharing/write permissions, branded login, share.cloud public download, and in-Nextcloud cache progress.
