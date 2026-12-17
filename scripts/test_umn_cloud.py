@@ -541,17 +541,16 @@ class UmnCloudTests(unittest.TestCase):
                 base_url="http://127.0.0.1:8787",
                 headers={"Authorization": "Bearer test-bridge-secret"},
             )
+            denied = self.app.test_client().get(
+                "/cloud/internal/cache/latest?username=clouduser",
+                base_url="http://127.0.0.1:8787",
+                headers={"Authorization": "Bearer wrong-token"},
+            )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["job"]["job_id"], "a" * 32)
         self.assertEqual(response.json["job"]["key"], "cloud-file-key")
         self.assertFalse(fake.trust_env)
         self.assertEqual(fake.request[1], {"job_id": "a" * 32})
-
-        denied = self.app.test_client().get(
-            "/cloud/internal/cache/latest?username=clouduser",
-            base_url="http://127.0.0.1:8787",
-            headers={"Authorization": "Bearer wrong-token"},
-        )
         self.assertEqual(denied.status_code, 401)
 
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
