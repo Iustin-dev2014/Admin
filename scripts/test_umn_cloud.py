@@ -507,6 +507,53 @@ class UmnCloudTests(unittest.TestCase):
         self.assertFalse(fake.trust_env)
         self.assertEqual(umn_cloud.CACHE_SNAPSHOT_JOBS[job_id]["user_id"], "cloud-user-1")
 
+    def test_nextcloud_cache_progress_endpoint_is_loopback_only_and_account_scoped(self):
+        self.create_account()
+        with umn_cloud.db() as conn:
+            user_id = conn.execute(
+                "SELECT user_id FROM accounts WHERE username='clouduser'"
+            ).fetchone()["user_id"]
+        token_path = Path(self.temp.name) / "cache-bridge.token"
+        token_path.write_text("test-bridge-secret", encoding="utf-8")
+
+        class FakeResponse:
+            status_code = 200
+            def json(self):
+                return {"job": {"job_id": "a" * 32, "status": "running", "percent": 42, "key": "cloud-file-key"}}
+
+        class FakeSession:
+            trust_env = True
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def get(self, url, params, headers, timeout):
+                self.request = (url, params, headers, timeout)
+                return FakeResponse()
+
+        fake = FakeSession()
+        with patch.object(umn_cloud, "CACHE_BRIDGE_TOKEN_PATH", token_path), \
+             patch.object(umn_cloud.requests, "Session", return_value=fake), \
+             patch.dict(umn_cloud.CACHE_SNAPSHOT_LATEST, {user_id: "a" * 32}), \
+             patch.dict(umn_cloud.CACHE_SNAPSHOT_LATEST_ERRORS, {}, clear=True):
+            response = self.app.test_client().get(
+                "/cloud/internal/cache/latest?username=clouduser",
+                base_url="http://127.0.0.1:8787",
+                headers={"Authorization": "Bearer test-bridge-secret"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["job"]["job_id"], "a" * 32)
+        self.assertEqual(response.json["job"]["key"], "cloud-file-key")
+        self.assertFalse(fake.trust_env)
+        self.assertEqual(fake.request[1], {"job_id": "a" * 32})
+
+        denied = self.app.test_client().get(
+            "/cloud/internal/cache/latest?username=clouduser",
+            base_url="http://127.0.0.1:8787",
+            headers={"Authorization": "Bearer wrong-token"},
+        )
+        self.assertEqual(denied.status_code, 401)
+
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         self.assertIn("files_external:create", workflow)
