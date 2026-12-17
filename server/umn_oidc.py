@@ -31,6 +31,7 @@ OIDC_AUTH_CODE_TTL = 180
 OIDC_ACCESS_TOKEN_TTL = 300
 OIDC_ID_TOKEN_TTL = 300
 OIDC_IDENTITY_SESSION_TTL = 24 * 60 * 60
+OIDC_REFRESH_TOKEN_TTL = 30 * 24 * 60 * 60
 OIDC_KEY_LOCK = threading.RLock()
 OIDC_KEY_CACHE = {}
 
@@ -65,8 +66,19 @@ def ensure_oidc_schema(conn):
         expires_at INTEGER NOT NULL,
         consumed_at INTEGER
     );
+    CREATE TABLE IF NOT EXISTS oidc_refresh_tokens (
+        token_hash BLOB PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+        client_id TEXT NOT NULL,
+        scope TEXT NOT NULL,
+        session_version INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        revoked_at INTEGER
+    );
     CREATE INDEX IF NOT EXISTS idx_oidc_auth_expiry ON oidc_auth_requests(expires_at);
     CREATE INDEX IF NOT EXISTS idx_oidc_code_expiry ON oidc_authorization_codes(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_oidc_refresh_expiry ON oidc_refresh_tokens(expires_at);
     """)
     code_columns = {row["name"] for row in conn.execute("PRAGMA table_info(oidc_authorization_codes)")}
     if "session_version" not in code_columns:
@@ -295,7 +307,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
             ],
             "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post"],
             "code_challenge_methods_supported": ["S256"],
-            "grant_types_supported": ["authorization_code"],
+            "grant_types_supported": ["authorization_code", "refresh_token"],
         })
 
     @bp.get("/oidc/jwks")
