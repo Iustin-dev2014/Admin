@@ -56,6 +56,7 @@ def ensure_oidc_schema(conn):
     CREATE TABLE IF NOT EXISTS oidc_authorization_codes (
         code_hash BLOB PRIMARY KEY,
         user_id TEXT NOT NULL REFERENCES accounts(user_id) ON DELETE CASCADE,
+        session_version INTEGER NOT NULL DEFAULT 1,
         client_id TEXT NOT NULL,
         redirect_uri TEXT NOT NULL,
         nonce TEXT NOT NULL,
@@ -67,6 +68,9 @@ def ensure_oidc_schema(conn):
     CREATE INDEX IF NOT EXISTS idx_oidc_auth_expiry ON oidc_auth_requests(expires_at);
     CREATE INDEX IF NOT EXISTS idx_oidc_code_expiry ON oidc_authorization_codes(expires_at);
     """)
+    code_columns = {row["name"] for row in conn.execute("PRAGMA table_info(oidc_authorization_codes)")}
+    if "session_version" not in code_columns:
+        conn.execute("ALTER TABLE oidc_authorization_codes ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1")
 
 def _b64url(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("ascii").rstrip("=")
@@ -156,7 +160,10 @@ def _request_hash(token, token_digest):
 
 def _identity_session_serializer(pepper):
     secret = hashlib.sha256(b"UMN-IDENTITY-SESSION-KEY-v1\0" + pepper()).hexdigest()
-    return URLSafeTimedSerializer(secret, salt="umn-identity-session-v1")
+    return URLSafeTimedSerializer(
+        secret, salt="umn-identity-session-v1",
+        signer_kwargs={"digest_method": hashlib.sha256},
+    )
 
 def _identity_session_user(db, now, pepper):
     token = str(request.cookies.get("umn_identity_session", ""))
@@ -230,12 +237,19 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 bytes(auth_request["csrf_hash"]), _request_hash(csrf, token_digest)
             ):
                 return None
+            current_account = conn.execute(
+                "SELECT status,session_version FROM accounts WHERE user_id=?",
+                (account["user_id"],),
+            ).fetchone()
+            if (not current_account or current_account["status"] != "active"
+                    or int(current_account["session_version"]) != int(account["session_version"])):
+                return None
             conn.execute(
-                "INSERT INTO oidc_authorization_codes(code_hash,user_id,client_id,redirect_uri,nonce,scope,code_challenge,expires_at) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (_request_hash(code, token_digest), account["user_id"], auth_request["client_id"],
-                 auth_request["redirect_uri"], auth_request["nonce"], auth_request["scope"],
-                 auth_request["code_challenge"], stamp + OIDC_AUTH_CODE_TTL),
+                "INSERT INTO oidc_authorization_codes(code_hash,user_id,session_version,client_id,redirect_uri,nonce,scope,code_challenge,expires_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (_request_hash(code, token_digest), account["user_id"], int(account["session_version"]),
+                 auth_request["client_id"], auth_request["redirect_uri"], auth_request["nonce"],
+                 auth_request["scope"], auth_request["code_challenge"], stamp + OIDC_AUTH_CODE_TTL),
             )
             conn.execute(
                 "UPDATE oidc_auth_requests SET consumed_at=? WHERE request_hash=? AND consumed_at IS NULL",
@@ -459,10 +473,11 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                     )
                 return _oauth_error("invalid_grant", 400)
             account = conn.execute(
-                "SELECT user_id,username,email,status FROM accounts WHERE user_id=?",
+                "SELECT user_id,username,email,status,session_version FROM accounts WHERE user_id=?",
                 (row["user_id"],),
             ).fetchone()
-            if not account or account["status"] != "active":
+            if (not account or account["status"] != "active"
+                    or int(account["session_version"]) != int(row["session_version"])):
                 conn.execute(
                     "UPDATE oidc_authorization_codes SET consumed_at=? WHERE code_hash=?",
                     (now(), digest),
