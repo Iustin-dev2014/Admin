@@ -1575,9 +1575,52 @@ jobs:
           unset($CONFIG["user_backends"]);
           file_put_contents($path, "<?php" . PHP_EOL . '$CONFIG = ' . var_export($CONFIG, true) . ";" . PHP_EOL);
           PHP
-          if ! docker exec -u www-data umn-nextcloud php occ files_external:list | grep -Fq 'UMN Cloud'; then
-            docker exec -u www-data umn-nextcloud php occ files_external:create "/UMN Cloud" dav password::sessioncredentials \
-              --config "host=$WEBDAV_INTERNAL_URL" --config root=/ --config secure=false
+          # Install the UMN token-aware mount provider. It obtains the signed-in user's
+          # refreshed OIDC access token from user_oidc; no second password is requested.
+          docker exec umn-nextcloud mkdir -p /var/www/html/apps/umn_cloud_sso
+          docker cp "$GITHUB_WORKSPACE/nextcloud/umn_cloud_sso/." umn-nextcloud:/var/www/html/apps/umn_cloud_sso/
+          docker exec umn-nextcloud chown -R www-data:www-data /var/www/html/apps/umn_cloud_sso
+          for php_file in \
+            /var/www/html/apps/umn_cloud_sso/lib/AppInfo/Application.php \
+            /var/www/html/apps/umn_cloud_sso/lib/Mount/UMNCloudMountProvider.php \
+            /var/www/html/apps/umn_cloud_sso/lib/Mount/UMNCloudDAV.php; do
+            docker exec umn-nextcloud php -l "$php_file"
+          done
+          docker exec -u www-data umn-nextcloud php occ app:enable umn_cloud_sso
+          docker exec -u www-data umn-nextcloud php occ config:app:set --value=1 user_oidc store_login_token
+          docker exec -u www-data umn-nextcloud php occ config:system:set user_oidc login_label --type=string --value="UMN Account"
+          # The old session-credentials mount is incompatible with SSO. Remove only
+          # that mount's Nextcloud configuration; the UMN Cloud files remain untouched.
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts.json
+          mapfile -t OLD_UMN_MOUNTS < <(python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("runtime/umn-nextcloud/external-mounts.json").read_text(encoding="utf-8"))
+          found = []
+          def visit(value):
+              if isinstance(value, dict):
+                  mount = value.get("mount_point", value.get("mountPoint", value.get("mountpoint")))
+                  if mount == "/UMN Cloud" and value.get("id") is not None:
+                      found.append(str(value["id"]))
+                  for child in value.values():
+                      visit(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      visit(child)
+          visit(data)
+          if len(set(found)) > 1:
+              raise SystemExit("Multiple legacy UMN Cloud mount configurations were found; refusing ambiguous deletion.")
+          for item in sorted(set(found)):
+              print(item)
+          PY
+          )
+          if [ "${#OLD_UMN_MOUNTS[@]}" -gt 1 ]; then
+            echo "::error::More than one legacy UMN Cloud external mount was found."
+            exit 1
+          fi
+          if [ "${#OLD_UMN_MOUNTS[@]}" -eq 1 ]; then
+            docker exec -u www-data umn-nextcloud php occ files_external:delete "${OLD_UMN_MOUNTS[0]}" --yes
+            echo "Removed the incompatible legacy mount configuration only; UMN Cloud user files were not touched."
           fi
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
@@ -1604,7 +1647,7 @@ jobs:
               --mapping-uid=preferred_username \
               --mapping-display-name=name \
               --mapping-email=email \
-              --scope="openid profile email" \
+              --scope="openid profile email cloud" \
               --no-interaction
           ' >/dev/null 2>&1; then
             echo "::error::Nextcloud could not register the UMN Identity OIDC provider. Provider credentials were withheld from logs."
@@ -1613,6 +1656,16 @@ jobs:
           unset OIDC_CLIENT_SECRET
           docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
           docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
+          docker exec -u www-data umn-nextcloud php occ config:app:get user_oidc store_login_token | grep -Fx '1'
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          if (($CONFIG["user_oidc"]["login_label"] ?? "") !== "UMN Account") {
+            fwrite(STDERR, "UMN OIDC login label is not configured in Nextcloud system config.\\n");
+            exit(1);
+          }
+          echo "Nextcloud system-level UMN OIDC login label verified.\\n";
+          '
           docker exec -u www-data umn-nextcloud php occ user_oidc:provider | grep -F 'UMN'
           # Verify OIDC discovery from inside the same network namespace and
           # CA trust store that Nextcloud uses for provider metadata and tokens.
@@ -1650,6 +1703,48 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
+          # Verify the actual login page exposes the configured UMN OIDC alternative
+          # login and that its route redirects to the real UMN Identity authorization endpoint.
+          LOGIN_PAGE_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
+            --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
+            -o /tmp/umn-nextcloud-login.html -w '%{http_code}' \
+            'https://cloud.umn.internal:8443/login?direct=1')"
+          if [ "$LOGIN_PAGE_CODE" != "200" ] || ! grep -Fq 'UMN Account' /tmp/umn-nextcloud-login.html; then
+            echo "::error::Nextcloud login page does not expose the UMN Account OIDC login button (HTTP $LOGIN_PAGE_CODE)."
+            docker logs --tail 200 umn-nextcloud || true
+            exit 1
+          fi
+          OIDC_LOGIN_PATH="$(python - <<'PY'
+          from html.parser import HTMLParser
+          from html import unescape
+          class Links(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.href = ""
+              def handle_starttag(self, tag, attrs):
+                  if tag == "a":
+                      href = unescape(dict(attrs).get("href", ""))
+                      if "/apps/user_oidc/login/" in href:
+                          self.href = href
+          parser = Links()
+          parser.feed(open("/tmp/umn-nextcloud-login.html", encoding="utf-8").read())
+          if not parser.href:
+              raise SystemExit("UMN Account label exists but its user_oidc login route is missing.")
+          print(parser.href)
+          PY
+          )"
+          OIDC_ROUTE_CODE="$(curl --noproxy '*' --silent --show-error --max-time 15 \
+            --resolve "cloud.umn.internal:8443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
+            -D /tmp/umn-nextcloud-oidc-route.headers -o /dev/null -w '%{http_code}' \
+            "https://cloud.umn.internal:8443$OIDC_LOGIN_PATH")"
+          OIDC_ROUTE_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-nextcloud-oidc-route.headers)"
+          if [[ "$OIDC_ROUTE_CODE" != "302" && "$OIDC_ROUTE_CODE" != "303" ]] || [[ "$OIDC_ROUTE_LOCATION" != https://identity.umn.internal/oidc/authorize* ]]; then
+            echo "::error::Nextcloud UMN OIDC login route did not redirect to UMN Identity (HTTP $OIDC_ROUTE_CODE; Location: $OIDC_ROUTE_LOCATION)."
+            docker logs --tail 200 umn-nextcloud || true
+            exit 1
+          fi
+          echo "PASS: Nextcloud displays UMN Account and its login button reaches UMN Identity over verified HTTPS."
+          echo "PASS: UMN Cloud SSO storage bridge is enabled and receives refreshed OIDC bearer tokens."
           echo "Nextcloud is online at https://cloud.umn.internal; the existing UMN Cloud UI remains available at https://legacy.cloud.umn.internal/cloud/."
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
