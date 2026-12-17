@@ -578,7 +578,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
                 (now(), digest),
             )
             conn.execute(
-                "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,created_at,expires_at) VALUES(?,?,?,?,?,?,?)",
+                "INSERT INTO oidc_refresh_tokens(token_hash,user_id,client_id,scope,session_version,auth_time,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",
                 (_request_hash(refresh_token, token_digest), account["user_id"], client_id,
                  row["scope"], int(account["session_version"]), now(), now(), now() + OIDC_REFRESH_TOKEN_TTL),
             )
