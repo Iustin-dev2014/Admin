@@ -459,7 +459,14 @@ class UmnCloudTests(unittest.TestCase):
     def test_password_protected_share_uses_share_subdomain_and_requires_password(self):
         client = self.create_account()
         home = client.get("/cloud/", base_url="https://cloud.test")
-        csrf = re.search(r'const csrf = "([^"]+)"', home.get_data(as_text=True)).group(1)
+        home_html = home.get_data(as_text=True)
+        script_match = re.search(r"<script>(.*?)</script>", home_html, re.S)
+        self.assertIsNotNone(script_match, "UMN Cloud Files page is missing its interactive script.")
+        script_path = Path(self.temp.name) / "umn-cloud-inline.js"
+        script_path.write_text(script_match.group(1), encoding="utf-8")
+        js_check = subprocess.run(["node", "--check", str(script_path)], capture_output=True, text=True)
+        self.assertEqual(js_check.returncode, 0, js_check.stderr)
+        csrf = re.search(r'const csrf = "([^"]+)"', home_html).group(1)
         upload = client.post(
             "/cloud/api/upload", base_url="https://cloud.test",
             headers={"X-CSRF-Token": csrf},
