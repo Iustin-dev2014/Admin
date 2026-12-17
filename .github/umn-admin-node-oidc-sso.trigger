@@ -8,3 +8,4 @@ Diagnostics: upload Nextcloud install output and full frontend/service logs as a
 Use the official Nextcloud Releases user_oidc 8.13.0 archive with SHA-256 verification; lint its real lib/AppInfo/Application.php bootstrap class.
 Cleanup: remove every exact /UMN Cloud mount only when authentication_type is password::sessioncredentials; retain all remote file data and reject any different backend.
 Internal HTTPS: UMN Identity is served on the Admin private HTTPS listener at port 8443; issuer, discovery, authorization and token endpoints now use the same explicit port.
+OIDC canonical routing: https://api.umn.internal:8443/nextcloud/openid/{.well-known/openid-configuration,authorize,token,userinfo,jwks,logout}; Nextcloud container gets explicit private API host resolution.
