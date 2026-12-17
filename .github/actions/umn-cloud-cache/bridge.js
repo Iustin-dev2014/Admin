@@ -65,7 +65,7 @@ const server=http.createServer(async(req,res)=>{
    const kind=String(body.kind||"file");
    const relative=String(body.path||"");
    const userId=String(body.user_id||"");
-   const pathParts=relative.replace(/\\\\/g,"/").split("/");
+   const pathParts=relative.replace(/\\/g,"/").split("/");
    if(!["file","folder"].includes(kind)||relative.length>2048||pathParts.some(part=>part===".."||part===".")||!/^[A-Za-z0-9_-]{1,128}$/.test(userId)){send(res,400,{error:"invalid_snapshot_request"});return;}
    enqueueSnapshot(id,{kind,path:relative},userId);
    send(res,202,{ok:true,job_id:id});
