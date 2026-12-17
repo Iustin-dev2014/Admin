@@ -1610,7 +1610,7 @@ jobs:
           unset OIDC_CLIENT_SECRET
           docker exec -u www-data umn-nextcloud php occ config:app:set --value="UMN Account" user_oidc login_label
           docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
-          docker exec -u www-data umn-nextcloud php occ user_oidc:provider UMN
+          docker exec -u www-data umn-nextcloud php occ user_oidc:provider | grep -F 'UMN'
           # Verify OIDC discovery from inside the same network namespace and
           # CA trust store that Nextcloud uses for provider metadata and tokens.
           docker exec umn-nextcloud php -r '
