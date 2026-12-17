@@ -1654,32 +1654,37 @@ jobs:
           import json
           from pathlib import Path
           data = json.loads(Path("runtime/umn-nextcloud/external-mounts.json").read_text(encoding="utf-8"))
-          found = []
+          found = set()
+          unexpected = []
           def visit(value):
               if isinstance(value, dict):
                   mount = value.get("mount_point", value.get("mountPoint", value.get("mountpoint")))
                   mount_id = value.get("mount_id", value.get("id"))
-                  if mount == "/UMN Cloud" and mount_id is not None:
-                      found.append(str(mount_id))
+                  auth_type = value.get("authentication_type", "")
+                  if mount == "/UMN Cloud":
+                      if mount_id is None or auth_type != "password::sessioncredentials":
+                          unexpected.append((mount_id, auth_type, value.get("applicable_users", [])))
+                      else:
+                          found.add(str(mount_id))
                   for child in value.values():
                       visit(child)
               elif isinstance(value, list):
                   for child in value:
                       visit(child)
           visit(data)
-          if len(set(found)) > 1:
-              raise SystemExit("Multiple legacy UMN Cloud mount configurations were found; refusing ambiguous deletion.")
-          for item in sorted(set(found)):
+          if unexpected:
+              for item in unexpected:
+                  print("Refusing to delete non-legacy UMN Cloud mount metadata: " + repr(item), file=__import__("sys").stderr)
+              raise SystemExit("A /UMN Cloud mount does not use password::sessioncredentials; manual review required.")
+          for item in sorted(found):
               print(item)
           PY
           )
-          if [ "${#OLD_UMN_MOUNTS[@]}" -gt 1 ]; then
-            echo "::error::More than one legacy UMN Cloud external mount was found."
-            exit 1
-          fi
-          if [ "${#OLD_UMN_MOUNTS[@]}" -eq 1 ]; then
-            docker exec -u www-data umn-nextcloud php occ files_external:delete "${OLD_UMN_MOUNTS[0]}" --yes
-            echo "Removed the incompatible legacy mount configuration only; UMN Cloud user files were not touched."
+          if [ "${#OLD_UMN_MOUNTS[@]}" -gt 0 ]; then
+            for mount_id in "${OLD_UMN_MOUNTS[@]}"; do
+              docker exec -u www-data umn-nextcloud php occ files_external:delete "$mount_id" --yes
+              echo "Removed legacy password::sessioncredentials mount ID $mount_id; remote UMN Cloud files were not touched."
+            done
           fi
           docker exec -u www-data umn-nextcloud php occ app:list --enabled | grep -F 'umn_cloud_sso'
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
@@ -1689,7 +1694,8 @@ jobs:
           data = json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text(encoding="utf-8"))
           def find_legacy(value):
               if isinstance(value, dict):
-                  if value.get("mount_point") == "/UMN Cloud":
+                  if (value.get("mount_point") == "/UMN Cloud"
+                          and value.get("authentication_type") == "password::sessioncredentials"):
                       return True
                   return any(find_legacy(child) for child in value.values())
               if isinstance(value, list):
@@ -1897,6 +1903,8 @@ jobs:
           path: |
             runtime/umn-nextcloud/install.log
             runtime/umn-nextcloud/diagnostics.log
+            runtime/umn-nextcloud/external-mounts.json
+            runtime/umn-nextcloud/external-mounts-after.json
           if-no-files-found: warn
           retention-days: 7
 
