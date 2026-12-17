@@ -187,7 +187,6 @@ def _login_page(request_id, csrf, error=""):
 def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
     """Register the private UMN OIDC issuer routes on the UMN Cloud blueprint."""
     ensure = lambda: _key_for_db(db, pepper)
-    ensure()
 
     @bp.after_request
     def oidc_headers(response):
@@ -197,6 +196,7 @@ def register_oidc_routes(bp, *, db, now, pepper, hash_password, token_digest):
 
     @bp.get("/.well-known/openid-configuration")
     def oidc_discovery():
+        ensure()
         return jsonify({
             "issuer": OIDC_ISSUER,
             "authorization_endpoint": OIDC_ISSUER + "/oidc/authorize",
