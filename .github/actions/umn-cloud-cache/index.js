@@ -146,7 +146,7 @@ async function main() {
     const owner=ownerHash(userId), dirs=[], liveKeys=new Set(), protectedKeys=new Set();
     for(const entry of existingIndexEntries) {
       if(entry.user_id!==userId || entry.loaded!==false || !entry.key) continue;
-      if(entry.kind==="file") {
+      if(entry.kind==="file" || entry.kind==="folder") {
         const candidate=path.join(root,...String(entry.path||"").split("/"));
         if(!fs.existsSync(candidate)) protectedKeys.add(entry.key);
       }
