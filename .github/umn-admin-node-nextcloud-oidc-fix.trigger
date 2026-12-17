@@ -1,1 +1,1 @@
-Split UMN Mail setup into pre-Nextcloud SNI activation and post-Nextcloud full health. Configure Nginx/API ingress first; only test cloud.umn.internal/status.php after Nextcloud is installed.
+Use Nextcloud's canonical /index.php/login route for the OIDC login-button smoke test; the verified UMN discovery, issuer, HTTPS trust and PKCE/S256 checks now pass.
