@@ -614,6 +614,18 @@ class UmnCloudTests(unittest.TestCase):
             ),
         )
 
+    def test_init_db_removes_legacy_encrypted_pending_password_column(self):
+        with umn_cloud.db() as conn:
+            conn.execute("ALTER TABLE pending_signups ADD COLUMN encrypted_password BLOB")
+        umn_cloud.init_db()
+        with umn_cloud.db() as conn:
+            columns = {
+                row["name"] for row in conn.execute(
+                    "PRAGMA table_info(pending_signups)"
+                )
+            }
+        self.assertNotIn("encrypted_password", columns)
+
     def test_umn_signin_uses_the_shared_account_without_secondary_nextcloud_sync(self):
         self.create_account()
         client = self.app.test_client()
