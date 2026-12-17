@@ -248,7 +248,7 @@ jobs:
           python -m py_compile server/umn_api.py server/umn_cloud.py server/umn_oidc.py server/umn_ai.py scripts/umn_ai_performance.py server/umn_state_github_bridge.py server/umn_mc_gateway.py server/umn_v2_updates.py scripts/build-umn-update-package.py scripts/umn-mail-backup.py scripts/umn-mail-service.py
           APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
           BASE_PACKAGES_MISSING=0
-          for package in dnsutils iptables libcap2-bin nginx libnginx-mod-stream; do
+          for package in dnsutils iptables libcap2-bin; do
             if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
               BASE_PACKAGES_MISSING=1
             fi
@@ -256,7 +256,7 @@ jobs:
           if [ "$BASE_PACKAGES_MISSING" -eq 1 ]; then
             sudo apt-get update
             touch "$APT_UPDATED_MARKER"
-            sudo apt-get install -y --no-install-recommends dnsutils iptables libcap2-bin nginx libnginx-mod-stream
+            sudo apt-get install -y --no-install-recommends dnsutils iptables libcap2-bin
           else
             echo "[UMN startup] Base system packages already installed; skipping apt index refresh and package reinstall."
           fi
@@ -1234,45 +1234,16 @@ jobs:
           echo "============================================================"
           echo "UMN ADMIN NODE ONLINE"
           echo "Tailscale IPv4 : $ADMIN_IP"
-          # Port 443 must terminate at an actual SNI router. The previous
-          # deployment removed the 443 DNAT but never installed that router,
-          # leaving every standard HTTPS URL (including the OIDC issuer) refused.
-          # Preserve mail's separate Stalwart TLS/JMAP listener on 9443; route
-          # all other UMN hostnames to the Admin HTTPS gateway on 8443.
-          sudo install -d -m 0755 /etc/nginx
-          sudo tee /etc/nginx/nginx.conf >/dev/null <<'NGINX'
-          load_module /usr/lib/nginx/modules/ngx_stream_module.so;
-          worker_processes auto;
-          pid /run/nginx.pid;
-          events { worker_connections 4096; }
-          stream {
-              map $ssl_preread_server_name $umn_tls_backend {
-                  mail.umn.internal 127.0.0.1:9443;
-                  default 127.0.0.1:8443;
-              }
-              server {
-                  listen 443;
-                  proxy_pass $umn_tls_backend;
-                  proxy_connect_timeout 5s;
-                  proxy_timeout 1h;
-                  ssl_preread on;
-              }
-          }
-          NGINX
-          sudo nginx -t
-          sudo systemctl enable nginx
-          sudo systemctl restart nginx
-          for attempt in $(seq 1 20); do
-            if timeout 2 bash -c '</dev/tcp/127.0.0.1/443' 2>/dev/null; then break; fi
-            sleep 1
+          # Remove the legacy catch-all 443 DNAT. HTTPS is routed by
+          # the hostname-aware Nginx SNI configuration installed by Bulwark:
+          # mail.umn.internal -> Bulwark, all other UMN hosts -> Admin:8443.
+          while sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null; do
+            sudo iptables -t nat -D PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
           done
-          if ! timeout 2 bash -c '</dev/tcp/127.0.0.1/443' 2>/dev/null; then
-            echo "::error::Hostname-aware HTTPS SNI listener did not bind TCP/443."
-            sudo systemctl status nginx --no-pager || true
-            sudo journalctl -u nginx -n 100 --no-pager || true
-            exit 1
-          fi
-          echo "HTTPS SNI router listening on TCP/443: UMN API/Cloud -> 127.0.0.1:8443; mail -> 127.0.0.1:9443."
+          while sudo iptables -t nat -C OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443" 2>/dev/null; do
+            sudo iptables -t nat -D OUTPUT -d "$ADMIN_IP" -p tcp --dport 443 -j DNAT --to-destination "$ADMIN_IP:8443"
+          done
+          echo "Private HTTPS port 443 is reserved for the Bulwark Nginx SNI router, which starts before Nextcloud.";
           # Keep the HTTP landing page reachable on the normal port 80 while
           # the Python gateway itself listens on unprivileged port 18080.
           sudo iptables -t nat -C PREROUTING -i tailscale0 -d "$ADMIN_IP" -p tcp --dport 80 -j REDIRECT --to-ports 18080 2>/dev/null || \
@@ -1447,6 +1418,25 @@ jobs:
             exit 1
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
+
+      - name: Install and start private UMN Mail (Stalwart)
+        id: umn-mail-service
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
+          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/umn-mail-service.py server/umn_api.py
+          echo "UMN Mail and Admin JMAP modules passed Python syntax validation."
+          python scripts/umn-mail-service.py configure
+          python scripts/umn-mail-service.py health
+          python scripts/umn-mail-backup.py backup
+
 
       - name: Install and start private Nextcloud with UMN Cloud identity and WebDAV storage
         id: umn-nextcloud-service
@@ -2097,24 +2087,6 @@ jobs:
           echo "Private DASHBIRD, UMN Cloud landing page and UMN Cloud signup page passed Root-CA-verified HTTPS startup checks."
           echo "DASHBIRD HTTPS: https://admin.umn.internal:8443/dashboard"
           echo "UMN API HTTPS: https://api.umn.internal:8443"
-
-      - name: Install and start private UMN Mail (Stalwart)
-        id: umn-mail-service
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
-          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
-          UMN_CLOUD_LOGTO_DATABASE_URL: ${{ env.UMN_CLOUD_LOGTO_DATABASE_URL }}
-          UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
-        run: |
-          set -euo pipefail
-          python -m py_compile scripts/umn-mail-service.py server/umn_api.py
-          echo "UMN Mail and Admin JMAP modules passed Python syntax validation."
-          python scripts/umn-mail-service.py configure
-          python scripts/umn-mail-service.py health
-          python scripts/umn-mail-backup.py backup
 
       - name: Finalize Nextcloud HTTPS sessions and authenticated password-reset email
         id: umn-nextcloud-auth-mail
