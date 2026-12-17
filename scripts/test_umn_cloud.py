@@ -501,7 +501,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(job_id, "a" * 32)
         self.assertEqual(fake.request[0], "http://127.0.0.1:8765/snapshot")
-        self.assertEqual(fake.request[1], {"path": "Reports/annual.pdf", "kind": "file"})
+        self.assertEqual(fake.request[1], {"path": "Reports/annual.pdf", "kind": "file", "user_id": "cloud-user-1"})
         self.assertEqual(fake.request[2]["Authorization"], "Bearer test-bridge-secret")
         self.assertFalse(fake.trust_env)
         self.assertEqual(umn_cloud.CACHE_SNAPSHOT_JOBS[job_id]["user_id"], "cloud-user-1")
