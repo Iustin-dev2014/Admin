@@ -517,6 +517,10 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('theming:config logo /var/www/html/custom_apps/umn_branding/umn-cloud-logo.svg', workflow)
         self.assertIn('config:system:set defaultapp --value=files', workflow)
         self.assertIn('nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro', workflow)
+        self.assertIn("overwrite.cli.url --type=string --value=https://share.cloud.umn.internal", workflow)
+        cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
+        self.assertIn('SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")', cloud_source)
+        self.assertIn("if host in {NEXTCLOUD_HOST, SHARE_HOST}", cloud_source)
 
     def test_upload_limit_is_configured_and_413_is_json(self):
         self.assertGreaterEqual(self.app.config["MAX_CONTENT_LENGTH"],
