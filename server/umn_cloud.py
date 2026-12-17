@@ -549,7 +549,7 @@ def _cache_snapshot_start(user, relative, kind):
             client.trust_env = False
             response = client.post(
                 "http://127.0.0.1:8765/snapshot",
-                json={"path": str(relative), "kind": str(kind)},
+                json={"path": str(relative), "kind": str(kind), "user_id": str(user["user_id"])},
                 headers={"Authorization": "Bearer " + token},
                 timeout=(2, 8),
             )
