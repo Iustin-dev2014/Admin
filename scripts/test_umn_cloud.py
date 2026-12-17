@@ -586,7 +586,7 @@ class UmnCloudTests(unittest.TestCase):
         )
         self.assertEqual(unauthorized.status_code, 401)
         webdav = self.app.test_client()
-        with patch.object(umn_cloud, "_sync_vault", return_value=True), \\
+        with patch.object(umn_cloud, "_sync_vault", return_value=True), \
              patch.object(umn_cloud, "_cache_snapshot_start", return_value=("b" * 32, None)) as snapshot:
             created = webdav.put(
                 "/cloud/webdav/webdav.txt", base_url="http://127.0.0.1:8787",
@@ -599,7 +599,7 @@ class UmnCloudTests(unittest.TestCase):
             "/cloud/webdav/", base_url="http://127.0.0.1:8787", headers=headers,
         )
         self.assertEqual(authenticated_head.status_code, 200)
-        with patch.object(umn_cloud, "_sync_vault", return_value=True), \\
+        with patch.object(umn_cloud, "_sync_vault", return_value=True), \
              patch.object(umn_cloud, "_cache_snapshot_start", return_value=("c" * 32, None)) as folder_snapshot:
             folder = webdav.open(
                 "/cloud/webdav/Reports", base_url="http://127.0.0.1:8787",
