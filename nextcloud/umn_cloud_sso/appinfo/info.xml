@@ -12,7 +12,7 @@
   <dependencies>
     <nextcloud min-version="35" max-version="35" />
     <php min-version="8.2" />
-    <database min-version="pgsql" />
+    <database>pgsql</database>
   </dependencies>
   <bootstrap>OCA\UMNCloudSSO\AppInfo\Application</bootstrap>
 </info>
