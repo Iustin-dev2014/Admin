@@ -26,17 +26,23 @@ function writeJob(id,value){
  fs.renameSync(tmp,target);
 }
 const queue=[];
+const activeUserJobs=new Map();
+const queuedUserJobs=new Map();
 let activeSnapshot=false;
 function enqueueSnapshot(id,origin,userId=""){
- if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return;
+ if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return null;
+ if(userId&&queuedUserJobs.has(userId))return queuedUserJobs.get(userId);
  writeJob(id,{status:"queued",stage:"Waiting for the cache worker",percent:0,origin});
  queue.push({id,origin,userId});
+ if(userId)queuedUserJobs.set(userId,id);
  runSnapshotQueue();
+ return id;
 }
 function runSnapshotQueue(){
  if(activeSnapshot||!queue.length)return;
  activeSnapshot=true;
  const job=queue.shift();
+ if(job.userId){queuedUserJobs.delete(job.userId);activeUserJobs.set(job.userId,job.id);}
  const progressFile=jobPath(job.id);
  writeJob(job.id,{status:"running",stage:"Starting per-file and folder cache scan",percent:1,origin:job.origin});
  const child=spawn(process.execPath,[path.join(__dirname,"index.js")],{
@@ -50,6 +56,7 @@ function runSnapshotQueue(){
   const latest=readJob(job.id)||{};
   if(code===0)writeJob(job.id,{...latest,status:"complete",stage:"Unique cache keys saved and metadata index committed",percent:100,origin:job.origin});
   else writeJob(job.id,{...latest,status:"failed",stage:error?"Cache worker could not start":"Cache snapshot failed",error:String(error?.message||("Cache worker exited with code "+code)).slice(0,300),origin:job.origin});
+  if(job.userId)activeUserJobs.delete(job.userId);
   activeSnapshot=false;runSnapshotQueue();
  };
  child.on("error",error=>finish(-1,error));
@@ -69,8 +76,9 @@ const server=http.createServer(async(req,res)=>{
    const userId=String(body.user_id||"");
    const pathParts=relative.replace(/\\/g,"/").split("/");
    if(!["file","folder"].includes(kind)||relative.length>2048||pathParts.some(part=>part===".."||part===".")||!/^[A-Za-z0-9_-]{1,128}$/.test(userId)){send(res,400,{error:"invalid_snapshot_request"});return;}
-   enqueueSnapshot(id,{kind,path:relative},userId);
-   send(res,202,{ok:true,job_id:id});
+   const queuedId=enqueueSnapshot(id,{kind,path:relative},userId);
+   if(!queuedId){send(res,503,{error:"snapshot_queue_unavailable"});return;}
+   send(res,202,{ok:true,job_id:queuedId});
   });
   return;
  }
