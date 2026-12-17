@@ -1513,7 +1513,7 @@ jobs:
           '
           docker rm -f umn-nextcloud >/dev/null 2>&1 || true
           docker pull nextcloud:35-apache
-          docker run -d --name umn-nextcloud --network host --restart=no \
+          docker run -d --name umn-nextcloud --network host --add-host "legacy.cloud.umn.internal:$ADMIN_IP" --restart=no \
             -e NEXTCLOUD_TRUSTED_DOMAINS=cloud.umn.internal \
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
