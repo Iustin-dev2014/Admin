@@ -188,10 +188,13 @@ async function main() {
   const catalog=[];
   const preservedUnloaded=[];
   const usersRoot=path.join(dataDir,"users");
-  progressTotal=fs.readdirSync(usersRoot).reduce((sum,userId)=>{const root=path.join(usersRoot,userId);try{const st=fs.lstatSync(root);return st.isDirectory()&&!st.isSymbolicLink()?sum+countCacheObjects(root):sum;}catch{return sum;}},0);
+  const requestedUserId=String(process.env.UMN_CLOUD_CACHE_USER_ID||"").trim();
+  if(requestedUserId && !/^[A-Za-z0-9_-]{1,128}$/.test(requestedUserId)) throw new Error("Invalid account scope for live Cloud cache snapshot.");
+  progressTotal=fs.readdirSync(usersRoot).reduce((sum,userId)=>{if(requestedUserId && userId!==requestedUserId)return sum;const root=path.join(usersRoot,userId);try{const st=fs.lstatSync(root);return st.isDirectory()&&!st.isSymbolicLink()?sum+countCacheObjects(root):sum;}catch{return sum;}},0);
   progressDone=0;
   reportProgress("Scanning each account for files and complete folder trees");
   for(const userId of fs.readdirSync(usersRoot)) {
+    if(requestedUserId && userId!==requestedUserId) continue;
     const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
     if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
     const owner=ownerHash(userId), dirs=[], liveKeys=new Set(), protectedKeys=new Set();
@@ -267,7 +270,8 @@ async function main() {
   // Merge freshly verified live objects with only the unloaded entries that
   // are still absent by design. Preserving the entire old index would leave
   // changed files pointing at cache keys that have just been superseded/deleted.
-  const mergedEntries=[...catalog,...preservedUnloaded];
+  const preservedOtherAccounts=requestedUserId?existingIndexEntries.filter(entry=>String(entry.user_id)!==requestedUserId):[];
+  const mergedEntries=[...preservedOtherAccounts,...catalog,...preservedUnloaded];
   const indexTemp=indexPath+".tmp";
   fs.writeFileSync(indexTemp,JSON.stringify({
     schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries
