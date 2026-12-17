@@ -1647,6 +1647,24 @@ jobs:
           '
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          # UMN already sends the verified signup/verification mail; do not let
+          # Nextcloud send a second welcome message to an unprovisioned mailbox.
+          docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
+          docker exec -u www-data umn-nextcloud php occ group:add users >/dev/null 2>&1 || true
+          NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail)"
+          if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then
+            echo "::error::Nextcloud automatic welcome mail could not be disabled."
+            exit 1
+          fi
+          docker exec -u www-data umn-nextcloud php occ group:list --output=json > runtime/umn-nextcloud/groups.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          groups = json.loads(Path("runtime/umn-nextcloud/groups.json").read_text(encoding="utf-8"))
+          if "users" not in groups:
+              raise SystemExit("Nextcloud standard users group is missing after group creation.")
+          print("Verified Nextcloud users group exists and duplicate welcome mail is disabled.")
+          PY
 
           # Nextcloud's built-in WebDAV backend supports the login-credentials
           # mechanism saved encrypted in its database. It reuses the exact
