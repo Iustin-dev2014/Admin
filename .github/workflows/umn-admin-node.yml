@@ -1617,7 +1617,7 @@ jobs:
           trap 'rm -f "$COOKIE_JAR"' EXIT
           SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -D /tmp/umn-nexora-signup-headers -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
           test "$SIGNUP_CODE" = "200"
-          grep -q "created only after" /tmp/umn-nexora-signup.html
+          grep -q "Account activation requires the 24-character UMN email verification code." /tmp/umn-nexora-signup.html
           grep -q "action='/nexora/sign-up'" /tmp/umn-nexora-signup.html
           grep -qi 'set-cookie: _xsrf=.*path=/' /tmp/umn-nexora-signup-headers
           VERIFY_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-verify.html -w '%{http_code}' 'https://signup.api.umn.internal/nexora/verify-email?email=smoke%40example.invalid')"
@@ -1625,7 +1625,7 @@ jobs:
           grep -q "24-character code" /tmp/umn-nexora-verify.html
           LAB_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-lab.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/lab)"
           test "$LAB_CODE" = "302"
-          grep -qi '^location: /hub/user-redirect/lab' /tmp/umn-nexora-lab.headers
+          grep -Eqi '^location: /hub/spawn\\?next=%2Fhub%2Fuser-redirect%2Flab' /tmp/umn-nexora-lab.headers
           sudo env UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" python - <<'PY'
           import os, sqlite3
           db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
