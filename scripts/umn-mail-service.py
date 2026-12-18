@@ -869,8 +869,8 @@ def start_bulwark_proxy():
     print("[UMN Mail] Bulwark Full is now the primary HTTPS site on mail.umn.internal:443.", flush=True)
 
 
-def verify_admin_https_routes(admin_ip, *, include_cloud=True):
-    """Verify SNI routes for Admin, API, Cloud and signup through the shared 443 ingress."""
+def verify_admin_https_routes(admin_ip):
+    """Verify Admin/API/auth/share/signup SNI routes independently of Mail."""
     root_ca = Path("runtime/umn-root-ca.crt")
     if not root_ca.is_file():
         raise RuntimeError("The Admin Root CA is missing; cannot verify shared HTTPS ingress.")
@@ -886,11 +886,6 @@ def verify_admin_https_routes(admin_ip, *, include_cloud=True):
         ("share.cloud.umn.internal", "/share/health-check/invalid-token", {404}),
         ("signup.api.umn.internal", "/cloud/sign-up", {200}),
     ]
-    if include_cloud:
-        # Nextcloud is provisioned after the initial SNI router configuration.
-        # Full mail health runs after Nextcloud and verifies its HTTPS route too.
-        checks.insert(3, ("cloud.umn.internal", "/status.php", {200}))
-        checks.insert(4, ("legacy.cloud.umn.internal", "/cloud/", {200}))
     for hostname, path, accepted in checks:
         raw = socket.create_connection((admin_ip, 443), timeout=10)
         with context.wrap_socket(raw, server_hostname=hostname) as tls:
@@ -911,7 +906,31 @@ def verify_admin_https_routes(admin_ip, *, include_cloud=True):
                 f"Shared HTTPS ingress routed {hostname} incorrectly: {status_line}; "
                 "expected the Admin/API/Cloud application behind port 8443."
             )
-    print("[UMN Mail] Shared HTTPS SNI routes verified for Admin, API, auth, Cloud, public shares and signup on port 443.", flush=True)
+    print("[UMN Ingress] Admin, API, auth, public-share and signup SNI routes verified on port 443.", flush=True)
+
+
+def verify_cloud_https_routes(admin_ip):
+    """Verify Cloud routes independently; failures must never stop Stalwart."""
+    root_ca = Path("runtime/umn-root-ca.crt")
+    if not root_ca.is_file():
+        raise RuntimeError("The Admin Root CA is missing; cannot verify Cloud HTTPS ingress.")
+    context = ssl.create_default_context(cafile=str(root_ca))
+    context.check_hostname = True
+    context.verify_mode = ssl.CERT_REQUIRED
+    for hostname, path in (("cloud.umn.internal", "/status.php"), ("legacy.cloud.umn.internal", "/cloud/")):
+        raw = socket.create_connection((admin_ip, 443), timeout=10)
+        with context.wrap_socket(raw, server_hostname=hostname) as tls:
+            request_text = f"GET {path} HTTP/1.1\\r\\nHost: {hostname}\\r\\nConnection: close\\r\\n\\r\\n"
+            tls.sendall(request_text.encode("ascii"))
+            response = tls.makefile("rb").read()
+        status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+        try:
+            status = int(status_line.split()[1])
+        except Exception as exc:
+            raise RuntimeError(f"Cloud HTTPS ingress returned an invalid response for {hostname}: {status_line}") from exc
+        if status != 200:
+            raise RuntimeError(f"Cloud HTTPS ingress for {hostname} returned {status_line}; expected HTTP 200 from the Cloud application.")
+    print("[UMN Cloud] Cloud and legacy WebDAV HTTPS routes verified independently of Mail.", flush=True)
 
 
 def verify_bulwark_full(admin_ip):
@@ -1128,7 +1147,7 @@ def configure():
               verify=str(MAIL_CA_CERT))
     start_bulwark_proxy()
     verify_bulwark_full(admin_ip)
-    verify_admin_https_routes(admin_ip, include_cloud=False)
+    # Shared Admin/Cloud routes have independent health checks and cannot block Mail.
     park_bulwark_lite(password)
     print("[UMN Mail] Stalwart is online; IMAPS, POP3S and SMTPS present hostname-valid private certificates; authenticated JMAP is responding.", flush=True)
     print("[UMN Mail] Incoming/outgoing public SMTP port 25 is blocked; client access is Tailscale-only.", flush=True)
@@ -1193,8 +1212,9 @@ def health():
     jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
               {"health": "umn-mail-health"}, "verify-health",
               verify=str(MAIL_CA_CERT))
-    verify_admin_https_routes(admin_ip)
-    print("[UMN Mail] Health check passed: trusted Admin/API/Cloud HTTPS routing, Bulwark, authenticated JMAP and private mail TLS listeners.")
+    # Scope Mail health to Stalwart + Bulwark only. Shared ingress failures
+    # are diagnosed separately and must never stop a healthy mail service.
+    print("[UMN Mail] Health check passed: Bulwark HTTPS/API, authenticated Stalwart JMAP and private mail TLS listeners.")
 
 
 def stop():
@@ -1205,11 +1225,17 @@ def stop():
 
 
 def main():
-    if len(sys.argv) != 2 or sys.argv[1] not in {"configure", "renew-certificate", "health", "stop"}:
-        raise SystemExit("Usage: umn-mail-service.py configure|renew-certificate|health|stop")
+    if len(sys.argv) != 2 or sys.argv[1] not in {"configure", "renew-certificate", "health", "ingress-health", "stop"}:
+        raise SystemExit("Usage: umn-mail-service.py configure|renew-certificate|health|ingress-health|stop")
+    def ingress_health():
+        admin_ip = os.environ.get("UMN_ADMIN_TAILSCALE_IP", "").strip()
+        if not admin_ip:
+            raise RuntimeError("Admin Tailscale IP is missing from ingress health check.")
+        verify_admin_https_routes(admin_ip)
+        verify_cloud_https_routes(admin_ip)
     try:
         {"configure": configure, "renew-certificate": renew_certificate,
-         "health": health, "stop": stop}[sys.argv[1]]()
+         "health": health, "ingress-health": ingress_health, "stop": stop}[sys.argv[1]]()
     except Exception as exc:
         print("[UMN Mail] ERROR: " + str(exc), file=sys.stderr, flush=True)
         raise SystemExit(1)
