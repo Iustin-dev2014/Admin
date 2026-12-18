@@ -40,7 +40,7 @@ class NexoraIdentityTests(unittest.TestCase):
         hub.create_account("Alice", "alice@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(sqlite3.IntegrityError):
             hub.create_account("alice", "other@mail.umn.internal", "correct-horse-battery")
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.IntegrityError):
             hub.create_account("other", "ALICE@mail.umn.internal", "correct-horse-battery")
 
     def test_reserved_admin_name_and_short_password_are_rejected(self):
