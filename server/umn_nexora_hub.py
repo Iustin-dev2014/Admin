@@ -227,8 +227,8 @@ def configure(c):
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
  c.Authenticator.allow_all=True
  c.Authenticator.admin_users={"admin"}
- c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/hub/nexora$",NexoraLandingHandler),
-  (r"/hub/nexora/sign-up",NexoraSignupHandler),(r"/hub/nexora/account",NexoraAccountHandler),
-  (r"/hub/nexora/oneshot",NexoraOneShotHandler),(r"/hub/nexora/api/oneshot",NexoraOneShotHandler),(r"/hub/nexora/admin",NexoraAdminHandler),
-  # Legacy GET pages remain available; their forms submit to the canonical /hub/ paths where the XSRF cookie is scoped.
-  (r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),(r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
+ # JupyterHub automatically prefixes every extra_handler with /hub/.
+ # Keep patterns relative here; forms and API clients use the resulting /hub/nexora/* URLs.
+ c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/nexora/sign-up",NexoraSignupHandler),
+  (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
+  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]

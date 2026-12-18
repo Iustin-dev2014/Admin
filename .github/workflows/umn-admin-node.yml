@@ -1577,7 +1577,7 @@ jobs:
           echo "UMN NEXORA public HTTPS endpoint passed: https://nexora.umn.internal/"
           COOKIE_JAR="$(mktemp)"
           trap 'rm -f "$COOKIE_JAR"' EXIT
-          SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
+          SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
           test "$SIGNUP_CODE" = "200"
           grep -q "This account is stored only in NEXORA" /tmp/umn-nexora-signup.html
           XSRF_TOKEN="$(python - <<'PY'
