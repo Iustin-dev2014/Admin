@@ -1733,6 +1733,11 @@ jobs:
           test "${NC_DB[0]}" = "umn_nextcloud"
           test "${NC_DB[1]}" = "umn_nextcloud"
           test "${NC_DB[3]}" = "127.0.0.1"
+          # UMN Cloud is mounted at the Nextcloud filesystem root. Do not copy
+          # Nextcloud's bundled skeleton files into that remote WebDAV root:
+          # Activity hooks cannot reliably resolve freshly-created remote file IDs.
+          mkdir -p runtime/umn-nextcloud/html/data/.umn-empty-skeleton
+          sudo chown -R 33:33 runtime/umn-nextcloud/html/data/.umn-empty-skeleton
           # This is a restore of an already-installed Nextcloud 35 database.
           # Validate its restored config and never trigger the image's first-install path.
           if ! sudo test -s /var/lib/umn-cloud-nextcloud-config/config.php; then
@@ -2154,6 +2159,9 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
           grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
           echo "Verified: Nextcloud UMN Shared Identity backend is enabled and reads the common UMN accounts database."
+          docker exec -u www-data umn-nextcloud php occ config:system:set skeletondirectory --value=/var/www/html/data/.umn-empty-skeleton
+          test "$(docker exec -u www-data umn-nextcloud php occ config:system:get skeletondirectory)" = "/var/www/html/data/.umn-empty-skeleton"
+          echo "Verified: first-login skeleton copying is disabled for the UMN Cloud WebDAV root."
 
           # Old releases may have copied UMN password hashes into Nextcloud's
           # local oc_users table. Preserve those user rows and all file metadata,
