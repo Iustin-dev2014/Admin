@@ -56,3 +56,5 @@ Fix native Nextcloud email login alias resolution in UMN user backend. 2026-12-1
 Nextcloud 32+ email login now resolves the supplied email to canonical UMN username through IGetUserNameFromLoginNameBackend. 2026-12-18T12:19Z
 
 Redeploy after PHP syntax correction for Nextcloud email login resolver. 2026-12-18T12:23Z
+
+Restore the last known working UMN shared-identity Nextcloud login backend; deploy Admin only and preserve all user data. 2026-12-18T12:26Z
