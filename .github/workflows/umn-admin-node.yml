@@ -1518,7 +1518,7 @@ jobs:
 
       - name: Verify UMN NEXORA public HTTPS endpoint
         id: umn-nexora-public-health
-        if: ${{ success() && steps.umn-nexora-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
