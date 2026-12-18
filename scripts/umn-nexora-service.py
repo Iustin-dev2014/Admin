@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, secrets, shlex, subprocess, sys, time
+import base64, json, os, re, secrets, shlex, subprocess, sys, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -50,14 +50,24 @@ access_log stdio:/var/log/squid/access.log
  run(["sudo","systemctl","enable","squid"]);run(["sudo","systemctl","restart","squid"])
  secret_file=DATA/"cookie_secret"
  if secret_file.is_symlink():raise RuntimeError("NEXORA cookie_secret must not be a symbolic link.")
- if not secret_file.exists():secret_file.write_bytes(secrets.token_bytes(32))
- # Repair permissions even when an older deployment created the file with a permissive umask.
+ existing_secret=""
+ if secret_file.exists():
+  try:existing_secret=secret_file.read_text(encoding="ascii").strip()
+  except (UnicodeDecodeError,OSError):existing_secret=""
+ # JupyterHub reads this file as UTF-8 hex, not raw binary. Replace the old
+ # binary token once, then preserve the valid 256-bit secret across restarts.
+ if not re.fullmatch(r"[0-9a-fA-F]{64}",existing_secret):
+  temp_secret=DATA/"cookie_secret.tmp"
+  temp_secret.write_text(secrets.token_hex(32)+"\\n",encoding="ascii")
+  os.chmod(temp_secret,0o600)
+  os.replace(temp_secret,secret_file)
  os.chmod(secret_file,0o600)
  os.chmod(DATA,0o700)
  (DATA/"workspaces").mkdir(parents=True,exist_ok=True)
  os.chmod(DATA/"workspaces",0o700)
  proxy_token=DATA/"proxy_auth_token"
- if not proxy_token.exists():proxy_token.write_text(secrets.token_urlsafe(48));os.chmod(proxy_token,0o600)
+ if not proxy_token.exists():proxy_token.write_text(secrets.token_urlsafe(48))
+ os.chmod(proxy_token,0o600)
  private_key=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
  dashboard_password=os.environ.get("UMN_DASHBOARD_PASSWORD","")
  values={
