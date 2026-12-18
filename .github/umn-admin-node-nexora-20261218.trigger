@@ -1,1 +1,1 @@
-Deploy UMN NEXORA commit c9fceec3072e26a37d9291f8b2d50a15614fc9ab
+Run Admin Node: reconcile UMN Cloud per-file and full-folder caches; repair NEXORA cookie permissions and JupyterHub configuration. Trigger commit 2026-12-18.

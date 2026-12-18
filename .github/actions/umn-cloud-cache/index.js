@@ -113,6 +113,29 @@ async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefi
 }
 
 
+
+function trackedUserPaths(dataDir,userId) {
+ const prefix="users/"+userId+"/";
+ const raw=execFileSync("git",["-C",dataDir,"ls-files","-z","--",prefix],{encoding:"utf8",maxBuffer:64*1024*1024});
+ return [...new Set(raw.split("\0").filter(p=>p.startsWith(prefix)).map(p=>p.slice(prefix.length)).filter(Boolean))].sort();
+}
+function readVaultFile(dataDir,root,userId,rel) {
+ const full=path.join(root,...rel.split("/"));
+ if(fs.existsSync(full)){const st=fs.lstatSync(full);if(st.isSymbolicLink()||!st.isFile())throw new Error("Unsafe UMN Cloud file: "+userId+"/"+rel);return fs.readFileSync(full);}
+ return execFileSync("git",["-C",dataDir,"show",":"+("users/"+userId+"/"+rel)],{encoding:null,maxBuffer:64*1024*1024});
+}
+function buildTrackedFolder(dataDir,root,userId,folderRel,trackedPaths,destination) {
+ fs.rmSync(destination,{recursive:true,force:true});fs.mkdirSync(destination,{recursive:true});let bytes=0;
+ const prefix=folderRel+"/";
+ for(const rel of trackedPaths){if(!rel.startsWith(prefix))continue;const inner=rel.slice(prefix.length),parts=inner.split("/");
+  for(let i=1;i<parts.length;i++)fs.mkdirSync(path.join(destination,...parts.slice(0,i)),{recursive:true});
+  if(transientName(parts[parts.length-1]))continue;
+  const content=readVaultFile(dataDir,root,userId,rel),target=path.join(destination,...parts);
+  fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content,{mode:0o600});bytes+=content.length;
+ }
+ return {digest:treeDigest(destination),bytes};
+}
+
 function trackedVaultFile(dataDir,userId,rel) {
  const normalized=String(rel||"").replace(/\\/g,"/");
  if(!normalized||normalized.startsWith("/")||normalized.split("/").some(p=>!p||p==="."||p===".."))return false;
@@ -144,110 +167,83 @@ async function main() {
   fs.writeFileSync(lockFd,String(process.pid));
   try {
   const githubOwner=String(repo).split("/")[0];
-  if(!/^[A-Za-z0-9_-]{1,39}$/.test(githubOwner)) throw new Error("Invalid GitHub repository owner for Cloud cache keys.");
-  fs.mkdirSync(path.join(dataDir,"users"),{recursive:true});
-  const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
-  const preserveExistingIndex=fs.existsSync(indexPath);
-  let existingIndexEntries=[];
-  if(preserveExistingIndex) { try { existingIndexEntries=JSON.parse(fs.readFileSync(indexPath,"utf8")).entries||[]; } catch {} }
-  const caches=await listCaches(repo,token);
-  let files=0,folders=0;
-  const catalog=[];
-  const preservedUnloaded=[];
-  const usersRoot=path.join(dataDir,"users");
+  if(!/^[A-Za-z0-9_-]{1,39}$/.test(githubOwner))throw new Error("Invalid GitHub repository owner for Cloud cache keys.");
+  const registeredUserIds=parseRegisteredUserIds(process.env.UMN_CLOUD_CACHE_USER_IDS);
+  const registeredOwners=new Set([...registeredUserIds].map(ownerHash));
   const requestedUserId=String(process.env.UMN_CLOUD_CACHE_USER_ID||"").trim();
-  if(requestedUserId && !/^[A-Za-z0-9_-]{1,128}$/.test(requestedUserId)) throw new Error("Invalid account scope for live Cloud cache snapshot.");
-  progressTotal=fs.readdirSync(usersRoot).reduce((sum,userId)=>{if(requestedUserId && userId!==requestedUserId)return sum;const root=path.join(usersRoot,userId);try{const st=fs.lstatSync(root);return st.isDirectory()&&!st.isSymbolicLink()?sum+countCacheObjects(root):sum;}catch{return sum;}},0);
-  progressDone=0;
-  reportProgress("Scanning each account for files and complete folder trees");
-  for(const userId of fs.readdirSync(usersRoot)) {
-    if(requestedUserId && userId!==requestedUserId) continue;
-    const root=path.join(usersRoot,userId), stat=fs.lstatSync(root);
-    if(!stat.isDirectory()||stat.isSymbolicLink()) continue;
-    const owner=ownerHash(userId), dirs=[], liveKeys=new Set(), protectedKeys=new Set();
-    for(const entry of existingIndexEntries) {
-      if(entry.user_id!==userId || entry.loaded!==false || !entry.key) continue;
-      if(entry.kind==="file" || entry.kind==="folder") {
-        const candidate=path.join(root,...String(entry.path||"").split("/"));
-        if(!fs.existsSync(candidate)) protectedKeys.add(entry.key);
-      }
-    }
-    function walk(dir,rel="") {
-      dirs.push({dir,rel});
-      for(const entry of fs.readdirSync(dir,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))) {
-        const full=path.join(dir,entry.name), next=rel?rel+"/"+entry.name:entry.name;
-        if(entry.isSymbolicLink()) throw new Error("Symlink rejected in Cloud account "+owner+": "+next);
-        if(entry.isDirectory() && !transientName(entry.name)) walk(full,next);
-        else if(entry.isFile() && !transientName(entry.name)) {
-          const pathId=sha("umn-cloud-file-path-v2\\0"+userId+"\\0"+next).slice(0,24);
-          const digest=fileHash(full), versionId=sha("umn-cloud-file-version-v2\\0"+userId+"\\0"+next+"\\0"+digest);
-          const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2";
-          liveKeys.add(key);
-          const fileStat=fs.statSync(full);
-          catalog.push({user_id:userId,path:next,kind:"file",key,sha256:digest,size:fileStat.size,modified:Math.floor(fileStat.mtimeMs/1000),loaded:true});
-          awaitCache.push(()=>cacheOne(full,key,digest,false,token,repo,caches,"cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"));
-          files++;
-        }
-      }
-    }
-    const awaitCache=[];
-    walk(root);
-    for(const task of awaitCache) await task();
-    for(const folder of dirs) {
-      if(!folder.rel) continue;
-      const hasUnloadedDescendant=preserveExistingIndex && existingIndexEntries.some(entry=>
-        entry.user_id===userId && entry.kind==="file" && entry.loaded===false
-        && entry.path.startsWith(folder.rel+"/")
-        && !fs.existsSync(path.join(root,...entry.path.split("/"))));
-      if(hasUnloadedDescendant) {
-        const previous=existingIndexEntries.find(entry=>entry.user_id===userId && entry.kind==="folder" && entry.path===folder.rel && entry.loaded===false);
-        if(previous?.key) protectedKeys.add(previous.key);
-        progressDone++;
-        reportProgress("Preserving the existing immutable cache key for an unloaded folder",previous?.key||null);
-        continue;
-      }
-      const name=folder.rel.split("/").pop(), pathId=sha(userId+"\\0"+folder.rel).slice(0,12), digest=treeDigest(folder.dir);
-      const key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+digest+"-v2";
-      liveKeys.add(key);
-      let folderBytes=0;
-      function measure(dir) { for(const entry of fs.readdirSync(dir,{withFileTypes:true})) { const full=path.join(dir,entry.name); if(entry.isDirectory()) measure(full); else if(entry.isFile() && !transientName(entry.name)) folderBytes+=fs.statSync(full).size; } }
-      measure(folder.dir);
-      const folderStat=fs.statSync(folder.dir);
-      catalog.push({user_id:userId,path:folder.rel,kind:"folder",key,sha256:digest,size:folderBytes,modified:Math.floor(folderStat.mtimeMs/1000),loaded:true});
-      await cacheOne(folder.dir,key,digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");
-      folders++;
-    }
-    // Keep only unloaded entries whose payload is still intentionally staged
-    // out of the live tree. Loaded objects are always refreshed from the current
-    // Vault worktree above, so their metadata must advance to the new immutable key.
-    for(const entry of existingIndexEntries) {
-      if(entry.user_id===userId && entry.loaded===false && entry.key && protectedKeys.has(entry.key)) {
-        preservedUnloaded.push(entry);
-      }
-    }
-    for(const old of caches) {
-      const oldOwner=cacheOwnerFromKey(String(old.key||""),githubOwner);
-      const ownedKey=oldOwner===owner;
-      if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key) && !protectedKeys.has(old.key)) {
-        const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
-        if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
-        console.log("[UMN Cloud Cache] DELETED obsolete cache key: "+old.key+" | account="+owner+" | all current and unloaded objects accounted for.");
-      }
-    }
+  if(requestedUserId&&!registeredUserIds.has(requestedUserId))throw new Error("Requested cache account is absent from UMN Cloud Identity.");
+  const usersRoot=path.join(dataDir,"users");fs.mkdirSync(usersRoot,{recursive:true});
+  const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
+  let existingIndexEntries=[];
+  if(fs.existsSync(indexPath)){const oldIndex=JSON.parse(fs.readFileSync(indexPath,"utf8"));if(!oldIndex||!Array.isArray(oldIndex.entries))throw new Error("Existing UMN Cloud cache index is malformed; refusing destructive cleanup.");existingIndexEntries=dedupeEntries(oldIndex.entries).filter(e=>registeredUserIds.has(String(e.user_id)));}
+  const caches=await listCaches(repo,token);
+  let fileCount=0,folderCount=0;
+  const catalog=[],liveKeysByOwner=new Map();
+  const diskUserIds=[...registeredUserIds].filter(id=>{if(requestedUserId&&id!==requestedUserId)return false;try{const st=fs.lstatSync(path.join(usersRoot,id));return st.isDirectory()&&!st.isSymbolicLink();}catch{return false;}});
+  const accountPaths=new Map();
+  for(const userId of diskUserIds){
+   const paths=trackedUserPaths(dataDir,userId).filter(rel=>!rel.split("/").some(part=>part==="."||part===".."));
+   const filePaths=paths.filter(rel=>!transientName(rel.split("/").pop())),dirs=new Set();
+   for(const rel of paths){const parts=rel.split("/");for(let i=1;i<parts.length;i++)dirs.add(parts.slice(0,i).join("/"));}
+   accountPaths.set(userId,{paths,filePaths,dirs:[...dirs].sort()});fileCount+=filePaths.length;folderCount+=dirs.size;
   }
-  // Merge freshly verified live objects with only the unloaded entries that
-  // are still absent by design. Preserving the entire old index would leave
-  // changed files pointing at cache keys that have just been superseded/deleted.
-  const preservedOtherAccounts=requestedUserId?existingIndexEntries.filter(entry=>String(entry.user_id)!==requestedUserId):[];
-  const mergedEntries=[...preservedOtherAccounts,...catalog,...preservedUnloaded];
+  progressTotal=fileCount+folderCount;progressDone=0;
+  reportProgress("Reconciling tracked Cloud files and complete folder trees against UMN Identity and Admin Vault");
+  console.log("[UMN Cloud Cache] Identity scope: "+registeredUserIds.size+" registered account(s); processing "+diskUserIds.length+" account(s), "+fileCount+" tracked file(s), "+folderCount+" tracked folder(s).");
+  const workBase=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),".umn-cloud-cache-work","materialized");
+  for(const userId of diskUserIds){
+   const root=path.join(usersRoot,userId),owner=ownerHash(userId),{paths,filePaths,dirs}=accountPaths.get(userId),liveKeys=new Set();
+   liveKeysByOwner.set(owner,liveKeys);
+   const accountWork=path.join(workBase,sha(userId));fs.rmSync(accountWork,{recursive:true,force:true});fs.mkdirSync(accountWork,{recursive:true});
+   try{
+    for(const rel of filePaths){
+     const content=readVaultFile(dataDir,root,userId,rel),digest=sha(content);
+     const pathId=sha("umn-cloud-file-path-v2\0"+userId+"\0"+rel).slice(0,24),versionId=sha("umn-cloud-file-version-v2\0"+userId+"\0"+rel+"\0"+digest);
+     const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2",staged=path.join(accountWork,"files",...rel.split("/"));
+     fs.mkdirSync(path.dirname(staged),{recursive:true});fs.writeFileSync(staged,content,{mode:0o600});liveKeys.add(key);
+     const actual=path.join(root,...rel.split("/")),loaded=fs.existsSync(actual)&&!fs.lstatSync(actual).isSymbolicLink(),modified=loaded?Math.floor(fs.statSync(actual).mtimeMs/1000):0;
+     catalog.push({user_id:userId,path:rel,kind:"file",key,sha256:digest,size:content.length,modified,loaded});
+     await cacheOne(staged,key,digest,false,token,repo,caches,"cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-");progressDone++;
+    }
+    for(const folderRel of dirs){
+     const staged=path.join(accountWork,"folders",...folderRel.split("/")),snapshot=buildTrackedFolder(dataDir,root,userId,folderRel,paths,staged);
+     const name=folderRel.split("/").pop(),pathId=sha(userId+"\0"+folderRel).slice(0,12),key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+snapshot.digest+"-v2";
+     liveKeys.add(key);const original=path.join(root,...folderRel.split("/")),loaded=fs.existsSync(original)&&!fs.lstatSync(original).isSymbolicLink(),modified=loaded?Math.floor(fs.statSync(original).mtimeMs/1000):0;
+     catalog.push({user_id:userId,path:folderRel,kind:"folder",key,sha256:snapshot.digest,size:snapshot.bytes,modified,loaded});
+     await cacheOne(staged,key,snapshot.digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");progressDone++;
+    }
+   }finally{fs.rmSync(accountWork,{recursive:true,force:true});}
+   console.log("[UMN Cloud Cache] Reconciled "+owner+": "+filePaths.length+" unique file object(s), "+dirs.length+" complete folder object(s).");
+  }
+  const byKey=new Map();
+  for(const item of caches.filter(x=>x.ref==="refs/heads/main")){const prior=byKey.get(item.key);if(!prior||String(item.created_at||"")>String(prior.created_at||""))byKey.set(item.key,item);}
+  const retainedIds=new Set([...byKey.values()].map(x=>x.id));
+  for(const item of caches.filter(x=>x.ref==="refs/heads/main")){
+   const oldOwner=cacheOwnerFromKey(String(item.key||""),githubOwner);if(!oldOwner)continue;
+   if(!retainedIds.has(item.id)){
+    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
+    if(!response.ok&&response.status!==404)throw new Error("Could not remove duplicate Cloud cache "+item.key+" (HTTP "+response.status+").");continue;
+   }
+   if(!registeredOwners.has(oldOwner)){
+    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
+    if(!response.ok&&response.status!==404)throw new Error("Could not remove cache for deleted UMN Cloud account "+item.key+" (HTTP "+response.status+").");
+    console.log("[UMN Cloud Cache] DELETED cache for account absent from UMN Identity: "+item.key);continue;
+   }
+   if(requestedUserId&&oldOwner!==ownerHash(requestedUserId))continue;
+   const active=liveKeysByOwner.get(oldOwner);
+   if(!active||!active.has(item.key)){
+    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
+    if(!response.ok&&response.status!==404)throw new Error("Could not remove obsolete Cloud cache "+item.key+" (HTTP "+response.status+").");
+    console.log("[UMN Cloud Cache] DELETED obsolete or nonexistent object cache: "+item.key);
+   }
+  }
+  const preservedOtherAccounts=requestedUserId?existingIndexEntries.filter(e=>String(e.user_id)!==requestedUserId):[];
+  const mergedEntries=dedupeEntries([...preservedOtherAccounts,...catalog]);
   const indexTemp=indexPath+".tmp";
-  fs.writeFileSync(indexTemp,JSON.stringify({
-    schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries
-  },null,2)+"",{mode:0o600});
+  fs.writeFileSync(indexTemp,JSON.stringify({schema:2,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
-  reportProgress("Saving the refreshed per-file and full-folder cache index");
-  console.log("[UMN Cloud Cache] Wrote merged metadata index: "+catalog.length+
-    " current objects and "+preservedUnloaded.length+" intentionally unloaded objects.");
+  reportProgress("Saved one immutable cache per tracked file and one complete snapshot per tracked folder",null,{status:"running",percent:98,files:fileCount,folders:folderCount});
+  console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" tracked folder object(s), "+mergedEntries.length+" unique index entries. Orphan accounts, stale paths, duplicate keys and obsolete versions were reconciled.");
   const pidPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.pid");
   let bridgeAlive=false;
   try { const pid=Number(fs.readFileSync(pidPath,"utf8").trim()); if(pid>0) { process.kill(pid,0); bridgeAlive=true; } } catch {}
@@ -267,12 +263,12 @@ async function main() {
   } else {
     console.log("[UMN Cloud Cache] Existing live restore bridge is already running.");
   }
-  reportProgress("All unique file and folder cache keys are saved; metadata index committed",null,{status:"complete",percent:100,files,folders});
-  console.log("[UMN Cloud Cache] Complete: "+files+" file objects and "+folders+" complete folder trees saved/verified. Cache payloads remain encrypted at rest.");
+  reportProgress("All registered Cloud accounts reconciled; unique cache index committed",null,{status:"complete",percent:100});
+  console.log("[UMN Cloud Cache] Cache reconciliation completed successfully.");
   } finally {
     try { fs.closeSync(lockFd); } catch {}
     fs.rmSync(lockPath,{force:true});
   }
 }
 if(require.main===module) main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
-module.exports={parseRegisteredUserIds,dedupeEntries,cacheOwnerFromKey,trackedVaultFile};
+module.exports={parseRegisteredUserIds,dedupeEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder};
