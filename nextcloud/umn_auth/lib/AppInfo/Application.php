@@ -77,9 +77,10 @@ final class Application extends App implements IBootstrap {
                 if (strtolower((string)$user->getSystemEMailAddress()) !== $email) {
                     $user->setSystemEMailAddress($email);
                 }
-                if (strtolower((string)$user->getPrimaryEMailAddress()) !== $email) {
-                    $user->setPrimaryEMailAddress($email);
-                }
+                // Nextcloud only allows primary addresses verified by its own
+                // AccountManager. UMN email verification is authoritative, but
+                // must not be forged as a local Nextcloud verification event.
+                // getEMailAddress() falls back to the system email address.
             }
             $config->setAppValue(self::APP_ID, 'email_sync_at', (string)time());
         } catch (\Throwable $exception) {
