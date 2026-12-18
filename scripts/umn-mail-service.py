@@ -670,6 +670,21 @@ server {{
     # Stream request bodies directly to Admin instead of buffering large uploads to disk.
     client_max_body_size 64m;
     client_body_timeout 300s;
+    location = /nexora {{ return 308 /nexora/sign-up; }}
+    location ^~ /nexora/ {{
+        proxy_pass http://127.0.0.1:8000/hub/nexora/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }}
     location / {{
         proxy_pass https://{admin_ip}:8443;
         proxy_http_version 1.1;
