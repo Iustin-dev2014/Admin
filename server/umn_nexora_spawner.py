@@ -1,0 +1,255 @@
+"""NEXORA gVisor spawner and ephemeral One-Shot executor."""
+from __future__ import annotations
+import asyncio, base64, hashlib, ipaddress, json, os, re, secrets, shlex, subprocess, time
+from pathlib import Path
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from jupyterhub.spawner import Spawner
+
+ROOT=Path(__file__).resolve().parents[1]
+REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
+DATA_ROOT=Path(os.environ.get("UMN_CLOUD_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"))
+NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",DATA_ROOT/"nexora"))
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.18")
+PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
+ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
+PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
+DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
+DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g")
+WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g")
+SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
+CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
+MAX_ARCHIVE_BYTES=512*1024*1024
+GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
+if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
+ GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
+ROOT_CA_PATH=Path(os.environ.get("UMN_ROOT_CA_CERT_PATH",ROOT/"runtime"/"umn-root-ca.crt"))
+
+def safe(v,n=40): return re.sub(r"[^a-zA-Z0-9_.-]","-",str(v or "user"))[:n] or "user"
+def run(args,input_data=None,timeout=180,check=True):
+ r=subprocess.run(args,input=input_data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
+ if check and r.returncode: raise RuntimeError((r.stderr or r.stdout).decode("utf-8","replace")[-2500:])
+ return r
+def host(runner,script,input_data=None,timeout=240,check=True):
+ if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
+ return run(["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script],input_data,timeout,check)
+def peers():
+ try:
+  d=json.loads(run(["tailscale","status","--json"],timeout=10).stdout)
+  return {x.get("TailscaleIPs",[""])[0]:x for x in d.get("Peer",{}).values() if x.get("TailscaleIPs")}
+ except Exception: return {}
+def capacity(r):
+ cmd="printf '%s\\n' \"$(nproc)\" \"$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}END{printf \\\"%d %d\\\\n\\\",t,a}' /proc/meminfo)\" \"$(cut -d' ' -f1 /proc/loadavg)\""
+ try:
+  x=host(r,cmd,timeout=15).stdout.decode().splitlines(); cores=max(1,int(x[0])); total,avail=map(int,x[1].split())
+  return min(max(0,cores-float(x[2]))/cores,avail/max(1,total))
+ except Exception: return -1
+def select_runner():
+ c=[]
+ if ADMIN_IP:c.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
+ p=peers()
+ try:d=json.loads(REGISTRY.read_text())
+ except Exception:d={}
+ from datetime import datetime,timezone
+ for iid,x in (d.get("instances") or {}).items():
+  if not isinstance(x,dict) or str(x.get("repository","")).lower()!="iustin-dev2014/minecraft-hosting":continue
+  if x.get("revoked") or x.get("resetted") or x.get("unregistered") or x.get("status") not in {"online","starting"}:continue
+  ip=str(x.get("tailscale_ip",""))
+  try:
+   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00"))).total_seconds()
+   if age>45 or ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10") or p.get(ip,{}).get("Online") is not True:continue
+  except Exception:continue
+  c.append({"id":iid,"kind":"minecraft","ip":ip})
+ ranked=[(capacity(x),x) for x in c]; ranked=[x for x in ranked if x[0]>=0]
+ if not ranked:raise RuntimeError("No online UMN runner has a verified Docker/gVisor execution path.")
+ ranked.sort(key=lambda x:x[0],reverse=True);return ranked[0][1]
+def ensure_runtime(r):
+ s=r"""
+set -euo pipefail
+if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+ apt-get update -qq
+ apt-get install -y -qq apt-transport-https ca-certificates curl gnupg
+ curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+ printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.list
+ apt-get update -qq && apt-get install -y -qq runsc
+ runsc install
+ systemctl reload docker
+fi
+docker run --rm --runtime=runsc --network=none hello-world >/dev/null
+"""
+ host(r,s,timeout=600)
+def ensure_image(r):
+ s=f"""set -euo pipefail
+if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
+ mkdir -p /tmp/umn-nexora-build
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
+ docker build --pull -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
+fi"""
+ host(r,s,timeout=1800)
+def network(r,user):
+ name="nx-"+hashlib.sha256(user.encode()).hexdigest()[:10]; bridge="brnx"+hashlib.sha256(user.encode()).hexdigest()[:8]
+ s=f"""set -e
+docker network inspect {name} >/dev/null 2>&1 || docker network create --driver bridge --opt com.docker.network.bridge.name={bridge} --opt com.docker.network.bridge.enable_icc=false {name} >/dev/null
+docker network inspect -f '{{{{(index .IPAM.Config 0).Subnet}}}} {{{{index .Options "com.docker.network.bridge.name"}}}}' {name}"""
+ a=host(r,s,timeout=30).stdout.decode().split()
+ if len(a)!=2:raise RuntimeError("NEXORA isolated network could not be inspected.")
+ subnet,bridge=a; ip=str(ipaddress.ip_network(subnet).network_address+10)
+ return name,bridge,subnet,ip
+def firewall(r,user,bridge,subnet,ip,on=True):
+ tag=hashlib.sha256(user.encode()).hexdigest()[:8].upper(); chain="NX"+tag
+ if on:
+  s=f"""set -e
+iptables -N {chain} 2>/dev/null || iptables -F {chain}
+iptables -A {chain} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8888 -j ACCEPT
+iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
+iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+iptables -A {chain} -j DROP
+iptables -C DOCKER-USER -i {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -i {bridge} -j {chain}
+iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -o {bridge} -j {chain}"""
+  if r["kind"]=="admin":
+   s+=f"""
+iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
+iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+iptables -A {chain}I -j DROP
+iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
+ else:
+  s=f"""set +e
+iptables -D DOCKER-USER -i {bridge} -j {chain} 2>/dev/null
+iptables -D DOCKER-USER -o {bridge} -j {chain} 2>/dev/null
+iptables -F {chain} 2>/dev/null; iptables -X {chain} 2>/dev/null
+iptables -D INPUT -i {bridge} -j {chain}I 2>/dev/null
+iptables -F {chain}I 2>/dev/null; iptables -X {chain}I 2>/dev/null"""
+ host(r,s,timeout=30,check=on)
+def workspace_path(user):return NEXORA_ROOT/"workspaces"/safe(user,64)
+def key(user):
+ if len(GH_KEY.encode())<32:raise RuntimeError("UMN persistent encryption root is unavailable.")
+ return hashlib.sha256(b"UMN-NEXORA-WORKSPACE-v1\0"+GH_KEY.encode()+b"\0"+user.encode()).digest()
+def seal(user,data):
+ n=secrets.token_bytes(12);return b"UMNNEXORA1"+n+AESGCM(key(user)).encrypt(n,data,user.encode())
+def unseal(user,data):
+ if not data.startswith(b"UMNNEXORA1"):raise RuntimeError("Invalid encrypted NEXORA workspace.")
+ return AESGCM(key(user)).decrypt(data[10:22],data[22:],user.encode())
+def snapshot(r,c,user):
+ x=host(r,f"docker exec {shlex.quote(c)} tar -C /workspace -czf - .",timeout=180,check=False)
+ if x.returncode:return False
+ payload=seal(user,x.stdout)
+ if len(payload)>MAX_ARCHIVE_BYTES:raise RuntimeError("Workspace snapshot exceeds the 512 MiB limit.")
+ base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
+ generation=str(int(time.time()))+"-"+secrets.token_hex(4);names=[]
+ for i in range(0,len(payload),40*1024*1024):
+  name=f"{base.name}.{generation}.{len(names):03d}.part";tmp=base.parent/(name+".tmp")
+  tmp.write_bytes(payload[i:i+40*1024*1024]);os.chmod(tmp,0o600);tmp.replace(base.parent/name);names.append(name)
+ manifest={"version":1,"generation":generation,"parts":names,"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}
+ mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(base.parent/(base.name+".json"))
+ keep=set(names)
+ for old in base.parent.glob(base.name+".*.part"):
+  if old.name not in keep:old.unlink(missing_ok=True)
+ return True
+def restore(r,c,user):
+ base=workspace_path(user);mp=base.parent/(base.name+".json")
+ if not mp.is_file():return
+ manifest=json.loads(mp.read_text());payload=b"".join((base.parent/n).read_bytes() for n in manifest["parts"])
+ if len(payload)!=int(manifest["size"]) or hashlib.sha256(payload).hexdigest()!=manifest["sha256"]:raise RuntimeError("NEXORA workspace checkpoint failed integrity verification.")
+ if len(payload)>MAX_ARCHIVE_BYTES:raise RuntimeError("NEXORA workspace snapshot is larger than allowed.")
+ data=unseal(user,payload)
+ if r["kind"]=="admin":run(["docker","exec","-i",c,"tar","-C","/workspace","-xzf","-"],data,240)
+ else:host(r,f"docker exec -i {shlex.quote(c)} tar -C /workspace -xzf -",data,240)
+def command(r,args,input_data=None,timeout=120,check=True):
+ return host(r," ".join(shlex.quote(str(x)) for x in args),input_data,timeout,check)
+
+class UMNNexoraSpawner(Spawner):
+ def __init__(self,**kw):
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.port=None;self.last_snapshot=0;self.cpu_hot_since=None
+ def get_state(self):
+  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since")});return x
+ def load_state(self,x):
+  super().load_state(x)
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since"):
+   if k in x:setattr(self,k,x[k])
+ def clear_state(self):
+  super().clear_state()
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","cpu_hot_since"):setattr(self,k,None)
+  self.last_snapshot=0
+ async def start(self):return await asyncio.to_thread(self._start)
+ def _start(self):
+  user=self.user.name;self.runner=select_runner();r=self.runner
+  ensure_runtime(r);ensure_image(r)
+  self.container_name="umn-nexora-"+safe(user,28)
+  self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
+  firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
+  bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
+  env=self.get_env();env.update({"JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
+   "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
+   "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
+   "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
+   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
+  args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
+   "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
+   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",DEFAULT_MEMORY,"--pids-limit","256",
+   "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
+   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
+   "--tmpfs","/home/nexora:rw,nosuid,nodev,size=1g,uid=1000,gid=1000",
+   "--tmpfs","/tmp:rw,nosuid,nodev,size=1g,uid=1000,gid=1000",
+   "--tmpfs","/run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000"]
+  for k,v in env.items():
+   if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
+  args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
+  self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
+  if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
+  p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
+  self.port=int(p.rsplit(":",1)[1]);self.host="127.0.0.1" if r["kind"]=="admin" else r["ip"]
+  restore(r,self.container_id,user);self.last_snapshot=time.time()
+  self.log.info("NEXORA server for %s scheduled on %s.",user,r["id"]);return self.host,self.port
+ async def poll(self):return await asyncio.to_thread(self._poll)
+ def _poll(self):
+  if not self.runner or not self.container_id:return 1
+  x=command(self.runner,["docker","inspect","-f","{{.State.Running}}",self.container_id],timeout=15,check=False)
+  if x.returncode or x.stdout.decode().strip()!="true":return 1
+  now=time.time()
+  if now-self.last_snapshot>=SNAPSHOT_SECONDS:
+   try:
+    if snapshot(self.runner,self.container_id,self.user.name):self.last_snapshot=now
+   except Exception:self.log.exception("NEXORA autosave checkpoint failed.")
+  x=command(self.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}",self.container_id],timeout=15,check=False)
+  try:cpu=float(x.stdout.decode().strip().replace("%",""))
+  except Exception:cpu=0
+  if cpu>=99:
+   self.cpu_hot_since=self.cpu_hot_since or now
+   if now-self.cpu_hot_since>=CPU_STOP_SECONDS:
+    self.log.error("Stopped NEXORA session for sustained container-attributed 99%%+ CPU.")
+    self._stop();return 1
+  else:self.cpu_hot_since=None
+  return None
+ async def stop(self,now=False):await asyncio.to_thread(self._stop)
+ def _stop(self):
+  if self.runner and self.container_id:
+   try:snapshot(self.runner,self.container_id,self.user.name)
+   except Exception:self.log.exception("NEXORA final checkpoint failed.")
+   command(self.runner,["docker","rm","-f",self.container_id],timeout=60,check=False)
+   command(self.runner,["docker","network","rm",self.network],timeout=30,check=False)
+   try:firewall(self.runner,self.user.name,self.bridge,self.subnet,self.container_ip,False)
+   except Exception:self.log.exception("NEXORA firewall cleanup failed.")
+  self.clear_state()
+
+async def run_oneshot(username,code):
+ """Run a script in a fresh gVisor container and remove all of its state."""
+ started=time.time();runner=select_runner();ensure_runtime(runner);ensure_image(runner)
+ job="oneshot-"+secrets.token_hex(6);container_name="umn-nexora-"+job;net,bridge,subnet,ip=network(runner,job)
+ firewall(runner,job,bridge,subnet,ip,True)
+ ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
+ args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
+  "--cpus",str(DEFAULT_CPUS),"--memory",DEFAULT_MEMORY,"--pids-limit","128","--cap-drop=ALL",
+  "--security-opt=no-new-privileges","--read-only","--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
+  "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
+  "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
+  "-e",f"UMN_ROOT_CA_B64={ca}",IMAGE,"python","-c","import sys; exec(compile(sys.stdin.read(), '<nexora-oneshot>', 'exec'))"]
+ try:
+  result=await asyncio.to_thread(command,runner,args,code.encode(),660,False)
+  return {"runner_id":runner["id"],"stdout":result.stdout.decode("utf-8","replace")[-200000:],
+   "stderr":result.stderr.decode("utf-8","replace")[-200000:],"exit_code":result.returncode,
+   "duration_ms":int((time.time()-started)*1000)}
+ finally:
+  command(runner,["docker","rm","-f",container_name],timeout=30,check=False)
+  command(runner,["docker","network","rm",net],timeout=30,check=False)
+  firewall(runner,job,bridge,subnet,ip,False)

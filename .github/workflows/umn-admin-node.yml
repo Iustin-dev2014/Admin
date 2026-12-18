@@ -565,7 +565,9 @@ jobs:
                 fi
               done
             fi
-            sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
+            sudo systemctl stop umn-nexora.service >/dev/null 2>&1 || true
+          sudo systemctl stop squid >/dev/null 2>&1 || true
+          sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
             if ! sudo systemd-run --unit=umn-llama --slice=umn-ai.slice --property="CPUQuota=$CPU_LIMIT%" \
               --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
@@ -1290,7 +1292,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal nexora.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -1345,7 +1347,7 @@ jobs:
             exit 1
           fi
           echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
-          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal identity.umn.internal; do
+          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal identity.umn.internal nexora.umn.internal; do
             for DNS_MODE in udp tcp; do
               if [ "$DNS_MODE" = "tcp" ]; then
                 CLOUD_DNS_RESULT="$(dig +tcp +time=3 +tries=1 +short @"$ADMIN_IP" "$CLOUD_NAME" A)"
@@ -1453,6 +1455,24 @@ jobs:
             exit 1
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
+
+      - name: Install and start UMN NEXORA notebook platform
+        id: umn-nexora-service
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        shell: bash
+        env:
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_DASHBOARD_PASSWORD: ${{ env.UMN_DASHBOARD_PASSWORD }}
+          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
+        run: |
+          set -euo pipefail
+          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py
+          python scripts/umn-nexora-service.py install
+          curl --noproxy '*' --fail --silent --show-error --max-time 15 http://127.0.0.1:8000/hub/health
+          echo "UMN NEXORA Hub health endpoint verified on the private loopback listener."
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
@@ -2357,7 +2377,7 @@ jobs:
             cat logs/umn-api.log || true
             exit 1
           fi
-          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal share.cloud.umn.internal files.cloud.umn.internal legacy.cloud.umn.internal umn.internal; do
+          for hostname in admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal nexora.umn.internal share.cloud.umn.internal files.cloud.umn.internal legacy.cloud.umn.internal umn.internal; do
             openssl verify -CAfile runtime/umn-root-ca.crt -verify_hostname "$hostname" runtime/umn-admin-tls.crt
           done
 

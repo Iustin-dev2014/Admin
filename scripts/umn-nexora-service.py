@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
+from __future__ import annotations
+import base64, json, os, secrets, shlex, subprocess, sys
+from pathlib import Path
+
+ROOT=Path(__file__).resolve().parents[1]
+DATA=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
+VENV=Path("/opt/umn-nexora/venv")
+ENV_FILE=Path("/etc/umn-nexora.env")
+UNIT=Path("/etc/systemd/system/umn-nexora.service")
+PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
+ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
+
+def run(args,check=True):
+ r=subprocess.run(args,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+ if check and r.returncode:raise RuntimeError(r.stdout[-5000:])
+ return r
+
+def install():
+ if not ADMIN_IP:raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required before NEXORA can start.")
+ DATA.mkdir(parents=True,exist_ok=True);(DATA/"workspaces").mkdir(exist_ok=True)
+ os.chmod(DATA,0o700)
+ run(["sudo","apt-get","update"])
+ run(["sudo","apt-get","install","-y","squid","python3-venv","python3-pip","nodejs","npm"])
+ run(["sudo","npm","install","-g","configurable-http-proxy@4.6.3"])
+ run(["sudo","python3","-m","venv",str(VENV)])
+ run(["sudo",str(VENV/"bin"/"pip"),"install","--upgrade","pip","setuptools","wheel"])
+ run(["sudo",str(VENV/"bin"/"pip"),"install","jupyterhub==5.3.0"])
+ proxy=f"""http_port {ADMIN_IP}:{PROXY_PORT}
+acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
+acl local_domains dstdomain .umn.internal
+acl nexora_domain dstdomain nexora.umn.internal
+acl private_dst dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4 ::/128 ::1/128 fc00::/7 fe80::/10
+acl Safe_ports port 80 443
+acl SSL_ports port 443
+acl CONNECT method CONNECT
+http_access deny !allowed_clients
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access allow nexora_domain
+http_access deny local_domains
+http_access deny private_dst
+http_access allow all
+cache deny all
+access_log stdio:/var/log/squid/access.log
+"""
+ tmp=Path("/tmp/umn-nexora-squid.conf");tmp.write_text(proxy)
+ run(["sudo","install","-m","0644",str(tmp),"/etc/squid/squid.conf"]);tmp.unlink(missing_ok=True)
+ run(["sudo","systemctl","enable","squid"]);run(["sudo","systemctl","restart","squid"])
+ secret_file=DATA/"cookie_secret"
+ if not secret_file.exists():secret_file.write_bytes(secrets.token_bytes(32));os.chmod(secret_file,0o600)
+ proxy_token=DATA/"proxy_auth_token"
+ if not proxy_token.exists():proxy_token.write_text(secrets.token_urlsafe(48));os.chmod(proxy_token,0o600)
+ private_key=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
+ dashboard_password=os.environ.get("UMN_DASHBOARD_PASSWORD","")
+ values={
+  "UMN_ADMIN_TAILSCALE_IP":ADMIN_IP,
+  "UMN_INSTANCE_REGISTRY_PATH":str(ROOT/"database"/"instances.json"),
+  "UMN_CLOUD_DB_PATH":os.environ.get("UMN_CLOUD_DB_PATH",str(ROOT/"database"/"umn-cloud"/"umn-cloud.sqlite3")),
+  "UMN_CLOUD_DATA_DIR":os.environ.get("UMN_CLOUD_DATA_DIR",str(ROOT/"runtime"/"umn-cloud-data")),
+  "UMN_NEXORA_DATA_DIR":str(DATA),
+  "UMN_NEXORA_PUBLIC_URL":"https://nexora.umn.internal",
+  "UMN_NEXORA_PROXY_PORT":str(PROXY_PORT),
+  "UMN_GH_APP_PRIVATE_KEY_B64":base64.b64encode(private_key.encode()).decode(),
+  "UMN_DASHBOARD_PASSWORD_B64":base64.b64encode(dashboard_password.encode()).decode(),
+  "UMN_ROOT_CA_CERT_PATH":str(ROOT/"runtime"/"umn-root-ca.crt"),
+  "CONFIGPROXY_AUTH_TOKEN":proxy_token.read_text().strip(),
+  "UMN_NEXORA_DEFAULT_CPUS":os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"),
+  "UMN_NEXORA_DEFAULT_MEMORY":os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g"),
+  "UMN_NEXORA_WORKSPACE_LIMIT":os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"),
+  "UMN_NEXORA_SNAPSHOT_SECONDS":os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"),
+  "UMN_NEXORA_CPU_STOP_SECONDS":os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"),
+ }
+ env_text="".join(k+"="+v.replace("\n","")+"\n" for k,v in values.items())
+ tmp=Path("/tmp/umn-nexora.env");tmp.write_text(env_text);run(["sudo","install","-m","0600",str(tmp),str(ENV_FILE)]);tmp.unlink(missing_ok=True)
+ unit=f"""[Unit]
+Description=UMN NEXORA JupyterHub
+After=network-online.target docker.service squid.service
+Wants=network-online.target
+[Service]
+Type=simple
+EnvironmentFile={ENV_FILE}
+WorkingDirectory={ROOT}
+ExecStart={VENV}/bin/jupyterhub -f {ROOT}/server/umn_nexora_config.py
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=1800
+KillMode=control-group
+[Install]
+WantedBy=multi-user.target
+"""
+ tmp=Path("/tmp/umn-nexora.service");tmp.write_text(unit);run(["sudo","install","-m","0644",str(tmp),str(UNIT)]);tmp.unlink(missing_ok=True)
+ run(["sudo","systemctl","daemon-reload"]);run(["sudo","systemctl","enable","--now","umn-nexora.service"])
+ status=run(["sudo","systemctl","is-active","umn-nexora.service"])
+ if status.stdout.strip()!="active":raise RuntimeError("UMN NEXORA Hub did not become active.")
+ print("UMN NEXORA Hub and restricted egress proxy are active.")
+
+def main():
+ action=sys.argv[1] if len(sys.argv)>1 else "status"
+ if action=="install":install()
+ elif action in {"start","stop","restart","status"}:
+  run(["sudo","systemctl",action,"umn-nexora.service"])
+  if action=="status":run(["sudo","systemctl","--no-pager","--full","status","umn-nexora.service"],check=False)
+ else:raise SystemExit("usage: umn-nexora-service.py install|start|stop|restart|status")
+if __name__=="__main__":main()

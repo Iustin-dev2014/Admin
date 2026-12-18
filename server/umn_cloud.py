@@ -1020,7 +1020,35 @@ def register_cloud_routes(app, send_email):
             return jsonify(ok=False, error="request_too_large", max_file_bytes=MAX_FILE_BYTES), 413
         return error
 
+    @bp.before_request
+    def _nexora_signup_host_guard():
+        if request.path.startswith("/nexora/") and request.host.split(":", 1)[0].lower() != SIGNUP_HOST.lower():
+            abort(404)
+
+    @bp.after_request
+    def _nexora_signup_path_response(response):
+        if request.path.startswith("/nexora/"):
+            if response.mimetype == "text/html":
+                body = response.get_data(as_text=True)
+                body = body.replace("/cloud/sign-up", "/nexora/sign-up")
+                body = body.replace("/cloud/verify", "/nexora/verify")
+                body = body.replace("/cloud/complete", "/nexora/complete")
+                body = body.replace("Creează-ți contul UMN Cloud", "Creează-ți contul UMN NEXORA")
+                body = body.replace("acordului UMN Cloud", "acordului UMN NEXORA")
+                response.set_data(body)
+            location = response.headers.get("Location", "")
+            if response.status_code in {301, 302, 303, 307, 308} and "/cloud/auth/complete?token=" in location:
+                token_match = re.search(r"[?&]token=([^&]+)", location)
+                if token_match:
+                    token = unquote(token_match.group(1))
+                    with db() as conn:
+                        conn.execute("UPDATE handoffs SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL",
+                                     (now(), _token_digest(token)))
+                response.headers["Location"] = "https://nexora.umn.internal/hub/login"
+        return response
+
     @bp.get("/cloud/sign-up")
+    @bp.get("/nexora/sign-up")
     def signup_form():
         session.permanent = True
         body = """
@@ -1042,6 +1070,7 @@ def register_cloud_routes(app, send_email):
         return _render(render_template_string(body, csrf=_csrf()), "Create account")
 
     @bp.post("/cloud/sign-up")
+    @bp.post("/nexora/sign-up")
     def signup_start():
         if not _check_csrf():
             abort(400)
@@ -1095,6 +1124,7 @@ def register_cloud_routes(app, send_email):
         return _render(body, "Verify email")
 
     @bp.post("/cloud/verify")
+    @bp.post("/nexora/verify")
     def signup_verify():
         if not _check_csrf():
             abort(400)
@@ -1140,6 +1170,7 @@ def register_cloud_routes(app, send_email):
         return _render(body, "Terms and conditions")
 
     @bp.post("/cloud/complete")
+    @bp.post("/nexora/complete")
     def signup_complete():
         if not _check_csrf():
             abort(400)
