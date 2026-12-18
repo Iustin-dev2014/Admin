@@ -1575,10 +1575,51 @@ jobs:
             exit 1
           fi
           echo "UMN NEXORA public HTTPS endpoint passed: https://nexora.umn.internal/"
-          SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
+          COOKIE_JAR="$(mktemp)"
+          trap 'rm -f "$COOKIE_JAR"' EXIT
+          SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
           test "$SIGNUP_CODE" = "200"
           grep -q "This account is stored only in NEXORA" /tmp/umn-nexora-signup.html
-          echo "UMN NEXORA independent signup page passed its real HTTPS smoke test."
+          XSRF_TOKEN="$(python - <<'PY'
+          from html.parser import HTMLParser
+          class TokenParser(HTMLParser):
+              token = ""
+              def handle_starttag(self, tag, attrs):
+                  values = dict(attrs)
+                  if tag == "input" and values.get("name") == "_xsrf":
+                      self.token = values.get("value", "")
+          parser = TokenParser()
+          parser.feed(open("/tmp/umn-nexora-signup.html", encoding="utf-8").read())
+          if not parser.token:
+              raise SystemExit("NEXORA signup page did not issue an XSRF form token.")
+          print(parser.token)
+          PY
+          )"
+          SMOKE_USER="nexorasmoke${GITHUB_RUN_ID}"
+          SMOKE_EMAIL="nexora-smoke-${GITHUB_RUN_ID}@example.invalid"
+          SMOKE_PASSWORD="SmokeTest-${GITHUB_RUN_ID}-Nexora!"
+          POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$COOKIE_JAR" --cookie-jar "$COOKIE_JAR" --data-urlencode "_xsrf=$XSRF_TOKEN" --data-urlencode "username=$SMOKE_USER" --data-urlencode "email=$SMOKE_EMAIL" --data-urlencode "password=$SMOKE_PASSWORD" --data-urlencode "password_confirm=$SMOKE_PASSWORD" --data-urlencode "terms=yes" -D /tmp/umn-nexora-signup-headers -o /tmp/umn-nexora-signup-post.html -w '%{http_code}' https://nexora.umn.internal/hub/nexora/sign-up)"
+          if [ "$POST_CODE" != "302" ] || ! grep -qi '^location: /hub/login' /tmp/umn-nexora-signup-headers; then
+            echo "::error::NEXORA signup POST failed its XSRF-protected HTTPS smoke test (HTTP $POST_CODE)."
+            cat /tmp/umn-nexora-signup-post.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 100 || true
+            exit 1
+          fi
+          set -a
+          source /etc/umn-nexora.env
+          set +a
+          python - <<'PY'
+          import os, sqlite3
+          db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
+          username = "nexorasmoke${GITHUB_RUN_ID}"
+          row = db.execute("SELECT username FROM accounts WHERE username=? COLLATE NOCASE", (username,)).fetchone()
+          if not row:
+              raise SystemExit("NEXORA signup returned success but the independent account row was not persisted.")
+          db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE", (username,))
+          db.commit()
+          db.close()
+          PY
+          echo "UMN NEXORA HTTPS signup GET+POST, XSRF cookie, account persistence and cleanup passed."
 
       - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service

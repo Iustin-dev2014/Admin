@@ -83,6 +83,7 @@ class UMNIdentityAuthenticator(Authenticator):
 
 class NexoraLandingHandler(BaseHandler):
  def get(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
   self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
   <title>UMN NEXORA</title><style>body{font:16px system-ui;background:#0b1220;color:#e5edf8;margin:0;padding:40px}main{max-width:760px;margin:6vh auto;background:#132139;padding:34px;border-radius:20px}a{display:inline-block;margin:10px 10px 10px 0;padding:12px 18px;border-radius:10px;background:#65d5c4;color:#071321;text-decoration:none;font-weight:700}.secondary{background:#263b59;color:#e5edf8}</style>
   <main><h1>UMN NEXORA</h1><p>Cloud notebooks and isolated Python execution, powered by UMN runners.</p>
@@ -131,6 +132,7 @@ class NexoraSignupHandler(BaseHandler):
 class NexoraAccountHandler(BaseHandler):
  @authenticated
  def get(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
   username=html.escape(self.current_user.name)
   self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
   <title>NEXORA account settings</title><style>body{font:16px system-ui;background:#0b1220;color:#e5edf8;padding:24px}
@@ -182,6 +184,7 @@ class NexoraAccountHandler(BaseHandler):
 class NexoraOneShotHandler(BaseHandler):
  @authenticated
  def get(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
   self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
   <title>UMN NEXORA · One-Shot</title><style>
   body{font:15px system-ui;background:#0b1220;color:#e5edf8;margin:0;padding:24px}main{max-width:1100px;margin:auto}
