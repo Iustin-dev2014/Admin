@@ -1,0 +1,6 @@
+"use strict";
+const test=require("node:test"),assert=require("node:assert/strict");
+const {parseRegisteredUserIds,dedupeEntries,cacheOwnerFromKey}=require("./index.js");
+test("authoritative account scope must exist and be valid",()=>{assert.throws(()=>parseRegisteredUserIds(""),/missing/);assert.throws(()=>parseRegisteredUserIds("{}"),/array/);assert.deepEqual([...parseRegisteredUserIds('["one","one"]')],["one"]);});
+test("index deduplicates per account, kind and path",()=>{const r=dedupeEntries([{user_id:"u",kind:"file",path:"a",key:"old",loaded:false},{user_id:"u",kind:"file",path:"a",key:"new",loaded:true},{user_id:"u",kind:"folder",path:"a",key:"folder",loaded:true}]);assert.equal(r.length,2);assert.equal(r.find(x=>x.kind==="file").key,"new");});
+test("cache owner parses file, folder and legacy key formats",()=>{const id="0123456789abcdef01234567";assert.equal(cacheOwnerFromKey("cloud-Iustin-dev2014-file-"+id+"-path-version-v2","Iustin-dev2014"),id);assert.equal(cacheOwnerFromKey("cloud-Iustin-dev2014-minecraft-hosting-"+id+"-Docs-path-digest-v2","Iustin-dev2014"),id);assert.equal(cacheOwnerFromKey("umn-cloud-folder-"+id+"-Docs-v1","Iustin-dev2014"),id);assert.equal(cacheOwnerFromKey("random","Iustin-dev2014"),null);});

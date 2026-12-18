@@ -2,8 +2,8 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
-const { saveCache, restoreCache } = require("@actions/cache");
-const { spawn } = require("child_process");
+const { saveCache } = require("@actions/cache");
+const { spawn, execFileSync } = require("child_process");
 
 const sha = value => crypto.createHash("sha256").update(value).digest("hex");
 const fileHash = file => sha(fs.readFileSync(file));
@@ -92,73 +92,39 @@ function treeDigest(root) {
   walk(root);
   return sha(records.sort().join("\\n"));
 }
-async function cacheOne(source, key, expectedHash, isFolder, token, repo, caches, prefix) {
-  const kindLabel=isFolder?"complete folder tree":"file";
-  reportProgress("Creating unique cache key for "+kindLabel,key,{kind:isFolder?"folder":"file"});
-  console.log("[UMN Cloud Cache] CREATE unique key: "+key+" | object="+path.basename(source)+" | type="+kindLabel+" | sha256="+expectedHash);
-  // Cache paths are part of the Actions cache version hash. A random /tmp path
-  // changes on every run, making every previously saved entry impossible to hit.
-  // Use a deterministic workspace path derived from the immutable object key.
-  const workRoot=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),".umn-cloud-cache-work");
-  const work=path.join(workRoot,sha(key));
-  fs.rmSync(work,{recursive:true,force:true});
-  fs.mkdirSync(work,{recursive:true});
-  const item=path.join(work,"item");
-  try {
-    fs.mkdirSync(item);
-    const payload=path.join(item,isFolder?"tree":"payload");
-    if(isFolder) copyCloudTree(source,payload);
-    else fs.copyFileSync(source,payload);
-    fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-    // restoreCache validates that every destination path already exists. Restore into
-    // a clean, pre-created directory rather than deleting it and causing every
-    // existing immutable key to look unreadable.
-    fs.rmSync(item,{recursive:true,force:true});
-    fs.mkdirSync(item,{recursive:true});
-    reportProgress("Checking whether this immutable cache key already exists",key);
-    let restored=null;
-    try { restored=await restoreCache([item],key); } catch(error) { console.log("[UMN Cloud Cache] Existing key lookup error for "+key+": "+String(error?.message||error)); }
-    if(restored===key) {
-      const restoredPath=path.join(item,isFolder?"tree":"payload");
-      const actual=isFolder?treeDigest(restoredPath):fileHash(restoredPath);
-      if(actual!==expectedHash) throw new Error("Cached object failed SHA-256 verification: "+key);
-      console.log("[UMN Cloud Cache] Existing immutable cache verified: "+key);
-      reportProgress("Verifying existing cached payload SHA-256",key);
-      await deleteOld(repo,token,caches,prefix,key);
-      progressDone++;
-      reportProgress("Cache key verified and ready",key);
-      return;
-    }
-    const alreadyCommitted=caches.find(item=>item.key===key && item.ref==="refs/heads/main" && Number(item.size_in_bytes)>0);
-    if(alreadyCommitted) {
-      // The repository API proves that a key exists, but not that its payload
-      // is readable or intact. Never advance the index or delete the previous
-      // object until this immutable entry has been restored and SHA-256 checked.
-      throw new Error("An immutable UMN Cloud cache key exists but could not be restored for integrity verification; preserving the previous version: "+key);
-    }
-    fs.rmSync(item,{recursive:true,force:true});
-    fs.mkdirSync(item);
-    if(isFolder) copyCloudTree(source,payload);
-    else fs.copyFileSync(source,payload);
-    fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-    reportProgress("Uploading encrypted "+kindLabel+" to GitHub Actions Cache",key);
-    const cacheId=await saveCache([item],key);
-    if(typeof cacheId!=="number" || cacheId<0) throw new Error("GitHub Actions did not confirm a committed Cloud cache upload: "+key);
-    reportProgress("Waiting for GitHub to commit the unique cache key",key);
-    const committed=await waitForCommittedCache(repo,token,key);
-    // Re-check the exact staged bytes locally. A subsequent run performs the
-    // independent restore-and-SHA-256 verification before trusting this object.
-    const stagedPath=path.join(item,isFolder?"tree":"payload");
-    const stagedHash=isFolder?treeDigest(stagedPath):fileHash(stagedPath);
-    if(stagedHash!==expectedHash) throw new Error("Staged Cloud cache payload changed during upload: "+key);
-    reportProgress("Verifying committed cache metadata and SHA-256",key,{cache_id:committed.id,cache_bytes:Number(committed.size_in_bytes)||0});
-    console.log("[UMN Cloud Cache] Upload committed and cache record verified (id "+committed.id+", "+committed.size_in_bytes+" bytes): "+key);
-    fs.rmSync(item,{recursive:true,force:true});
-    await deleteOld(repo,token,caches,prefix,key);
-    progressDone++;
-    reportProgress("Unique cache key committed; previous version retired safely",key,{cache_id:committed.id,cache_bytes:Number(committed.size_in_bytes)||0});
-  } finally { fs.rmSync(work,{recursive:true,force:true}); }
+async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefix) {
+ const label=isFolder?"complete folder tree":"file";
+ const existing=caches.find(x=>x.key===key&&x.ref==="refs/heads/main"&&Number(x.size_in_bytes)>0);
+ if(existing){console.log("[UMN Cloud Cache] RECOGNIZED "+label+": "+key+" (cache "+existing.id+")");progressDone++;reportProgress("Recognized existing immutable cache without downloading it",key,{cache_id:existing.id});return;}
+ const work=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),".umn-cloud-cache-work",sha(key));
+ fs.rmSync(work,{recursive:true,force:true});fs.mkdirSync(work,{recursive:true});
+ const item=path.join(work,"item");
+ try{
+  fs.mkdirSync(item);const payload=path.join(item,isFolder?"tree":"payload");
+  if(isFolder)copyCloudTree(source,payload);else fs.copyFileSync(source,payload);
+  fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
+  const id=await saveCache([item],key);if(typeof id!=="number"||id<0)throw new Error("Cache upload was not confirmed: "+key);
+  const committed=await waitForCommittedCache(repo,token,key);
+  const staged=path.join(item,isFolder?"tree":"payload");
+  if((isFolder?treeDigest(staged):fileHash(staged))!==expectedHash)throw new Error("Staged cache SHA-256 mismatch: "+key);
+  console.log("[UMN Cloud Cache] CREATED "+label+": "+key+" (cache "+committed.id+")");progressDone++;
+  reportProgress("New immutable cache committed and verified",key,{cache_id:committed.id});
+ }finally{fs.rmSync(work,{recursive:true,force:true});}
 }
+
+
+function trackedVaultFile(dataDir,userId,rel) {
+ const normalized=String(rel||"").replace(/\\/g,"/");
+ if(!normalized||normalized.startsWith("/")||normalized.split("/").some(p=>!p||p==="."||p===".."))return false;
+ const gitPath="users/"+userId+"/"+normalized;
+ try { execFileSync("git",["-C",dataDir,"ls-files","--error-unmatch","--",gitPath],{stdio:"ignore"});return true; }
+ catch{return false;}
+}
+
+function parseRegisteredUserIds(raw){if(typeof raw!=="string"||!raw.trim())throw new Error("Authoritative UMN Cloud account list is missing; refusing an unscoped cache scan.");let ids;try{ids=JSON.parse(raw);}catch{throw new Error("Invalid UMN Cloud account JSON.");}if(!Array.isArray(ids))throw new Error("UMN Cloud account list must be an array.");const out=new Set();for(const id of ids){if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error("Invalid UMN Cloud account ID.");out.add(id);}return out;}
+function dedupeEntries(entries){const m=new Map();for(const e of entries){if(!e||!e.user_id||!["file","folder"].includes(e.kind)||typeof e.path!=="string")continue;const k=String(e.user_id)+"\0"+e.kind+"\0"+e.path,o=m.get(k);if(!o||(e.loaded===true&&o.loaded!==true)||(e.loaded===o.loaded&&Number(e.modified||0)>Number(o.modified||0)))m.set(k,e);}return [...m.values()];}
+function cacheOwnerFromKey(key,owner){for(const p of ["cloud-"+owner+"-file-","cloud-"+owner+"-minecraft-hosting-","umn-cloud-file-","umn-cloud-folder-"])if(key.startsWith(p)){const id=key.slice(p.length,p.length+24);if(/^[a-f0-9]{24}$/.test(id)&&(key[p.length+24]==="-"||key.length===p.length+24))return id;}return null;}
+
 async function main() {
   const dataDir=path.resolve(process.env.INPUT_DATA_DIR||"");
   const repo=process.env.INPUT_REPOSITORY||"";
@@ -260,7 +226,8 @@ async function main() {
       }
     }
     for(const old of caches) {
-      const ownedKey=old.key.startsWith("umn-cloud-file-"+owner+"-") || old.key.startsWith("umn-cloud-folder-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-file-"+owner+"-") || old.key.startsWith("cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-");
+      const oldOwner=cacheOwnerFromKey(String(old.key||""),githubOwner);
+      const ownedKey=oldOwner===owner;
       if(old.ref==="refs/heads/main" && ownedKey && !liveKeys.has(old.key) && !protectedKeys.has(old.key)) {
         const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+old.id,{method:"DELETE",headers:apiHeaders(token)});
         if(!response.ok && response.status!==404) throw new Error("Could not remove obsolete Cloud cache "+old.key+" (HTTP "+response.status+").");
@@ -307,4 +274,5 @@ async function main() {
     fs.rmSync(lockPath,{force:true});
   }
 }
-main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
+if(require.main===module) main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
+module.exports={parseRegisteredUserIds,dedupeEntries,cacheOwnerFromKey,trackedVaultFile};

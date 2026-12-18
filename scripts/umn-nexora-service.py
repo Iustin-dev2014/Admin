@@ -49,7 +49,13 @@ access_log stdio:/var/log/squid/access.log
  run(["sudo","install","-m","0644",str(tmp),"/etc/squid/squid.conf"]);tmp.unlink(missing_ok=True)
  run(["sudo","systemctl","enable","squid"]);run(["sudo","systemctl","restart","squid"])
  secret_file=DATA/"cookie_secret"
- if not secret_file.exists():secret_file.write_bytes(secrets.token_bytes(32));os.chmod(secret_file,0o600)
+ if secret_file.is_symlink():raise RuntimeError("NEXORA cookie_secret must not be a symbolic link.")
+ if not secret_file.exists():secret_file.write_bytes(secrets.token_bytes(32))
+ # Repair permissions even when an older deployment created the file with a permissive umask.
+ os.chmod(secret_file,0o600)
+ os.chmod(DATA,0o700)
+ (DATA/"workspaces").mkdir(parents=True,exist_ok=True)
+ os.chmod(DATA/"workspaces",0o700)
  proxy_token=DATA/"proxy_auth_token"
  if not proxy_token.exists():proxy_token.write_text(secrets.token_urlsafe(48));os.chmod(proxy_token,0o600)
  private_key=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
