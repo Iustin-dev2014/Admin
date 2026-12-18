@@ -1498,7 +1498,7 @@ jobs:
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; public HTTPS verification follows after Bulwark/Nginx is configured."
 
       - name: Capture NEXORA startup diagnostics
-        if: \${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
+        if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
         shell: bash
         run: |
           set +e
@@ -1523,10 +1523,10 @@ jobs:
           cat runtime/umn-nexora-diagnostics.log
 
       - name: Upload NEXORA startup diagnostics
-        if: \${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
+        if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
-          name: umn-nexora-diagnostics-\${{ github.run_number }}
+          name: umn-nexora-diagnostics-${{ github.run_number }}
           path: runtime/umn-nexora-diagnostics.log
           if-no-files-found: error
           retention-days: 7
