@@ -8,3 +8,4 @@ Deploy the final Cloud performance and reliability fixes: background Admin-Vault
 Repair Nextcloud appdata: create and verify the writable appdata_<instanceid>/theming/global/images directory before applying the UMN logo. Then re-run the full Admin workflow and verify every critical step. Minecraft Hosting remains untouched.
 
 Fix Nextcloud DAV 413: Nginx Admin/legacy Cloud ingress now accepts 64 MiB request bodies and streams uploads without request buffering; verify legacy.cloud HTTPS SNI. Re-run the full Admin workflow and complete the Nextcloud authentication smoke test. Keep Minecraft Hosting untouched.
+Restart Admin using the exact restored application snapshot c5ba078d3fb04c724b0a986c28e5b52f971d3fec. No application-file changes. Preserve persistent data. Admin only; do not touch Minecraft Hosting. 2026-12-18T13:30Z
