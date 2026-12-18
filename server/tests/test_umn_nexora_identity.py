@@ -1,5 +1,6 @@
 """Tests for NEXORA's independent account store."""
 import asyncio
+import inspect
 import os
 import sqlite3
 import tempfile
@@ -120,6 +121,7 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertEqual(config.Spawner.default_url, "/lab")
         self.assertIn("/hub/nexora/account", paths)
         self.assertIn("/hub/nexora/api/oneshot", paths)
+        self.assertIn('self.redirect("/hub/spawn?"', inspect.getsource(hub.NexoraLabRedirectHandler.get))
         self.assertNotIn("/hub/hub/nexora/sign-up", paths)
 
 
