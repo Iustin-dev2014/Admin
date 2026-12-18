@@ -48,3 +48,5 @@ Deploy Qwen3.5 normal-Assistant prefill compression: compact last two turns, sma
 Restart Admin with the shared 80% aggregate CPU slice (Qwen3/Gemma), 80% inference threads, 4KB SSE reads, and adaptive KV defragmentation; preserve MAX Vault and AI cache. 2026-12-13T14:00Z
 Deploy DASHBIRD Update Center: verified ZIP manifests and SHA-256, atomic file replacement, durable pre-update backups, persistent full-screen progress, HTML warning confirmations, safe downgrade, and service-specific restart orchestration; Admin API will re-exec only when its files change. CI + runtime sync verified 2026-12-14T13:28Z
 Final DASHBIRD Update Center activation: preserve executable permissions in rollback archives, enforce semantic release versions, validate real ZIP builder output and inline dashboard JavaScript; final live reload 2026-12-14T13:32Z
+
+Repair Nextcloud UMN native login HTTP 500: provision per-user files root before completing authentication; stop attempting to set unverified Nextcloud primary email. Deploy Admin only, preserve all persistent Nextcloud/UMN Cloud data. 2026-12-18T12:02Z
