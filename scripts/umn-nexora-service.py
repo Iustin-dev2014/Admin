@@ -26,7 +26,7 @@ def install():
  run(["sudo","npm","install","-g","configurable-http-proxy@4.6.3"])
  run(["sudo","python3","-m","venv",str(VENV)])
  run(["sudo",str(VENV/"bin"/"pip"),"install","--upgrade","pip","setuptools","wheel"])
- run(["sudo",str(VENV/"bin"/"pip"),"install","jupyterhub==5.3.0"])
+ run(["sudo",str(VENV/"bin"/"pip"),"install","jupyterhub==5.3.0","cryptography"])
  proxy=f"""http_port {ADMIN_IP}:{PROXY_PORT}
 acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
 acl local_domains dstdomain .umn.internal
@@ -111,6 +111,9 @@ WantedBy=multi-user.target
  # Validate imports and the complete JupyterHub config before touching the live unit.
  preflight=run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False)
  if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
+ run(["sudo","systemctl","stop","umn-nexora.service"],check=False)
+ purge_env=["sudo","env",f"PYTHONPATH={ROOT}",f"UMN_NEXORA_DB_PATH={DATA/'nexora.sqlite3'}",f"UMN_NEXORA_DATA_DIR={DATA}",str(VENV/"bin"/"python"),"-c","from server.umn_nexora_hub import purge_legacy_accounts; print('Purged pre-verification NEXORA accounts:', purge_legacy_accounts())"]
+ run(purge_env)
  run(["sudo","systemctl","daemon-reload"])
  run(["sudo","systemctl","enable","umn-nexora.service"])
  run(["sudo","systemctl","restart","umn-nexora.service"])

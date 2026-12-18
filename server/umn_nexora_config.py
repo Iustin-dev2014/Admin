@@ -15,7 +15,6 @@ c.JupyterHub.hub_connect_url="http://127.0.0.1:8091"
 c.JupyterHub.db_url="sqlite:///"+str(data/"jupyterhub.sqlite")
 c.JupyterHub.cookie_secret_file=str(data/"cookie_secret")
 c.JupyterHub.cleanup_servers=False
-c.JupyterHub.default_url="/lab"
 c.JupyterHub.log_level="INFO"
 c.JupyterHub.concurrent_spawn_limit=4
 c.JupyterHub.cookie_max_age_days=7

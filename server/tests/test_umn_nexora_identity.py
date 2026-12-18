@@ -52,6 +52,18 @@ class NexoraIdentityTests(unittest.TestCase):
         ))
         self.assertEqual(result, "authuser")
 
+    def test_email_verification_required_before_account_creation(self):
+        with patch.object(hub, "send_verification_email") as send:
+            hub.create_pending_signup("pendinguser", "pending@mail.umn.internal", "correct-horse-battery")
+        self.assertIsNone(hub.account("pendinguser"))
+        code = send.call_args.args[1]
+        self.assertRegex(code, r"^[A-Za-z0-9]{24}$")
+        with self.assertRaises(ValueError):
+            hub.verify_pending_signup("pending@mail.umn.internal", "A" * 24)
+        self.assertIsNone(hub.account("pendinguser"))
+        hub.verify_pending_signup("pending@mail.umn.internal", code)
+        self.assertGreater(hub.account("pendinguser")["email_verified_at"], 0)
+
     def test_username_and_email_are_unique_case_insensitively(self):
         hub.create_account("Alice", "alice@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(sqlite3.IntegrityError):
@@ -74,6 +86,11 @@ class NexoraIdentityTests(unittest.TestCase):
         handlers = JupyterHub.add_url_prefix("/hub/", list(config.JupyterHub.extra_handlers))
         paths = {handler[0] for handler in handlers}
         self.assertIn("/hub/nexora/sign-up", paths)
+        self.assertIn("/hub/nexora/verify-email", paths)
+        self.assertIn("/hub/nexora/resend-code", paths)
+        self.assertIn("/hub/lab", paths)
+        self.assertNotIn("default_url", config.JupyterHub)
+        self.assertEqual(config.Spawner.default_url, "/lab")
         self.assertIn("/hub/nexora/account", paths)
         self.assertIn("/hub/nexora/api/oneshot", paths)
         self.assertNotIn("/hub/hub/nexora/sign-up", paths)
