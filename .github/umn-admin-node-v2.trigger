@@ -48,18 +48,3 @@ Deploy Qwen3.5 normal-Assistant prefill compression: compact last two turns, sma
 Restart Admin with the shared 80% aggregate CPU slice (Qwen3/Gemma), 80% inference threads, 4KB SSE reads, and adaptive KV defragmentation; preserve MAX Vault and AI cache. 2026-12-13T14:00Z
 Deploy DASHBIRD Update Center: verified ZIP manifests and SHA-256, atomic file replacement, durable pre-update backups, persistent full-screen progress, HTML warning confirmations, safe downgrade, and service-specific restart orchestration; Admin API will re-exec only when its files change. CI + runtime sync verified 2026-12-14T13:28Z
 Final DASHBIRD Update Center activation: preserve executable permissions in rollback archives, enforce semantic release versions, validate real ZIP builder output and inline dashboard JavaScript; final live reload 2026-12-14T13:32Z
-
-Repair Nextcloud UMN native login HTTP 500: provision per-user files root before completing authentication; stop attempting to set unverified Nextcloud primary email. Deploy Admin only, preserve all persistent Nextcloud/UMN Cloud data. 2026-12-18T12:02Z
-
-Fix native Nextcloud email login alias resolution in UMN user backend. 2026-12-18T12:15Z
-
-Nextcloud 32+ email login now resolves the supplied email to canonical UMN username through IGetUserNameFromLoginNameBackend. 2026-12-18T12:19Z
-
-Redeploy after PHP syntax correction for Nextcloud email login resolver. 2026-12-18T12:23Z
-
-Restore the last known working UMN shared-identity Nextcloud login backend; deploy Admin only and preserve all user data. 2026-12-18T12:26Z
-
-Restore the confirmed working 2026-12-17 17:02 UTC UMN Shared Identity Nextcloud bootstrap (Application.php); preserve all Nextcloud and UMN Cloud user/file data; deploy Admin only; do not touch Minecraft Hosting. 2026-12-18T13:00Z
-Restore the exact first-confirmed working 2026-12-17 17:02 Europe/Bucharest classic Nextcloud login: native umn_auth backend registered at bootstrap, shared UMN SQLite accounts DB mounted read-write, PBKDF2 email/username password authentication, and global /UMN Cloud WebDAV mount using logincredentials. Keep user_oidc and umn_cloud_sso disabled and absent. Preserve all accounts, passwords, Nextcloud metadata, and Cloud files. Deploy Admin only after Cloud CI passes; do not touch Minecraft Hosting. 2026-12-18T13:01Z
-Deploy the CI-verified classic UMN Shared Identity backend plus canonical UMN Cloud root WebDAV mount at / (logincredentials); enable sharing, writable access and filesystem_check_changes=1; keep OIDC absent; preserve all accounts and files; Admin only, do not touch Minecraft Hosting. 2026-12-18T13:10Z
-Deploy the CI-verified classic UMN password backend and UMN Cloud root mount. Keep OIDC absent. Use Nextcloud's native lazy home-folder initialization with an empty skeleton directory so first login does not copy broken template files; preserve all account and Cloud data. Admin only; do not touch Minecraft Hosting. 2026-12-18T13:20Z
