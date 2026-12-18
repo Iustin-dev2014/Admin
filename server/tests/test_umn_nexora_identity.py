@@ -1,4 +1,6 @@
 """Tests for NEXORA's independent account store."""
+import asyncio
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -33,8 +35,22 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertFalse(hub.password_matches(row, "wrong-password"))
 
     def test_cloud_identity_collision_does_not_apply_to_nexora(self):
-        hub.create_account("sharedname", "same@mail.umn.internal", "correct-horse-battery")
+        cloud_db = Path(self.temp.name) / "cloud.sqlite3"
+        with sqlite3.connect(cloud_db) as db:
+            db.execute("CREATE TABLE accounts(username TEXT PRIMARY KEY,email TEXT)")
+            db.execute("INSERT INTO accounts(username,email) VALUES(?,?)",
+                       ("sharedname", "same@mail.umn.internal"))
+        with patch.dict(os.environ, {"UMN_CLOUD_DB_PATH": str(cloud_db)}):
+            hub.create_account("sharedname", "same@mail.umn.internal", "correct-horse-battery")
         self.assertEqual(hub.account("sharedname")["username"], "sharedname")
+
+    def test_jupyterhub_authenticator_accepts_the_nexora_local_account(self):
+        hub.create_account("authuser", "authuser@mail.umn.internal", "correct-horse-battery")
+        authenticator = hub.UMNIdentityAuthenticator()
+        result = asyncio.run(authenticator.authenticate(
+            None, {"username": "authuser", "password": "correct-horse-battery"}
+        ))
+        self.assertEqual(result, "authuser")
 
     def test_username_and_email_are_unique_case_insensitively(self):
         hub.create_account("Alice", "alice@mail.umn.internal", "correct-horse-battery")
