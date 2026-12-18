@@ -1625,7 +1625,7 @@ jobs:
           grep -q "24-character code" /tmp/umn-nexora-verify.html
           LAB_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-lab.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/lab)"
           test "$LAB_CODE" = "302"
-          grep -Eqi '^location: /hub/spawn\\?next=%2Fhub%2Fuser-redirect%2Flab' /tmp/umn-nexora-lab.headers
+          grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-nexora-lab.headers
           sudo env UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" python - <<'PY'
           import os, sqlite3
           db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
@@ -1644,6 +1644,11 @@ jobs:
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:-}"
           {
             echo "=== NEXORA service ==="
+            echo "=== Original public health curl error ==="
+            cat /tmp/umn-nexora-curl.err 2>/dev/null || true
+            echo "=== Original public health response headers/body ==="
+            cat /tmp/umn-nexora-signup-headers 2>/dev/null || true
+            head -c 1600 /tmp/umn-nexora-home.html 2>/dev/null || true
             sudo systemctl status --no-pager -l umn-nexora.service
             echo "=== JupyterHub journal ==="
             sudo journalctl -u umn-nexora.service --no-pager -n 180
