@@ -27,7 +27,9 @@ class NexoraIdentityTests(unittest.TestCase):
         self.temp.cleanup()
 
     def test_account_is_created_and_authenticated_from_nexora_database(self):
-        hub.create_account("alice", "alice@mail.umn.internal", "correct-horse-battery")
+        with patch.object(hub, "send_verification_email") as send:
+            hub.create_pending_signup("alice", "alice@mail.umn.internal", "correct-horse-battery")
+        hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
         row = hub.account("ALICE")
         self.assertIsNotNone(row)
         self.assertEqual(row["username"], "alice")
@@ -41,11 +43,15 @@ class NexoraIdentityTests(unittest.TestCase):
             db.execute("INSERT INTO accounts(username,email) VALUES(?,?)",
                        ("sharedname", "same@mail.umn.internal"))
         with patch.dict(os.environ, {"UMN_CLOUD_DB_PATH": str(cloud_db)}):
-            hub.create_account("sharedname", "same@mail.umn.internal", "correct-horse-battery")
+            with patch.object(hub, "send_verification_email") as send:
+                hub.create_pending_signup("sharedname", "same@mail.umn.internal", "correct-horse-battery")
+            hub.verify_pending_signup("same@mail.umn.internal", send.call_args.args[1])
         self.assertEqual(hub.account("sharedname")["username"], "sharedname")
 
     def test_jupyterhub_authenticator_accepts_the_nexora_local_account(self):
-        hub.create_account("authuser", "authuser@mail.umn.internal", "correct-horse-battery")
+        with patch.object(hub, "send_verification_email") as send:
+            hub.create_pending_signup("authuser", "authuser@mail.umn.internal", "correct-horse-battery")
+        hub.verify_pending_signup("authuser@mail.umn.internal", send.call_args.args[1])
         authenticator = hub.UMNIdentityAuthenticator()
         result = asyncio.run(authenticator.authenticate(
             None, {"username": "authuser", "password": "correct-horse-battery"}
@@ -65,17 +71,21 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertGreater(hub.account("pendinguser")["email_verified_at"], 0)
 
     def test_username_and_email_are_unique_case_insensitively(self):
-        hub.create_account("Alice", "alice@mail.umn.internal", "correct-horse-battery")
-        with self.assertRaises(sqlite3.IntegrityError):
-            hub.create_account("alice", "other@mail.umn.internal", "correct-horse-battery")
-        with self.assertRaises(sqlite3.IntegrityError):
-            hub.create_account("other", "ALICE@mail.umn.internal", "correct-horse-battery")
+        with patch.object(hub, "send_verification_email") as send:
+            hub.create_pending_signup("Alice", "alice@mail.umn.internal", "correct-horse-battery")
+        hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
+        with self.assertRaises(ValueError):
+            hub.create_pending_signup("alice", "other@mail.umn.internal", "correct-horse-battery")
+        with self.assertRaises(ValueError):
+            hub.create_pending_signup("other", "ALICE@mail.umn.internal", "correct-horse-battery")
 
     def test_reserved_admin_name_and_short_password_are_rejected(self):
+        with self.assertRaises(RuntimeError):
+            hub.create_account("validuser", "user@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(ValueError):
-            hub.create_account("admin", "admin@mail.umn.internal", "correct-horse-battery")
+            hub.create_pending_signup("admin", "admin@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(ValueError):
-            hub.create_account("validuser", "user@mail.umn.internal", "short")
+            hub.create_pending_signup("validuser", "user@mail.umn.internal", "short")
 
     def test_nexora_extra_handlers_are_prefixed_once_under_hub_for_xsrf_cookies(self):
         from jupyterhub.app import JupyterHub
@@ -88,7 +98,7 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertIn("/hub/nexora/sign-up", paths)
         self.assertIn("/hub/nexora/verify-email", paths)
         self.assertIn("/hub/nexora/resend-code", paths)
-        self.assertIn("/hub/lab", paths)
+        self.assertIn("/hub/lab/?$", paths)
         self.assertNotIn("default_url", config.JupyterHub)
         self.assertEqual(config.Spawner.default_url, "/lab")
         self.assertIn("/hub/nexora/account", paths)
