@@ -192,7 +192,12 @@ class NexoraSignupHandler(NexoraSignupBaseHandler):
   u=self.get_body_argument("username","");e=self.get_body_argument("email","").lower();p=self.get_body_argument("password","")
   if self.get_body_argument("terms","")!="yes" or p!=self.get_body_argument("password_confirm",""):self.set_status(400);return self._form("Check terms and password confirmation.")
   try:create_pending_signup(u,e,p)
-  except (ValueError,RuntimeError) as x:self.set_status(400);return self._form(str(x))
+  except ValueError as x:
+   if "confirmare în așteptare" in str(x):
+    self.redirect("https://signup.api.umn.internal/nexora/verify-email?"+urlencode({"email":e}));return
+   self.set_status(400);return self._form(str(x))
+  except RuntimeError:
+   self.redirect("https://signup.api.umn.internal/nexora/verify-email?"+urlencode({"email":e,"delivery":"retry"}));return
   self.redirect("https://signup.api.umn.internal/nexora/verify-email?"+urlencode({"email":e}))
 class NexoraVerifyEmailHandler(NexoraSignupBaseHandler):
  def _form(self,e,msg=""):
