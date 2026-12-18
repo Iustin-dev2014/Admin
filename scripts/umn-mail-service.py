@@ -920,10 +920,10 @@ def verify_cloud_https_routes(admin_ip):
     for hostname, path in (("cloud.umn.internal", "/status.php"), ("legacy.cloud.umn.internal", "/cloud/")):
         raw = socket.create_connection((admin_ip, 443), timeout=10)
         with context.wrap_socket(raw, server_hostname=hostname) as tls:
-            request_text = f"GET {path} HTTP/1.1\\r\\nHost: {hostname}\\r\\nConnection: close\\r\\n\\r\\n"
+            request_text = f"GET {path} HTTP/1.1\r\nHost: {hostname}\r\nConnection: close\r\n\r\n"
             tls.sendall(request_text.encode("ascii"))
             response = tls.makefile("rb").read()
-        status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+        status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
         try:
             status = int(status_line.split()[1])
         except Exception as exc:
