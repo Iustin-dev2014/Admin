@@ -1620,6 +1620,19 @@ jobs:
           grep -q "Account activation requires the 24-character UMN email verification code." /tmp/umn-nexora-signup.html
           grep -q "action='/nexora/sign-up'" /tmp/umn-nexora-signup.html
           grep -qi 'set-cookie: _xsrf=.*path=/' /tmp/umn-nexora-signup-headers
+          grep -qi 'set-cookie: umn_nexora_signup_session=.*httponly.*secure.*samesite=lax.*path=/' /tmp/umn-nexora-signup-headers
+          XSRF_TOKEN="$(python - <<'PY'
+          import html, re
+          page=open("/tmp/umn-nexora-signup.html",encoding="utf-8").read()
+          match=re.search(r'name="_xsrf" value="([^"]+)"',page)
+          if not match: raise SystemExit("NEXORA signup form has no XSRF field")
+          print(html.unescape(match.group(1)))
+          PY
+          )"
+          POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$COOKIE_JAR" --cookie-jar "$COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$XSRF_TOKEN" --data-urlencode "username=x" --data-urlencode "email=smoke@example.invalid" --data-urlencode "password=not-a-valid-password" --data-urlencode "password_confirm=not-a-valid-password" --data-urlencode "terms=yes" -o /tmp/umn-nexora-signup-post.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
+          test "$POST_CODE" = "400"
+          ! grep -qi 'XSRF cookie does not match' /tmp/umn-nexora-signup-post.html
+          echo "NEXORA signup POST passed XSRF verification and reached application validation (HTTP 400 expected for test username)."
           VERIFY_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-verify.html -w '%{http_code}' 'https://signup.api.umn.internal/nexora/verify-email?email=smoke%40example.invalid')"
           test "$VERIFY_CODE" = "200"
           grep -q "24-character code" /tmp/umn-nexora-verify.html
