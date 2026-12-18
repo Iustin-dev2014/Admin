@@ -73,9 +73,9 @@ access_log stdio:/var/log/squid/access.log
  values={
   "UMN_ADMIN_TAILSCALE_IP":ADMIN_IP,
   "UMN_INSTANCE_REGISTRY_PATH":str(ROOT/"database"/"instances.json"),
-  "UMN_CLOUD_DB_PATH":os.environ.get("UMN_CLOUD_DB_PATH",str(ROOT/"database"/"umn-cloud"/"umn-cloud.sqlite3")),
   "UMN_CLOUD_DATA_DIR":os.environ.get("UMN_CLOUD_DATA_DIR",str(ROOT/"runtime"/"umn-cloud-data")),
   "UMN_NEXORA_DATA_DIR":str(DATA),
+  "UMN_NEXORA_DB_PATH":str(DATA/"nexora.sqlite3"),
   "UMN_NEXORA_PUBLIC_URL":"https://nexora.umn.internal",
   "UMN_NEXORA_PROXY_PORT":str(PROXY_PORT),
   "UMN_GH_APP_PRIVATE_KEY_B64":base64.b64encode(private_key.encode()).decode(),
