@@ -15,11 +15,11 @@ test("snapshot scope follows only tracked Vault paths and folder snapshots inclu
   fs.mkdirSync(path.join(userRoot,"Documents","Nested"),{recursive:true});
   fs.writeFileSync(path.join(userRoot,"Documents","report.md"),"hello");
   fs.writeFileSync(path.join(userRoot,"Documents","Nested",".umn-folder"),"marker");
-  fs.writeFileSync(path.join(userRoot,"Documents","untracked.tmp"),"must not be cached");
   execFileSync("git",["init","--quiet",data]);
   execFileSync("git",["-C",data,"config","user.name","UMN Cache Test"]);
   execFileSync("git",["-C",data,"config","user.email","cache-test@example.invalid"]);
   execFileSync("git",["-C",data,"add","--all"]);
+  fs.writeFileSync(path.join(userRoot,"Documents","untracked.tmp"),"must not be cached");
   const tracked=trackedUserPaths(data,"u");
   assert.deepEqual(tracked,["Documents/Nested/.umn-folder","Documents/report.md"]);
   const destination=path.join(root,"snapshot");
