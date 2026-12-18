@@ -1,2 +1,2 @@
-restart=2026-12-18T20:31:00+02:00
-reason=correct-nexora-live-smoke-assertions
+restart=2026-12-18T20:38:00+02:00
+reason=fix-authenticated-lab-smoke-check
