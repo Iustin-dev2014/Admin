@@ -2735,8 +2735,9 @@ jobs:
         run: python3 .github/scripts/umn-admin-bootstrap-hosting.py
 
       - name: Keep UMN Admin services available
-        # Do not let always() restart the long-lived service loop after a GitHub UI cancellation.
-        if: ${{ !cancelled() && steps.umn-admin-tailscale-verify.outcome == 'success' && steps.umn-dashboard-health.outcome == 'success' }}
+        # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
+        # A deliberate GitHub UI cancellation must still stop the long-lived service loop.
+        if: ${{ always() && !cancelled() && steps.umn-admin-tailscale-verify.outcome == 'success' && steps.umn-dashboard-health.outcome == 'success' }}
         shell: bash
         env:
           SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
