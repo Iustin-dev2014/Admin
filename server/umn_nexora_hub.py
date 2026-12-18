@@ -184,6 +184,18 @@ class NexoraLandingHandler(BaseHandler):
   <p><a class='secondary' href='/hub/nexora/oneshot'>One-Shot execution</a><a class='secondary' href='/hub/nexora/account'>Account settings</a><a class='secondary' href='/hub/admin'>Admin</a></p></main>""")
 
 class NexoraSignupBaseHandler(BaseHandler):
+ # JupyterHub's anonymous XSRF identity is bound to the request IP. Mobile
+ # networks can change IPv4/IPv6 between the GET and POST, even in one form
+ # submission. Bind signup CSRF to a random, browser-only session cookie
+ # instead; this remains per-browser and does not weaken XSRF validation.
+ @property
+ def _xsrf_token_id(self):
+  session=self.get_cookie("umn_nexora_signup_session")
+  if not session or not re.fullmatch(r"[A-Za-z0-9_-]{40,}",session):
+   session=secrets.token_urlsafe(48)
+   self.set_cookie("umn_nexora_signup_session",session,path="/",secure=True,
+                   httponly=True,samesite="Lax",max_age=12*60*60)
+  return ("umn-nexora-signup:"+session).encode("ascii")
  @property
  def xsrf_token(self):return get_xsrf_token(self,cookie_path="/")
  def canonical_host(self):
