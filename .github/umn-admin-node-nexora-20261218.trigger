@@ -1,2 +1,2 @@
-restart=2026-12-18T20:04:00+02:00
-reason=deploy-nexora-xrsf-fix-and-root-owned-smoke-cleanup
+restart=2026-12-18T20:18:00+02:00
+reason=deploy-nexora-verified-signup-and-keep-independent-services-alive-after-frontend-failure
