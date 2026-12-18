@@ -1,0 +1,38 @@
+name: UMN NEXORA CI
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'server/umn_nexora_*.py'
+      - 'server/tests/test_umn_nexora_identity.py'
+      - 'scripts/umn-nexora-service.py'
+      - 'nexora/**'
+      - '.github/workflows/umn-nexora-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umn-nexora-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  nexora:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install NEXORA runtime dependencies
+        run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography
+      - name: Compile NEXORA service and runtime modules
+        run: python -m py_compile server/umn_nexora_hub.py server/umn_nexora_config.py server/umn_nexora_spawner.py scripts/umn-nexora-service.py
+      - name: Run NEXORA identity, email verification, cleanup and routing tests
+        run: python -m unittest server.tests.test_umn_nexora_identity -v
