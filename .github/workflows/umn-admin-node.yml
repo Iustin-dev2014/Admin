@@ -1681,137 +1681,174 @@ jobs:
             exit 1
           fi
           echo "[Nextcloud] Brute-force protection remains enabled at 10 attempts per IP."
-          # UMN Identity is the sole authentication authority through OIDC.
-          # The Nextcloud App Store lookup is currently returning "user_oidc not found".
-          # Install the official signed release directly from nextcloud-releases and pin its digest.
-          OIDC_APP_ARCHIVE="runtime/umn-nextcloud/user_oidc-v8.13.0.tar.gz"
-          OIDC_APP_URL="https://github.com/nextcloud-releases/user_oidc/releases/download/v8.13.0/user_oidc-v8.13.0.tar.gz"
-          OIDC_APP_SHA256="6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775"
-          curl --fail --location --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 \
-            --output "$OIDC_APP_ARCHIVE" "$OIDC_APP_URL"
-          printf '%s  %s\n' "$OIDC_APP_SHA256" "$OIDC_APP_ARCHIVE" | sha256sum --check --status
-          OIDC_APP_STAGE="runtime/umn-nextcloud/user-oidc-release"
-          rm -rf "$OIDC_APP_STAGE"
-          mkdir -p "$OIDC_APP_STAGE"
-          tar -xzf "$OIDC_APP_ARCHIVE" -C "$OIDC_APP_STAGE"
-          python - "$OIDC_APP_STAGE/user_oidc/appinfo/info.xml" <<'PY'
-          import sys
-          import xml.etree.ElementTree as ET
-          root = ET.parse(sys.argv[1]).getroot()
-          if root.findtext("id") != "user_oidc" or root.findtext("version") != "8.13.0":
-              raise SystemExit("Pinned official user_oidc release has an unexpected app ID or version.")
-          print("Verified official user_oidc 8.13.0 package metadata.")
-          PY
-          docker exec umn-nextcloud mkdir -p /var/www/html/apps/user_oidc
-          docker cp "$OIDC_APP_STAGE/user_oidc/." umn-nextcloud:/var/www/html/apps/user_oidc/
-          docker exec umn-nextcloud chown -R www-data:www-data /var/www/html/apps/user_oidc
-          docker exec -u www-data umn-nextcloud php -l /var/www/html/apps/user_oidc/lib/AppInfo/Application.php
-          docker exec -u www-data umn-nextcloud php occ app:enable user_oidc
-          docker exec -u www-data umn-nextcloud php occ app:list --enabled | grep -F 'user_oidc'
-          docker exec -u www-data umn-nextcloud php occ config:system:set allow_local_remote_servers --type=boolean --value=true
-          # The built-in DAV client has a separate local-address SSRF guard; this is the explicitly trusted loopback WebDAV target.
-          docker exec -u www-data umn-nextcloud php occ config:system:set davstorage_allow_local_address --type=boolean --value=true
-          # user_oidc has its own SSRF guard for private identity-provider addresses.
-          docker exec -u www-data umn-nextcloud php occ config:system:set user_oidc httpclient.allowlocal --type=boolean --value=true
-          OIDC_CLIENT_SECRET="$(python - <<'PY'
-          import hashlib, hmac, os
-          raw = os.environ["UMN_GH_APP_PRIVATE_KEY"].strip().replace("\\r\\n", "\\n").replace("\\n", "\n")
-          pepper = hashlib.sha256(b"UMN-CLOUD-OTP-PEPPER-v1\0" + raw.encode("utf-8")).digest()
-          print(hmac.new(pepper, b"UMN-OIDC-NEXTCLOUD-CLIENT-SECRET-v1", hashlib.sha256).hexdigest())
-          PY
-          )"
-          echo "::add-mask::$OIDC_CLIENT_SECRET"
-          if ! docker exec -u www-data -e UMN_OIDC_CLIENT_SECRET="$OIDC_CLIENT_SECRET" umn-nextcloud bash -lc '
-            php occ user_oidc:provider UMN \
-              --clientid=umn-nextcloud \
-              --clientsecret="$UMN_OIDC_CLIENT_SECRET" \
-              --discoveryuri=https://api.umn.internal/nextcloud/openid/.well-known/openid-configuration \
-              --mapping-uid=preferred_username \
-              --mapping-display-name=name \
-              --mapping-email=email \
-              --scope="openid profile email cloud" \
-              --no-interaction
-          ' >/dev/null 2>&1; then
-            echo "::error::Nextcloud could not register the UMN Identity OIDC provider. Provider credentials were withheld from logs."
+          # UMN Shared Identity is the authoritative backend for UMN accounts;
+          # keep Nextcloud's local database backend only for system accounts.
+          # Remove abandoned OIDC apps/configuration without deleting user files
+          # or any core Nextcloud account/file tables.
+          for app_id in user_oidc umn_cloud_sso; do
+            docker exec -u www-data umn-nextcloud php occ app:disable "$app_id" >/dev/null 2>&1 || true
+            docker exec -u www-data umn-nextcloud php occ app:remove "$app_id" >/dev/null 2>&1 || true
+            docker exec umn-nextcloud rm -rf "/var/www/html/apps/$app_id"
+          done
+          docker exec -u www-data umn-nextcloud php occ config:system:delete user_oidc >/dev/null 2>&1 || true
+          # user_oidc has no uninstall migration in its pinned release. Remove
+          # only its four app-owned tables; core Nextcloud users and file tables
+          # are deliberately not touched.
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          if (($CONFIG["dbtype"] ?? "") !== "pgsql") {
+            fwrite(STDERR, "Unexpected Nextcloud database type; refusing OIDC table cleanup.\\n");
+            exit(1);
+          }
+          $host = (string)$CONFIG["dbhost"];
+          $port = null;
+          if (preg_match("/^(.+):([0-9]+)$/", $host, $m)) { $host = $m[1]; $port = $m[2]; }
+          $dsn = "pgsql:host=" . $host . ";dbname=" . $CONFIG["dbname"] . ($port ? ";port=" . $port : "");
+          $pdo = new PDO($dsn, $CONFIG["dbuser"], $CONFIG["dbpassword"], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+          $prefix = (string)($CONFIG["dbtableprefix"] ?? "oc_");
+          if (!preg_match("/^[A-Za-z0-9_]+$/", $prefix)) {
+            fwrite(STDERR, "Unexpected Nextcloud database table prefix.\\n");
+            exit(1);
+          }
+          foreach (["user_oidc", "user_oidc_id4me", "user_oidc_providers", "user_oidc_sessions"] as $suffix) {
+            $table = $prefix . $suffix;
+            $exists = $pdo->prepare("SELECT to_regclass(?)");
+            $exists->execute([$table]);
+            if ($exists->fetchColumn()) {
+              $pdo->exec("DROP TABLE IF EXISTS \"" . str_replace("\"", "\"\"", $table) . "\" CASCADE");
+              echo "Removed obsolete Nextcloud OIDC table " . $table . "; user files were not touched.\\n";
+            }
+          }
+          '
+          docker exec -u www-data umn-nextcloud php occ app:enable files_external
+          docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          # UMN already sends the verified signup/verification mail; do not let
+          # Nextcloud send a second welcome message to an unprovisioned mailbox.
+          docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
+          NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail)"
+          if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then
+            echo "::error::Nextcloud automatic welcome mail could not be disabled."
             exit 1
           fi
-          unset OIDC_CLIENT_SECRET
-          docker exec -u www-data umn-nextcloud php occ config:app:set --type=string --value=1 user_oidc allow_multiple_user_backends
-          # Install the UMN token-aware mount provider. It obtains the signed-in user's
-          # refreshed OIDC access token from user_oidc; no second password is requested.
-          docker exec umn-nextcloud mkdir -p /var/www/html/apps/umn_cloud_sso
-          docker cp "$GITHUB_WORKSPACE/nextcloud/umn_cloud_sso/." umn-nextcloud:/var/www/html/apps/umn_cloud_sso/
-          docker exec umn-nextcloud chown -R www-data:www-data /var/www/html/apps/umn_cloud_sso
-          for php_file in \
-            /var/www/html/apps/umn_cloud_sso/lib/AppInfo/Application.php \
-            /var/www/html/apps/umn_cloud_sso/lib/Mount/UMNCloudMountProvider.php \
-            /var/www/html/apps/umn_cloud_sso/lib/Mount/UMNCloudDAV.php; do
-            docker exec umn-nextcloud php -l "$php_file"
-          done
-          docker exec -u www-data umn-nextcloud php occ app:enable umn_cloud_sso
-          docker exec -u www-data umn-nextcloud php occ config:app:set --value=1 user_oidc store_login_token
-          docker exec -u www-data umn-nextcloud php occ config:system:set user_oidc login_label --type=string --value="UMN Account"
-          # Remove only legacy static WebDAV mount definitions. They contain no
-          # files; the files remain in UMN Cloud. The OIDC mount provider below
-          # supplies each authenticated user's root dynamically with a bearer token.
+          echo "Verified duplicate Nextcloud welcome mail is disabled; shared UMN identities do not create local Nextcloud user records."
+
+          # Nextcloud's built-in WebDAV backend supports the login-credentials
+          # mechanism saved encrypted in its database. It reuses the exact
+          # email/password the user entered at Nextcloud login, including for
+          # background operations and sharing.
+          docker exec -u www-data umn-nextcloud php occ files_external:backends storage dav --output=json > runtime/umn-nextcloud/dav-backend.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          backend = json.loads(Path("runtime/umn-nextcloud/dav-backend.json").read_text(encoding="utf-8"))
+          supported = backend.get("supported_authentication_backends", [])
+          if backend.get("identifier") != "dav" or "password::logincredentials" not in supported:
+              raise SystemExit("Nextcloud 35 does not expose the expected DAV/password::logincredentials backend.")
+          print("Verified Nextcloud DAV backend and encrypted login-credentials authentication.")
+          PY
+
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-before.json
           mapfile -t OLD_UMN_MOUNTS < <(python - <<'PY'
           import json
           from pathlib import Path
-          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-before.json").read_text(encoding="utf-8"))
-          found={}
-          unexpected=[]
+          data = json.loads(Path("runtime/umn-nextcloud/external-mounts-before.json").read_text(encoding="utf-8"))
+          found = set()
           def visit(value):
-              if isinstance(value,dict):
-                  mount=value.get("mount_point",value.get("mountPoint",value.get("mountpoint")))
-                  mid=value.get("mount_id",value.get("id"))
-                  if mount in {"/", "/UMN Cloud"}:
-                      config=value.get("configuration",value.get("config",{})) or {}
-                      auth=value.get("authentication_type",value.get("auth_type",""))
-                      groups=value.get("applicable_groups",value.get("applicableGroups",[])) or []
-                      users=value.get("applicable_users",value.get("applicableUsers",[])) or []
-                      valid=(config.get("host")=="legacy.cloud.umn.internal"
-                             and config.get("root")=="/cloud/webdav/"
-                             and auth in {"password::logincredentials","password::sessioncredentials"}
-                             and not groups and not users and mid is not None)
-                      if not valid:
-                          unexpected.append((mount,mid,config.get("host"),config.get("root"),auth))
-                      else:
-                          found[str(mid)]=mount
-                  for child in value.values(): visit(child)
-              elif isinstance(value,list):
-                  for child in value: visit(child)
+              if isinstance(value, dict):
+                  mount = value.get("mount_point", value.get("mountPoint", value.get("mountpoint")))
+                  mount_id = value.get("mount_id", value.get("id"))
+                  if mount == "/UMN Cloud":
+                      if mount_id is None:
+                          raise SystemExit("Found an UMN Cloud mount without an ID; refusing to alter ambiguous metadata.")
+                      found.add(str(mount_id))
+                  for child in value.values():
+                      visit(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      visit(child)
           visit(data)
-          if unexpected:
-              raise SystemExit("Refusing to remove an external mount that is not a verified legacy UMN WebDAV mount: "+repr(unexpected))
-          for mid in sorted(found): print(mid)
+          for mount_id in sorted(found):
+              print(mount_id)
           PY
           )
           for mount_id in "${OLD_UMN_MOUNTS[@]}"; do
             docker exec -u www-data umn-nextcloud php occ files_external:delete "$mount_id" --yes
-            echo "Removed legacy Nextcloud mount configuration $mount_id only; UMN Cloud files were not deleted."
+            echo "Removed old /UMN Cloud mount configuration ID $mount_id; remote UMN Cloud files were not touched."
           done
+
+          docker exec -u www-data umn-nextcloud php occ files_external:create \
+            "/UMN Cloud" dav password::logincredentials \
+            -c host=legacy.cloud.umn.internal \
+            -c root=/cloud/webdav/ -c secure=true
+
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
           python - <<'PY'
           import json
           from pathlib import Path
-          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text(encoding="utf-8"))
-          remaining=[]
+          data = json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text(encoding="utf-8"))
+          mounts = []
           def visit(value):
-              if isinstance(value,dict):
-                  if value.get("mount_point",value.get("mountPoint",value.get("mountpoint"))) in {"/","/UMN Cloud"}:
-                      remaining.append(value)
-                  for child in value.values(): visit(child)
-              elif isinstance(value,list):
-                  for child in value: visit(child)
+              if isinstance(value, dict):
+                  if value.get("mount_point", value.get("mountPoint", value.get("mountpoint"))) == "/UMN Cloud":
+                      mounts.append(value)
+                  for child in value.values():
+                      visit(child)
+              elif isinstance(value, list):
+                  for child in value:
+                      visit(child)
           visit(data)
-          if remaining:
-              raise SystemExit("A legacy static UMN WebDAV mount remains and would conflict with per-user OIDC storage.")
-          print("Verified: no stale static WebDAV root or nested UMN mount remains.")
+          if len(mounts) != 1:
+              raise SystemExit("Expected exactly one /UMN Cloud mount; found " + str(len(mounts)))
+          mount = mounts[0]
+          auth_type = mount.get("authentication_type", mount.get("auth_type", ""))
+          if auth_type != "password::logincredentials":
+              raise SystemExit("The /UMN Cloud mount is not using encrypted Nextcloud login credentials: " + repr(auth_type))
+          groups = mount.get("applicable_groups", mount.get("applicableGroups", [])) or []
+          users = mount.get("applicable_users", mount.get("applicableUsers", [])) or []
+          if groups or users:
+              raise SystemExit("The /UMN Cloud mount must be global so every UMN shared-identity user can access the same file tree.")
+          print("Verified global /UMN Cloud WebDAV mount with login credentials; every shared UMN identity sees the same file tree.")
           PY
-          docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
-          test "$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail)" = "false"
-          echo "Verified: Nextcloud duplicate welcome emails are disabled; UMN signup mail remains authoritative."
+
+          docker exec umn-nextcloud php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is required for the shared UMN identity database.\\n"); exit(1); } echo "pdo_sqlite available for shared UMN identity reads.\\n";'
+          docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/UserBackend.php
+          docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/AppInfo/Application.php
+          # Prove the www-data account can read the live shared SQLite database
+          # (including its current journal mode) before enabling authentication.
+          docker exec -u www-data umn-nextcloud php -r '
+          $path = (string)getenv("UMN_AUTH_DATABASE_PATH");
+          if ($path === "" || !is_readable($path)) {
+              fwrite(STDERR, "The shared UMN identity database is not readable by www-data.\\n");
+              exit(1);
+          }
+          $pdo = new PDO("sqlite:file:" . $path . "?mode=ro", null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+          $pdo->exec("PRAGMA query_only=ON");
+          $count = (int)$pdo->query("SELECT COUNT(*) FROM accounts WHERE status = char(97,99,116,105,118,101) AND email_verified_at IS NOT NULL")->fetchColumn();
+          echo "Shared UMN database readable by Nextcloud; active verified identities=" . $count . PHP_EOL;
+          '
+          docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
+          docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
+          grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
+          echo "Verified: Nextcloud UMN Shared Identity backend is enabled and reads the common UMN accounts database."
+          if grep -Eq 'user_oidc|umn_cloud_sso' runtime/umn-nextcloud/enabled-apps.txt; then
+            echo "::error::A Nextcloud OIDC login/storage app is still enabled."
+            cat runtime/umn-nextcloud/enabled-apps.txt
+            exit 1
+          fi
+          docker exec -u www-data umn-nextcloud php -r '
+          $CONFIG = [];
+          require "/var/www/html/config/config.php";
+          if (isset($CONFIG["user_oidc"])) {
+            fwrite(STDERR, "Legacy user_oidc system configuration is still present.\\n");
+            exit(1);
+          }
+          if (empty($CONFIG["davstorage_allow_local_address"])) {
+            fwrite(STDERR, "The existing UMN WebDAV storage trust policy is missing.\\n");
+            exit(1);
+          }
+          echo "Verified: no Nextcloud user_oidc system configuration remains.\\n";
+          '
 
           # The restored instance config can predate the current appdata tree.
           # Recreate only Nextcloud's generated appdata directories as www-data;
