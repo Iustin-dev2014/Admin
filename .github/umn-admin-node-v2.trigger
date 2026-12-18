@@ -50,3 +50,5 @@ Deploy DASHBIRD Update Center: verified ZIP manifests and SHA-256, atomic file r
 Final DASHBIRD Update Center activation: preserve executable permissions in rollback archives, enforce semantic release versions, validate real ZIP builder output and inline dashboard JavaScript; final live reload 2026-12-14T13:32Z
 
 Repair Nextcloud UMN native login HTTP 500: provision per-user files root before completing authentication; stop attempting to set unverified Nextcloud primary email. Deploy Admin only, preserve all persistent Nextcloud/UMN Cloud data. 2026-12-18T12:02Z
+
+Fix native Nextcloud email login alias resolution in UMN user backend. 2026-12-18T12:15Z
