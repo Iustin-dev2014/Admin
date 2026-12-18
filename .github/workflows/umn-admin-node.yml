@@ -981,6 +981,31 @@ jobs:
           # Keep the prior cache index so intentionally unloaded objects retain their
           # immutable per-file and full-folder cache references across Admin restarts.
 
+      - name: Resolve authoritative UMN Cloud account scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json, os, re, sqlite3
+          from pathlib import Path
+          database = Path("database/umn-cloud/umn-cloud.sqlite3")
+          if not database.is_file():
+              raise SystemExit("::error::UMN Cloud Identity database is missing; refusing unscoped cache reconciliation.")
+          connection = sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True)
+          try:
+              rows = connection.execute("SELECT user_id FROM accounts ORDER BY user_id").fetchall()
+          except sqlite3.Error as exc:
+              raise SystemExit(f"::error::Cannot read UMN Cloud accounts: {exc}")
+          finally:
+              connection.close()
+          ids = [str(row[0]) for row in rows]
+          if len(ids) != len(set(ids)) or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value) for value in ids):
+              raise SystemExit("::error::UMN Cloud account list has invalid or duplicate IDs.")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env:
+              env.write("UMN_CLOUD_CACHE_USER_IDS=" + json.dumps(ids, separators=(",", ":")) + "\n")
+          print(f"[UMN Cloud Cache] Authoritative Identity scope: {len(ids)} registered account(s).")
+          PY
+
       - name: Install UMN Cloud Actions Cache runtime
         shell: bash
         run: |
@@ -988,7 +1013,8 @@ jobs:
           npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4
           node --check .github/actions/umn-cloud-cache/index.js
           node --check .github/actions/umn-cloud-cache/bridge.js
-          echo "[UMN Cloud Cache] Snapshot engine and lazy-restore bridge passed Node syntax checks."
+          node --test .github/actions/umn-cloud-cache/index.test.js
+          echo "[UMN Cloud Cache] Identity-scoped snapshot engine and tests passed."
 
       - name: Verify and seed UMN Cloud per-file and full-folder cache snapshots
         uses: ./.github/actions/umn-cloud-cache
@@ -1459,7 +1485,6 @@ jobs:
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
         if: ${{ !cancelled() }}
-        continue-on-error: true
         shell: bash
         env:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
