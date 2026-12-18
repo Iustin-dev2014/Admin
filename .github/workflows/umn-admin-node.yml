@@ -1575,6 +1575,10 @@ jobs:
             exit 1
           fi
           echo "UMN NEXORA public HTTPS endpoint passed: https://nexora.umn.internal/"
+          SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
+          test "$SIGNUP_CODE" = "200"
+          grep -q "This account is stored only in NEXORA" /tmp/umn-nexora-signup.html
+          echo "UMN NEXORA independent signup page passed its real HTTPS smoke test."
 
       - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service
