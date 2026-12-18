@@ -1,2 +1,2 @@
-restart=2026-12-18T18:58:00+02:00
-reason=deploy-persisted-nexora-identity-and-mail-health-isolation
+restart=2026-12-18T19:04:00+02:00
+reason=mail-health-isolated-and-shared-ingress-diagnosed-separately
