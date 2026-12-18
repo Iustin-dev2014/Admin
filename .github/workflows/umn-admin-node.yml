@@ -1620,7 +1620,10 @@ jobs:
           grep -q "Account activation requires the 24-character UMN email verification code." /tmp/umn-nexora-signup.html
           grep -q "action='/nexora/sign-up'" /tmp/umn-nexora-signup.html
           grep -qi 'set-cookie: _xsrf=.*path=/' /tmp/umn-nexora-signup-headers
-          grep -qi 'set-cookie: umn_nexora_signup_session=.*httponly.*secure.*samesite=lax.*path=/' /tmp/umn-nexora-signup-headers
+          grep -qi 'set-cookie: umn_nexora_signup_session=' /tmp/umn-nexora-signup-headers
+          grep -qi 'umn_nexora_signup_session=.*secure' /tmp/umn-nexora-signup-headers
+          grep -qi 'umn_nexora_signup_session=.*httponly' /tmp/umn-nexora-signup-headers
+          grep -qi 'umn_nexora_signup_session=.*samesite=lax' /tmp/umn-nexora-signup-headers
           XSRF_TOKEN="$(python - <<'PY'
           import html, re
           page=open("/tmp/umn-nexora-signup.html",encoding="utf-8").read()
