@@ -318,6 +318,7 @@ def configure(c):
  init_db()
  c.JupyterHub.authenticator_class=UMNIdentityAuthenticator
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
+ c.Spawner.default_url="/lab"
  c.Authenticator.allow_all=True
  c.Authenticator.admin_users={"admin"}
  # JupyterHub automatically prefixes every extra_handler with /hub/.
