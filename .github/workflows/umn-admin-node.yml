@@ -1489,13 +1489,13 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_DASHBOARD_PASSWORD: ${{ env.UMN_DASHBOARD_PASSWORD }}
           UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
-          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
-          UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
+          UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-nexora-data
         run: |
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py
           python scripts/umn-nexora-service.py install
-          echo "UMN NEXORA Hub passed its internal HTTP readiness gate; public HTTPS verification follows after Bulwark/Nginx is configured."
+          PYTHONPATH="$GITHUB_WORKSPACE" /opt/umn-nexora/venv/bin/python -m unittest server.tests.test_umn_nexora_identity -v
+          echo "UMN NEXORA Hub passed its internal HTTP readiness gate; independent identity regression tests passed."
 
       - name: Capture NEXORA startup diagnostics
         if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}

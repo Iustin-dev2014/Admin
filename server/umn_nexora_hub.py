@@ -8,7 +8,7 @@ from jupyterhub.auth import Authenticator
 from jupyterhub.handlers.base import BaseHandler
 
 ROOT=Path(__file__).resolve().parents[1]
-NEXORA_DB=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-cloud-data"/"nexora"/"nexora.sqlite3"))
+NEXORA_DB=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-nexora-data"/"nexora.sqlite3"))
 PBKDF2_ROUNDS=310000
 USERNAME_RE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$")
 EMAIL_RE=re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_\u0060{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$")
@@ -151,21 +151,29 @@ class NexoraAccountHandler(BaseHandler):
   row=account(username)
   if not password_matches(row,password):
    raise HTTPError(403,"The NEXORA password is incorrect.")
+  user=self.current_user
   try:
-   await self.current_user.stop()
+   for server_name,spawner in list(user.spawners.items()):
+    if spawner.pending:
+     raise HTTPError(409,"A NEXORA server operation is in progress. Wait for it to finish, then retry account deletion.")
+    if spawner.active:
+     await self.stop_single_user(user,server_name)
+   self.users.delete(user.orm_user)
+  except HTTPError:
+   raise
   except Exception as exc:
-   raise HTTPError(503,"The NEXORA server could not be stopped safely; the account and workspace were preserved.") from exc
+   raise HTTPError(503,"NEXORA servers could not be stopped and removed safely; the account and workspace were preserved.") from exc
+  from server.umn_nexora_spawner import workspace_path
+  base=workspace_path(username)
+  for item in base.parent.glob(base.name+".*"):
+   if item.is_file() or item.is_symlink():item.unlink(missing_ok=True)
+   elif item.is_dir():shutil.rmtree(item)
   with connect() as db:
    db.execute("DELETE FROM jobs WHERE username=?",(username,))
    db.execute("DELETE FROM sanctions WHERE username=?",(username,))
    db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE",(username,))
    db.execute("INSERT INTO audit(username,action,detail,created_at) VALUES(?,?,?,?)",
     (username,"account.delete","User requested permanent NEXORA account deletion.",int(time.time())))
-  from server.umn_nexora_spawner import workspace_path
-  base=workspace_path(username)
-  for item in base.parent.glob(base.name+".*"):
-   if item.is_file() or item.is_symlink():item.unlink(missing_ok=True)
-   elif item.is_dir():shutil.rmtree(item)
   self.redirect("/hub/logout")
 
 
