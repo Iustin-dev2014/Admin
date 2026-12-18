@@ -86,12 +86,14 @@ class NexoraLandingHandler(BaseHandler):
   self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
   <title>UMN NEXORA</title><style>body{font:16px system-ui;background:#0b1220;color:#e5edf8;margin:0;padding:40px}main{max-width:760px;margin:6vh auto;background:#132139;padding:34px;border-radius:20px}a{display:inline-block;margin:10px 10px 10px 0;padding:12px 18px;border-radius:10px;background:#65d5c4;color:#071321;text-decoration:none;font-weight:700}.secondary{background:#263b59;color:#e5edf8}</style>
   <main><h1>UMN NEXORA</h1><p>Cloud notebooks and isolated Python execution, powered by UMN runners.</p>
-  <a href='/hub/login'>Sign in</a><a href='/nexora/sign-up'>Create NEXORA account</a>
-  <p><a class='secondary' href='/nexora/oneshot'>One-Shot execution</a><a class='secondary' href='/nexora/account'>Account settings</a><a class='secondary' href='/hub/admin'>Admin</a></p></main>""")
+  <a href='/hub/login'>Sign in</a><a href='/hub/nexora/sign-up'>Create NEXORA account</a>
+  <p><a class='secondary' href='/hub/nexora/oneshot'>One-Shot execution</a><a class='secondary' href='/hub/nexora/account'>Account settings</a><a class='secondary' href='/hub/admin'>Admin</a></p></main>""")
 
 class NexoraSignupHandler(BaseHandler):
  def _render_form(self,message=""):
   error=f"<p role='alert' style='color:#ffb4a8'>{html.escape(message)}</p>" if message else ""
+  self.set_header("Cache-Control","no-store, max-age=0")
+  self.set_header("Pragma","no-cache")
   self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
   <title>Create UMN NEXORA account</title><style>
   body{font:16px system-ui;background:#0b1220;color:#e5edf8;margin:0;padding:24px}
@@ -100,7 +102,7 @@ class NexoraSignupHandler(BaseHandler):
   button{margin-top:20px;padding:12px 18px;border:0;border-radius:9px;background:#65d5c4;color:#071321;font-weight:800}
   a{color:#65d5c4}</style><main><h1>Create your NEXORA account</h1>
   <p>This account is stored only in NEXORA. It does not create, modify, or require a UMN Cloud/Nextcloud account.</p>"""+error+"""
-  <form method='post' action='/nexora/sign-up'>"""+self.xsrf_form_html()+"""
+  <form method='post' action='/hub/nexora/sign-up'>"""+self.xsrf_form_html()+"""
   <label>Username</label><input name='username' minlength='3' maxlength='32' pattern='[A-Za-z0-9][A-Za-z0-9_.-]{2,31}' autocomplete='username' required>
   <label>Email address</label><input name='email' type='email' maxlength='254' autocomplete='email' required>
   <label>Password (12–256 characters)</label><input name='password' type='password' minlength='12' maxlength='256' autocomplete='new-password' required>
@@ -138,10 +140,10 @@ class NexoraAccountHandler(BaseHandler):
   a{color:#65d5c4}</style><main><h1>NEXORA account</h1><p>Signed in as <b>"""+username+"""</b>.</p>
   <p>Your NEXORA identity, notebooks and account data are independent of UMN Cloud/Nextcloud.</p>
   <h2>Delete this NEXORA account</h2><p>This permanently deletes this NEXORA identity and its saved NEXORA workspace. Your UMN Cloud/Nextcloud account and files are not changed.</p>
-  <form method='post' action='/nexora/account'>"""+self.xsrf_form_html()+"""
+  <form method='post' action='/hub/nexora/account'>"""+self.xsrf_form_html()+"""
   <label>Confirm with your NEXORA password</label><input name='password' type='password' autocomplete='current-password' required>
   <p><label><input type='checkbox' name='confirm' value='yes' required> I understand this permanently deletes my NEXORA account and workspace.</label></p>
-  <button type='submit'>Delete NEXORA account permanently</button></form><p><a href='/nexora'>Back to NEXORA</a></p></main>""")
+  <button type='submit'>Delete NEXORA account permanently</button></form><p><a href='/hub/nexora'>Back to NEXORA</a></p></main>""")
  @authenticated
  async def post(self):
   username=self.current_user.name
@@ -187,9 +189,10 @@ class NexoraOneShotHandler(BaseHandler):
   button{margin:12px 0;padding:11px 18px;border:0;border-radius:9px;background:#65d5c4;color:#071321;font-weight:800}
   pre{white-space:pre-wrap;background:#07101d;padding:16px;border-radius:12px;min-height:100px}</style>
   <main><h1>UMN NEXORA · One-Shot</h1><p>Each RUN starts a new gVisor sandbox. Its container and temporary filesystem are destroyed when execution finishes.</p>
+  <form id='nexora-xsrf' hidden>"""+self.xsrf_form_html()+"""</form>
   <textarea id=code spellcheck=false>print("Hello from UMN NEXORA!")</textarea><button onclick=run()>RUN IN FRESH CONTAINER</button><pre id=output>Ready.</pre></main>
   <script>async function run(){const b=document.querySelector('button'),o=document.querySelector('#output');b.disabled=true;o.textContent='Starting isolated container…';
-  try{const r=await fetch('/nexora/api/oneshot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:document.querySelector('#code').value})});const d=await r.json();o.textContent=(d.stdout||'')+(d.stderr?'\\n[stderr]\\n'+d.stderr:'')+'\\nExit code: '+d.exit_code+' · '+d.duration_ms+' ms';}
+  try{const r=await fetch('/hub/nexora/api/oneshot',{method:'POST',headers:{'Content-Type':'application/json','X-XSRFToken':document.querySelector('#nexora-xsrf input[name="_xsrf"]').value},body:JSON.stringify({code:document.querySelector('#code').value})});const d=await r.json();o.textContent=(d.stdout||'')+(d.stderr?'\\n[stderr]\\n'+d.stderr:'')+'\\nExit code: '+d.exit_code+' · '+d.duration_ms+' ms';}
   catch(e){o.textContent='Execution failed: '+e.message;}finally{b.disabled=false;}}</script>""")
  @authenticated
  async def post(self):
@@ -221,4 +224,8 @@ def configure(c):
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
  c.Authenticator.allow_all=True
  c.Authenticator.admin_users={"admin"}
- c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),(r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
+ c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/hub/nexora$",NexoraLandingHandler),
+  (r"/hub/nexora/sign-up",NexoraSignupHandler),(r"/hub/nexora/account",NexoraAccountHandler),
+  (r"/hub/nexora/oneshot",NexoraOneShotHandler),(r"/hub/nexora/api/oneshot",NexoraOneShotHandler),(r"/hub/nexora/admin",NexoraAdminHandler),
+  # Legacy GET pages remain available; their forms submit to the canonical /hub/ paths where the XSRF cookie is scoped.
+  (r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),(r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]

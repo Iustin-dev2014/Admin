@@ -19,6 +19,8 @@ c.JupyterHub.default_url="/lab"
 c.JupyterHub.log_level="INFO"
 c.JupyterHub.concurrent_spawn_limit=4
 c.JupyterHub.cookie_max_age_days=7
+# Nginx is the only trusted downstream proxy; consume its forwarded client IP.
+c.JupyterHub.trusted_downstream_ips=["127.0.0.1"]
 c.JupyterHub.allow_named_servers=False
 c.Spawner.start_timeout=1800
 c.Spawner.http_timeout=180
