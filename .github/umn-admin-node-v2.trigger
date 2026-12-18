@@ -58,3 +58,5 @@ Nextcloud 32+ email login now resolves the supplied email to canonical UMN usern
 Redeploy after PHP syntax correction for Nextcloud email login resolver. 2026-12-18T12:23Z
 
 Restore the last known working UMN shared-identity Nextcloud login backend; deploy Admin only and preserve all user data. 2026-12-18T12:26Z
+
+Restore the confirmed working 2026-12-17 17:02 UTC UMN Shared Identity Nextcloud bootstrap (Application.php); preserve all Nextcloud and UMN Cloud user/file data; deploy Admin only; do not touch Minecraft Hosting. 2026-12-18T13:00Z
