@@ -65,6 +65,19 @@ class NexoraIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hub.create_account("validuser", "user@mail.umn.internal", "short")
 
+    def test_nexora_extra_handlers_are_prefixed_once_under_hub_for_xsrf_cookies(self):
+        from jupyterhub.app import JupyterHub
+        from traitlets.config import Config
+
+        config = Config()
+        hub.configure(config)
+        handlers = JupyterHub.add_url_prefix("/hub/", list(config.JupyterHub.extra_handlers))
+        paths = {handler[0] for handler in handlers}
+        self.assertIn("/hub/nexora/sign-up", paths)
+        self.assertIn("/hub/nexora/account", paths)
+        self.assertIn("/hub/nexora/api/oneshot", paths)
+        self.assertNotIn("/hub/hub/nexora/sign-up", paths)
+
 
 if __name__ == "__main__":
     unittest.main()
