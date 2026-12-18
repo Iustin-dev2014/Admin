@@ -62,7 +62,7 @@ final class Application extends App implements IBootstrap {
             $users = $this->getContainer()->get(IUserManager::class);
             $rows = $pdo->query(
                 "SELECT username, email FROM accounts
-                 WHERE lower(status) = 'active' AND email_verified_at IS NOT NULL"
+                 WHERE lower(status) = 'active' AND email_verified_at > 0"
             );
             foreach ($rows as $row) {
                 $username = (string)($row['username'] ?? '');
