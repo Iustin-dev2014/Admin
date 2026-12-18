@@ -1484,7 +1484,6 @@ jobs:
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
-        if: ${{ !cancelled() }}
         shell: bash
         env:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
@@ -1519,7 +1518,7 @@ jobs:
 
       - name: Verify UMN NEXORA public HTTPS endpoint
         id: umn-nexora-public-health
-        if: ${{ !cancelled() }}
+        if: ${{ success() && steps.umn-nexora-service.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
