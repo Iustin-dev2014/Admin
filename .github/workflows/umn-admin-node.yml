@@ -1572,6 +1572,8 @@ jobs:
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
+            -e UMN_AUTH_DATABASE_PATH=/var/lib/umn-auth-db/umn-cloud.sqlite3 \
+            -v "$GITHUB_WORKSPACE/database/umn-cloud:/var/lib/umn-auth-db" \
             -v "$GITHUB_WORKSPACE/nextcloud/umn_auth:/var/www/html/custom_apps/umn_auth:ro" \
             -v "$GITHUB_WORKSPACE/runtime/umn-nextcloud-cache-token:/run/umn-cloud-cache-bridge.token:ro" \
             -v "$GITHUB_WORKSPACE/nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro" \
