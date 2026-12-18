@@ -1554,6 +1554,8 @@ jobs:
         id: umn-nexora-public-health
         if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
         shell: bash
+        env:
+          UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
         run: |
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
@@ -1580,6 +1582,7 @@ jobs:
           SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://nexora.umn.internal/nexora/sign-up)"
           test "$SIGNUP_CODE" = "200"
           grep -q "This account is stored only in NEXORA" /tmp/umn-nexora-signup.html
+          grep -q "action='/hub/nexora/sign-up'" /tmp/umn-nexora-signup.html
           XSRF_TOKEN="$(python - <<'PY'
           from html.parser import HTMLParser
           class TokenParser(HTMLParser):
@@ -1605,18 +1608,16 @@ jobs:
             sudo journalctl -u umn-nexora.service --no-pager -n 100 || true
             exit 1
           fi
-          export SMOKE_USER
-          set -a
-          source /etc/umn-nexora.env
-          set +a
-          python - <<'PY'
+          sudo env UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" SMOKE_USER="$SMOKE_USER" python - <<'PY'
           import os, sqlite3
           db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
           username = os.environ["SMOKE_USER"]
           row = db.execute("SELECT username FROM accounts WHERE username=? COLLATE NOCASE", (username,)).fetchone()
           if not row:
               raise SystemExit("NEXORA signup returned success but the independent account row was not persisted.")
+          # Remove this probe and any abandoned probes from an interrupted prior run.
           db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE", (username,))
+          db.execute("DELETE FROM accounts WHERE username LIKE 'nexorasmoke%' AND email LIKE 'nexora-smoke-%@example.invalid'")
           db.commit()
           db.close()
           PY
