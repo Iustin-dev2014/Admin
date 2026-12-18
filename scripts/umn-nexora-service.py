@@ -58,7 +58,7 @@ access_log stdio:/var/log/squid/access.log
  # binary token once, then preserve the valid 256-bit secret across restarts.
  if not re.fullmatch(r"[0-9a-fA-F]{64}",existing_secret):
   temp_secret=DATA/"cookie_secret.tmp"
-  temp_secret.write_text(secrets.token_hex(32)+"\\n",encoding="ascii")
+  temp_secret.write_text(secrets.token_hex(32),encoding="ascii")
   os.chmod(temp_secret,0o600)
   os.replace(temp_secret,secret_file)
  os.chmod(secret_file,0o600)
