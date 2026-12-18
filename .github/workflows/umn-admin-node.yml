@@ -968,6 +968,7 @@ jobs:
 
 
       - name: Restore and verify private UMN Cloud file storage from Admin-Vault
+        id: umn-cloud-vault-restore
         shell: bash
         env:
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
@@ -982,6 +983,7 @@ jobs:
           # immutable per-file and full-folder cache references across Admin restarts.
 
       - name: Resolve authoritative UMN Cloud account scope
+        id: umn-cloud-cache-scope
         shell: bash
         run: |
           set -euo pipefail
@@ -1244,6 +1246,8 @@ jobs:
           PY
 
       - name: Start private UMN DNS and registry API
+        id: umn-admin-private-dns
+        if: ${{ steps.umn-admin-tailscale-verify.outcome == 'success' }}
         shell: bash
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
@@ -1533,7 +1537,7 @@ jobs:
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -2342,7 +2346,7 @@ jobs:
 
       - name: Install and start private UMN Filestash frontend
         id: umn-filestash-service
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         env:
           UMN_CLOUD_FILESTASH_HOST: files.cloud.umn.internal
@@ -2478,7 +2482,7 @@ jobs:
           cat logs/umn-state-github-bridge.log
 
       - name: Automatically configure UMN split DNS in Tailscale
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         env:
           TS_API_CLIENT_ID: ${{ secrets.UMN_TS_ADMIN_CLIENT_ID }}
@@ -2526,7 +2530,7 @@ jobs:
 
       - name: Confirm private DASHBIRD dashboard and Admin API
         id: umn-dashboard-health
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -2889,7 +2893,7 @@ jobs:
           node -e "require('./.github/actions/umn-cloud-cache/node_modules/@actions/cache'); console.log('UMN Cloud cache dependency verified for final checkpoint.')"
 
       - name: Save final UMN Cloud per-file and full-folder cache snapshots
-        if: always()
+        if: ${{ always() && steps.umn-cloud-vault-restore.outcome == 'success' && steps.umn-cloud-cache-scope.outcome == 'success' }}
         uses: ./.github/actions/umn-cloud-cache
         timeout-minutes: 60
         with:
