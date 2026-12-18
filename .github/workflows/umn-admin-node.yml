@@ -2236,6 +2236,19 @@ jobs:
           python scripts/umn-mail-service.py health 2>&1 | tee runtime/umn-mail/health.log
           python scripts/umn-mail-backup.py backup 2>&1 | tee runtime/umn-mail/backup.log
 
+      - name: Diagnose shared HTTPS ingress independently of Mail
+        id: umn-shared-ingress-health
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
+        run: |
+          set -euo pipefail
+          mkdir -p runtime/umn-mail
+          if ! python scripts/umn-mail-service.py ingress-health 2>&1 | tee runtime/umn-mail/ingress-health.log; then
+            echo "::warning::Shared Admin/Cloud HTTPS ingress has an issue. This diagnostic is independent; Bulwark and Stalwart remain running."
+          fi
+
       - name: Install and start private UMN Filestash frontend
         id: umn-filestash-service
         if: ${{ !cancelled() }}
