@@ -87,6 +87,23 @@ class NexoraIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hub.create_pending_signup("validuser", "user@mail.umn.internal", "short")
 
+
+    def test_legacy_cleanup_removes_unverified_but_preserves_verified_accounts(self):
+        with patch.object(hub, "send_verification_email") as send:
+            hub.create_pending_signup("verifieduser", "verified@mail.umn.internal", "correct-horse-battery")
+        hub.verify_pending_signup("verified@mail.umn.internal", send.call_args.args[1])
+        with hub.connect() as db:
+            db.execute(
+                "INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",
+                ("legacyuser", "legacy@mail.umn.internal", b"x" * 16, b"y" * 32, "active", 1, 0),
+            )
+        with patch("server.umn_nexora_spawner.workspace_path",
+                   side_effect=lambda name: Path(self.temp.name) / "workspaces" / name):
+            removed = hub.purge_legacy_accounts()
+        self.assertEqual(removed, 1)
+        self.assertIsNotNone(hub.account("verifieduser"))
+        self.assertIsNone(hub.account("legacyuser"))
+
     def test_nexora_extra_handlers_are_prefixed_once_under_hub_for_xsrf_cookies(self):
         from jupyterhub.app import JupyterHub
         from traitlets.config import Config
