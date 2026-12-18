@@ -2161,6 +2161,14 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ config:system:set skeletondirectory --value=/var/www/html/data/.umn-empty-skeleton
           test "$(docker exec -u www-data umn-nextcloud php occ config:system:get skeletondirectory)" = "/var/www/html/data/.umn-empty-skeleton"
           echo "Verified: first-login skeleton copying is disabled for the UMN Cloud WebDAV root."
+          # Nextcloud 35 DAV creates an example contact/event on first login.
+          # Those writes target the UMN Cloud root WebDAV mount; the remote
+          # root is authoritative, so avoid Nextcloud sample-file writes.
+          docker exec -u www-data umn-nextcloud php occ config:app:set dav enableDefaultContact --value=no
+          docker exec -u www-data umn-nextcloud php occ config:app:set dav create_example_event --value=no
+          test "$(docker exec -u www-data umn-nextcloud php occ config:app:get dav enableDefaultContact)" = "no"
+          test "$(docker exec -u www-data umn-nextcloud php occ config:app:get dav create_example_event)" = "no"
+          echo "Verified: DAV example contact and calendar writes are disabled for the UMN Cloud root mount."
 
           # Old releases may have copied UMN password hashes into Nextcloud's
           # local oc_users table. Preserve those user rows and all file metadata,
