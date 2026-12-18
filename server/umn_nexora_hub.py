@@ -62,9 +62,7 @@ def _validate_signup(username,email,password):
  return username,email
 
 def create_account(username,email,password):
- username,email=_validate_signup(username,email,password);salt=secrets.token_bytes(16);digest=hashlib.pbkdf2_hmac("sha256",password.encode(),salt,PBKDF2_ROUNDS,dklen=32);now=int(time.time())
- with connect() as db:db.execute("INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",(username,email,salt,digest,"active",now,now))
- return username
+ raise RuntimeError("Direct NEXORA account creation is disabled. Use create_pending_signup() and verify_pending_signup().")
 
 def render_verification_email_html(email,code):
  e=html.escape(email,quote=True);c=html.escape(code,quote=True)
@@ -121,28 +119,38 @@ def verify_pending_signup(email,code):
  return username
 
 def purge_legacy_accounts():
- init_db();migration="20261218_purge_preverification_accounts"
+ """Remove only unverified/Hub-orphan identities; preserve verified NEXORA users."""
+ init_db();migration="20261218_purge_unverified_and_orphan_hub_users_v2"
  with connect() as db:
   if db.execute("SELECT 1 FROM schema_migrations WHERE name=?",(migration,)).fetchone():return 0
-  names=[r[0] for r in db.execute("SELECT username FROM accounts").fetchall()]
- if names:
-  hub_db=NEXORA_DB.parent/"jupyterhub.sqlite"
-  if hub_db.is_file():
-   from jupyterhub.orm import User,new_session_factory
-   Session=new_session_factory(url="sqlite:///"+str(hub_db))
-   with Session() as session:
-    for user in session.query(User).filter(User.name.in_(names)).all():session.delete(user)
+  verified={r[0].casefold() for r in db.execute("SELECT username FROM accounts WHERE email_verified_at>0").fetchall()}
+  unverified=[r[0] for r in db.execute("SELECT username FROM accounts WHERE email_verified_at<=0").fetchall()]
+ cleanup=set(unverified)
+ hub_db=NEXORA_DB.parent/"jupyterhub.sqlite"
+ if hub_db.is_file():
+  from jupyterhub.orm import User,new_session_factory
+  Session=new_session_factory(url="sqlite:///"+str(hub_db))
+  with Session() as session:
+   hub_names=[r[0] for r in session.query(User.name).all()]
+   cleanup.update(name for name in hub_names if name.casefold()!="admin" and name.casefold() not in verified)
+   if cleanup:
+    for user in session.query(User).filter(User.name.in_(sorted(cleanup))).all():session.delete(user)
     session.commit()
+ if cleanup:
   from server.umn_nexora_spawner import workspace_path
-  for name in names:
+  for name in cleanup:
    base=workspace_path(name)
    for p in base.parent.glob(base.name+".*"):
     if p.is_file() or p.is_symlink():p.unlink(missing_ok=True)
     elif p.is_dir():shutil.rmtree(p)
  with connect() as db:
-  db.execute("DELETE FROM accounts");db.execute("DELETE FROM pending_signups");db.execute("DELETE FROM sanctions");db.execute("DELETE FROM jobs")
+  for name in cleanup:
+   db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE",(name,))
+   db.execute("DELETE FROM sanctions WHERE username=? COLLATE NOCASE",(name,))
+   db.execute("DELETE FROM jobs WHERE username=? COLLATE NOCASE",(name,))
+  db.execute("DELETE FROM pending_signups WHERE expires_at<=?",(int(time.time()),))
   db.execute("INSERT INTO schema_migrations(name,applied_at) VALUES(?,?)",(migration,int(time.time())))
- return len(names)
+ return len(cleanup)
 
 def sanction(username):
  init_db()
@@ -219,7 +227,10 @@ class NexoraResendCodeHandler(NexoraSignupBaseHandler):
   except (ValueError,RuntimeError) as x:self.set_status(400);return NexoraVerifyEmailHandler._form(self,e,str(x))
   self.redirect("https://signup.api.umn.internal/nexora/verify-email?"+urlencode({"email":e}))
 class NexoraLabRedirectHandler(BaseHandler):
- def get(self):self.redirect("/hub/user-redirect/lab")
+ @authenticated
+ def get(self):
+  # Compatibility route: spawn the user's default server, then open JupyterLab.
+  self.redirect("/hub/spawn?"+urlencode({"next":"/hub/user-redirect/lab"}))
 
 
 class NexoraAccountHandler(BaseHandler):
@@ -323,6 +334,6 @@ def configure(c):
  c.Authenticator.admin_users={"admin"}
  # JupyterHub automatically prefixes every extra_handler with /hub/.
  # Keep patterns relative here; forms and API clients use the resulting /hub/nexora/* URLs.
- c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/verify-email",NexoraVerifyEmailHandler),(r"/nexora/resend-code",NexoraResendCodeHandler),(r"/lab",NexoraLabRedirectHandler),
+ c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/verify-email",NexoraVerifyEmailHandler),(r"/nexora/resend-code",NexoraResendCodeHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
   (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
