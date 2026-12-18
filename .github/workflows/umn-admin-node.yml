@@ -1471,8 +1471,7 @@ jobs:
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py
           python scripts/umn-nexora-service.py install
-          curl --noproxy '*' --fail --silent --show-error --max-time 15 http://127.0.0.1:8000/hub/health
-          echo "UMN NEXORA Hub health endpoint verified on the private loopback listener."
+          echo "UMN NEXORA Hub passed its internal HTTP readiness gate; public HTTPS verification follows after Bulwark/Nginx is configured."
 
       - name: Install and start private UMN Mail (Stalwart)
         id: umn-mail-service
@@ -1492,6 +1491,32 @@ jobs:
           # The full Cloud health check runs after Nextcloud has been installed.
           python scripts/umn-mail-service.py configure
 
+
+      - name: Verify UMN NEXORA public HTTPS endpoint
+        id: umn-nexora-public-health
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
+          printf '%s nexora.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          READY=0
+          for attempt in $(seq 1 30); do
+            CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-home.html -w '%{http_code}' https://nexora.umn.internal/ 2>/tmp/umn-nexora-curl.err || true)"
+            if [ "$CODE" = "200" ] && grep -q "UMN NEXORA" /tmp/umn-nexora-home.html; then READY=1; break; fi
+            sleep 2
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "::error::UMN NEXORA failed its real HTTPS endpoint check."
+            echo "Internal health:"
+            curl --noproxy '*' -sS -D - --max-time 5 http://127.0.0.1:8000/hub/health || true
+            echo "Public HTTPS response:"
+            cat /tmp/umn-nexora-curl.err || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 120 || true
+            sudo journalctl -u nginx --no-pager -n 80 || true
+            exit 1
+          fi
+          echo "UMN NEXORA public HTTPS endpoint passed: https://nexora.umn.internal/"
 
       - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service

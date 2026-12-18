@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, secrets, shlex, subprocess, sys
+import base64, json, os, secrets, shlex, subprocess, sys, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -91,10 +91,23 @@ KillMode=control-group
 WantedBy=multi-user.target
 """
  tmp=Path("/tmp/umn-nexora.service");tmp.write_text(unit);run(["sudo","install","-m","0644",str(tmp),str(UNIT)]);tmp.unlink(missing_ok=True)
- run(["sudo","systemctl","daemon-reload"]);run(["sudo","systemctl","enable","--now","umn-nexora.service"])
- status=run(["sudo","systemctl","is-active","umn-nexora.service"])
- if status.stdout.strip()!="active":raise RuntimeError("UMN NEXORA Hub did not become active.")
- print("UMN NEXORA Hub and restricted egress proxy are active.")
+ run(["sudo","systemctl","daemon-reload"])
+ run(["sudo","systemctl","enable","umn-nexora.service"])
+ run(["sudo","systemctl","restart","umn-nexora.service"])
+ # Type=simple only confirms that the process was forked. It does NOT mean
+ # JupyterHub's proxy is listening; wait for its real health endpoint.
+ ready=False
+ for attempt in range(90):
+  status=run(["sudo","systemctl","is-active","umn-nexora.service"],check=False)
+  probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8000/hub/health"],check=False)
+  if status.returncode==0 and status.stdout.strip()=="active" and probe.returncode==0:
+   ready=True;break
+  time.sleep(2)
+ if not ready:
+  journal=run(["sudo","journalctl","-u","umn-nexora.service","--no-pager","-n","160"],check=False)
+  listeners=run(["sudo","ss","-ltnp"],check=False)
+  raise RuntimeError("NEXORA failed its 180-second HTTP readiness check.\\n--- systemd journal ---\\n"+journal.stdout[-12000:]+"\\n--- listening TCP sockets ---\\n"+listeners.stdout[-4000:])
+ print("UMN NEXORA Hub HTTP health check passed on 127.0.0.1:8000.")
 
 def main():
  action=sys.argv[1] if len(sys.argv)>1 else "status"
