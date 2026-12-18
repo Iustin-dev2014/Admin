@@ -632,6 +632,33 @@ server {{
     }}
 }}
 server {{
+    listen {admin_ip}:443 ssl;
+    server_name nexora.umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNNEXORA:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 64m;
+    location = / {{
+        return 302 /nexora;
+    }}
+    location / {{
+        proxy_pass http://127.0.0.1:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }}
+}}
+server {{
     listen {admin_ip}:443 ssl default_server;
     server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal legacy.cloud.umn.internal share.cloud.umn.internal signup.api.umn.internal umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
