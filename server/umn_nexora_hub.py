@@ -156,7 +156,7 @@ class NexoraAccountHandler(BaseHandler):
    for server_name,spawner in list(user.spawners.items()):
     if spawner.pending:
      raise HTTPError(409,"A NEXORA server operation is in progress. Wait for it to finish, then retry account deletion.")
-    if spawner.active:
+    if spawner.active or spawner.state:
      await self.stop_single_user(user,server_name)
    self.users.delete(user.orm_user)
   except HTTPError:
