@@ -63,6 +63,7 @@ jobs:
         run: |
           node --check .github/actions/umn-cloud-cache/bridge.js
           node --check .github/actions/umn-cloud-cache/index.js
+          node --test .github/actions/umn-cloud-cache/index.test.js
           node --check nextcloud/umn_auth/js/cache-progress.js
 
       - name: Compile Nextcloud authentication and public-share smoke test
