@@ -1,2 +1,2 @@
-restart=2026-12-18T19:44:00+02:00
-reason=deploy-corrected-jupyterhub-relative-extra-handler-routes-and-csrf-smoke-test
+restart=2026-12-18T19:49:00+02:00
+reason=deploy-nexora-xsrf-fix-with-real-jupyterhub-route-prefix-regression-test
