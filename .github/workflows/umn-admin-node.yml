@@ -1736,8 +1736,7 @@ jobs:
           # UMN Cloud is mounted at the Nextcloud filesystem root. Do not copy
           # Nextcloud's bundled skeleton files into that remote WebDAV root:
           # Activity hooks cannot reliably resolve freshly-created remote file IDs.
-          mkdir -p runtime/umn-nextcloud/html/data/.umn-empty-skeleton
-          sudo chown -R 33:33 runtime/umn-nextcloud/html/data/.umn-empty-skeleton
+          sudo install -d -o 33 -g 33 -m 0750 runtime/umn-nextcloud/html/data/.umn-empty-skeleton
           # This is a restore of an already-installed Nextcloud 35 database.
           # Validate its restored config and never trigger the image's first-install path.
           if ! sudo test -s /var/lib/umn-cloud-nextcloud-config/config.php; then
