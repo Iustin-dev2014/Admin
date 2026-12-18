@@ -1,12 +1,17 @@
 """Tests for NEXORA's independent account store."""
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from server import umn_nexora_hub as hub
+try:
+    from server import umn_nexora_hub as hub
+except ImportError:
+    hub = None
 
 
+@unittest.skipIf(hub is None, "NEXORA identity tests require the JupyterHub runtime dependencies")
 class NexoraIdentityTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -33,7 +38,7 @@ class NexoraIdentityTests(unittest.TestCase):
 
     def test_username_and_email_are_unique_case_insensitively(self):
         hub.create_account("Alice", "alice@mail.umn.internal", "correct-horse-battery")
-        with self.assertRaises(Exception):
+        with self.assertRaises(sqlite3.IntegrityError):
             hub.create_account("alice", "other@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(Exception):
             hub.create_account("other", "ALICE@mail.umn.internal", "correct-horse-battery")
