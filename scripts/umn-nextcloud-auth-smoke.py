@@ -72,6 +72,22 @@ def main() -> int:
     args = parser.parse_args()
     base = f"https://{args.host}"
 
+    # Verify the exact shared UMN Cloud root WebDAV endpoint before involving
+    # Nextcloud's root mount or browser session. This isolates remote DAV
+    # availability from Nextcloud's per-user filesystem initialization.
+    legacy_root = f"https://{args.legacy_host}/cloud/webdav/"
+    legacy_probe = requests.request(
+        "PROPFIND", legacy_root, headers={"Depth": "0"},
+        auth=(args.valid_uid, args.valid_password), verify=args.ca,
+        timeout=(8, 25),
+    )
+    print(f"Direct UMN Cloud WebDAV root using UMN username: HTTP {legacy_probe.status_code}")
+    if legacy_probe.status_code != 207:
+        raise SystemExit(
+            "The shared UMN Cloud WebDAV root is not available to the verified identity; "
+            f"expected HTTP 207, received {legacy_probe.status_code}."
+        )
+
     session = requests.Session()
     session.trust_env = False
     session.verify = args.ca
