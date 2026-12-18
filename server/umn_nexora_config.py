@@ -8,8 +8,10 @@ data=Path(os.environ.get("UMN_NEXORA_DATA_DIR",root/"runtime"/"umn-cloud-data"/"
 data.mkdir(parents=True,exist_ok=True)
 c=get_config()
 c.JupyterHub.bind_url="http://127.0.0.1:8000"
-c.JupyterHub.hub_bind_url="http://127.0.0.1:8081"
-c.JupyterHub.hub_connect_url="http://127.0.0.1:8081"
+# Nextcloud Apache owns 8081; keep the private JupyterHub API on its own port.
+c.JupyterHub.hub_port=8091
+c.JupyterHub.hub_bind_url="http://127.0.0.1:8091"
+c.JupyterHub.hub_connect_url="http://127.0.0.1:8091"
 c.JupyterHub.db_url="sqlite:///"+str(data/"jupyterhub.sqlite")
 c.JupyterHub.cookie_secret_file=str(data/"cookie_secret")
 c.JupyterHub.cleanup_servers=False
