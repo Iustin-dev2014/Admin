@@ -54,3 +54,5 @@ Repair Nextcloud UMN native login HTTP 500: provision per-user files root before
 Fix native Nextcloud email login alias resolution in UMN user backend. 2026-12-18T12:15Z
 
 Nextcloud 32+ email login now resolves the supplied email to canonical UMN username through IGetUserNameFromLoginNameBackend. 2026-12-18T12:19Z
+
+Redeploy after PHP syntax correction for Nextcloud email login resolver. 2026-12-18T12:23Z
