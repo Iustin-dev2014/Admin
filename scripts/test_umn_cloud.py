@@ -654,6 +654,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("proxy_request_buffering off", proxy_source)
         self.assertIn("proxy_send_timeout 3600s", proxy_source)
         self.assertIn("legacy.cloud.umn.internal", proxy_source)
+        self.assertIn("location ^~ /nexora/", proxy_source)
+        self.assertIn("proxy_pass http://127.0.0.1:8000/hub/nexora/", proxy_source)
         nexora_config = (Path(__file__).resolve().parents[1] / "server" / "umn_nexora_config.py").read_text()
         self.assertIn('c.JupyterHub.hub_port=8091', nexora_config)
         self.assertIn('c.JupyterHub.hub_bind_url="http://127.0.0.1:8091"', nexora_config)
