@@ -1751,67 +1751,138 @@ jobs:
           PY
 
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-before.json
-          mapfile -t OLD_UMN_MOUNTS < <(python - <<'PY'
+          # UMN Cloud is the user's entire Nextcloud file namespace, not a nested folder.
+          # Reuse an existing verified root mount across workflow restarts so mount IDs
+          # and Nextcloud file/share metadata are not churned on every deployment.
+          python - <<'PY'
           import json
           from pathlib import Path
           data = json.loads(Path("runtime/umn-nextcloud/external-mounts-before.json").read_text(encoding="utf-8"))
-          found = set()
+          roots = []
           def visit(value):
               if isinstance(value, dict):
-                  mount = value.get("mount_point", value.get("mountPoint", value.get("mountpoint")))
-                  mount_id = value.get("mount_id", value.get("id"))
-                  if mount == "/UMN Cloud":
-                      if mount_id is None:
-                          raise SystemExit("Found an UMN Cloud mount without an ID; refusing to alter ambiguous metadata.")
-                      found.add(str(mount_id))
+                  if value.get("mount_point", value.get("mountPoint", value.get("mountpoint"))) == "/":
+                      roots.append(value)
                   for child in value.values():
                       visit(child)
               elif isinstance(value, list):
                   for child in value:
                       visit(child)
           visit(data)
-          for mount_id in sorted(found):
-              print(mount_id)
+          if len(roots) > 1:
+              raise SystemExit("Multiple Nextcloud root external mounts exist; refusing to choose one.")
+          if roots:
+              mount = roots[0]
+              config = mount.get("configuration", mount.get("config", {})) or {}
+              if config.get("host") != "legacy.cloud.umn.internal" or config.get("root") != "/cloud/webdav/":
+                  raise SystemExit("The existing Nextcloud root mount is not the UMN Cloud WebDAV root; refusing to replace it.")
+              if mount.get("authentication_type", mount.get("auth_type", "")) != "password::logincredentials":
+                  raise SystemExit("The existing Nextcloud root mount does not use UMN login credentials.")
+              print("Reusing the existing UMN Cloud root mount.")
+          else:
+              print("No UMN Cloud root mount exists; one will be created.")
+          PY
+          ROOT_MOUNT_COUNT="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-before.json").read_text())
+          found=[]
+          def visit(v):
+              if isinstance(v,dict):
+                  if v.get("mount_point",v.get("mountPoint",v.get("mountpoint"))) == "/": found.append(v)
+                  for x in v.values(): visit(x)
+              elif isinstance(v,list):
+                  for x in v: visit(x)
+          visit(data)
+          print(len(found))
+          PY
+          )"
+          if [ "$ROOT_MOUNT_COUNT" = "0" ]; then
+            docker exec -u www-data umn-nextcloud php occ files_external:create \
+              / dav password::logincredentials \
+              -c host=legacy.cloud.umn.internal \
+              -c root=/cloud/webdav/ -c secure=true
+          fi
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
+          ROOT_MOUNT_ID="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text())
+          found=[]
+          def visit(v):
+              if isinstance(v,dict):
+                  if v.get("mount_point",v.get("mountPoint",v.get("mountpoint"))) == "/":
+                      found.append(v)
+                  for x in v.values(): visit(x)
+              elif isinstance(v,list):
+                  for x in v: visit(x)
+          visit(data)
+          if len(found)!=1: raise SystemExit("Expected exactly one UMN Cloud root mount; found "+str(len(found)))
+          mount=found[0]
+          mid=mount.get("mount_id",mount.get("id"))
+          config=mount.get("configuration",mount.get("config",{})) or {}
+          auth=mount.get("authentication_type",mount.get("auth_type",""))
+          groups=mount.get("applicable_groups",mount.get("applicableGroups",[])) or []
+          users=mount.get("applicable_users",mount.get("applicableUsers",[])) or []
+          if mid is None: raise SystemExit("UMN Cloud root mount has no ID.")
+          if config.get("host")!="legacy.cloud.umn.internal" or config.get("root")!="/cloud/webdav/":
+              raise SystemExit("UMN Cloud root mount does not target the canonical encrypted WebDAV root.")
+          if auth!="password::logincredentials": raise SystemExit("UMN Cloud root mount is not using encrypted login credentials.")
+          if groups or users: raise SystemExit("UMN Cloud root mount is restricted; it must be available to every UMN identity.")
+          print(str(mid))
+          PY
+          )"
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" enable_sharing true
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" readonly false
+          docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" filesystem_check_changes 1
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-permissions.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-permissions.json").read_text())
+          found=[]
+          def visit(v):
+              if isinstance(v,dict):
+                  if v.get("mount_point",v.get("mountPoint",v.get("mountpoint"))) == "/": found.append(v)
+                  for x in v.values(): visit(x)
+              elif isinstance(v,list):
+                  for x in v: visit(x)
+          visit(data)
+          if len(found)!=1: raise SystemExit("Expected exactly one UMN Cloud root mount after permission configuration.")
+          options=found[0].get("options",{}) or {}
+          enabled=options.get("enable_sharing") in (True,"true","1",1)
+          writable=options.get("readonly") in (False,"false","0",0)
+          refresh=options.get("filesystem_check_changes") in (1,"1",True)
+          if not enabled: raise SystemExit("Nextcloud external-storage sharing is not enabled on the UMN Cloud root.")
+          if not writable: raise SystemExit("Nextcloud UMN Cloud root mount is configured read-only.")
+          if not refresh: raise SystemExit("Nextcloud UMN Cloud root mount does not refresh external file changes.")
+          print("Verified root mount options: read/write enabled, public sharing enabled, filesystem change checks enabled.")
+          PY
+          # Remove only the obsolete mount definition after the new root mount and
+          # its permissions are verified. The remote UMN Cloud data is never deleted.
+          mapfile -t OLD_UMN_MOUNTS < <(python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text())
+          found=set()
+          def visit(v):
+              if isinstance(v,dict):
+                  mp=v.get("mount_point",v.get("mountPoint",v.get("mountpoint")))
+                  mid=v.get("mount_id",v.get("id"))
+                  if mp=="/UMN Cloud" and mid is not None: found.add(str(mid))
+                  for x in v.values(): visit(x)
+              elif isinstance(v,list):
+                  for x in v: visit(x)
+          visit(data)
+          for item in sorted(found): print(item)
           PY
           )
           for mount_id in "${OLD_UMN_MOUNTS[@]}"; do
             docker exec -u www-data umn-nextcloud php occ files_external:delete "$mount_id" --yes
-            echo "Removed old /UMN Cloud mount configuration ID $mount_id; remote UMN Cloud files were not touched."
+            echo "Removed obsolete /UMN Cloud mount configuration $mount_id after verifying the root mount; remote files remain intact."
           done
+          echo "Verified UMN Cloud is mounted at the Nextcloud root with write access, sharing enabled and per-access filesystem refresh."
 
-          docker exec -u www-data umn-nextcloud php occ files_external:create \
-            "/UMN Cloud" dav password::logincredentials \
-            -c host=legacy.cloud.umn.internal \
-            -c root=/cloud/webdav/ -c secure=true
-
-          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          data = json.loads(Path("runtime/umn-nextcloud/external-mounts-after.json").read_text(encoding="utf-8"))
-          mounts = []
-          def visit(value):
-              if isinstance(value, dict):
-                  if value.get("mount_point", value.get("mountPoint", value.get("mountpoint"))) == "/UMN Cloud":
-                      mounts.append(value)
-                  for child in value.values():
-                      visit(child)
-              elif isinstance(value, list):
-                  for child in value:
-                      visit(child)
-          visit(data)
-          if len(mounts) != 1:
-              raise SystemExit("Expected exactly one /UMN Cloud mount; found " + str(len(mounts)))
-          mount = mounts[0]
-          auth_type = mount.get("authentication_type", mount.get("auth_type", ""))
-          if auth_type != "password::logincredentials":
-              raise SystemExit("The /UMN Cloud mount is not using encrypted Nextcloud login credentials: " + repr(auth_type))
-          groups = mount.get("applicable_groups", mount.get("applicableGroups", [])) or []
-          users = mount.get("applicable_users", mount.get("applicableUsers", [])) or []
-          if groups or users:
-              raise SystemExit("The /UMN Cloud mount must be global so every UMN shared-identity user can access the same file tree.")
-          print("Verified global /UMN Cloud WebDAV mount with login credentials; every shared UMN identity sees the same file tree.")
-          PY
 
           docker exec umn-nextcloud php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is required for the shared UMN identity database.\\n"); exit(1); } echo "pdo_sqlite available for shared UMN identity reads.\\n";'
           docker exec umn-nextcloud php -l /var/www/html/custom_apps/umn_auth/lib/UserBackend.php
