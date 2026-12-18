@@ -81,6 +81,8 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile={ENV_FILE}
+Environment=PYTHONPATH={ROOT}
+Environment=PYTHONUNBUFFERED=1
 WorkingDirectory={ROOT}
 ExecStart={VENV}/bin/jupyterhub -f {ROOT}/server/umn_nexora_config.py
 Restart=on-failure
@@ -91,6 +93,9 @@ KillMode=control-group
 WantedBy=multi-user.target
 """
  tmp=Path("/tmp/umn-nexora.service");tmp.write_text(unit);run(["sudo","install","-m","0644",str(tmp),str(UNIT)]);tmp.unlink(missing_ok=True)
+ # Validate imports and the complete JupyterHub config before touching the live unit.
+ preflight=run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False)
+ if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
  run(["sudo","systemctl","daemon-reload"])
  run(["sudo","systemctl","enable","umn-nexora.service"])
  run(["sudo","systemctl","restart","umn-nexora.service"])
