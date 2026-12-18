@@ -37,9 +37,9 @@
     "email": "noreply-system@admin.umn.internal",
     "email_receive_enabled": true,
     "email_send_enabled": true,
-    "password_ciphertext": "In7gsr4jhPfmFCvUQeaqkLm6m/GjBevDFQl/D/BzmCiMoMJlUc60LgF2b87neUiBQKYaoPij3pmn+wJE8dunu1PzIIg4KjnBcmuz4VqqmRl4DsF/hK6HbQsKnVS36OW2N/SvglwBDVuAg6iOENzGY6WdZUKD3Qj624tZWO8yv9blLn2d8F8JxZzVJACLKEOHpRyvas/uFZX3fHrp5f3txffr55VRaGiBRCOCO6m/z4qnsXHFZqK9j98QnSFIo9ANw8o7Edlx0CN11j2n6EvOROLVY8MWkaOnz2Els7JLoKpCYavR5pqP5RRtSD0St8xb3h+WqUn8jp1yQdnE2VBw6w==",
+    "password_ciphertext": "pXhRcTcU9CQqtWLNtBYxLehf6lDrZSi7jg6msP20IV5L7K10UERJuiUbFSJxmmSJIkaMT2drkMxB7mlSBCWk/WuvKTPc9j4CkEpHKkW+6aycuD0QfIMPZJIVSD0z0oUKbHOLCF5gKOUaneY2l8EI08J2NTYDjhyFIxRPnuO4vSPiGu236lw0pzDDGmG2cYJRmcyUsiJrwT013TGYiy43m7r4iq0heuNo56Wt8i7OxU9TP3YKYHhIWYXm00ENhBmSZ9O/JNoCCLhyFwtAvN9JdsW8HYm5ObeWEwAfhOn0w/1+KfuPHpydf2CF/EJ64E3rgaAT3SzA1HAEseIr4yWZsQ==",
     "purpose": "internal-notifications-with-auto-reply",
-    "updated_at": "2026-12-18T17:04:17+00:00"
+    "updated_at": "2026-12-18T17:21:50+00:00"
   },
-  "updated_at": "2026-12-18T17:04:17+00:00"
+  "updated_at": "2026-12-18T17:21:50+00:00"
 }
