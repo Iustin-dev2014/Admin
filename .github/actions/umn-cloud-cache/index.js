@@ -57,6 +57,22 @@ async function listCaches(repo, token) {
   }
   return all;
 }
+
+async function deleteCacheEntries(entries,repo,token,concurrency=12) {
+ let cursor=0,removed=0;
+ const workers=Array.from({length:Math.min(concurrency,entries.length)},async()=>{
+  while(true){
+   const index=cursor++;if(index>=entries.length)return;
+   const item=entries[index];
+   const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
+   if(!response.ok&&response.status!==404)throw new Error("Could not remove obsolete UMN Cloud cache "+item.key+" (HTTP "+response.status+").");
+   removed++;
+  }
+ });
+ await Promise.all(workers);
+ return removed;
+}
+
 async function waitForCommittedCache(repo, token, key) {
   // GitHub Actions cache entries are not reliably restorable from the same job
   // immediately after upload. Verify the committed cache record through the
@@ -217,30 +233,21 @@ async function main() {
   }
   const byKey=new Map();
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){const prior=byKey.get(item.key);if(!prior||String(item.created_at||"")>String(prior.created_at||""))byKey.set(item.key,item);}
-  const retainedIds=new Set([...byKey.values()].map(x=>x.id));
+  const retainedIds=new Set([...byKey.values()].map(x=>x.id)),staleCaches=[];
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){
    const oldOwner=cacheOwnerFromKey(String(item.key||""),githubOwner);if(!oldOwner)continue;
-   if(!retainedIds.has(item.id)){
-    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
-    if(!response.ok&&response.status!==404)throw new Error("Could not remove duplicate Cloud cache "+item.key+" (HTTP "+response.status+").");continue;
-   }
-   if(!registeredOwners.has(oldOwner)){
-    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
-    if(!response.ok&&response.status!==404)throw new Error("Could not remove cache for deleted UMN Cloud account "+item.key+" (HTTP "+response.status+").");
-    console.log("[UMN Cloud Cache] DELETED cache for account absent from UMN Identity: "+item.key);continue;
-   }
+   if(!retainedIds.has(item.id)){staleCaches.push(item);continue;}
+   if(!registeredOwners.has(oldOwner)){staleCaches.push(item);continue;}
    if(requestedUserId&&oldOwner!==ownerHash(requestedUserId))continue;
    const active=liveKeysByOwner.get(oldOwner);
-   if(!active||!active.has(item.key)){
-    const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
-    if(!response.ok&&response.status!==404)throw new Error("Could not remove obsolete Cloud cache "+item.key+" (HTTP "+response.status+").");
-    console.log("[UMN Cloud Cache] DELETED obsolete or nonexistent object cache: "+item.key);
-   }
+   if(!active||!active.has(item.key))staleCaches.push(item);
   }
+  const removedCount=await deleteCacheEntries(staleCaches,repo,token,12);
+  if(removedCount)console.log("[UMN Cloud Cache] Removed "+removedCount+" duplicate, orphan-account, obsolete-version or nonexistent-object cache entries using bounded parallel cleanup.");
   const preservedOtherAccounts=requestedUserId?existingIndexEntries.filter(e=>String(e.user_id)!==requestedUserId):[];
   const mergedEntries=dedupeEntries([...preservedOtherAccounts,...catalog]);
   const indexTemp=indexPath+".tmp";
-  fs.writeFileSync(indexTemp,JSON.stringify({schema:2,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
+  fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
   reportProgress("Saved one immutable cache per tracked file and one complete snapshot per tracked folder",null,{status:"running",percent:98,files:fileCount,folders:folderCount});
   console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" tracked folder object(s), "+mergedEntries.length+" unique index entries. Orphan accounts, stale paths, duplicate keys and obsolete versions were reconciled.");
