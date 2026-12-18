@@ -1489,7 +1489,7 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_DASHBOARD_PASSWORD: ${{ env.UMN_DASHBOARD_PASSWORD }}
           UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
-          UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-nexora-data
+          UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
         run: |
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py

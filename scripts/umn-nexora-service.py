@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, re, secrets, shlex, shutil, subprocess, sys, time
+import base64, json, os, re, secrets, shlex, subprocess, sys, time
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
-LEGACY_DATA=ROOT/"runtime"/"umn-cloud-data"/"nexora"
-DATA=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-nexora-data"))
+DATA=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
 VENV=Path("/opt/umn-nexora/venv")
 ENV_FILE=Path("/etc/umn-nexora.env")
 UNIT=Path("/etc/systemd/system/umn-nexora.service")
@@ -20,9 +19,6 @@ def run(args,check=True):
 
 def install():
  if not ADMIN_IP:raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required before NEXORA can start.")
- if LEGACY_DATA.is_dir() and (not DATA.exists() or not any(DATA.iterdir())):
-  shutil.copytree(LEGACY_DATA,DATA,dirs_exist_ok=True)
-  print("[UMN NEXORA] Migrated the existing isolated NEXORA data directory to runtime/umn-nexora-data; original Cloud data was left untouched.")
  DATA.mkdir(parents=True,exist_ok=True);(DATA/"workspaces").mkdir(exist_ok=True)
  os.chmod(DATA,0o700)
  run(["sudo","apt-get","update"])
