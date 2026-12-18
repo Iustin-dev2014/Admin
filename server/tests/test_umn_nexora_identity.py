@@ -105,6 +105,33 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertIsNotNone(hub.account("verifieduser"))
         self.assertIsNone(hub.account("legacyuser"))
 
+    def test_signup_xsrf_identity_is_per_browser_and_independent_of_client_ip(self):
+        class FakeHandler:
+            cookie = None
+            options = None
+
+            def get_cookie(self, name):
+                return self.cookie
+
+            def set_cookie(self, name, value, **kwargs):
+                self.cookie = value
+                self.options = kwargs
+
+        first = FakeHandler()
+        token_id = hub.NexoraSignupBaseHandler._xsrf_token_id.fget(first)
+        self.assertTrue(token_id.startswith(b"umn-nexora-signup:"))
+        self.assertEqual(
+            token_id,
+            hub.NexoraSignupBaseHandler._xsrf_token_id.fget(first),
+        )
+        self.assertTrue(first.options["secure"])
+        self.assertTrue(first.options["httponly"])
+        self.assertEqual(first.options["samesite"], "Lax")
+        self.assertEqual(first.options["path"], "/")
+        second = FakeHandler()
+        second_token_id = hub.NexoraSignupBaseHandler._xsrf_token_id.fget(second)
+        self.assertNotEqual(token_id, second_token_id)
+
     def test_nexora_extra_handlers_are_prefixed_once_under_hub_for_xsrf_cookies(self):
         from jupyterhub.app import JupyterHub
         from traitlets.config import Config
