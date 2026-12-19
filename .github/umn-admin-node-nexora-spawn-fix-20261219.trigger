@@ -1,0 +1,1 @@
+Deploy NEXORA container bind URL correction, wait for the real JupyterLab listener before completing Spawner.start, and preserve Docker startup logs on failure. Restart Admin services and run the authenticated NEXORA workflow verification.
