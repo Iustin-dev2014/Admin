@@ -95,9 +95,10 @@ def send_verification_email(email,code):
 
 def render_onboarding_email_html(username,email):
  user=html.escape(username,quote=True);address=html.escape(email,quote=True)
- cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
- memory="4–12 GB adaptiv"
- workspace=html.escape(os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"))
+ cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
+ memory="2–12 GB adaptiv"
+ workspace_raw=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g").strip()
+ workspace=html.escape(re.sub(r"(?i)g$"," GB",workspace_raw))
  extra_guide = """
 <h2>Ghid practic extins · 24 idei pentru proiecte mai bune</h2>
 <div class="panel"><h3>01 · Înțelege notebook-ul</h3><p>Un notebook este alcătuit din celule independente. Poți combina cod, explicații și rezultate într-un singur document.</p><p>Rulează celulele în ordinea potrivită și verifică variabilele create de celulele anterioare.</p></div>
@@ -336,7 +337,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <h2>Limitele planului Free, explicate</h2>
 <ul class="list">
 <li><strong>CPU:</strong> limita implicită este configurată prin numărul de vCPU al planului Free.</li>
-<li><strong>RAM:</strong> alocare dinamică de 4–12 GB în funcție de memoria liberă a runnerului; nu depășește plafonul de 12 GB.</li>
+<li><strong>RAM:</strong> alocare dinamică de 2–12 GB; runnerul trebuie să aibă minimum 5 GB liberi și păstrează minimum 3 GB pentru host.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
 <li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
 <li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu minimum 5 GB RAM liberi și spațiu suficient pentru backing-ul workspace-ului de 10 GB.</li>
