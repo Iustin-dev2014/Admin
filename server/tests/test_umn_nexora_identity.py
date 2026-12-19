@@ -31,7 +31,6 @@ class NexoraIdentityTests(unittest.TestCase):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("alice", "alice@mail.umn.internal", "correct-horse-battery")
         with patch.object(hub, "deliver_onboarding_email"):
-            with patch.object(hub, "deliver_onboarding_email"):
             hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
         row = hub.account("ALICE")
         self.assertIsNotNone(row)
@@ -79,7 +78,8 @@ class NexoraIdentityTests(unittest.TestCase):
     def test_username_and_email_are_unique_case_insensitively(self):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("Alice", "alice@mail.umn.internal", "correct-horse-battery")
-        hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
+        with patch.object(hub, "deliver_onboarding_email"):
+            hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
         with self.assertRaises(ValueError):
             hub.create_pending_signup("alice", "other@mail.umn.internal", "correct-horse-battery")
         with self.assertRaises(ValueError):
