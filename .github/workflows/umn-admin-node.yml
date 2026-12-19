@@ -1876,12 +1876,13 @@ jobs:
           echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
           # Exercise the exact JupyterHub Spawner via its REST API. The user-role token
           # is self-filtered by JupyterHub and can only manage this disposable user's server.
-          STOP_TOKEN="$(sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
+          STOP_TOKEN="$(sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import os, secrets
+          from pathlib import Path
           from jupyterhub.orm import APIToken, User, new_session_factory
-          db_path=os.environ["UMN_NEXORA_DB_PATH"]
+          hub_db=Path(os.environ["UMN_NEXORA_DATA_DIR"])/"jupyterhub.sqlite"
           username=os.environ["TEST_USER"]
-          Session=new_session_factory(url="sqlite:///"+db_path)
+          Session=new_session_factory(url="sqlite:///"+str(hub_db))
           with Session() as session:
               user=session.query(User).filter(User.name==username).one()
               token=secrets.token_urlsafe(36)
