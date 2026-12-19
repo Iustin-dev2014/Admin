@@ -97,19 +97,19 @@ jobs:
           # session cookie, HMAC token, form parser and POST route remain untouched.
           umn_nexora_signup.identity.create_pending_signup = intercept_signup
           app = umn_nexora_signup.make_app()
-          app.listen(8001, address="127.0.0.1")
-          print("E2E test server listening on 127.0.0.1:8001; real signup handler active; mail/database side effects intercepted.", flush=True)
+          app.listen(8002, address="127.0.0.1")
+          print("E2E test server listening on 127.0.0.1:8002; real signup handler active; mail/database side effects intercepted.", flush=True)
           IOLoop.current().start()
           PY
           PYTHONPATH="$GITHUB_WORKSPACE" python -u runtime/nexora-cookie-e2e/start_signup.py > runtime/nexora-cookie-e2e/signup.log 2>&1 &
           echo $! > runtime/nexora-cookie-e2e/signup.pid
           READY=0
           for attempt in $(seq 1 30); do
-            if curl --noproxy '*' --silent --fail http://127.0.0.1:8001/health >/dev/null; then READY=1; break; fi
+            if curl --noproxy '*' --silent --fail http://127.0.0.1:8002/health >/dev/null; then READY=1; break; fi
             sleep 1
           done
           if [ "$READY" -ne 1 ]; then
-            echo "::error::Standalone NEXORA test service did not start on 127.0.0.1:8001."
+            echo "::error::Standalone NEXORA test service did not start on 127.0.0.1:8002."
             cat runtime/nexora-cookie-e2e/signup.log || true
             exit 1
           fi
@@ -138,7 +138,7 @@ jobs:
               location = /hub/ { return 302 /nexora/sign-up; }
               location ^~ /hub/ { return 404; }
               location / {
-                proxy_pass http://127.0.0.1:8001;
+                proxy_pass http://127.0.0.1:8002;
                 proxy_http_version 1.1;
                 proxy_set_header Host $host;
                 proxy_set_header X-Real-IP $remote_addr;
