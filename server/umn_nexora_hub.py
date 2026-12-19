@@ -131,6 +131,126 @@ def render_onboarding_email_html(username,email):
 <div class="step"><b>✓ Resurse</b><span>Ține cont de limita adaptivă de 4–12 GB RAM și de workspace-ul de 4 GB.</span></div>
 <div class="step"><b>✓ Salvare</b><span>Salvează notebook-ul și verifică dacă fișierele importante sunt în workspace.</span></div>
 <div class="step"><b>✓ Închidere</b><span>Oprește sesiunea când ai terminat pentru a elibera resursele runnerului.</span></div>
+<div class="panel">
+<h3>25 · Proiecte cu mai multe fișiere</h3>
+<p>Păstrează modulele Python într-un director dedicat și importă funcțiile prin nume explicite.</p>
+<p>Folosește un fișier principal mic pentru a porni fluxul de lucru.</p>
+</div>
+<div class="panel">
+<h3>26 · Date curate</h3>
+<p>Verifică duplicatele și valorile lipsă înainte de agregări sau antrenarea unui model.</p>
+<p>Documentează regulile de curățare pentru ca rezultatele să poată fi reproduse.</p>
+</div>
+<div class="panel">
+<h3>27 · Tipuri de date</h3>
+<p>Convertește tipurile în mod explicit și verifică intervalele numerice înainte de calcule.</p>
+<p>Tipurile corecte previn erorile subtile și consumul inutil de memorie.</p>
+</div>
+<div class="panel">
+<h3>28 · Bugetează memoria</h3>
+<p>Estimează dimensiunea datelor înainte să le încarci integral în RAM.</p>
+<p>Alege loturi mai mici când setul de date este mai mare decât memoria disponibilă.</p>
+</div>
+<div class="panel">
+<h3>29 · Evită procesele orfane</h3>
+<p>Oprește procesele pornite de experimente atunci când nu mai sunt necesare.</p>
+<p>Nu lăsa procese de fundal să consume CPU după ce ai încheiat analiza.</p>
+</div>
+<div class="panel">
+<h3>30 · Păstrează notebook-uri mici</h3>
+<p>Mută funcțiile reutilizabile în module Python și lasă notebook-ul pentru orchestrare și explicații.</p>
+<p>Un notebook concis se deschide și se revizuiește mai ușor.</p>
+</div>
+<div class="panel">
+<h3>31 · Folosește teste rapide</h3>
+<p>Rulează teste mici pentru transformările de date și funcțiile critice.</p>
+<p>Testele timpurii reduc timpul petrecut depanând un flux complex.</p>
+</div>
+<div class="panel">
+<h3>32 · Inspectează rezultatele intermediare</h3>
+<p>Verifică forma, tipurile și câteva valori după fiecare transformare importantă.</p>
+<p>O verificare mică poate opri propagarea unei erori în restul proiectului.</p>
+</div>
+<div class="panel">
+<h3>33 · Separă input și output</h3>
+<p>Păstrează fișierele originale într-un director numai pentru citire în logica proiectului.</p>
+<p>Scrie rezultatele în directoare explicite și nu suprascrie accidental sursele.</p>
+</div>
+<div class="panel">
+<h3>34 · Documentează parametrii</h3>
+<p>Notează valorile pragurilor, seed-urile și opțiunile care schimbă rezultatul.</p>
+<p>Parametrii documentați fac experimentele comparabile.</p>
+</div>
+<div class="panel">
+<h3>35 · Folosește grafice potrivite</h3>
+<p>Alege histograme pentru distribuții și grafice de linie pentru evoluții ordonate.</p>
+<p>Nu folosi efecte vizuale care ascund diferențele reale din date.</p>
+</div>
+<div class="panel">
+<h3>36 · Evită încărcarea inutilă</h3>
+<p>Importă bibliotecile necesare și amână operațiile costisitoare până când sunt cerute.</p>
+<p>Pornirea mai ușoară lasă mai multe resurse disponibile pentru codul tău.</p>
+</div>
+<div class="panel">
+<h3>37 · Tratează datele externe cu grijă</h3>
+<p>Validează fișierele și răspunsurile externe înainte de a le procesa.</p>
+<p>Nu executa conținut primit ca text și nu presupune că sursa este de încredere.</p>
+</div>
+<div class="panel">
+<h3>38 · Respectă izolarea</h3>
+<p>Nu încerca să accesezi alte containere, procese sau interfețe interne ale runnerului.</p>
+<p>Raportează comportamentele neașteptate fără să încerci să ocolești controalele.</p>
+</div>
+<div class="panel">
+<h3>39 · Înțelege limita de 12 GB</h3>
+<p>Plafonul de 12 GB este o limită superioară a containerului, nu o rezervă garantată pentru fiecare utilizator.</p>
+<p>Memoria reală alocată depinde de runnerul ales și de disponibilitatea măsurată la pornire.</p>
+</div>
+<div class="panel">
+<h3>40 · Înțelege pragul de 4 GB</h3>
+<p>O sesiune nu este lansată cu mai puțin de 4 GB RAM alocați containerului.</p>
+<p>Dacă runnerul nu poate păstra și rezerva hostului, NEXORA trebuie să aleagă alt runner eligibil.</p>
+</div>
+<div class="panel">
+<h3>41 · De ce poate fi refuzată pornirea</h3>
+<p>Un runner offline, neautorizat sau cu memorie liberă insuficientă nu poate găzdui în siguranță o sesiune nouă.</p>
+<p>Așteaptă revenirea unui runner sau eliberarea resurselor înainte de a reîncerca.</p>
+</div>
+<div class="panel">
+<h3>42 · Protejează rezultatele</h3>
+<p>Păstrează copii ale rezultatelor importante în workspace și verifică fișierele după salvare.</p>
+<p>Nu considera output-ul afișat temporar drept singura copie a rezultatului.</p>
+</div>
+<div class="panel">
+<h3>43 · Curăță proiectele</h3>
+<p>Elimină fișierele temporare și output-urile foarte mari pe care nu le mai folosești.</p>
+<p>Un workspace organizat este mai ușor de restaurat și de înțeles.</p>
+</div>
+<div class="panel">
+<h3>44 · Învață din erori</h3>
+<p>Citește traceback-ul, identifică prima linie relevantă din codul tău și construiește un exemplu minim.</p>
+<p>Schimbă câte un lucru pe rând pentru a identifica exact cauza.</p>
+</div>
+<div class="panel">
+<h3>45 · Verifică mediul înainte de rulare</h3>
+<p>Confirmă versiunea Python și importurile necesare pentru proiect.</p>
+<p>Nu presupune că un pachet instalat într-o sesiune anterioară există într-un container nou.</p>
+</div>
+<div class="panel">
+<h3>46 · Pregătește un raport</h3>
+<p>Include scopul, pașii de reproducere, rezultatul așteptat și rezultatul observat.</p>
+<p>Elimină parolele, tokenurile și informațiile personale înainte de partajare.</p>
+</div>
+<div class="panel">
+<h3>47 · Colaborează prin documentație</h3>
+<p>Explică ipotezele și deciziile tehnice lângă codul care le implementează.</p>
+<p>Un coleg poate relua proiectul fără să ghicească de ce ai ales o anumită abordare.</p>
+</div>
+<div class="panel">
+<h3>48 · Încheie fiecare sesiune</h3>
+<p>Salvează, verifică workspace-ul și oprește sesiunea când ai terminat.</p>
+<p>Resursele eliberate pot fi folosite de următoarea sesiune UMN.</p>
+</div>
  """
  return f"""<!doctype html>
 <html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
