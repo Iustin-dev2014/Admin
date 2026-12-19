@@ -26,8 +26,9 @@ c.JupyterHub.cookie_max_age_days=7
 # Nginx is the only trusted downstream proxy; consume its forwarded client IP.
 c.JupyterHub.trusted_downstream_ips=["127.0.0.1",admin_ip]
 c.JupyterHub.allow_named_servers=False
-# The single-user server token may stop only its own default server. This lets
-# systemd checkpoint through the Hub before container-local poweroff completes.
+# The single-user server token may stop only its own default server. The
+# container poweroff shim uses this narrow scope so Hub can checkpoint the
+# encrypted workspace before stopping the container.
 c.Spawner.server_token_scopes=["access:servers!server","delete:servers!server","users:activity!user"]
 c.Spawner.start_timeout=1800
 c.Spawner.http_timeout=180
