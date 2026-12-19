@@ -78,18 +78,18 @@ def _system_mail_credentials():
  password=key.decrypt(base64.b64decode(sender["password_ciphertext"],validate=True),padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=b"UMN-MAILBOX-PASSWORD-v1")).decode()
  return sender["email"],password
 
-def _send_system_message(msg):
- sender_email,password=_system_mail_credentials()
+def _send_system_message(msg,credentials=None):
+ sender_email,password=credentials or _system_mail_credentials()
  with smtplib.SMTP_SSL("mail.umn.internal",465,timeout=25,context=ssl.create_default_context()) as smtp:
   smtp.login(sender_email,password)
   smtp.send_message(msg)
 
 def send_verification_email(email,code):
- sender_email,_=_system_mail_credentials()
+ credentials=_system_mail_credentials();sender_email=credentials[0]
  msg=EmailMessage();msg["Subject"]="Confirmă adresa ta pentru UMN NEXORA";msg["From"]=f"UMN NEXORA <{sender_email}>";msg["To"]=email
  msg.set_content(f"Codul tău UMN NEXORA: {code}\nExpiră în 15 minute. Confirmă la https://signup.api.umn.internal/nexora/verify-email")
  msg.add_alternative(render_verification_email_html(email,code),subtype="html")
- _send_system_message(msg)
+ _send_system_message(msg,credentials)
 
 def render_onboarding_email_html(username,email):
  user=html.escape(username,quote=True);address=html.escape(email,quote=True)
@@ -172,7 +172,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 </table></td></tr></table></body></html>"""
 
 def send_onboarding_email(username,email):
- sender_email,_=_system_mail_credentials()
+ credentials=_system_mail_credentials();sender_email=credentials[0]
  digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
  msg=EmailMessage()
  msg["Subject"]="Bine ai venit în UMN NEXORA — ghidul tău de început"
@@ -180,14 +180,14 @@ def send_onboarding_email(username,email):
  msg["To"]=email
  msg["Message-ID"]=f"<nexora-welcome-{digest}@umn.internal>"
  msg.set_content(
-  f"Bine ai venit în UMN NEXORA, {username}!\\n"
-  "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\\n"
+  f"Bine ai venit în UMN NEXORA, {username}!\n"
+  "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
   f"Plan Free: {os.environ.get('UMN_NEXORA_DEFAULT_CPUS','2')} vCPU, "
   f"{os.environ.get('UMN_NEXORA_DEFAULT_MEMORY','4g')} RAM, "
-  f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','4g')} workspace, fără GPU/TPU.\\n"
+  f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','4g')} workspace, fără GPU/TPU.\n"
   "NEXORA folosește runnerul eligibil cel mai puțin încărcat și sandbox-uri izolate.")
  msg.add_alternative(render_onboarding_email_html(username,email),subtype="html")
- _send_system_message(msg)
+ _send_system_message(msg,credentials)
 
 def deliver_onboarding_email(username):
  """Idempotent per NEXORA username; failed deliveries are retried, sent rows never resend."""
