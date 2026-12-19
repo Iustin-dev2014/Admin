@@ -1673,7 +1673,7 @@ jobs:
             sudo journalctl -u umn-nexora.service --no-pager -n 180
             exit 1
           fi
-          grep -Eqi 'name=["'"'"'](username|password)["'"'"']' /tmp/umn-hub-login.html || { echo "::error::JupyterHub login page is HTTP 200 but lacks its username/password form."; head -c 5000 /tmp/umn-hub-login.html; exit 1; }
+          grep -Eqi 'name="(username|password)"' /tmp/umn-hub-login.html || { echo "::error::JupyterHub login page is HTTP 200 but lacks its username/password form."; head -c 5000 /tmp/umn-hub-login.html; exit 1; }
           echo "JupyterHub login UI passed: HTTP 200 and login form is rendered."
           HUB_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-hub-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/)"
           test "$HUB_ROOT_CODE" = "302" || { echo "::error::Unauthenticated JupyterHub root returned HTTP $HUB_ROOT_CODE (expected redirect to login)."; cat /tmp/umn-hub-root.headers; sudo journalctl -u umn-nexora.service --no-pager -n 180; exit 1; }
