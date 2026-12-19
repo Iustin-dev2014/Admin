@@ -67,6 +67,8 @@ class StandaloneSignupTests(AsyncHTTPTestCase):
         config=Config(); umn_nexora_hub.configure(config)
         paths=[item[0] for item in config.JupyterHub.extra_handlers]
         self.assertFalse(any("sign-up" in path or "verify-email" in path or "resend-code" in path for path in paths))
+        self.assertFalse(any(path == r"/home/?$" for path in paths))
+        self.assertTrue(any(path == r"/nexora/?$" for path in paths))
 
 if __name__=="__main__":
     import unittest
