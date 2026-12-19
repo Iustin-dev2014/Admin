@@ -10,7 +10,7 @@ if [ "${UMN_NEXORA_ROOT_MODE:-0}" = "1" ]; then
   python - <<'PY'
 import os
 keys = [k for k in os.environ if k.startswith("JUPYTERHUB_") or k in {
-    "HOME", "PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+    "HOME", "PATH", "JUPYTER_RUNTIME_DIR", "JUPYTER_DATA_DIR", "JUPYTER_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
     "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE",
     "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"
 }]
