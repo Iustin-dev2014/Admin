@@ -1867,33 +1867,13 @@ jobs:
           fi
           echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
           # Exercise a real isolated single-user server, not merely the login/spawn HTML.
-          SPAWN_GET_CODE="$(curl --noproxy '*' --silent --show-error --max-time 20 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-get.headers -o /tmp/umn-nexora-spawn-get.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER")"
-          if [ "$SPAWN_GET_CODE" != "200" ]; then
-            echo "::error::Authenticated spawn form returned HTTP $SPAWN_GET_CODE."
-            sed -n '1,40p' /tmp/umn-nexora-spawn-get.headers
-            head -c 8000 /tmp/umn-nexora-spawn-get.html
-            sudo journalctl -u umn-nexora.service --no-pager -n 320
-            exit 1
-          fi
-          SPAWN_XSRF="$(python - <<'PY'
-          from html.parser import HTMLParser
-          class Parser(HTMLParser):
-              token=None
-              def handle_starttag(self,tag,attrs):
-                  if tag.lower()=="input":
-                      values=dict(attrs)
-                      if values.get("name")=="_xsrf": self.token=values.get("value")
-          parser=Parser()
-          parser.feed(open("/tmp/umn-nexora-spawn-get.html",encoding="utf-8").read())
-          if not parser.token: raise SystemExit("Authenticated JupyterHub spawn form has no _xsrf token.")
-          print(parser.token)
-          PY
-          )"
-          SPAWN_POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$SPAWN_XSRF" --data-urlencode "next=/hub/user/$TEST_USER/lab" -D /tmp/umn-nexora-spawn-post.headers -o /tmp/umn-nexora-spawn-post.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER")"
-          if [ "$SPAWN_POST_CODE" != "302" ] && [ "$SPAWN_POST_CODE" != "303" ]; then
-            echo "::error::Authenticated real spawn POST returned HTTP $SPAWN_POST_CODE."
-            sed -n '1,60p' /tmp/umn-nexora-spawn-post.headers
-            head -c 12000 /tmp/umn-nexora-spawn-post.html
+          # With no Spawner options form, JupyterHub's authenticated GET /spawn/<user>
+          # starts the server directly and redirects to spawn-pending.
+          SPAWN_REQUEST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-request.headers -o /tmp/umn-nexora-spawn-request.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER?next=%2Fhub%2Fuser%2F$TEST_USER%2Flab")"
+          if [ "$SPAWN_REQUEST_CODE" != "302" ] && [ "$SPAWN_REQUEST_CODE" != "303" ]; then
+            echo "::error::Authenticated real spawn request returned HTTP $SPAWN_REQUEST_CODE (expected redirect to spawn-pending)."
+            sed -n '1,60p' /tmp/umn-nexora-spawn-request.headers
+            head -c 12000 /tmp/umn-nexora-spawn-request.html
             sudo journalctl -u umn-nexora.service --no-pager -n 360
             exit 1
           fi
@@ -1924,15 +1904,28 @@ jobs:
             exit 1
           fi
           echo "PASS: a real isolated NEXORA container started and served JupyterLab for disposable user $TEST_USER."
-          STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$SPAWN_XSRF" -o /tmp/umn-nexora-stop-post.html -w '%{http_code}' "https://nexora.umn.internal/hub/stop/$TEST_USER")"
-          if [ "$STOP_CODE" != "302" ] && [ "$STOP_CODE" != "303" ]; then
-            echo "::error::Disposable NEXORA server stop returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
-            head -c 6000 /tmp/umn-nexora-stop-post.html
-            sudo journalctl -u umn-nexora.service --no-pager -n 260
+          STOP_TOKEN="$(sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
+          import os, secrets
+          from jupyterhub.orm import APIToken, User, new_session_factory
+          db_path=os.environ["UMN_NEXORA_DB_PATH"]
+          username=os.environ["TEST_USER"]
+          Session=new_session_factory(url="sqlite:///"+db_path)
+          with Session() as session:
+              user=session.query(User).filter(User.name==username).one()
+              token=secrets.token_urlsafe(36)
+              APIToken.new(token=token,user=user,roles=["admin"],note="temporary NEXORA CI spawn cleanup",expires_in=300)
+              print(token)
+          PY
+          )"
+          STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
+          if [ "$STOP_CODE" != "204" ] && [ "$STOP_CODE" != "202" ]; then
+            echo "::error::Disposable NEXORA server stop API returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
+            cat /tmp/umn-nexora-stop-api.json 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 300
             exit 1
           fi
           sleep 5
-          echo "PASS: disposable NEXORA notebook server received its authenticated stop request."
+          echo "PASS: disposable NEXORA notebook server stopped through the scoped temporary CI API token."
           echo "Run an anonymous route matrix to catch unrelated JupyterHub/NEXORA 500s."
           while IFS='|' read -r route expected; do
             [ -n "$route" ] || continue
