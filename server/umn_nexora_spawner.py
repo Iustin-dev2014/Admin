@@ -254,10 +254,9 @@ def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
  container=shlex.quote(c)
- # A normal live session is checkpointed with docker exec. If the user
- # powered off the systemd PID 1, docker exec is unavailable but Docker can
- # still copy files from the stopped container; gzip that tar stream so the
- # normal encrypted restore path remains unchanged.
+ # A normal live session is checkpointed with docker exec. The container
+ # poweroff shim asks JupyterHub to stop this user's server, so the Hub
+ # snapshots the live workspace before Docker removes the container.
  pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -p 2); else (docker exec {container} tar -C /workspace -czf - .) || (docker cp {container}:/workspace/. - | gzip -1); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
@@ -584,16 +583,14 @@ class UMNNexoraSpawner(Spawner):
    logs=command(r,["docker","logs","--tail","220",self.container_id],timeout=20,check=False)
    detail=logs.stdout.decode("utf-8","replace")[-12000:]+"\n"+logs.stderr.decode("utf-8","replace")[-12000:]
    diagnostics=command(r,["docker","exec",self.container_id,"sh","-lc",
-    "echo '=== systemd state ==='; systemctl is-system-running 2>&1 || true; "
-    "echo '=== single-user unit ==='; systemctl status --no-pager nexora-singleuser.service 2>&1 || true; "
-    "systemctl show nexora-singleuser.service -p ActiveState -p SubState -p Result -p ExecMainStatus -p ExecMainCode 2>&1 || true; "
-    "echo '=== unit journal ==='; journalctl -b -u nexora-singleuser.service --no-pager -n 120 2>&1 || true; "
-    "echo '=== system errors ==='; journalctl -b -p err --no-pager -n 100 2>&1 || true; "
+    "echo '=== PID 1 command ==='; ps -p 1 -o pid,ppid,stat,comm,args 2>&1 || true; "
+    "echo '=== Jupyter single-user processes ==='; pgrep -af jupyterhub-singleuser 2>&1 || true; "
+    "echo '=== required runtime files ==='; ls -l /run/umn-nexora.env /workspace 2>&1 || true; "
     "echo '=== process list ==='; ps -eo pid,ppid,stat,comm,args 2>&1 || true; "
-    "echo '=== systemd wants links ==='; ls -la /etc/systemd/system/default.target.wants /etc/systemd/system/multi-user.target.wants 2>&1 || true"
+    "echo '=== entrypoint ==='; sed -n '1,100p' /usr/local/bin/nexora-entrypoint 2>&1 || true"
     ],timeout=30,check=False)
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
-   raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/systemd diagnostics:\n"+diag[-18000:])
+   raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
