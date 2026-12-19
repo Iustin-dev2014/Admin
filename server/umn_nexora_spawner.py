@@ -72,7 +72,7 @@ def select_runner():
   if x.get("revoked") or x.get("resetted") or x.get("unregistered") or x.get("status") not in {"online","starting"}:continue
   ip=str(x.get("tailscale_ip",""))
   try:
-   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00")).total_seconds()
+   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00"))).total_seconds()
    if age>45 or ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10") or p.get(ip,{}).get("Online") is not True:continue
   except Exception:continue
   candidates.append({"id":iid,"kind":"minecraft","ip":ip})
