@@ -88,7 +88,8 @@ def capacity(r):
  except Exception as exc:
   r["capacity_error"]=f"capacity probe failed: {type(exc).__name__}: {exc}"
   return -1
-def select_runner():
+def select_runner(exclude_ids=None):
+ excluded=set(exclude_ids or ())
  candidates=[]
  if ADMIN_IP:candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
  p=peers()
@@ -106,12 +107,13 @@ def select_runner():
   candidates.append({"id":iid,"kind":"minecraft","ip":ip})
  ranked=[];failures=[]
  for runner in candidates:
+  if runner["id"] in excluded:continue
   score=capacity(runner)
   if score>=0:ranked.append((score,runner))
   else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
  if not ranked:
   detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
-  raise RuntimeError("No eligible UMN runner has enough free RAM for a 4 GiB NEXORA server. "+detail)
+  raise RuntimeError("No eligible UMN runner has at least 5 GiB free RAM while preserving the 3 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
  return ranked[0][1]
 def ensure_runtime(r):
@@ -387,9 +389,17 @@ class UMNNexoraSpawner(Spawner):
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă: {r.get('available_memory_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s available_before_build_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"))
-  self.spawn_stage="verificare runtime gVisor";ensure_runtime(r)
-  self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
-  if capacity(r)<0:raise RuntimeError(f"Runner {r['id']} no longer has enough free RAM after image preparation: {r.get('capacity_error','capacity check failed')}")
+  excluded=set()
+  while True:
+   self.spawn_stage="verificare runtime gVisor";ensure_runtime(r)
+   self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
+   if capacity(r)>=0:break
+   excluded.add(r["id"])
+   self.spawn_status=f"Runnerul {r['id']} a coborât sub pragul de 5 GiB liberi după pregătire; se caută alt runner UMN…"
+   self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
+   self.spawn_stage="selectare runner alternativ"
+   self.runner=select_runner(exclude_ids=excluded);r=self.runner
+   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self.spawn_status=f"Runner activ: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă la lansare: {r.get('available_memory_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
   self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s available_before_launch_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"))
   self.container_name="umn-nexora-"+safe(user,28)
