@@ -699,17 +699,48 @@ class NexoraRootRestartHandler(BaseHandler):
      "redirect_url":"/hub/user-redirect/lab"}))
     return
    spawner.root_mode=target_mode
+
+   async def wait_for_server(require_container,timeout_seconds=300):
+    deadline=asyncio.get_running_loop().time()+timeout_seconds
+    while asyncio.get_running_loop().time()<deadline:
+     if getattr(spawner,"_failed",False):
+      future=getattr(spawner,"_spawn_future",None)
+      failure=future.exception() if future and future.done() else None
+      raise RuntimeError(f"NEXORA spawn failed while changing container mode: {failure!r}")
+     pending=spawner.pending
+     proxy_pending=bool(getattr(spawner,"_proxy_pending",False))
+     if pending is None and not proxy_pending:
+      if require_container and spawner.container_id and spawner.port and spawner.host:
+       return
+      if not require_container and not spawner.container_id:
+       return
+     await asyncio.sleep(0.2)
+    raise RuntimeError("NEXORA did not finish its Hub stop/spawn transition within 300 seconds.")
+
    try:
-    # Hub stop removes the proxy route and invokes the spawner's encrypted
-    # workspace checkpoint before the old container is removed.
-    stop_result=await self.stop_single_user(user,"")
-    if stop_result is not None:await stop_result
-    spawn_result=await self.spawn_single_user(user,"")
-    if spawn_result is not None:await spawn_result
+    # Hub stop checkpoints the encrypted workspace before removing the old container.
+    # JupyterHub may return after slow_stop_timeout while the stop task is still running,
+    # so wait for the pending flag to clear before starting the replacement container.
+    self.log.info("NEXORA mode transition requested user=%s old_root=%s new_root=%s",user.name,previous_mode,target_mode)
+    await self.stop_single_user(user,"")
+    await wait_for_server(False)
+    # A slow spawn may return a progress response before its future is done.
+    # Do not tell the browser to reload until the new container is really ready.
+    await self.spawn_single_user(user,"")
+    await wait_for_server(True)
    except Exception as exc:
     spawner.root_mode=previous_mode
     self.log.exception("NEXORA container-mode restart failed for user=%s target_root=%s",user.name,target_mode)
-    raise HTTPError(503,"Container-mode restart failed. The existing workspace checkpoint is preserved; retry after checking server status.") from exc
+    # If the new mode failed after the previous container was removed, recover
+    # service in the previous UID mode rather than leaving the user without a server.
+    try:
+     if not spawner.container_id and spawner.pending is None:
+      await self.spawn_single_user(user,"")
+      await wait_for_server(True)
+      self.log.warning("NEXORA recovered user=%s in previous root_mode=%s after failed transition.",user.name,previous_mode)
+    except Exception:
+     self.log.exception("NEXORA could not recover the previous container mode for user=%s.",user.name)
+    raise HTTPError(503,"Container-mode restart failed. The previous UID mode was restored when possible; the encrypted workspace checkpoint remains protected.") from exc
    self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
     "redirect_url":"/hub/user-redirect/lab"}))
 
