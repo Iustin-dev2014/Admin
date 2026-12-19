@@ -3017,8 +3017,9 @@ jobs:
             exit 1
           fi
           if ! python - <<'PY'
-          import json, sys
+          import json, re, sys
           events=[]
+          allocated_ram=[]
           for line in open("/tmp/umn-nexora-spawn-progress.sse",encoding="utf-8"):
               if not line.startswith("data: "):
                   continue
@@ -3030,10 +3031,16 @@ jobs:
               message=event.get("message","")
               progress=event.get("progress","?")
               print(f"NEXORA spawn event [{progress}%]: {message}",flush=True)
+              match=re.search(r"RAM alocată efectiv:\\s*([0-9]+(?:\\.[0-9]+)?)\\s*GiB",message)
+              if match:
+                  allocated_ram.append(float(match.group(1)))
           ready=any(event.get("ready") is True for event in events)
           failed=any(event.get("failed") is True for event in events)
           if ready:
-              print("PASS: real NEXORA single-user server reported ready through JupyterHub's progress API.")
+              if not allocated_ram or allocated_ram[-1] < 12:
+                  print(f"NEXORA RAM REGRESSION: expected a 12 GiB server allocation on a 16 GiB runner; observed {allocated_ram or 'no RAM report'}.",file=sys.stderr)
+                  sys.exit(1)
+              print(f"PASS: real NEXORA single-user server reported ready with {allocated_ram[-1]:.1f} GiB allocated through JupyterHub's progress API.")
               sys.exit(0)
           if failed:
               print("NEXORA SPAWN FAILURE: JupyterHub progress API returned a failed event.",file=sys.stderr)
