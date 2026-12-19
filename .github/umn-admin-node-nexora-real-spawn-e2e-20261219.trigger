@@ -1,0 +1,1 @@
+Deploy the corrected NEXORA container exit diagnostics and execute the new authenticated real single-user JupyterLab spawn E2E using a disposable CI identity. Verify the notebook becomes reachable, stop it, and remove only the temporary CI identity/checkpoint. Never touch real user accounts or workspaces.
