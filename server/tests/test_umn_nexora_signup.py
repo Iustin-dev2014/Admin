@@ -70,6 +70,13 @@ class StandaloneSignupTests(AsyncHTTPTestCase):
         self.assertFalse(any(path == r"/home/?$" for path in paths))
         self.assertTrue(any(path == r"/nexora/?$" for path in paths))
 
+    def test_public_home_nginx_alias_uses_unprotected_nexora_landing(self):
+        from pathlib import Path
+        config=Path("scripts/umn-mail-service.py").read_text(encoding="utf-8")
+        self.assertIn("proxy_pass http://127.0.0.1:8000/hub/nexora;", config)
+        self.assertNotIn("proxy_pass http://127.0.0.1:8000/hub/home;", config)
+        self.assertIn("return 302 https://signup.api.umn.internal/nexora/sign-up;", config)
+
 if __name__=="__main__":
     import unittest
     unittest.main()
