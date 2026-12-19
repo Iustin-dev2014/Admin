@@ -328,7 +328,7 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-stable-v1
           restore-keys: |
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
 
@@ -3551,6 +3551,21 @@ jobs:
           PY
             fi
           done
+      - name: Replace the fixed UMN AI memory cache key
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
+          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
+            --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id" |
+            while read -r cache_id; do
+              [ -n "$cache_id" ] || continue
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+              echo "[UMN AI Cache] Replaced prior snapshot while retaining the fixed cache key."
+            done
       - name: Persist UMN AI memory cache between Admin workflow runs
         if: always()
         uses: actions/cache/save@v4
@@ -3559,4 +3574,4 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-stable-v1
