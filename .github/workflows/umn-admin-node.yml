@@ -1504,7 +1504,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'nexora/root-control/src/index.js') }}
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r6
 
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
@@ -1539,7 +1539,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'nexora/root-control/src/index.js') }}
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r6
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
