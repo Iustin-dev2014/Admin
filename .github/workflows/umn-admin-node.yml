@@ -1632,11 +1632,20 @@ jobs:
           grep -qi 'umn_nexora_signup_session=.*httponly' /tmp/umn-nexora-signup-headers
           grep -qi 'umn_nexora_signup_session=.*samesite=lax' /tmp/umn-nexora-signup-headers
           XSRF_TOKEN="$(python - <<'PY'
-          import html, re
-          page=open("/tmp/umn-nexora-signup.html",encoding="utf-8").read()
-          match=re.search(r'name="_xsrf" value="([^"]+)"',page)
-          if not match: raise SystemExit("NEXORA signup form has no XSRF field")
-          print(html.unescape(match.group(1)))
+          import html
+          from html.parser import HTMLParser
+          class SignupTokenParser(HTMLParser):
+              token = None
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "input":
+                      values = dict(attrs)
+                      if values.get("name") == "_xsrf":
+                          self.token = values.get("value")
+          parser = SignupTokenParser()
+          parser.feed(open("/tmp/umn-nexora-signup.html",encoding="utf-8").read())
+          if not parser.token:
+              raise SystemExit("NEXORA signup form has no hidden _xsrf token (HTML parser checked both quote styles).")
+          print(html.unescape(parser.token))
           PY
           )"
           POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$COOKIE_JAR" --cookie-jar "$COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$XSRF_TOKEN" --data-urlencode "username=x" --data-urlencode "email=smoke@example.invalid" --data-urlencode "password=not-a-valid-password" --data-urlencode "password_confirm=not-a-valid-password" --data-urlencode "terms=yes" -o /tmp/umn-nexora-signup-post.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
