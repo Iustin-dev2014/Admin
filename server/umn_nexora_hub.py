@@ -381,6 +381,6 @@ def configure(c):
  c.Authenticator.admin_users={"admin"}
  # JupyterHub automatically prefixes every extra_handler with /hub/.
  # Keep patterns relative here; forms and API clients use the resulting /hub/nexora/* URLs.
- c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/nexora/sign-up",NexoraSignupHandler),(r"/nexora/verify-email",NexoraVerifyEmailHandler),(r"/nexora/resend-code",NexoraResendCodeHandler),(r"/lab/?$",NexoraLabRedirectHandler),
+ c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
   (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
