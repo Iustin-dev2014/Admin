@@ -39,11 +39,21 @@ def peers():
 def capacity(r):
  # Parse /proc/meminfo using Python. This avoids brittle nested shell/awk
  # quoting that previously made the only Admin runner appear unavailable.
+ # Respect both host RAM and any cgroup memory ceiling. /proc/meminfo alone
+ # can overstate memory available to a runner running inside a constrained VM.
  probe=("import json,os; m={}; "
         "[m.__setitem__(p[0].rstrip(':'),int(p[1])) for p in "
         "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:')]; "
-        "print(json.dumps({'cores':os.cpu_count() or 1,'total_kib':m.get('MemTotal',0),"
-        "'available_kib':m.get('MemAvailable',0),'load1':float(open('/proc/loadavg').read().split()[0])}))")
+        "read=lambda p: open(p).read().strip() if os.path.isfile(p) else ''; "
+        "lim=read('/sys/fs/cgroup/memory.max'); cur=read('/sys/fs/cgroup/memory.current'); "
+        "lim1=read('/sys/fs/cgroup/memory/memory.limit_in_bytes'); cur1=read('/sys/fs/cgroup/memory/memory.usage_in_bytes'); "
+        "limit=int(lim) if lim.isdigit() else (int(lim1) if lim1.isdigit() and int(lim1)<(1<<60) else 0); "
+        "used=int(cur) if cur.isdigit() else (int(cur1) if cur1.isdigit() else 0); "
+        "total=m.get('MemTotal',0); avail=m.get('MemAvailable',0); "
+        "total=min(total,limit//1024) if limit else total; "
+        "avail=min(avail,max(0,limit-used)//1024) if limit else avail; "
+        "print(json.dumps({'cores':os.cpu_count() or 1,'total_kib':total,"
+        "'available_kib':avail,'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
