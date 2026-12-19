@@ -1,0 +1,1 @@
+Deploy the final NEXORA r9 ROOT container configuration: systemd PID 1 with gVisor sandbox-local writable cgroups and the minimal systemd capabilities, CAP_SYS_BOOT for container-only poweroff, authenticated workspace checkpoint, reversible ROOT toggle, and 3 GiB runner reserve. Run all regressions.
