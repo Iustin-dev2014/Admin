@@ -683,7 +683,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("signup.api.umn.internal/nexora/sign-up", workflow)
         self.assertIn("umn-nexora-signup.service", (Path(__file__).resolve().parents[1] / "scripts" / "umn-nexora-service.py").read_text(encoding="utf-8"))
         self.assertIn("server_name signup.api.umn.internal", proxy_source)
-        self.assertIn("proxy_pass http://127.0.0.1:8001/nexora/", proxy_source)
+        self.assertIn("proxy_pass http://127.0.0.1:8002/nexora/", proxy_source)
         self.assertIn("absolute_redirect off;", proxy_source)
         self.assertIn("location = /hub/", proxy_source)
         nexora_identity = (Path(__file__).resolve().parents[1] / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
