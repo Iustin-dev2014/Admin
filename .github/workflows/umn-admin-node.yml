@@ -3230,7 +3230,7 @@ jobs:
           python -m compileall -q server scripts || test_status=$?
           python scripts/test_umn_cloud.py || test_status=$?
           python scripts/test_umn_admin_workflow_shell.py || test_status=$?
-          python -m pytest -q server/tests tests \
+          python -m pytest -q --import-mode=importlib server/tests tests \
             --ignore=server/tests/test_umn_nexora_cleanup.py \
             --ignore=server/tests/test_umn_nexora_identity.py \
             --ignore=server/tests/test_umn_nexora_onboarding.py \
