@@ -500,6 +500,23 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="verificare RAM efectiv";memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
   self.allocated_memory_bytes=int(memory_raw)
   if self.allocated_memory_bytes<=0:raise RuntimeError("Docker did not apply a finite NEXORA container RAM limit.")
+  host_config=json.loads(command(r,["docker","inspect","-f","{{json .HostConfig}}",self.container_id],timeout=20).stdout.decode())
+  actual_user=command(r,["docker","inspect","-f","{{.Config.User}}",self.container_id],timeout=20).stdout.decode().strip()
+  expected_user="0:0" if self.root_mode else "1000:1000"
+  if actual_user!=expected_user:raise RuntimeError(f"NEXORA container UID mismatch: expected {expected_user}, got {actual_user!r}.")
+  if host_config.get("Runtime")!="runsc":raise RuntimeError(f"NEXORA container is not using gVisor runsc: {host_config.get('Runtime')!r}.")
+  if bool(host_config.get("ReadonlyRootfs"))==bool(self.root_mode):raise RuntimeError("NEXORA root filesystem read-only policy does not match the selected user mode.")
+  if "ALL" not in (host_config.get("CapDrop") or []):raise RuntimeError("NEXORA container did not drop all Linux capabilities before applying its allowlist.")
+  actual_caps={str(x).removeprefix("CAP_") for x in (host_config.get("CapAdd") or [])}
+  security_args=container_security_args(True)
+  expected_caps={security_args[i+1] for i,x in enumerate(security_args[:-1]) if x=="--cap-add"}
+  if actual_caps!=(expected_caps if self.root_mode else set()):raise RuntimeError(f"NEXORA container capability allowlist mismatch: {sorted(actual_caps)}.")
+  expected_swap_bytes=int(memory_swap_limit[:-1])*(1024**3)
+  if int(host_config.get("MemorySwap") or 0)!=expected_swap_bytes:raise RuntimeError("Docker did not apply the requested NEXORA memory+swap cgroup limit.")
+  expected_nano_cpus=int(float(r.get("cpu_limit",DEFAULT_CPUS))*1_000_000_000)
+  if int(host_config.get("NanoCpus") or 0)!=expected_nano_cpus:raise RuntimeError("Docker did not apply the requested NEXORA vCPU quota.")
+  tmpfs=host_config.get("Tmpfs") or {}
+  if f"size={WORKSPACE_LIMIT}" not in str(tmpfs.get("/workspace","")):raise RuntimeError("NEXORA workspace tmpfs does not have the configured storage ceiling.")
   allocated_gib=self.allocated_memory_bytes/(1024**3)
   runner_label="Admin" if r["kind"]=="admin" else "Minecraft Hosting"
   self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB."
