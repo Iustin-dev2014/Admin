@@ -26,6 +26,8 @@ if missing:
     raise SystemExit("Admin workflow is missing required UMN Cloud steps: " + repr(sorted(missing)))
 
 names = [step.get("name") for step in steps]
+if names.index("One-time recovery START for the offline Minecraft Hosting runner") >= names.index("Verify UMN NEXORA public HTTPS endpoint"):
+    raise SystemExit("The last Admin runner startup must finish before the NEXORA E2E check.")
 if names.index("Verify UMN NEXORA public HTTPS endpoint") >= names.index("Run all Admin, Cloud and NEXORA regression tests after every service is started"):
     raise SystemExit("NEXORA real-spawn E2E must run before the single final regression stage.")
 if names.index("Run all Admin, Cloud and NEXORA regression tests after every service is started") >= names.index("Keep UMN Admin services available"):
