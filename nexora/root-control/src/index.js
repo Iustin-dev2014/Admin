@@ -94,6 +94,7 @@ const plugin = {
     const updateNotebookVisibility = () => {
       const notebookActive = app.shell.currentWidget instanceof NotebookPanel;
       widget.node.hidden = !notebookActive;
+      widget.node.style.display = notebookActive ? 'flex' : 'none';
       button.disabled = !notebookActive;
     };
     app.shell.currentChanged.connect(updateNotebookVisibility);
