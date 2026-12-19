@@ -290,8 +290,9 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="selectare runner"
   previous=self.runner
   if previous:
-   try:cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
-   except Exception:self.log.exception("Could not clean previous NEXORA runner session; continuing with fresh runner selection.")
+   # Do not abandon a previous runner/container if its workspace checkpoint
+   # cannot be verified. Stop the new spawn rather than orphan user data.
+   cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
   self.container_id=None;self.container_name="umn-nexora-"+safe(user,28)
   self.network=self.bridge=self.subnet=self.container_ip=None
   self.spawn_stage="selectare runner"
