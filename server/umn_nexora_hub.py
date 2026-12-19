@@ -2,7 +2,7 @@
 from __future__ import annotations
 import base64, hashlib, hmac, html, json, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
 from email.message import EmailMessage
-from urllib.parse import urlencode, quote
+from urllib.parse import urlencode
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -684,7 +684,7 @@ class NexoraRootRestartHandler(BaseHandler):
    self.log.exception("NEXORA root-mode restart failed for user=%s",user.name)
    raise HTTPError(503,"Root-mode restart failed. The existing workspace checkpoint is preserved; retry from JupyterLab after checking server status.") from exc
   self.finish(json_encode({"ok":True,"mode":"root-container-uid-0",
-   "redirect_url":"/hub/user/"+quote(user.name,safe="")+"/lab"}))
+   "redirect_url":"/hub/user-redirect/lab"}))
 
 
 class NexoraOneShotHandler(BaseHandler):
