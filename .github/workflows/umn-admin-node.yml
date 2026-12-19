@@ -1786,6 +1786,34 @@ jobs:
           if rows[-1][2] != "/": raise SystemExit("JupyterHub session cookie path was not rewritten to / for the /home landing route.")
           print("JupyterHub authenticated session cookie is present and scoped to /.")
           PY
+          # Follow the same post-login redirect chain as a browser. A 302 from
+          # the POST is not enough if /hub/ or the spawn landing page returns 500.
+          LOGIN_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-nexora-login-post.headers)"
+          LOGIN_LANDING_PATH="$(python - "$LOGIN_LOCATION" <<'PY'
+          import sys
+          from urllib.parse import urlparse
+          raw=sys.argv[1].strip()
+          if not raw: raise SystemExit("JupyterHub login POST returned no redirect Location.")
+          parsed=urlparse(raw)
+          if parsed.scheme and (parsed.scheme!="https" or parsed.hostname!="nexora.umn.internal"):
+              raise SystemExit("JupyterHub login redirected outside the canonical HTTPS NEXORA host.")
+          path=parsed.path or "/hub/"
+          if not path.startswith("/hub/"):
+              raise SystemExit("JupyterHub login redirected to an unexpected non-Hub route: "+path)
+          print(path+("?"+parsed.query if parsed.query else ""))
+          PY
+          )"
+          LOGIN_LANDING_RESULT="$(curl --noproxy '*' --location --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-login-chain.headers -o /tmp/umn-nexora-login-chain.html -w '%{http_code} %{url_effective}' "https://nexora.umn.internal$LOGIN_LANDING_PATH")"
+          LOGIN_LANDING_CODE="${LOGIN_LANDING_RESULT%% *}"
+          LOGIN_LANDING_URL="${LOGIN_LANDING_RESULT#* }"
+          if [ "$LOGIN_LANDING_CODE" != "200" ] || [[ "$LOGIN_LANDING_URL" == *"/hub/login"* ]] || grep -qi '500 Internal Server Error\\|Traceback (most recent call last)' /tmp/umn-nexora-login-chain.html; then
+            echo "::error::The browser-style post-login redirect chain failed (HTTP $LOGIN_LANDING_CODE; final URL: $LOGIN_LANDING_URL)."
+            sed -n '1,60p' /tmp/umn-nexora-login-chain.headers
+            head -c 7000 /tmp/umn-nexora-login-chain.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 300
+            exit 1
+          fi
+          echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
           HOME_AUTH_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-home-auth.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/home)"
           if [ "$HOME_AUTH_CODE" != "302" ] || ! grep -Eqi '^location: /hub/' /tmp/umn-nexora-home-auth.headers; then
             echo "::error::Authenticated /home must redirect away from the public presentation into the notebook entry point; got HTTP $HOME_AUTH_CODE."
