@@ -3196,7 +3196,8 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest \
             server.tests.test_umn_nexora_identity \
             server.tests.test_umn_nexora_signup \
-            server.tests.test_umn_nexora_spawner -v || test_status=$?
+            server.tests.test_umn_nexora_spawner \\
+            server.tests.test_umn_nexora_cleanup -v || test_status=$?
           if [ "$test_status" -ne 0 ]; then
             echo "::error::One or more final regression suites failed (exit $test_status)."
             exit "$test_status"
