@@ -1,6 +1,6 @@
 """Standalone NEXORA signup endpoints, deliberately outside JupyterHub."""
 from __future__ import annotations
-import hashlib, hmac, html, secrets, time
+import asyncio, hashlib, hmac, html, logging, secrets, time
 from urllib.parse import urlencode
 from tornado.ioloop import IOLoop
 from tornado.web import Application, RequestHandler
@@ -57,13 +57,19 @@ class Verify(Base):
     def get(self):
         email=self.get_query_argument("email","")
         self.page("NEXORA · Verify email","<p>Introdu codul de 24 de caractere primit prin e-mail.</p><form method='post' action='/nexora/verify-email'>"+self.form_token()+"<input type='email' name='email' value='"+html.escape(email,quote=True)+"' required><input name='code' minlength='24' maxlength='24' pattern='[A-Za-z0-9]{24}' autocomplete='one-time-code' required><button>Verify and create account</button></form><form method='post' action='/nexora/resend-code'>"+self.form_token()+"<input type='hidden' name='email' value='"+html.escape(email,quote=True)+"'><button>Resend code</button></form>")
-    def post(self):
+    async def post(self):
         if not self.csrf(): return
         email=self.get_body_argument("email",""); code=self.get_body_argument("code","")
-        try: identity.verify_pending_signup(email,code)
+        try: username=identity.verify_pending_signup(email,code)
         except ValueError as exc:
             self.set_status(400); self.finish("<h1>UMN NEXORA</h1><p>"+html.escape(str(exc))+"</p><a href='/nexora/verify-email?"+urlencode({"email":email})+"'>Înapoi</a>"); return
-        self.redirect("https://nexora.umn.internal/hub/login")
+        try:
+            result=await asyncio.to_thread(identity.deliver_onboarding_email,username)
+            if result.get("reason")=="smtp_failed":
+                logging.error("NEXORA onboarding email queued for retry after SMTP failure: %s",username)
+        except Exception:
+            logging.exception("NEXORA account verified, but onboarding email dispatch needs retry: %s",username)
+        self.redirect("https://nexora.umn.internal/home")
 
 class Resend(Base):
     def post(self):
