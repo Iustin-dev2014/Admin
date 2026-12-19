@@ -22,8 +22,24 @@ class NexoraOnboardingTests(unittest.TestCase):
     def create_verified(self, username="welcomeuser", email="welcome@example.invalid"):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup(username, email, "correct-horse-battery")
-        hub.verify_pending_signup(email, send.call_args.args[1])
+        # These tests exercise queued/backfill delivery separately. Suppress
+        # the immediate post-verification delivery without creating a ledger row.
+        with patch.object(hub, "deliver_onboarding_email", return_value={"sent": False, "reason": "test_deferred"}):
+            hub.verify_pending_signup(email, send.call_args.args[1])
         return username, email
+
+    def test_newly_verified_account_receives_welcome_email_immediately(self):
+        with patch.object(hub, "send_verification_email") as verification:
+            hub.create_pending_signup("instantwelcome", "instant@example.invalid", "correct-horse-battery")
+        with patch.object(hub, "send_onboarding_email") as welcome:
+            username = hub.verify_pending_signup("instant@example.invalid", verification.call_args.args[1])
+        self.assertEqual(username, "instantwelcome")
+        welcome.assert_called_once_with("instantwelcome", "instant@example.invalid")
+        with hub.connect() as db:
+            row = db.execute("SELECT status,attempts,sent_at FROM onboarding_emails WHERE username=?", (username,)).fetchone()
+        self.assertEqual(row["status"], "sent")
+        self.assertEqual(row["attempts"], 1)
+        self.assertGreater(row["sent_at"], 0)
 
     def test_welcome_html_explains_free_limits_and_security(self):
         page = hub.render_onboarding_email_html("welcomeuser", "welcome@example.invalid")
