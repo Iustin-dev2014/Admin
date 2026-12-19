@@ -168,9 +168,9 @@ class NexoraIdentityTests(unittest.TestCase):
         hub.configure(config)
         handlers = JupyterHub.add_url_prefix("/hub/", list(config.JupyterHub.extra_handlers))
         paths = {handler[0] for handler in handlers}
-        self.assertIn("/hub/nexora/sign-up", paths)
-        self.assertIn("/hub/nexora/verify-email", paths)
-        self.assertIn("/hub/nexora/resend-code", paths)
+        self.assertNotIn("/hub/nexora/sign-up", paths)
+        self.assertNotIn("/hub/nexora/verify-email", paths)
+        self.assertNotIn("/hub/nexora/resend-code", paths)
         self.assertIn("/hub/lab/?$", paths)
         self.assertNotIn("default_url", config.JupyterHub)
         self.assertEqual(config.Spawner.default_url, "/lab")
