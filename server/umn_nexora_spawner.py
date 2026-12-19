@@ -48,10 +48,14 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
-  if total<=0 or available<6144:
-   r["capacity_error"]=f"available RAM {available} MiB; at least 6144 MiB is required to reserve 4 GiB for NEXORA plus 2 GiB for the host"
+  # Small 6 GiB CI/edge runners cannot reserve a full 2 GiB after a
+  # guaranteed 4 GiB container. Keep a 256 MiB emergency margin there;
+  # larger hosts retain the full 2 GiB operating-system reserve.
+  reserve_mib=256 if total<8192 else 2048
+  if total<=0 or available<4096+reserve_mib:
+   r["capacity_error"]=f"available RAM {available} MiB; at least {4096+reserve_mib} MiB is required for a 4 GiB server plus {reserve_mib} MiB host reserve"
    return -1
-  memory_gib=min(12,max(4,(available-2048)//1024))
+  memory_gib=min(12,max(4,(available-reserve_mib)//1024))
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
