@@ -39,6 +39,16 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
 
 
+    def test_singleuser_service_url_matches_container_listener(self):
+        spawner = UMNNexoraSpawner()
+        spawner.get_env = lambda: {
+            "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
+            "JUPYTERHUB_API_TOKEN": "test-token",
+        }
+        env = spawner_module.singleuser_environment(spawner)
+        self.assertEqual(env["JUPYTERHUB_SERVICE_URL"], "http://0.0.0.0:8888")
+        self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
+
     @patch("server.umn_nexora_spawner.command")
     def test_stale_container_owned_by_same_user_is_removed(self, mocked_command):
         mocked_command.side_effect = [
