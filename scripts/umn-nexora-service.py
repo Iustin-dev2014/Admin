@@ -9,6 +9,7 @@ DATA=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"
 VENV=Path(os.environ.get("UMN_NEXORA_VENV","/opt/umn-nexora/venv"))
 ENV_FILE=Path("/etc/umn-nexora.env")
 UNIT=Path("/etc/systemd/system/umn-nexora.service")
+SIGNUP_UNIT=Path("/etc/systemd/system/umn-nexora-signup.service")
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 
@@ -137,6 +138,23 @@ KillMode=control-group
 WantedBy=multi-user.target
 """
  tmp=Path("/tmp/umn-nexora.service");tmp.write_text(unit);run(["sudo","install","-m","0644",str(tmp),str(UNIT)]);tmp.unlink(missing_ok=True)
+ signup_unit=f"""[Unit]
+Description=UMN NEXORA standalone signup and email verification
+After=network-online.target umn-nexora.service
+Wants=network-online.target
+[Service]
+Type=simple
+EnvironmentFile={ENV_FILE}
+Environment=PYTHONPATH={ROOT}
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory={ROOT}
+ExecStart={VENV}/bin/python -m server.umn_nexora_signup
+Restart=on-failure
+RestartSec=3
+[Install]
+WantedBy=multi-user.target
+"""
+ tmp=Path("/tmp/umn-nexora-signup.service");tmp.write_text(signup_unit);run(["sudo","install","-m","0644",str(tmp),str(SIGNUP_UNIT)]);tmp.unlink(missing_ok=True)
  # Validate imports and the complete JupyterHub config before touching the live unit.
  preflight=timed("JupyterHub configuration preflight",lambda:run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False))
  if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
@@ -144,8 +162,9 @@ WantedBy=multi-user.target
  purge_env=["sudo","env",f"PYTHONPATH={ROOT}",f"UMN_NEXORA_DB_PATH={DATA/'nexora.sqlite3'}",f"UMN_NEXORA_DATA_DIR={DATA}",str(VENV/"bin"/"python"),"-c","from server.umn_nexora_hub import purge_legacy_accounts; print('Purged pre-verification NEXORA accounts:', purge_legacy_accounts())"]
  run(purge_env)
  run(["sudo","systemctl","daemon-reload"])
- run(["sudo","systemctl","enable","umn-nexora.service"])
+ run(["sudo","systemctl","enable","umn-nexora.service","umn-nexora-signup.service"])
  timed("systemd service restart",lambda:run(["sudo","systemctl","restart","umn-nexora.service"]))
+ timed("standalone signup service restart",lambda:run(["sudo","systemctl","restart","umn-nexora-signup.service"]))
  # Type=simple only confirms that the process was forked. It does NOT mean
  # JupyterHub's proxy is listening; wait for its real health endpoint.
  ready=False
@@ -153,21 +172,23 @@ WantedBy=multi-user.target
  for attempt in range(90):
   status=run(["sudo","systemctl","is-active","umn-nexora.service"],check=False)
   probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8000/hub/health"],check=False)
-  if status.returncode==0 and status.stdout.strip()=="active" and probe.returncode==0:
+  signup_status=run(["sudo","systemctl","is-active","umn-nexora-signup.service"],check=False)
+  signup_probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8001/health"],check=False)
+  if status.returncode==0 and status.stdout.strip()=="active" and probe.returncode==0 and signup_status.returncode==0 and signup_status.stdout.strip()=="active" and signup_probe.returncode==0:
    ready=True;break
   time.sleep(2)
  print(f"[NEXORA startup] HTTP readiness gate: {time.monotonic()-ready_started:.1f}s",flush=True)
  if not ready:
-  journal=run(["sudo","journalctl","-u","umn-nexora.service","--no-pager","-n","160"],check=False)
+  journal=run(["sudo","journalctl","-u","umn-nexora.service","-u","umn-nexora-signup.service","--no-pager","-n","160"],check=False)
   listeners=run(["sudo","ss","-ltnp"],check=False)
   raise RuntimeError("NEXORA failed its 180-second HTTP readiness check.\\n--- systemd journal ---\\n"+journal.stdout[-12000:]+"\\n--- listening TCP sockets ---\\n"+listeners.stdout[-4000:])
- print("UMN NEXORA Hub HTTP health check passed on 127.0.0.1:8000.")
+ print("UMN NEXORA Hub HTTP health check passed on 127.0.0.1:8000; standalone signup HTTP health check passed on 127.0.0.1:8001.")
 
 def main():
  action=sys.argv[1] if len(sys.argv)>1 else "status"
  if action=="install":install()
  elif action in {"start","stop","restart","status"}:
-  run(["sudo","systemctl",action,"umn-nexora.service"])
-  if action=="status":run(["sudo","systemctl","--no-pager","--full","status","umn-nexora.service"],check=False)
+  run(["sudo","systemctl",action,"umn-nexora.service","umn-nexora-signup.service"])
+  if action=="status":run(["sudo","systemctl","--no-pager","--full","status","umn-nexora.service","umn-nexora-signup.service"],check=False)
  else:raise SystemExit("usage: umn-nexora-service.py install|start|stop|restart|status")
 if __name__=="__main__":main()
