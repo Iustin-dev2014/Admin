@@ -5,6 +5,7 @@ name: UMN NEXORA CI
     branches: [main]
     paths:
       - 'server/umn_nexora_*.py'
+      - 'server/tests/test_umn_nexora_signup.py'
       - 'server/tests/test_umn_nexora_identity.py'
       - 'scripts/umn-nexora-service.py'
       - 'nexora/**'
@@ -33,6 +34,6 @@ jobs:
       - name: Install NEXORA runtime dependencies
         run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography
       - name: Compile NEXORA service and runtime modules
-        run: python -m py_compile server/umn_nexora_hub.py server/umn_nexora_config.py server/umn_nexora_spawner.py scripts/umn-nexora-service.py
+        run: python -m py_compile server/umn_nexora_hub.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
       - name: Run NEXORA identity, email verification, cleanup and routing tests
-        run: python -m unittest server.tests.test_umn_nexora_identity -v
+        run: python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup -v
