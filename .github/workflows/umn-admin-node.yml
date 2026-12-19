@@ -91,6 +91,22 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
+      - name: UMN CPU and memory optimization baseline (before services)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends numactl zstd pigz sysstat irqbalance
+          # Apply only safe, reversible VM-level tuning. Unsupported knobs are
+          # skipped rather than making runner provisioning fail.
+          sudo sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+          sudo sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
+          if command -v systemctl >/dev/null 2>&1; then
+            sudo systemctl enable --now irqbalance >/dev/null 2>&1 || true
+          fi
+          echo "[UMN performance] NUMA, compression, scheduler diagnostics and conservative memory tuning are ready."
+          echo "[UMN performance] Hardware/firmware limits are unchanged; no unsafe overclocking or kernel replacement is attempted."
+
       - name: Use supported Python runtime for Admin services
         uses: actions/setup-python@v5
         with:
