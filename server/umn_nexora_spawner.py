@@ -271,7 +271,7 @@ class UMNNexoraSpawner(Spawner):
    try:cleanup_user_resources(self.runner,self.user.name,self.container_name,self.network,self.bridge,self.subnet,self.container_ip,self.log)
    except Exception:self.log.exception("NEXORA failed-spawn resource cleanup encountered an error.")
    self.container_id=None;self.host=None;self.port=0
-   self.spawn_status=f"Pornirea NEXORA a eșuat în etapa «{stage}»: {type(exc).__name__}: {str(exc)[:700]}"
+   self.spawn_status=f"Pornirea NEXORA a eșuat în etapa «{stage}»: {type(exc).__name__}: {str(exc)[:12000]}"
    raise RuntimeError(self.spawn_status) from exc
   finally:self.spawn_complete=True
  def _start(self):
@@ -327,12 +327,21 @@ class UMNNexoraSpawner(Spawner):
   deadline=time.monotonic()+150
   last_probe=""
   while time.monotonic()<deadline:
-   state=command(r,["docker","inspect","-f","{{.State.Status}}",self.container_id],timeout=15,check=False)
-   status=state.stdout.decode("utf-8","replace").strip()
+      state=command(r,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
+   state_detail=state.stdout.decode("utf-8","replace").strip()
+   try:
+    state_data=json.loads(state_detail)
+    status=str(state_data.get("Status","unavailable"))
+    exit_detail=(f"exit_code={state_data.get('ExitCode')} oom_killed={state_data.get('OOMKilled')} "
+                 f"error={state_data.get('Error')!r} started_at={state_data.get('StartedAt')} "
+                 f"finished_at={state_data.get('FinishedAt')}")
+   except Exception:
+    status=state_detail or "unavailable"
+    exit_detail="docker_state_inspect_error="+(state.stderr or state.stdout).decode("utf-8","replace")[-2000:]
    if state.returncode or status!="running":
-    logs=command(r,["docker","logs","--tail","160",self.container_id],timeout=20,check=False)
-    detail=logs.stdout.decode("utf-8","replace")[-12000:]+"\n"+logs.stderr.decode("utf-8","replace")[-12000:]
-    raise RuntimeError("NEXORA container exited before JupyterLab became ready (docker state="+(status or "unavailable")+"). Container logs:\n"+detail[-18000:])
+    logs=command(r,["docker","logs","--tail","220",self.container_id],timeout=20,check=False)
+    detail=logs.stdout.decode("utf-8","replace")+"\\n"+logs.stderr.decode("utf-8","replace")
+    raise RuntimeError("NEXORA container exited before JupyterLab became ready (docker state="+status+"; "+exit_detail+"). Complete container logs:\\n"+detail[-12000:])
    probe=command(r,["docker","exec",self.container_id,"python","-c",
     "import socket; s=socket.create_connection(('127.0.0.1',8888),timeout=2); s.close()"],timeout=8,check=False)
    if probe.returncode==0:break
