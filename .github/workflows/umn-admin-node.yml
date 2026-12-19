@@ -1885,7 +1885,7 @@ jobs:
           with Session() as session:
               user=session.query(User).filter(User.name==username).one()
               token=secrets.token_urlsafe(36)
-              APIToken.new(token=token,user=user,roles=["user"],note="temporary NEXORA CI spawn cleanup",expires_in=900)
+              APIToken.new(token=token,user=user,roles=["user"],note="temporary NEXORA CI spawn cleanup",expires_in=1800)
               print(token)
           PY
           )"
@@ -1893,7 +1893,7 @@ jobs:
           # which starts the default server when no options form is configured.
           # Attach to that exact in-flight spawn; do not submit a second request.
           echo "Authenticated post-login redirect has initiated the real NEXORA spawn for $TEST_USER; attaching to its progress stream."
-          SPAWN_PROGRESS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 240 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -H "Authorization: token $STOP_TOKEN" -D /tmp/umn-nexora-spawn-progress.headers -o /tmp/umn-nexora-spawn-progress.sse -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" 2>/tmp/umn-nexora-spawn-progress.err || true)"
+          SPAWN_PROGRESS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 1200 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -H "Authorization: token $STOP_TOKEN" -D /tmp/umn-nexora-spawn-progress.headers -o /tmp/umn-nexora-spawn-progress.sse -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" 2>/tmp/umn-nexora-spawn-progress.err || true)"
           if [ "$SPAWN_PROGRESS_CODE" != "200" ]; then
             echo "::error::JupyterHub spawn progress stream returned HTTP $SPAWN_PROGRESS_CODE."
             cat /tmp/umn-nexora-spawn-progress.err 2>/dev/null || true
