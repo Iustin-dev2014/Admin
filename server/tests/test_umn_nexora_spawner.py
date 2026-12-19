@@ -154,13 +154,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
-        hub_config = (root / "server" / "umn_nexora_config.py").read_text(encoding="utf-8")
         spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        hub_config = (root / "server" / "umn_nexora_config.py").read_text(encoding="utf-8")
         self.assertIn("exec jupyterhub-singleuser", entrypoint)
         self.assertIn("--ServerApp.allow_root=True", entrypoint)
         self.assertNotIn("/sbin/init", dockerfile)
         self.assertIn('if "jupyterhub-singleuser" not in pid1', spawner)
-        self.assertIn("delete:servers!server", hub_config)
+        self.assertNotIn("delete:servers!server", hub_config)
 
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
