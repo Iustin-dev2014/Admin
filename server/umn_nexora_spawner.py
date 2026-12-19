@@ -149,8 +149,11 @@ for tool in numactl zstd pigz iostat irqbalance; do
  command -v "$tool" >/dev/null 2>&1 || NEED_PERF_TOOLS=1
 done
 if [ "${NEED_PERF_TOOLS:-0}" = "1" ]; then
- apt-get update -qq
- apt-get install -y -qq --no-install-recommends numactl zstd pigz sysstat irqbalance
+ if apt-get update -qq && apt-get install -y -qq --no-install-recommends numactl zstd pigz sysstat irqbalance; then
+  echo "UMN performance utilities installed."
+ else
+  echo "WARNING: optional UMN performance utilities could not be installed; safe runtime defaults remain active."
+ fi
 fi
 sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
 sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
@@ -254,7 +257,8 @@ def unseal(user,data):
 def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
- script="set -o pipefail; docker exec "+shlex.quote(c)+" tar -C /workspace -cf - . | pigz -1 -p 2"
+ container=shlex.quote(c)
+ script=f"if command -v pigz >/dev/null 2>&1; then set -o pipefail; docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2; else docker exec {container} tar -C /workspace -czf - .; fi"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
  def save_part(payload,index):
   nonce=secrets.token_bytes(12)
