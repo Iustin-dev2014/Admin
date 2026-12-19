@@ -33,8 +33,16 @@
       "reason": "DASHBIRD START",
       "result": "URLError contacting http://127.0.0.1:8080/api/umn-control: <urlopen error [Errno 111] Connection refused>",
       "status": "failed"
+    },
+    {
+      "command": "status",
+      "command_id": "cmd-1797672331-f2e253bd",
+      "console_command": "",
+      "created_at": "2026-12-19T09:25:31+00:00",
+      "instance_id": "umn-1473573546",
+      "status": "queued"
     }
   ],
   "schema_version": 1,
-  "updated_at": "2026-12-17T16:13:19+00:00"
+  "updated_at": "2026-12-19T09:25:31+00:00"
 }
