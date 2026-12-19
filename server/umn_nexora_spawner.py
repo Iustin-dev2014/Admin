@@ -37,13 +37,14 @@ def host_popen(runner,script):
  args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
  return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
 def container_security_args(root_mode):
- # Root mode gets container-local file/process/package-management caps plus
- # SYS_BOOT for PID-namespace-local poweroff. Host/kernel administration,
- # network-admin, raw-device and ptrace caps remain unavailable; gVisor and
- # no-new-privileges stay enabled in both modes.
+ # Root mode adds only the capabilities systemd needs inside gVisor:
+ # SYS_ADMIN/NET_ADMIN for sandbox-local mounts, cgroups and network setup,
+ # SYS_BOOT for PID-namespace-local poweroff. No host mounts or privileged
+ # mode are allowed; gVisor and no-new-privileges remain enabled.
  args=["--cap-drop=ALL","--security-opt=no-new-privileges"]
  if root_mode:
-  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP","SYS_BOOT"):
+  args.extend(["--security-opt","writable-cgroups=true"])
+  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP","SYS_ADMIN","NET_ADMIN","SYS_BOOT"):
    args.extend(["--cap-add",cap])
  else:
   args.extend(["--cap-drop=ALL","--read-only"])
