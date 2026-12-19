@@ -104,7 +104,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         score = spawner_module.capacity(runner)
         self.assertGreaterEqual(score, 0)
-        self.assertEqual(runner["memory_limit"], "4g")
+        self.assertEqual(runner["memory_limit"], "6g")
         self.assertEqual(runner["available_memory_mib"], 6144)
 
     @patch("server.umn_nexora_spawner.host")
