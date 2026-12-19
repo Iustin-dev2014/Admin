@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r3")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r4")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -122,6 +122,7 @@ if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
  mkdir -p /tmp/umn-nexora-build/root-control/src
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/package.json -o /tmp/umn-nexora-build/root-control/package.json
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/.yarnrc.yml -o /tmp/umn-nexora-build/root-control/.yarnrc.yml
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/src/index.js -o /tmp/umn-nexora-build/root-control/src/index.js
  docker build -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
 fi"""
