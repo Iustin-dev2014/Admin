@@ -647,7 +647,10 @@ server {{
         return 302 /home;
     }}
     location = /home {{
-        proxy_pass http://127.0.0.1:8000/hub/home;
+        # /hub/home is JupyterHub's built-in authenticated home, not our
+        # public presentation. /hub/nexora serves the public page and itself
+        # redirects authenticated users into the Hub.
+        proxy_pass http://127.0.0.1:8000/hub/nexora;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -657,6 +660,12 @@ server {{
         proxy_buffering off;
         proxy_read_timeout 60s;
         proxy_send_timeout 60s;
+    }}
+    location = /nexora/sign-up {{
+        return 302 https://signup.api.umn.internal/nexora/sign-up;
+    }}
+    location = /nexora/verify-email {{
+        return 302 https://signup.api.umn.internal/nexora/verify-email$is_args$args;
     }}
     location / {{
         proxy_pass http://127.0.0.1:8000;
