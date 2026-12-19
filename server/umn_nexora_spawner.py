@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r2")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -267,7 +267,8 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="selectare runner"
   previous=self.runner
   if previous:
-   cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
+   try:cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
+   except Exception:self.log.exception("Could not clean previous NEXORA runner session; continuing with fresh runner selection.")
   self.container_id=None;self.container_name="umn-nexora-"+safe(user,28)
   self.network=self.bridge=self.subnet=self.container_ip=None
   self.spawn_stage="selectare runner"
