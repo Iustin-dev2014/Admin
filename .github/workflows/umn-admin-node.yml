@@ -1792,8 +1792,14 @@ jobs:
           fi
           python - "$LOGIN_COOKIE_JAR" <<'PY'
           import sys
-          rows=[line.split() for line in open(sys.argv[1]) if line.strip() and not line.startswith("#") and "jupyterhub-session-id" in line]
-          if not rows: raise SystemExit("JupyterHub login POST redirected but did not issue a session cookie.")
+          rows=[]
+          for line in open(sys.argv[1]):
+              if not line.strip(): continue
+              # curl's Netscape cookie jar prefixes HttpOnly cookies with
+              # "#HttpOnly_"; these are real cookies, not comment lines.
+              if line.startswith("#") and not line.startswith("#HttpOnly_"): continue
+              if "jupyterhub-session-id" in line: rows.append(line.split())
+          if not rows: raise SystemExit("JupyterHub login POST redirected but its HttpOnly session cookie was not found in the curl cookie jar.")
           if rows[-1][2] != "/": raise SystemExit("JupyterHub session cookie path was not rewritten to / for the /home landing route.")
           print("JupyterHub authenticated session cookie is present and scoped to /.")
           PY
