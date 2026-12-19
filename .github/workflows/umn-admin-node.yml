@@ -1913,7 +1913,7 @@ jobs:
           with Session() as session:
               user=session.query(User).filter(User.name==username).one()
               token=secrets.token_urlsafe(36)
-              APIToken.new(token=token,user=user,roles=["admin"],note="temporary NEXORA CI spawn cleanup",expires_in=300)
+              APIToken.new(token=token,user=user,roles=["user"],note="temporary NEXORA CI spawn cleanup",expires_in=300)
               print(token)
           PY
           )"
