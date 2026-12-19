@@ -35,6 +35,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Validate JupyterLab root-control extension JavaScript
+        run: node --input-type=module --check < nexora/root-control/src/index.js
       - name: Install NEXORA runtime dependencies
         run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography
       - name: Compile NEXORA service and runtime modules
