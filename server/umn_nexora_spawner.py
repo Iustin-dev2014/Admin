@@ -132,6 +132,38 @@ fi
 # test is performed by runner provisioning/CI, never on every user spawn.
 """
  host(r,s,timeout=600)
+def ensure_workspace_swap(r):
+ # /workspace is a 12 GiB tmpfs. Keep physical RAM limits separate by
+ # providing 10 GiB of host swap as slower backing for infrequently used pages.
+ s=r"""
+ set -euo pipefail
+ MIN_SWAP_KIB=$((10*1024*1024))
+ CURRENT_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps)
+ if [ "$CURRENT_SWAP_KIB" -lt "$MIN_SWAP_KIB" ]; then
+  SWAPFILE=/var/lib/umn-nexora-workspace.swap
+  mkdir -p /var/lib
+  if [ ! -f "$SWAPFILE" ] || [ "$(stat -c %s "$SWAPFILE")" -lt $((10*1024*1024*1024)) ]; then
+   if grep -Fq "$SWAPFILE" /proc/swaps; then
+    echo "Existing NEXORA swapfile is active but smaller than 10 GiB; refusing to replace it."
+    exit 1
+   fi
+   AVAILABLE_KIB=$(df -Pk /var/lib | awk 'NR==2 { print $4 }')
+   if [ "$AVAILABLE_KIB" -lt "$MIN_SWAP_KIB" ]; then
+    echo "Insufficient disk space for the 10 GiB NEXORA workspace swap backing."
+    exit 1
+   fi
+   rm -f "$SWAPFILE"
+   fallocate -l 10G "$SWAPFILE" || dd if=/dev/zero of="$SWAPFILE" bs=1M count=10240 status=none
+   chmod 600 "$SWAPFILE"
+   mkswap "$SWAPFILE" >/dev/null
+  fi
+  if ! grep -Fq "$SWAPFILE" /proc/swaps; then swapon "$SWAPFILE"; fi
+ fi
+ sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+ ACTUAL_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps)
+ [ "$ACTUAL_SWAP_KIB" -ge "$MIN_SWAP_KIB" ] || { echo "NEXORA workspace swap backing is below 10 GiB."; exit 1; }
+ """
+ host(r,s,timeout=600)
 def ensure_image(r):
  s=f"""set -euo pipefail
 if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
@@ -392,6 +424,7 @@ class UMNNexoraSpawner(Spawner):
   excluded=set()
   while True:
    self.spawn_stage="verificare runtime gVisor";ensure_runtime(r)
+   self.spawn_stage="pregătire backing storage 12 GiB";ensure_workspace_swap(r)
    self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
    if capacity(r)>=0:break
    excluded.add(r["id"])
@@ -407,9 +440,11 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="configurare firewall";firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
+  memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
+  memory_swap_limit=f"{max(12,int(memory_limit[:-1]))}g"
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
-   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",r.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","256",
+   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
    "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
    "--user","0:0" if self.root_mode else "1000:1000",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
