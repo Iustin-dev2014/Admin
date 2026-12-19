@@ -1774,6 +1774,7 @@ jobs:
           import os
           from pathlib import Path
           from server import umn_nexora_hub as hub
+          from server.umn_nexora_spawner import workspace_path
           from jupyterhub.orm import User, new_session_factory
           username=os.environ["TEST_USER"]
           hub.init_db()
@@ -1785,6 +1786,10 @@ jobs:
                   if user:
                       session.delete(user)
                       session.commit()
+          base=workspace_path(username)
+          (base.parent/(base.name+".json")).unlink(missing_ok=True)
+          for part in base.parent.glob(base.name+".*.part"):
+              part.unlink(missing_ok=True)
           with hub.connect() as db:
               db.execute("DELETE FROM onboarding_emails WHERE username=? COLLATE NOCASE",(username,))
               db.execute("DELETE FROM pending_signups WHERE username=? COLLATE NOCASE",(username,))
@@ -1861,6 +1866,73 @@ jobs:
             exit 1
           fi
           echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
+          # Exercise a real isolated single-user server, not merely the login/spawn HTML.
+          SPAWN_GET_CODE="$(curl --noproxy '*' --silent --show-error --max-time 20 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-get.headers -o /tmp/umn-nexora-spawn-get.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER")"
+          if [ "$SPAWN_GET_CODE" != "200" ]; then
+            echo "::error::Authenticated spawn form returned HTTP $SPAWN_GET_CODE."
+            sed -n '1,40p' /tmp/umn-nexora-spawn-get.headers
+            head -c 8000 /tmp/umn-nexora-spawn-get.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 320
+            exit 1
+          fi
+          SPAWN_XSRF="$(python - <<'PY'
+          from html.parser import HTMLParser
+          class Parser(HTMLParser):
+              token=None
+              def handle_starttag(self,tag,attrs):
+                  if tag.lower()=="input":
+                      values=dict(attrs)
+                      if values.get("name")=="_xsrf": self.token=values.get("value")
+          parser=Parser()
+          parser.feed(open("/tmp/umn-nexora-spawn-get.html",encoding="utf-8").read())
+          if not parser.token: raise SystemExit("Authenticated JupyterHub spawn form has no _xsrf token.")
+          print(parser.token)
+          PY
+          )"
+          SPAWN_POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$SPAWN_XSRF" --data-urlencode "next=/hub/user/$TEST_USER/lab" -D /tmp/umn-nexora-spawn-post.headers -o /tmp/umn-nexora-spawn-post.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER")"
+          if [ "$SPAWN_POST_CODE" != "302" ] && [ "$SPAWN_POST_CODE" != "303" ]; then
+            echo "::error::Authenticated real spawn POST returned HTTP $SPAWN_POST_CODE."
+            sed -n '1,60p' /tmp/umn-nexora-spawn-post.headers
+            head -c 12000 /tmp/umn-nexora-spawn-post.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 360
+            exit 1
+          fi
+          SPAWN_READY=0
+          for attempt in $(seq 1 90); do
+            SPAWN_LAB_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 20 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-lab.headers -o /tmp/umn-nexora-spawn-lab.html -w '%{http_code}' "https://nexora.umn.internal/hub/user/$TEST_USER/lab" 2>/tmp/umn-nexora-spawn-lab.err || true)"
+            if [ "$SPAWN_LAB_CODE" = "200" ] && grep -qi 'JupyterLab' /tmp/umn-nexora-spawn-lab.html && ! grep -qi 'Your server is starting up\|Spawn failed' /tmp/umn-nexora-spawn-lab.html; then
+              SPAWN_READY=1
+              break
+            fi
+            if grep -qi 'Spawn failed\|container exited before JupyterLab became ready\|OOMKilled' /tmp/umn-nexora-spawn-lab.html; then break; fi
+            sleep 2
+          done
+          if [ "$SPAWN_READY" -ne 1 ]; then
+            echo "::error::REAL NEXORA SPAWN E2E FAILED for disposable user $TEST_USER (last HTTP $SPAWN_LAB_CODE)."
+            echo "=== Last JupyterLab route response headers ==="
+            sed -n '1,80p' /tmp/umn-nexora-spawn-lab.headers 2>/dev/null || true
+            echo "=== Last JupyterLab route response body ==="
+            head -c 16000 /tmp/umn-nexora-spawn-lab.html 2>/dev/null || true
+            echo
+            echo "=== Last curl error ==="
+            cat /tmp/umn-nexora-spawn-lab.err 2>/dev/null || true
+            echo "=== JupyterHub journal with complete spawn exception ==="
+            sudo journalctl -u umn-nexora.service --no-pager -n 420
+            echo "=== Disposable container state/logs on the Admin runner, if selected ==="
+            sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
+            sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
+            exit 1
+          fi
+          echo "PASS: a real isolated NEXORA container started and served JupyterLab for disposable user $TEST_USER."
+          STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$SPAWN_XSRF" -o /tmp/umn-nexora-stop-post.html -w '%{http_code}' "https://nexora.umn.internal/hub/stop/$TEST_USER")"
+          if [ "$STOP_CODE" != "302" ] && [ "$STOP_CODE" != "303" ]; then
+            echo "::error::Disposable NEXORA server stop returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
+            head -c 6000 /tmp/umn-nexora-stop-post.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 260
+            exit 1
+          fi
+          sleep 5
+          echo "PASS: disposable NEXORA notebook server received its authenticated stop request."
           echo "Run an anonymous route matrix to catch unrelated JupyterHub/NEXORA 500s."
           while IFS='|' read -r route expected; do
             [ -n "$route" ] || continue
