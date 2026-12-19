@@ -37,6 +37,17 @@ def host(runner,script,input_data=None,timeout=240,check=True):
 def host_popen(runner,script):
  args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
  return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+def container_security_args(root_mode):
+ # Root mode gets only container-local file/process/package-management caps.
+ # Host administration, kernel, network-admin, raw-device and ptrace caps
+ # remain unavailable; gVisor and no-new-privileges stay enabled in both modes.
+ args=["--security-opt=no-new-privileges"]
+ if root_mode:
+  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP"):
+   args.extend(["--cap-add",cap])
+ else:
+  args.extend(["--cap-drop=ALL","--read-only"])
+ return args
 def peers():
  try:
   d=json.loads(run(["tailscale","status","--json"],timeout=10).stdout)
@@ -458,7 +469,7 @@ class UMNNexoraSpawner(Spawner):
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
-   "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
+   *container_security_args(self.root_mode),
    "--user","0:0" if self.root_mode else "1000:1000",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/home/nexora:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
