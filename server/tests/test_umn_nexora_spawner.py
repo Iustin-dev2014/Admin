@@ -1,6 +1,8 @@
 """Regression tests for the JupyterHub NEXORA spawner lifecycle."""
 import asyncio
 import unittest
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -52,14 +54,16 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("100.99.238.119", env["NO_PROXY"])
         self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
 
+    @patch("server.umn_nexora_spawner.snapshot", return_value=True)
     @patch("server.umn_nexora_spawner.command")
-    def test_stale_container_owned_by_same_user_is_removed(self, mocked_command):
+    def test_stale_container_is_checkpointed_before_removal(self, mocked_command, mocked_snapshot):
         mocked_command.side_effect = [
             SimpleNamespace(returncode=0, stdout=b"iustin"),
             SimpleNamespace(returncode=0, stdout=b""),
         ]
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        mocked_snapshot.assert_called_once_with(runner, "umn-nexora-iustin", "iustin")
         self.assertEqual(mocked_command.call_count, 2)
         self.assertEqual(mocked_command.call_args.args[1][:3], ["docker", "rm", "-f"])
 
@@ -69,6 +73,16 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         with self.assertRaisesRegex(RuntimeError, "owner label does not match"):
             spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        self.assertEqual(mocked_command.call_count, 1)
+
+    @patch("server.umn_nexora_spawner.snapshot", return_value=False)
+    @patch("server.umn_nexora_spawner.command")
+    def test_stale_container_is_preserved_when_checkpoint_fails(self, mocked_command, mocked_snapshot):
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"iustin")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with self.assertRaisesRegex(RuntimeError, "was preserved"):
+            spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        mocked_snapshot.assert_called_once()
         self.assertEqual(mocked_command.call_count, 1)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
@@ -102,11 +116,37 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(runner["memory_limit"], "12g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_capacity_rejects_runner_that_cannot_guarantee_four_gib_and_host_reserve(self, mocked_host):
+    def test_capacity_accepts_exact_four_gib_free_without_two_gib_reserve(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "4g")
+        self.assertEqual(runner["available_memory_mib"], 4096)
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_capacity_caps_server_memory_at_twelve_gib(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":16,"total_kib":33554432,"available_kib":16777216,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "12g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_capacity_rejects_less_than_four_gib_available(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194303,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("6144 MiB", runner["capacity_error"])
+        self.assertIn("4096 MiB", runner["capacity_error"])
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_workspace_snapshot_retains_previous_generations(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"workspace checkpoint")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
+                self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
+                self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
+                parts = list((Path(temp_dir) / "workspaces").glob("iustin.*.part"))
+                self.assertEqual(len(parts), 2)
 
 if __name__ == "__main__":
     unittest.main()
