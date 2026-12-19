@@ -130,18 +130,15 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("await wait_for_server(False)", handler)
         self.assertIn("await wait_for_server(True)", handler)
         self.assertIn("recovered user=", handler)
-    def test_root_systemd_service_is_started_without_basic_target_dependency_and_logs_to_console(self):
+    def test_root_entrypoint_launches_jupyter_directly_without_nested_systemd(self):
         root = Path(__file__).resolve().parents[2]
-        service = (root / "nexora" / "root-control" / "nexora-singleuser.service").read_text(encoding="utf-8")
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
-        self.assertIn("DefaultDependencies=no", service)
-        self.assertNotIn("After=basic.target", service)
-        self.assertIn("WantedBy=default.target multi-user.target", service)
-        self.assertIn("StandardOutput=journal+console", service)
-        self.assertIn("StandardError=journal+console", service)
-        self.assertIn("--log-target=console", entrypoint)
-        self.assertIn("/etc/systemd/system/default.target.wants/nexora-singleuser.service", dockerfile)
+        self.assertIn("exec jupyterhub-singleuser", entrypoint)
+        self.assertIn("--ServerApp.allow_root=True", entrypoint)
+        self.assertIn('CMD ["jupyterhub-singleuser"', dockerfile)
+        self.assertNotIn("/sbin/init", dockerfile)
+        self.assertNotIn("systemd", dockerfile.lower())
 
     def test_spawn_progress_has_fourteen_real_provisioning_stages_and_minimum_display_window(self):
         root = Path(__file__).resolve().parents[2]
@@ -153,26 +150,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
         self.assertIn("RAM alocată efectiv: {allocated_gib:.1f} GiB", source)
         self.assertIn("RAM disponibilă înainte de lansare: {r.get", source)
-    def test_root_image_uses_systemd_pid1_and_has_a_container_local_poweroff_service(self):
+    def test_root_container_starts_singleuser_as_pid1_and_uses_hub_managed_stop_scope(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
-        service = (root / "nexora" / "root-control" / "nexora-singleuser.service").read_text(encoding="utf-8")
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
-        poweroff = (root / "nexora" / "root-control" / "nexora-checkpoint-before-poweroff").read_text(encoding="utf-8")
         hub_config = (root / "server" / "umn_nexora_config.py").read_text(encoding="utf-8")
-        self.assertIn('CMD ["/sbin/init"]', dockerfile)
-        self.assertIn("exec /sbin/init", entrypoint)
-        self.assertIn("EnvironmentFile=-/run/umn-nexora.env", service)
-        self.assertIn("ExecStart=/usr/local/bin/nexora-singleuser", service)
-        self.assertIn("ExecStop=/usr/local/bin/nexora-checkpoint-before-poweroff", service)
-        self.assertIn("TimeoutStopSec=30", service)
-        self.assertIn("DELETE", poweroff)
+        spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("exec jupyterhub-singleuser", entrypoint)
+        self.assertIn("--ServerApp.allow_root=True", entrypoint)
+        self.assertNotIn("/sbin/init", dockerfile)
+        self.assertIn('if "jupyterhub-singleuser" not in pid1', spawner)
         self.assertIn("delete:servers!server", hub_config)
-        root_args = spawner_module.container_security_args(True)
-        normal_args = spawner_module.container_security_args(False)
-        self.assertIn("SYS_BOOT", [root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"])
-        self.assertNotIn("--cap-add", normal_args)
-        self.assertNotIn("writable-cgroups=true", normal_args)
 
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
@@ -180,8 +168,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", root_args)
         self.assertNotIn("--read-only", root_args)
         allowed = {root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"}
-        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP", "SYS_ADMIN", "NET_ADMIN", "SYS_BOOT"})
-        self.assertIn("writable-cgroups=true", root_args)
+        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP"})
+        self.assertNotIn("writable-cgroups=true", root_args)
+        self.assertFalse({"SYS_ADMIN", "NET_ADMIN", "SYS_BOOT"} & allowed)
         self.assertFalse({"SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
         self.assertIn("--cap-drop=ALL", normal_args)
         self.assertIn("--read-only", normal_args)
