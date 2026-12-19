@@ -224,7 +224,7 @@ def deliver_onboarding_email(username):
   if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
    db.rollback();return {"sent":False,"reason":"account_not_verified"}
   existing=db.execute("SELECT status,attempts,attempted_at,email_version FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
-  if existing and existing["status"]=="sent":
+  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=2:
    db.commit();return {"sent":False,"reason":"already_sent"}
   if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
    db.commit();return {"sent":False,"reason":"delivery_in_progress"}
