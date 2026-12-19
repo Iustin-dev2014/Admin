@@ -58,14 +58,14 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
-  # Each 16 GiB runner reserves 4 GiB for the host and gives the server
-  # a fixed 12 GiB cgroup ceiling. MemAvailable is used only to verify that
-  # the host reserve is currently intact; it does not shrink the server cap.
-  # Smaller supported runners receive total_RAM - 4 GiB, with a 4 GiB minimum.
-  if total<8192 or available<4096:
-   r["capacity_error"]=f"runner total RAM {total} MiB / available RAM {available} MiB; requires at least 8 GiB total and 4 GiB available host reserve"
+  # GitHub's nominal 16 GiB runner is exposed to this job with a 15 GiB
+  # cgroup ceiling. Reserve 3 GiB for the host, allowing the requested 12 GiB
+  # server limit without the old arbitrary 2 GiB free-memory gate.
+  # MemAvailable validates the 3 GiB host reserve; it does not shrink the cap.
+  if total<8192 or available<3072:
+   r["capacity_error"]=f"runner total RAM {total} MiB / available RAM {available} MiB; requires at least 8 GiB total and 3 GiB available host reserve"
    return -1
-  memory_gib=min(12,max(4,total//1024-4))
+  memory_gib=min(12,max(4,total//1024-3))
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
