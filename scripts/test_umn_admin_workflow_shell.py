@@ -15,6 +15,7 @@ REQUIRED = {
     "Finalize Nextcloud HTTPS sessions and authenticated password-reset email",
     "Keep UMN Admin services available",
     "Flush all queued UMN Cloud file writes to Admin-Vault",
+    "Run all Admin, Cloud and NEXORA regression tests after every service is started",
 }
 
 data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
@@ -23,6 +24,12 @@ by_name = {step.get("name"): step for step in steps}
 missing = REQUIRED - set(by_name)
 if missing:
     raise SystemExit("Admin workflow is missing required UMN Cloud steps: " + repr(sorted(missing)))
+
+names = [step.get("name") for step in steps]
+if names.index("Verify UMN NEXORA public HTTPS endpoint") >= names.index("Run all Admin, Cloud and NEXORA regression tests after every service is started"):
+    raise SystemExit("NEXORA real-spawn E2E must run before the single final regression stage.")
+if names.index("Run all Admin, Cloud and NEXORA regression tests after every service is started") >= names.index("Keep UMN Admin services available"):
+    raise SystemExit("The complete regression stage must run after startup and before the long-lived service loop.")
 
 for name in sorted(REQUIRED):
     source = by_name[name].get("run")
