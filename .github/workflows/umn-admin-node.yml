@@ -1485,7 +1485,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'nexora/root-control/src/index.js') }}
 
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
@@ -1506,13 +1506,13 @@ jobs:
           if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
             docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
           else
-            if ! docker image inspect umn-nexora:2026.12.19-r2 >/dev/null 2>&1; then
-              docker build -t umn-nexora:2026.12.19-r2 -f nexora/Dockerfile nexora
+            if ! docker image inspect umn-nexora:2026.12.19-r4 >/dev/null 2>&1; then
+              docker build -t umn-nexora:2026.12.19-r4 -f nexora/Dockerfile nexora
             fi
-            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r2
+            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r4
           fi
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
-          docker image inspect umn-nexora:2026.12.19-r2 >/dev/null
+          docker image inspect umn-nexora:2026.12.19-r4 >/dev/null
           echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before JupyterHub starts."
 
       - name: Save prebuilt NEXORA sandbox image cache
@@ -1520,7 +1520,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'nexora/root-control/src/index.js') }}
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
