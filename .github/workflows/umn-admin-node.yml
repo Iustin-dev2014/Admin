@@ -1814,6 +1814,27 @@ jobs:
             exit 1
           fi
           echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
+          echo "Run an anonymous route matrix to catch unrelated JupyterHub/NEXORA 500s."
+          while IFS='|' read -r route expected; do
+            [ -n "$route" ] || continue
+            code="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-route-matrix.html -w '%{http_code}' "https://nexora.umn.internal$route")"
+            if [ "$code" != "$expected" ]; then
+              echo "::error::NEXORA route $route returned HTTP $code; expected $expected."
+              head -c 5000 /tmp/umn-nexora-route-matrix.html
+              sudo journalctl -u umn-nexora.service --no-pager -n 260
+              exit 1
+            fi
+            echo "PASS: $route -> HTTP $code"
+          done <<'NEXORA_ROUTES'
+          /hub/health|200
+          /hub/login|200
+          /hub/|302
+          /hub/lab|302
+          /hub/nexora|200
+          /hub/nexora/oneshot|302
+          /hub/nexora/account|302
+          /hub/nexora/admin|403
+          NEXORA_ROUTES
           HOME_AUTH_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-home-auth.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/home)"
           if [ "$HOME_AUTH_CODE" != "302" ] || ! grep -Eqi '^location: /hub/' /tmp/umn-nexora-home-auth.headers; then
             echo "::error::Authenticated /home must redirect away from the public presentation into the notebook entry point; got HTTP $HOME_AUTH_CODE."
