@@ -138,6 +138,11 @@ function trackedVaultFile(dataDir,userId,rel) {
 
 function parseRegisteredUserIds(raw){if(typeof raw!=="string"||!raw.trim())throw new Error("Authoritative UMN Cloud account list is missing; refusing an unscoped cache scan.");let ids;try{ids=JSON.parse(raw);}catch{throw new Error("Invalid UMN Cloud account JSON.");}if(!Array.isArray(ids))throw new Error("UMN Cloud account list must be an array.");const out=new Set();for(const id of ids){if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id))throw new Error("Invalid UMN Cloud account ID.");out.add(id);}return out;}
 function dedupeEntries(entries){const m=new Map();for(const e of entries){if(!e||!e.user_id||!["file","folder"].includes(e.kind)||typeof e.path!=="string")continue;const k=String(e.user_id)+"\0"+e.kind+"\0"+e.path,o=m.get(k);if(!o||(e.loaded===true&&o.loaded!==true)||(e.loaded===o.loaded&&Number(e.modified||0)>Number(o.modified||0)))m.set(k,e);}return [...m.values()];}
+function mergeIndexEntries(existing,catalog){
+ const identity=e=>String(e.user_id)+"\\0"+e.kind+"\\0"+e.path;
+ const current=new Set(catalog.map(identity));
+ return dedupeEntries([...existing.filter(e=>!current.has(identity(e))),...catalog]);
+}
 function cacheOwnerFromKey(key,owner){for(const p of ["cloud-"+owner+"-file-","cloud-"+owner+"-minecraft-hosting-","umn-cloud-file-","umn-cloud-folder-"])if(key.startsWith(p)){const id=key.slice(p.length,p.length+24);if(/^[a-f0-9]{24}$/.test(id)&&(key[p.length+24]==="-"||key.length===p.length+24))return id;}return null;}
 
 async function main() {
@@ -222,10 +227,7 @@ async function main() {
   // intentionally retained. This workflow may create/verify new snapshots, but
   // it must never delete any Cloud cache entry or erase its index metadata.
   if(staleCaches.length)console.log("[UMN Cloud Cache] Preserved "+staleCaches.length+" historical, duplicate, orphan-account, obsolete-version or stale-path cache object(s); automatic deletion is disabled.");
-  const identity=e=>String(e.user_id)+"\\0"+e.kind+"\\0"+e.path;
-  const currentIdentities=new Set(catalog.map(identity));
-  const preservedHistorical=existingIndexEntries.filter(e=>!currentIdentities.has(identity(e)));
-  const mergedEntries=dedupeEntries([...preservedHistorical,...catalog]);
+  const mergedEntries=mergeIndexEntries(existingIndexEntries,catalog);
   const indexTemp=indexPath+".tmp";
   fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
@@ -258,4 +260,4 @@ async function main() {
   }
 }
 if(require.main===module) main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
-module.exports={parseRegisteredUserIds,dedupeEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder};
+module.exports={parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder};
