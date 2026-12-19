@@ -6,7 +6,7 @@ from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
 DATA=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-VENV=Path("/opt/umn-nexora/venv")
+VENV=Path(os.environ.get("UMN_NEXORA_VENV","/opt/umn-nexora/venv"))
 ENV_FILE=Path("/etc/umn-nexora.env")
 UNIT=Path("/etc/systemd/system/umn-nexora.service")
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -21,12 +21,41 @@ def install():
  if not ADMIN_IP:raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required before NEXORA can start.")
  DATA.mkdir(parents=True,exist_ok=True);(DATA/"workspaces").mkdir(exist_ok=True)
  os.chmod(DATA,0o700)
- run(["sudo","apt-get","update"])
- run(["sudo","apt-get","install","-y","squid","python3-venv","python3-pip","nodejs","npm"])
- run(["sudo","npm","install","-g","configurable-http-proxy@4.6.3"])
- run(["sudo","python3","-m","venv",str(VENV)])
- run(["sudo",str(VENV/"bin"/"pip"),"install","--upgrade","pip","setuptools","wheel"])
- run(["sudo",str(VENV/"bin"/"pip"),"install","jupyterhub==5.3.0","cryptography"])
+ def timed(label,action):
+  started=time.monotonic()
+  try:return action()
+  finally:print(f"[NEXORA startup] {label}: {time.monotonic()-started:.1f}s",flush=True)
+
+ def install_system_packages():
+  required=("squid","python3-venv","python3-pip","nodejs","npm")
+  missing=[]
+  for package in required:
+   check=run(["dpkg-query","-W","-f=${db:Status-Status}",package],check=False)
+   if check.returncode or check.stdout.strip()!="installed":missing.append(package)
+  if missing:
+   run(["sudo","apt-get","update"])
+   run(["sudo","apt-get","install","-y","--no-install-recommends",*missing])
+  else:print("[NEXORA startup] OS dependencies already installed; skipping apt update/install.",flush=True)
+
+ timed("OS dependency check/install",install_system_packages)
+
+ def install_proxy():
+  check=run(["npm","list","--global","configurable-http-proxy@4.6.3","--depth=0"],check=False)
+  if check.returncode:
+   run(["sudo","npm","install","--global","--no-audit","--no-fund","configurable-http-proxy@4.6.3"])
+  else:print("[NEXORA startup] configurable-http-proxy 4.6.3 already installed; skipping npm.",flush=True)
+ timed("configurable-http-proxy",install_proxy)
+
+ def install_python_runtime():
+  run(["sudo","install","-d","-m","0755",str(VENV.parent)])
+  check=run(["sudo",str(VENV/"bin"/"python"),"-c",
+             "import jupyterhub, cryptography; assert jupyterhub.__version__ == '5.3.0'"],check=False)
+  if check.returncode:
+   run(["sudo","python3","-m","venv","--clear",str(VENV)])
+   run(["sudo",str(VENV/"bin"/"python"),"-m","pip","install","--disable-pip-version-check",
+        "jupyterhub==5.3.0","cryptography"])
+  else:print("[NEXORA startup] Cached JupyterHub 5.3.0 environment is valid; skipping pip.",flush=True)
+ timed("Python virtual environment",install_python_runtime)
  proxy=f"""http_port {ADMIN_IP}:{PROXY_PORT}
 acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
 acl local_domains dstdomain .umn.internal
@@ -109,23 +138,25 @@ WantedBy=multi-user.target
 """
  tmp=Path("/tmp/umn-nexora.service");tmp.write_text(unit);run(["sudo","install","-m","0644",str(tmp),str(UNIT)]);tmp.unlink(missing_ok=True)
  # Validate imports and the complete JupyterHub config before touching the live unit.
- preflight=run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False)
+ preflight=timed("JupyterHub configuration preflight",lambda:run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False))
  if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
  run(["sudo","systemctl","stop","umn-nexora.service"],check=False)
  purge_env=["sudo","env",f"PYTHONPATH={ROOT}",f"UMN_NEXORA_DB_PATH={DATA/'nexora.sqlite3'}",f"UMN_NEXORA_DATA_DIR={DATA}",str(VENV/"bin"/"python"),"-c","from server.umn_nexora_hub import purge_legacy_accounts; print('Purged pre-verification NEXORA accounts:', purge_legacy_accounts())"]
  run(purge_env)
  run(["sudo","systemctl","daemon-reload"])
  run(["sudo","systemctl","enable","umn-nexora.service"])
- run(["sudo","systemctl","restart","umn-nexora.service"])
+ timed("systemd service restart",lambda:run(["sudo","systemctl","restart","umn-nexora.service"]))
  # Type=simple only confirms that the process was forked. It does NOT mean
  # JupyterHub's proxy is listening; wait for its real health endpoint.
  ready=False
+ ready_started=time.monotonic()
  for attempt in range(90):
   status=run(["sudo","systemctl","is-active","umn-nexora.service"],check=False)
   probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8000/hub/health"],check=False)
   if status.returncode==0 and status.stdout.strip()=="active" and probe.returncode==0:
    ready=True;break
   time.sleep(2)
+ print(f"[NEXORA startup] HTTP readiness gate: {time.monotonic()-ready_started:.1f}s",flush=True)
  if not ready:
   journal=run(["sudo","journalctl","-u","umn-nexora.service","--no-pager","-n","160"],check=False)
   listeners=run(["sudo","ss","-ltnp"],check=False)

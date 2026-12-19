@@ -8,7 +8,6 @@ from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
 from jupyterhub.auth import Authenticator
 from jupyterhub.handlers.base import BaseHandler
-from jupyterhub._xsrf_utils import get_xsrf_token
 
 ROOT=Path(__file__).resolve().parents[1]
 NEXORA_DB=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-cloud-data"/"nexora"/"nexora.sqlite3"))
@@ -184,20 +183,56 @@ class NexoraLandingHandler(BaseHandler):
   <p><a class='secondary' href='/hub/nexora/oneshot'>One-Shot execution</a><a class='secondary' href='/hub/nexora/account'>Account settings</a><a class='secondary' href='/hub/admin'>Admin</a></p></main>""")
 
 class NexoraSignupBaseHandler(BaseHandler):
- # JupyterHub's anonymous XSRF identity is bound to the request IP. Mobile
- # networks can change IPv4/IPv6 between the GET and POST, even in one form
- # submission. Bind signup CSRF to a random, browser-only session cookie
- # instead; this remains per-browser and does not weaken XSRF validation.
+ # Signup has its own browser-scoped CSRF token. JupyterHub's normal anonymous
+ # token also incorporates request identity, which can vary across mobile
+ # network/proxy hops. The random HttpOnly SameSite cookie is the secret; the
+ # hidden form token is an HMAC of that secret. XSRF checks remain mandatory.
+ _signup_session_cookie="umn_nexora_signup_session"
+ _signup_csrf_message=b"umn-nexora-signup-xsrf-v1"
+
+ def _signup_session(self,create=False):
+  session=self.get_cookie(self._signup_session_cookie)
+  if session and re.fullmatch(r"[A-Za-z0-9_-]{40,}",session):
+   return session
+  if not create:return None
+  session=secrets.token_urlsafe(48)
+  self.set_cookie(self._signup_session_cookie,session,path="/",secure=True,
+                  httponly=True,samesite="Lax",max_age=12*60*60)
+  return session
+
+ def _signup_csrf_token(self,session):
+  return hmac.new(session.encode("ascii"),self._signup_csrf_message,
+                  hashlib.sha256).hexdigest().encode("ascii")
+
  @property
- def _xsrf_token_id(self):
-  session=self.get_cookie("umn_nexora_signup_session")
-  if not session or not re.fullmatch(r"[A-Za-z0-9_-]{40,}",session):
-   session=secrets.token_urlsafe(48)
-   self.set_cookie("umn_nexora_signup_session",session,path="/",secure=True,
-                   httponly=True,samesite="Lax",max_age=12*60*60)
-  return ("umn-nexora-signup:"+session).encode("ascii")
- @property
- def xsrf_token(self):return get_xsrf_token(self,cookie_path="/")
+ def xsrf_token(self):
+  session=self._signup_session(create=True)
+  return self._signup_csrf_token(session)
+
+ def check_xsrf_cookie(self):
+  if self.request.method in self._xsrf_safe_methods:return
+  session=self._signup_session()
+  supplied=(self.get_body_argument("_xsrf",None)
+            or self.request.headers.get("X-Xsrftoken")
+            or self.request.headers.get("X-Csrftoken"))
+  if not session or not supplied:
+   raise HTTPError(403,"NEXORA request verification is missing or expired. Reload the signup page.")
+  expected=self._signup_csrf_token(session).decode("ascii")
+  if not hmac.compare_digest(str(supplied),expected):
+   raise HTTPError(403,"NEXORA request verification does not match this browser session. Reload the signup page.")
+
+ def write_error(self,status_code,**kwargs):
+  if status_code==403:
+   self.set_header("Cache-Control","no-store")
+   self.set_header("Content-Type","text/html; charset=utf-8")
+   self.finish("<!doctype html><meta charset=utf-8><title>UMN NEXORA · Request blocked</title>"
+    "<main style='font:16px system-ui;max-width:620px;margin:8vh auto;padding:30px;background:#132139;color:#e5edf8;border-radius:18px'>"
+    "<h1>UMN NEXORA</h1><p>Verificarea cererii a expirat sau nu mai corespunde acestei sesiuni de browser.</p>"
+    "<p>Reîncarcă formularul și încearcă din nou.</p>"
+    "<a style='color:#65d5c4' href='https://signup.api.umn.internal/nexora/sign-up'>Înapoi la înregistrare</a></main>")
+   return
+  super().write_error(status_code,**kwargs)
+
  def canonical_host(self):
   if self.request.host.split(":",1)[0].lower()!=SIGNUP_HOST:self.redirect(SIGNUP_URL);return False
   return True

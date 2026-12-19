@@ -105,10 +105,15 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertIsNotNone(hub.account("verifieduser"))
         self.assertIsNone(hub.account("legacyuser"))
 
-    def test_signup_xsrf_identity_is_per_browser_and_independent_of_client_ip(self):
+    def test_signup_csrf_is_browser_scoped_and_validated_without_jupyterhub_ip_identity(self):
         class FakeHandler:
-            cookie = None
-            options = None
+            _xsrf_safe_methods = {"GET", "HEAD", "OPTIONS"}
+
+            def __init__(self):
+                self.cookie = None
+                self.options = None
+                self.body = None
+                self.request = type("Request", (), {"method": "GET", "headers": {}, "remote_ip": "192.0.2.1"})()
 
             def get_cookie(self, name):
                 return self.cookie
@@ -117,20 +122,39 @@ class NexoraIdentityTests(unittest.TestCase):
                 self.cookie = value
                 self.options = kwargs
 
+            def get_body_argument(self, name, default=None):
+                return self.body if name == "_xsrf" else default
+
         first = FakeHandler()
-        token_id = hub.NexoraSignupBaseHandler._xsrf_token_id.fget(first)
-        self.assertTrue(token_id.startswith(b"umn-nexora-signup:"))
-        self.assertEqual(
-            token_id,
-            hub.NexoraSignupBaseHandler._xsrf_token_id.fget(first),
-        )
+        token = hub.NexoraSignupBaseHandler.xsrf_token.fget(first)
+        self.assertEqual(len(token), 64)
         self.assertTrue(first.options["secure"])
         self.assertTrue(first.options["httponly"])
         self.assertEqual(first.options["samesite"], "Lax")
         self.assertEqual(first.options["path"], "/")
+
+        # A change in the client's IP between GET and POST does not change the
+        # browser token; only the browser's HttpOnly session cookie matters.
+        first.request.method = "POST"
+        first.request.remote_ip = "2001:db8::42"
+        first.body = token.decode("ascii")
+        hub.NexoraSignupBaseHandler.check_xsrf_cookie(first)
+
+        first.body = "0" * 64
+        with self.assertRaises(hub.HTTPError):
+            hub.NexoraSignupBaseHandler.check_xsrf_cookie(first)
+
         second = FakeHandler()
-        second_token_id = hub.NexoraSignupBaseHandler._xsrf_token_id.fget(second)
-        self.assertNotEqual(token_id, second_token_id)
+        second_token = hub.NexoraSignupBaseHandler.xsrf_token.fget(second)
+        self.assertNotEqual(token, second_token)
+        second.request.method = "POST"
+        second.body = token.decode("ascii")
+        with self.assertRaises(hub.HTTPError):
+            hub.NexoraSignupBaseHandler.check_xsrf_cookie(second)
+
+        second.body = None
+        with self.assertRaises(hub.HTTPError):
+            hub.NexoraSignupBaseHandler.check_xsrf_cookie(second)
 
     def test_nexora_extra_handlers_are_prefixed_once_under_hub_for_xsrf_cookies(self):
         from jupyterhub.app import JupyterHub
