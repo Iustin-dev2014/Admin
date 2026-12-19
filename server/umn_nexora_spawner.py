@@ -285,7 +285,11 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="creare rețea izolată";self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
   self.spawn_stage="configurare firewall";firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
-  env=self.get_env();env.update({"JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
+  # The single-user process listens inside its container on 0.0.0.0:8888.
+  # Spawner.get_env() would otherwise export the Hub-side defaults
+  # (127.0.0.1:0), which do not describe the actual container listener.
+  env=self.get_env();env.update({"JUPYTERHUB_SERVICE_URL":"http://0.0.0.0:8888",
+   "JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
    "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
    "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
    "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
@@ -312,6 +316,28 @@ class UMNNexoraSpawner(Spawner):
   self.log.info("NEXORA SPAWN allocation confirmed user=%s runner=%s runner_kind=%s allocated_ram_bytes=%s allocated_ram_gib=%.2f available_before_launch_mib=%s",user,r["id"],r["kind"],self.allocated_memory_bytes,allocated_gib,r.get("available_memory_mib","unknown"))
   self.spawn_stage="detectare port container";p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
   self.port=int(p.rsplit(":",1)[1]);self.host="127.0.0.1" if r["kind"]=="admin" else r["ip"]
+  # Do not hand an unresponsive container to JupyterHub. Wait until the
+  # single-user HTTP listener is actually accepting connections, and capture
+  # Docker's original exit state/logs before cleanup can remove the container.
+  self.spawn_stage="așteptare pornire JupyterLab"
+  deadline=time.monotonic()+150
+  last_probe=""
+  while time.monotonic()<deadline:
+   state=command(r,["docker","inspect","-f","{{.State.Status}}",self.container_id],timeout=15,check=False)
+   status=state.stdout.decode("utf-8","replace").strip()
+   if state.returncode or status!="running":
+    logs=command(r,["docker","logs","--tail","160",self.container_id],timeout=20,check=False)
+    detail=logs.stdout.decode("utf-8","replace")[-12000:]+"\n"+logs.stderr.decode("utf-8","replace")[-12000:]
+    raise RuntimeError("NEXORA container exited before JupyterLab became ready (docker state="+(status or "unavailable")+"). Container logs:\n"+detail[-18000:])
+   probe=command(r,["docker","exec",self.container_id,"python","-c",
+    "import socket; s=socket.create_connection(('127.0.0.1',8888),timeout=2); s.close()"],timeout=8,check=False)
+   if probe.returncode==0:break
+   last_probe=(probe.stderr or probe.stdout).decode("utf-8","replace")[-1000:]
+   time.sleep(2)
+  else:
+   logs=command(r,["docker","logs","--tail","160",self.container_id],timeout=20,check=False)
+   detail=logs.stdout.decode("utf-8","replace")[-12000:]+"\n"+logs.stderr.decode("utf-8","replace")[-12000:]
+   raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-18000:])
   self.spawn_stage="restaurare workspace și checkpoint";restore(r,self.container_id,user);self.last_snapshot=time.time()
   self.spawn_stage="gata";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
