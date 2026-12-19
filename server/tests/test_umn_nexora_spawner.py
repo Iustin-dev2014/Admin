@@ -97,6 +97,16 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_snapshot.assert_called_once()
         self.assertEqual(mocked_command.call_count, 1)
 
+    @patch("server.umn_nexora_spawner.host")
+    def test_remote_runner_image_build_downloads_all_root_entrypoint_assets(self, mocked_host):
+        runner = {"id": "runner-42", "kind": "minecraft", "ip": "100.99.238.120"}
+        spawner_module.ensure_image(runner)
+        script = mocked_host.call_args.args[1]
+        self.assertIn("nexora/root-control/nexora-entrypoint", script)
+        self.assertIn("nexora/root-control/nexora-poweroff", script)
+        self.assertIn("nexora/root-control/src/index.js", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.19-r10", script)
+
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
         spawner.runner = {"id": "runner-42", "kind": "minecraft"}
