@@ -39,14 +39,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
 
 
-    def test_singleuser_service_url_matches_container_listener(self):
+    def test_singleuser_service_url_and_private_hub_api_match_container_network(self):
         spawner = UMNNexoraSpawner()
         spawner.get_env = lambda: {
             "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
             "JUPYTERHUB_API_TOKEN": "test-token",
         }
-        env = spawner_module.singleuser_environment(spawner)
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            env = spawner_module.singleuser_environment(spawner)
         self.assertEqual(env["JUPYTERHUB_SERVICE_URL"], "http://0.0.0.0:8888")
+        self.assertEqual(env["JUPYTERHUB_API_URL"], "http://100.99.238.119:8091/hub/api")
+        self.assertIn("100.99.238.119", env["NO_PROXY"])
         self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
 
     @patch("server.umn_nexora_spawner.command")
