@@ -1605,9 +1605,11 @@ jobs:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
           UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
+          UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
         run: |
           set -euo pipefail
-          python - <<'PY'
+          test -x "$UMN_NEXORA_VENV/bin/python"
+          sudo env UMN_GH_APP_PRIVATE_KEY="$UMN_GH_APP_PRIVATE_KEY" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$UMN_NEXORA_DATA_DIR" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import base64, os
           from server import umn_nexora_hub as hub
           pem=os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\r\\n","\\n").replace("\\n","\n").encode()
