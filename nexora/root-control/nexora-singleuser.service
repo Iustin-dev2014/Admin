@@ -1,7 +1,6 @@
 [Unit]
 Description=UMN NEXORA single-user Jupyter server
 DefaultDependencies=no
-After=local-fs.target
 Before=shutdown.target
 Conflicts=shutdown.target
 
