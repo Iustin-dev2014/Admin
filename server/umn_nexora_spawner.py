@@ -143,6 +143,18 @@ if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
 fi
+# Install only targeted CPU/RAM utilities when absent. This also applies
+# to Minecraft Hosting runners, not just the Admin Actions VM.
+for tool in numactl zstd pigz iostat irqbalance; do
+ command -v "$tool" >/dev/null 2>&1 || NEED_PERF_TOOLS=1
+done
+if [ "${NEED_PERF_TOOLS:-0}" = "1" ]; then
+ apt-get update -qq
+ apt-get install -y -qq --no-install-recommends numactl zstd pigz sysstat irqbalance
+fi
+sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
+if command -v systemctl >/dev/null 2>&1; then systemctl enable --now irqbalance >/dev/null 2>&1 || true; fi
 # Runtime presence is the fast-path readiness check. The sandbox smoke
 # test is performed by runner provisioning/CI, never on every user spawn.
 """
@@ -242,7 +254,7 @@ def unseal(user,data):
 def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
- script="docker exec "+shlex.quote(c)+" tar -C /workspace -czf - ."
+ script="set -o pipefail; docker exec "+shlex.quote(c)+" tar -C /workspace -cf - . | pigz -1 -p 2"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
  def save_part(payload,index):
   nonce=secrets.token_bytes(12)
