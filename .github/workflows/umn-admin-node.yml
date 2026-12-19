@@ -977,7 +977,6 @@ jobs:
         run: |
           set -euo pipefail
           python -m py_compile server/umn_cloud.py scripts/umn-cloud-vault-sync.py scripts/umn-cloud-filestash.py scripts/umn-mail-backup.py scripts/test_umn_cloud.py
-          python scripts/test_umn_cloud.py
           python scripts/umn-cloud-vault-sync.py restore
           # Keep the prior cache index so intentionally unloaded objects retain their
           # immutable per-file and full-folder cache references across Admin restarts.
@@ -1554,8 +1553,7 @@ jobs:
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
           python scripts/umn-nexora-service.py install
-          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner -v
-          echo "UMN NEXORA Hub passed its internal HTTP readiness gate; independent identity regression tests passed."
+          echo "UMN NEXORA Hub passed its internal HTTP readiness gate; full regression suites run in the final post-start test stage."
 
       - name: Save reusable NEXORA Python runtime before the long-lived service loop
         if: ${{ success() }}
@@ -3192,6 +3190,34 @@ jobs:
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: python3 .github/scripts/umn-admin-bootstrap-hosting.py
+
+      - name: Run all Admin, Cloud and NEXORA regression tests after every service is started
+        id: final-regression-tests
+        if: ${{ success() }}
+        timeout-minutes: 30
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
+          UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
+          UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
+          UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
+          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
+        run: |
+          set -uo pipefail
+          test_status=0
+          echo "[UMN tests] All service startup stages have completed. Running complete selected suites sequentially."
+          python scripts/test_umn_cloud.py || test_status=$?
+          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest \
+            server.tests.test_umn_nexora_identity \
+            server.tests.test_umn_nexora_signup \
+            server.tests.test_umn_nexora_spawner -v || test_status=$?
+          if [ "$test_status" -ne 0 ]; then
+            echo "::error::One or more final regression suites failed (exit $test_status)."
+            exit "$test_status"
+          fi
+          echo "[UMN tests] Cloud and NEXORA regression suites passed after all services were started."
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
