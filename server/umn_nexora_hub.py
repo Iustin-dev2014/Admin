@@ -163,7 +163,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <li>Nu partaja parola și nu introduce secrete personale în notebook-uri publice sau în cod pe care îl distribui.</li>
 </ul>
 <div class="panel"><h3>Un exemplu pentru primul tău notebook</h3>
-<p style="font-family:Consolas,monospace;background:#0b1c2b;color:#b9f4e3;padding:16px;border-radius:10px;line-height:1.9">name = "NEXORA"<br>for step in range(1, 4):<br>&nbsp;&nbsp;&nbsp;&nbsp;print(f"{name} · step {step}")</p>
+<p style="font-family:Consolas,monospace;background:#0b1c2b;color:#b9f4e3;padding:16px;border-radius:10px;line-height:1.9">name = "NEXORA"<br>for step in range(1, 4):<br>&nbsp;&nbsp;&nbsp;&nbsp;print(f"{{name}} · step {{step}}")</p>
 <p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
 <p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
 <p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
