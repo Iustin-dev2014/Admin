@@ -650,15 +650,16 @@ class NexoraAccountHandler(BaseHandler):
 class NexoraRootRestartHandler(BaseHandler):
  @authenticated
  def get(self):
-  # Return Tornado's rendered XSRF form token. Cookie parsing in the browser
-  # is ambiguous when duplicate cookie names have different path scopes.
+  # Return Hub-native XSRF token and the current persisted container mode.
   self.set_header("Cache-Control","no-store, max-age=0")
   self.set_header("Content-Type","text/html; charset=utf-8")
-  self.finish(self.xsrf_form_html())
+  spawner=self.current_user.spawners.get("")
+  root_mode=bool(getattr(spawner,"root_mode",False))
+  self.finish(f'<div data-root-mode="{str(root_mode).lower()}">{self.xsrf_form_html()}</div>')
 
  @authenticated
  async def post(self):
-  """Checkpoint and recreate only this user's default NEXORA container as UID 0."""
+  """Checkpoint and recreate only this user's container in the requested UID mode."""
   user=self.current_user
   spawner=user.spawners.get("")
   from server.umn_nexora_spawner import UMNNexoraSpawner
@@ -667,24 +668,30 @@ class NexoraRootRestartHandler(BaseHandler):
   if spawner.pending:
    raise HTTPError(409,"A server operation is already in progress. Wait for it to finish.")
   if not (spawner.active or spawner.state or spawner.container_id):
-   raise HTTPError(409,"Start your NEXORA server normally before requesting root mode.")
-  previous_mode=spawner.root_mode
-  spawner.root_mode=True
+   raise HTTPError(409,"Start your NEXORA server normally before changing container mode.")
+  requested=self.get_body_argument("root_mode",None)
+  if requested not in ("true","false"):
+   raise HTTPError(400,"root_mode must be true or false.")
+  target_mode=requested=="true"
+  previous_mode=bool(spawner.root_mode)
   self.set_header("Cache-Control","no-store, max-age=0")
+  if target_mode==previous_mode:
+   self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
+    "redirect_url":"/hub/user-redirect/lab"}))
+   return
+  spawner.root_mode=target_mode
   try:
-   # Stop through JupyterHub first so the proxy route is removed and the
-   # spawner checkpoints the live workspace before its container is destroyed.
-   # If Hub's graceful-stop timeout returns a Future, wait for that stop to
-   # finish before asking JupyterHub to create the replacement server.
+   # Hub stop removes the proxy route and invokes the spawner's encrypted
+   # workspace checkpoint before the old container is removed.
    stop_result=await self.stop_single_user(user,"")
    if stop_result is not None:await stop_result
    spawn_result=await self.spawn_single_user(user,"")
    if spawn_result is not None:await spawn_result
   except Exception as exc:
    spawner.root_mode=previous_mode
-   self.log.exception("NEXORA root-mode restart failed for user=%s",user.name)
-   raise HTTPError(503,"Root-mode restart failed. The existing workspace checkpoint is preserved; retry from JupyterLab after checking server status.") from exc
-  self.finish(json_encode({"ok":True,"mode":"root-container-uid-0",
+   self.log.exception("NEXORA container-mode restart failed for user=%s target_root=%s",user.name,target_mode)
+   raise HTTPError(503,"Container-mode restart failed. The existing workspace checkpoint is preserved; retry after checking server status.") from exc
+  self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
    "redirect_url":"/hub/user-redirect/lab"}))
 
 
