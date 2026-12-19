@@ -94,6 +94,30 @@ class NexoraOnboardingTests(unittest.TestCase):
         self.assertEqual(second["sent"], 0)
         send_again.assert_not_called()
 
+    def test_backfill_sends_edition_three_once_to_existing_edition_two_users(self):
+        username, email = self.create_verified("legacywelcome", "legacy@example.invalid")
+        with hub.connect() as db:
+            db.execute(
+                """INSERT INTO onboarding_emails
+                   (username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
+                   VALUES(?,?, 'sent',1,1,1,'<welcome-v2@umn.internal>','',2)""",
+                (username, email),
+            )
+        with patch.object(hub, "send_onboarding_email") as send:
+            first = hub.deliver_pending_onboarding_emails()
+            second = hub.deliver_pending_onboarding_emails()
+        self.assertEqual(first["sent"], 1)
+        self.assertEqual(second["sent"], 0)
+        send.assert_called_once_with(username, email)
+        with hub.connect() as db:
+            row = db.execute(
+                "SELECT status,email_version,attempts FROM onboarding_emails WHERE username=?",
+                (username,),
+            ).fetchone()
+        self.assertEqual(row["status"], "sent")
+        self.assertEqual(row["email_version"], 3)
+        self.assertEqual(row["attempts"], 2)
+
     def test_unverified_or_missing_account_cannot_receive_welcome_email(self):
         result = hub.deliver_onboarding_email("does-not-exist")
         self.assertEqual(result["reason"], "account_not_verified")
