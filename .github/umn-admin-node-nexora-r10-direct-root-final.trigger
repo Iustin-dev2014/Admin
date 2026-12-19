@@ -1,0 +1,1 @@
+Final r10 deployment: direct JupyterLab ROOT PID1 under gVisor, server-scoped poweroff checkpoint, fast path without optional apt installs, reusable BuildKit cache. Run full authenticated ROOT ON/OFF E2E.
