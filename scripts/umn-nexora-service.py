@@ -36,8 +36,15 @@ def install():
    check=run(["dpkg-query","-W","-f=${db:Status-Status}",package],check=False)
    if check.returncode or check.stdout.strip()!="installed":missing.append(package)
   if missing:
-   run(["sudo","apt-get","update"])
-   run(["sudo","apt-get","install","-y","--no-install-recommends",*missing])
+   print("[NEXORA startup] Missing OS packages: "+", ".join(missing),flush=True)
+   # Admin bootstrap often refreshed apt indexes earlier in the same run.
+   # Try the existing index first and refresh only if it is actually stale.
+   install_args=["sudo","apt-get","install","-y","--no-install-recommends",*missing]
+   attempt=run(install_args,check=False)
+   if attempt.returncode:
+    print("[NEXORA startup] Cached apt indexes could not satisfy dependencies; refreshing once.",flush=True)
+    run(["sudo","apt-get","update"])
+    run(install_args)
   else:print("[NEXORA startup] OS dependencies already installed; skipping apt update/install.",flush=True)
 
  timed("OS dependency check/install",install_system_packages)
@@ -77,9 +84,22 @@ http_access allow all
 cache deny all
 access_log stdio:/var/log/squid/access.log
 """
- tmp=Path("/tmp/umn-nexora-squid.conf");tmp.write_text(proxy)
- run(["sudo","install","-m","0644",str(tmp),"/etc/squid/squid.conf"]);tmp.unlink(missing_ok=True)
- run(["sudo","systemctl","enable","squid"]);run(["sudo","systemctl","restart","squid"])
+ def configure_squid():
+  target=Path("/etc/squid/squid.conf")
+  current=target.read_text() if target.is_file() else ""
+  if current!=proxy:
+   tmp=Path("/tmp/umn-nexora-squid.conf");tmp.write_text(proxy)
+   run(["sudo","install","-m","0644",str(tmp),str(target)]);tmp.unlink(missing_ok=True)
+   run(["sudo","systemctl","restart","squid"])
+   print("[NEXORA startup] Squid configuration changed; service restarted.",flush=True)
+  else:
+   active=run(["sudo","systemctl","is-active","squid"],check=False)
+   if active.returncode or active.stdout.strip()!="active":
+    run(["sudo","systemctl","start","squid"])
+    print("[NEXORA startup] Existing Squid configuration reused; service started.",flush=True)
+   else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
+  run(["sudo","systemctl","enable","squid"])
+ timed("Squid proxy configuration/start",configure_squid)
  secret_file=DATA/"cookie_secret"
  if secret_file.is_symlink():raise RuntimeError("NEXORA cookie_secret must not be a symbolic link.")
  existing_secret=""
