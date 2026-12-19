@@ -172,7 +172,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":5242880,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "2g")
+        self.assertEqual(runner["memory_limit"], "1g")
 
     @patch("server.umn_nexora_spawner.host_popen")
     def test_streamed_checkpoint_restore_authenticates_chunks_and_uses_root_ownership(self, mocked_popen):
