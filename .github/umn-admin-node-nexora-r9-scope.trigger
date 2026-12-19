@@ -1,0 +1,1 @@
+Deploy the final NEXORA r9 revision with the JupyterHub 5.3 server-token scope list for self-only poweroff checkpointing. Run full Admin, Cloud and NEXORA regressions.
