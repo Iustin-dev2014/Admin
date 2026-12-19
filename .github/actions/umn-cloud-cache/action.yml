@@ -8,7 +8,7 @@ inputs:
     description: Admin repository name
     required: true
   token:
-    description: GitHub token with Actions cache read/delete permissions
+    description: GitHub token with Actions cache read/write permissions
     required: true
 runs:
   using: node20
