@@ -1522,6 +1522,22 @@ jobs:
           path: ${{ runner.temp }}/umn-nexora-venv
           key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
 
+      - name: Prepare NEXORA OS package cache for readable archive snapshot
+        if: ${{ success() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          APT_CACHE="${GITHUB_WORKSPACE}/.cache/umn-nexora-apt/archives"
+          if [ -d "$APT_CACHE" ]; then
+            # APT owns these transient paths as root (often mode 0700); they
+            # are locks/work files, not reusable package archives.
+            sudo rm -rf "$APT_CACHE/partial"
+            sudo rm -f "$APT_CACHE/lock"
+            sudo chown -R "$(id -u):$(id -g)" "$APT_CACHE"
+            find "$APT_CACHE" -maxdepth 1 -type f -name '*.deb' -exec chmod 0644 {} +
+          fi
+          echo "[NEXORA cache] Removed transient APT lock/work paths; retained reusable .deb archives only."
+
       - name: Save reusable NEXORA OS package archives before the long-lived service loop
         if: ${{ success() }}
         uses: actions/cache/save@v4
