@@ -519,8 +519,10 @@ class UMNNexoraSpawner(Spawner):
    args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
   self._publish_stage("creare container Docker","Etapa 10/14 · Creare container gVisor cu UID "+("0" if self.root_mode else "1000")+", limite CPU/RAM și workspace separat…",68);self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
   if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
-  self._publish_stage("verificare securitate și limite","Etapa 11/14 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU…",75);memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
+  memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
   self.allocated_memory_bytes=int(memory_raw)
+  allocated_gib=self.allocated_memory_bytes/(1024**3)
+  self._publish_stage("verificare securitate și limite",f"Etapa 11/14 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.",75)
   if self.allocated_memory_bytes<=0:raise RuntimeError("Docker did not apply a finite NEXORA container RAM limit.")
   host_config=json.loads(command(r,["docker","inspect","-f","{{json .HostConfig}}",self.container_id],timeout=20).stdout.decode())
   actual_user=command(r,["docker","inspect","-f","{{.Config.User}}",self.container_id],timeout=20).stdout.decode().strip()
@@ -596,7 +598,7 @@ class UMNNexoraSpawner(Spawner):
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/systemd diagnostics:\n"+diag[-18000:])
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
-  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status="NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
+  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
   if not self.runner or not self.container_id:return 1
