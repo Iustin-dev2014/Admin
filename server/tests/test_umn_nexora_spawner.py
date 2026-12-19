@@ -1,5 +1,5 @@
 """Regression tests for the JupyterHub NEXORA spawner lifecycle."""
-import asyncio
+import asyncio, io
 import unittest
 import tempfile
 from pathlib import Path
@@ -165,9 +165,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("--no-same-owner", args)
         self.assertEqual(args[:4], ["docker", "exec", "-i", "container-id"])
 
-    @patch("server.umn_nexora_spawner.host")
-    def test_workspace_snapshot_retains_previous_generations(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"workspace checkpoint")
+    @patch("server.umn_nexora_spawner.host_popen")
+    def test_workspace_snapshot_retains_previous_generations(self, mocked_popen):
+        def fake_process():
+            return SimpleNamespace(stdout=io.BytesIO(b"workspace checkpoint"), wait=lambda timeout: 0, kill=lambda: None)
+        mocked_popen.side_effect = lambda *args, **kwargs: fake_process()
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
@@ -176,8 +178,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
                 workspace_dir = Path(temp_dir) / "workspaces"
                 parts = list(workspace_dir.glob("iustin.*.part"))
                 manifests = list(workspace_dir.glob("iustin.*.json"))
+                current = __import__("json").loads((workspace_dir / "iustin.json").read_text())
                 self.assertEqual(len(parts), 2)
                 self.assertEqual(len(manifests), 2)
+                self.assertEqual(current["version"], 2)
                 self.assertTrue((workspace_dir / "iustin.json").is_file())
 
 if __name__ == "__main__":
