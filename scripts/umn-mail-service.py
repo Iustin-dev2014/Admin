@@ -659,8 +659,48 @@ server {{
     }}
 }}
 server {{
+    listen {admin_ip}:443 ssl;
+    server_name signup.api.umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNSIGNUP:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 64m;
+    location = / {{ return 302 /nexora/sign-up; }}
+    location = /hub {{ return 302 /nexora/sign-up; }}
+    location = /hub/ {{ return 302 /nexora/sign-up; }}
+    location ^~ /hub/ {{ return 404; }}
+    location ^~ /nexora/ {{
+        proxy_pass http://127.0.0.1:8001/nexora/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 30s;
+    }}
+    location / {{
+        proxy_pass https://{admin_ip}:8443;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name admin.umn.internal;
+        proxy_ssl_trusted_certificate /etc/nginx/umn/root-ca.crt;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 2;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+    }}
+}}
+server {{
     listen {admin_ip}:443 ssl default_server;
-    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal legacy.cloud.umn.internal share.cloud.umn.internal signup.api.umn.internal umn.internal;
+    server_name admin.umn.internal api.umn.internal auth.api.umn.internal shop.umn.internal checkout.api.umn.internal cloud.umn.internal legacy.cloud.umn.internal share.cloud.umn.internal umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
     ssl_protocols TLSv1.2 TLSv1.3;
