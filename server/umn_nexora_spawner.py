@@ -14,7 +14,7 @@ ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
 DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","2g")
-WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","12g")
+WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
 MAX_ARCHIVE_BYTES=10*1024*1024*1024  # streamed encrypted checkpoint ceiling; never buffer the full archive in memory
@@ -133,7 +133,7 @@ fi
 """
  host(r,s,timeout=600)
 def ensure_workspace_swap(r):
- # /workspace is a 12 GiB tmpfs. Keep physical RAM limits separate by
+ # /workspace is a 10 GiB tmpfs. Keep physical RAM limits separate by
  # providing 10 GiB of host swap as slower backing for infrequently used pages.
  s=r"""
  set -euo pipefail
@@ -424,7 +424,16 @@ class UMNNexoraSpawner(Spawner):
   excluded=set()
   while True:
    self.spawn_stage="verificare runtime gVisor";ensure_runtime(r)
-   self.spawn_stage="pregătire backing storage 12 GiB";ensure_workspace_swap(r)
+   try:
+    self.spawn_stage="pregătire workspace 10 GiB";ensure_workspace_swap(r)
+   except Exception as exc:
+    excluded.add(r["id"])
+    self.spawn_status=f"Runnerul {r['id']} nu poate asigura backing storage-ul workspace-ului; se caută alt runner UMN…"
+    self.log.warning("NEXORA SPAWN runner=%s cannot provide workspace swap backing: %s",r["id"],exc)
+    self.spawn_stage="selectare runner alternativ"
+    self.runner=select_runner(exclude_ids=excluded);r=self.runner
+    cleanup_user_resources(r,user,self.container_name,logger=self.log)
+    continue
    self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
    if capacity(r)>=0:break
    excluded.add(r["id"])
@@ -441,7 +450,7 @@ class UMNNexoraSpawner(Spawner):
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
-  memory_swap_limit=f"{max(12,int(memory_limit[:-1]))}g"
+  memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
