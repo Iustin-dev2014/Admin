@@ -272,17 +272,6 @@ def verify_pending_signup(email,code):
   digest=hashlib.sha256(bytes(row["code_salt"])+code.encode()).digest()
   if not hmac.compare_digest(bytes(row["code_hash"]),digest):db.execute("UPDATE pending_signups SET attempts=attempts+1 WHERE email=?",(email,));raise ValueError("Cod incorect.")
   username=row["username"];db.execute("INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",(username,row["email"],row["password_salt"],row["password_hash"],"active",now,now));db.execute("DELETE FROM pending_signups WHERE email=?",(email,))
- # The account transaction is committed when the connection context exits.
- # Send the welcome guide immediately after verification; the persistent
- # onboarding ledger makes this safe to retry and prevents duplicate mail.
- try:
-  welcome=deliver_onboarding_email(username)
-  if not welcome.get("sent") and welcome.get("reason") not in {"already_sent"}:
-   print("[NEXORA onboarding] Welcome message queued for retry: "+str(welcome.get("reason","unknown")),flush=True)
- except Exception as exc:
-  # Verification must remain successful once the account is committed.
-  # The onboarding timer retries accounts without a successful ledger entry.
-  print("[NEXORA onboarding] Immediate welcome delivery deferred: "+type(exc).__name__,flush=True)
  return username
 
 def purge_legacy_accounts():
