@@ -456,38 +456,8 @@ def verify_pending_signup(email,code):
  return username
 
 def purge_legacy_accounts():
- """Remove only unverified/Hub-orphan identities; preserve verified NEXORA users."""
- init_db();migration="20261218_purge_unverified_and_orphan_hub_users_v2"
- with connect() as db:
-  if db.execute("SELECT 1 FROM schema_migrations WHERE name=?",(migration,)).fetchone():return 0
-  verified={r[0].casefold() for r in db.execute("SELECT username FROM accounts WHERE email_verified_at>0").fetchall()}
-  unverified=[r[0] for r in db.execute("SELECT username FROM accounts WHERE email_verified_at<=0").fetchall()]
- cleanup=set(unverified)
- hub_db=NEXORA_DB.parent/"jupyterhub.sqlite"
- if hub_db.is_file():
-  from jupyterhub.orm import User,new_session_factory
-  Session=new_session_factory(url="sqlite:///"+str(hub_db))
-  with Session() as session:
-   hub_names=[r[0] for r in session.query(User.name).all()]
-   cleanup.update(name for name in hub_names if name.casefold()!="admin" and name.casefold() not in verified)
-   if cleanup:
-    for user in session.query(User).filter(User.name.in_(sorted(cleanup))).all():session.delete(user)
-    session.commit()
- if cleanup:
-  from server.umn_nexora_spawner import workspace_path
-  for name in cleanup:
-   base=workspace_path(name)
-   for p in base.parent.glob(base.name+".*"):
-    if p.is_file() or p.is_symlink():p.unlink(missing_ok=True)
-    elif p.is_dir():shutil.rmtree(p)
- with connect() as db:
-  for name in cleanup:
-   db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE",(name,))
-   db.execute("DELETE FROM sanctions WHERE username=? COLLATE NOCASE",(name,))
-   db.execute("DELETE FROM jobs WHERE username=? COLLATE NOCASE",(name,))
-  db.execute("DELETE FROM pending_signups WHERE expires_at<=?",(int(time.time()),))
-  db.execute("INSERT INTO schema_migrations(name,applied_at) VALUES(?,?)",(migration,int(time.time())))
- return len(cleanup)
+ """Deprecated destructive cleanup; disabled to preserve every NEXORA account and workspace."""
+ return 0
 
 def sanction(username):
  init_db()
