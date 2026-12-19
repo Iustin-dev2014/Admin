@@ -1,0 +1,1 @@
+Deploy the Tailscale-private JupyterHub API endpoint fix and pass UMN_ADMIN_TAILSCALE_IP into the configuration preflight as well as the live systemd service. Verify actual single-user spawn through JupyterHub progress API and clean up only the disposable CI identity/workspace.
