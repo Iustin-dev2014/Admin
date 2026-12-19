@@ -3207,7 +3207,7 @@ jobs:
             echo "::error::One or more final regression suites failed (exit $test_status)."
             exit "$test_status"
           fi
-          echo "[UMN tests] All Admin, Cloud, AI, Finance, GPU, workflow, NEXORA and cache regression suites passed after every service started.
+          echo "[UMN tests] All Admin, Cloud, AI, Finance, GPU, workflow, NEXORA and cache regression suites passed after every service started."
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
