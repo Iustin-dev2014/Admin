@@ -252,7 +252,7 @@ def deliver_pending_onboarding_emails(limit=250):
  with connect() as db:
   users=[r["username"] for r in db.execute("""SELECT a.username FROM accounts a
    LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
-   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
+   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<2 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
    ORDER BY a.created_at LIMIT ?""",(int(time.time())-900,max(1,min(int(limit),1000)))).fetchall()]
  results={"sent":0,"already_sent":0,"failed":0,"skipped":0}
  for name in users:
