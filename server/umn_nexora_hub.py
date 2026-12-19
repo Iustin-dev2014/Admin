@@ -98,6 +98,40 @@ def render_onboarding_email_html(username,email):
  cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
  memory=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g"))
  workspace=html.escape(os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"))
+ extra_guide = """
+<h2>Ghid practic extins · 24 idei pentru proiecte mai bune</h2>
+<div class="panel"><h3>01 · Înțelege notebook-ul</h3><p>Un notebook este alcătuit din celule independente. Poți combina cod, explicații și rezultate într-un singur document.</p><p>Rulează celulele în ordinea potrivită și verifică variabilele create de celulele anterioare.</p></div>
+<div class="panel"><h3>02 · Folosește kernelul corect</h3><p>Kernelul Python execută codul și păstrează variabilele în memorie pe durata sesiunii.</p><p>Dacă schimbi mediul sau repornești kernelul, rulează din nou celulele necesare.</p></div>
+<div class="panel"><h3>03 · Citește traceback-ul</h3><p>Mesajul de eroare indică tipul problemei și linia relevantă. Începe cu ultima linie și urmărește apoi contextul.</p><p>Izolează problema într-un exemplu mic înainte să modifici întregul proiect.</p></div>
+<div class="panel"><h3>04 · Măsoară performanța</h3><p>Folosește time.perf_counter pentru a măsura durata operațiilor. Compară aceeași sarcină pe date similare.</p><p>Optimizarea începe cu măsurători, nu cu presupuneri.</p></div>
+<div class="panel"><h3>05 · Gestionează memoria</h3><p>Încarcă doar coloanele necesare și eliberează referințele la obiectele mari după utilizare.</p><p>Prelucrează fișierele voluminoase în loturi și evită copiile inutile ale dataseturilor.</p></div>
+<div class="panel"><h3>06 · Păstrează structura proiectului</h3><p>Separă codul sursă, datele, rezultatele și documentația în directoare clare.</p><p>Folosește nume descriptive și evită să salvezi fișiere temporare în rădăcina proiectului.</p></div>
+<div class="panel"><h3>07 · Scrie funcții reutilizabile</h3><p>Transformă pașii repetați în funcții cu intrări și ieșiri explicite.</p><p>Funcțiile scurte sunt mai ușor de testat, înțeles și reutilizat.</p></div>
+<div class="panel"><h3>08 · Validează datele</h3><p>Verifică tipurile, valorile lipsă, duplicatele și intervalele înainte de calcule.</p><p>O validare timpurie previne rezultate greșite care par plauzibile.</p></div>
+<div class="panel"><h3>09 · Reproductibilitate</h3><p>Notează versiunile bibliotecilor și parametrii folosiți pentru experimente importante.</p><p>Folosește seed-uri explicite când lucrezi cu operații aleatoare și compari rezultate.</p></div>
+<div class="panel"><h3>10 · Vizualizează rezultatele</h3><p>Adaugă titluri, unități, etichete și legende clare graficelor.</p><p>Alege tipul de grafic în funcție de întrebarea pe care o investighezi.</p></div>
+<div class="panel"><h3>11 · Lucrează cu CSV</h3><p>Inspectează primele rânduri și schema înainte să procesezi întregul fișier.</p><p>Definește explicit separatorul, encoding-ul și tipurile coloanelor când este necesar.</p></div>
+<div class="panel"><h3>12 · Lucrează cu JSON</h3><p>Verifică structura obiectelor și tratează separat câmpurile opționale.</p><p>Nu presupune că toate înregistrările au aceleași chei sau valori.</p></div>
+<div class="panel"><h3>13 · Folosește terminalul cu grijă</h3><p>Verifică directorul curent înainte să rulezi comenzi care creează sau șterg fișiere.</p><p>Preferă comenzi explicite și inspectează rezultatul înainte de următorul pas.</p></div>
+<div class="panel"><h3>14 · Instalează dependențe responsabil</h3><p>Folosește pachete cunoscute și verifică sursa și versiunea lor.</p><p>Nu executa instalatoare necunoscute și nu introduce tokenuri în comenzi salvate în notebook.</p></div>
+<div class="panel"><h3>15 · Salvează des</h3><p>Salvează notebook-ul după modificări semnificative și verifică indicatorul de salvare.</p><p>Checkpoint-urile NEXORA sunt o protecție suplimentară, nu un motiv să ignori butonul Save.</p></div>
+<div class="panel"><h3>16 · Înțelege checkpoint-urile</h3><p>Workspace-ul notebook-ului este arhivat periodic și protejat criptografic.</p><p>Fișierele temporare din afara workspace-ului nu sunt garantate după oprirea containerului.</p></div>
+<div class="panel"><h3>17 · One‑Shot pentru sarcini scurte</h3><p>Folosește One‑Shot pentru un script punctual care nu are nevoie de stare între execuții.</p><p>Rezultatul include ieșirea standard, erorile, codul de ieșire și durata execuției.</p></div>
+<div class="panel"><h3>18 · Notebook pentru explorare</h3><p>Alege notebook-ul când ai nevoie de iterații, rezultate intermediare și explicații lângă cod.</p><p>Separă experimentele de codul final și curăță output-urile inutile.</p></div>
+<div class="panel"><h3>19 · RAM adaptivă</h3><p>Fiecare container eligibil primește cel puțin 4 GB RAM și cel mult 12 GB.</p><p>Alocarea este calculată din memoria liberă reală a runnerului, ținând cont de rezerva hostului.</p></div>
+<div class="panel"><h3>20 · Alegerea runnerului</h3><p>NEXORA compară runner-ele UMN online și autorizate, apoi selectează unul potrivit pentru încărcarea curentă.</p><p>Dacă niciun runner nu poate garanta pragul minim de memorie, pornirea este refuzată în loc să creeze un container subdimensionat.</p></div>
+<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include configurația CPU de bază, workspace de 4 GB și RAM adaptivă de 4–12 GB.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
+<div class="panel"><h3>22 · Izolarea gVisor</h3><p>Fiecare sesiune rulează într-un container separat cu runtime gVisor, rețea controlată și capabilități Linux restrânse.</p><p>Nu încerca să ocolești izolarea sau să accesezi resursele hostului ori ale altor utilizatori.</p></div>
+<div class="panel"><h3>23 · Protejează-ți contul</h3><p>Folosește o parolă unică și nu o introduce în notebook-uri, output-uri sau fișiere partajate.</p><p>Nu publica tokenuri, chei private, cookie-uri sau date personale în proiecte.</p></div>
+<div class="panel"><h3>24 · Cere ajutor eficient</h3><p>Descrie pagina, acțiunea, ora aproximativă și mesajul de eroare. Atașează un exemplu minim care reproduce problema.</p><p>Elimină parolele, adresele private, tokenurile și datele altor persoane înainte să trimiți un raport.</p></div>
+<h2>Checklist înainte de primul proiect</h2>
+<div class="step"><b>✓ Autentificare</b><span>Intră cu identitatea NEXORA confirmată și păstrează parola în siguranță.</span></div>
+<div class="step"><b>✓ Notebook</b><span>Deschide Launcher, creează un notebook Python 3 și rulează un print simplu.</span></div>
+<div class="step"><b>✓ Fișiere</b><span>Verifică directorul /workspace și creează un folder dedicat proiectului.</span></div>
+<div class="step"><b>✓ Resurse</b><span>Ține cont de limita adaptivă de 4–12 GB RAM și de workspace-ul de 4 GB.</span></div>
+<div class="step"><b>✓ Salvare</b><span>Salvează notebook-ul și verifică dacă fișierele importante sunt în workspace.</span></div>
+<div class="step"><b>✓ Închidere</b><span>Oprește sesiunea când ai terminat pentru a elibera resursele runnerului.</span></div>
+ """
  return f"""<!doctype html>
 <html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -173,6 +207,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <p>Fiecare sesiune Free primește minimum 4 GB RAM atunci când runnerul este eligibil. Dacă runnerul ales are multă memorie liberă, limita containerului poate crește automat până la 12 GB. Selectorul păstrează o rezervă de aproximativ 2 GB pentru sistemul gazdă și verifică memoria disponibilă înainte să lanseze sesiunea. Nu este o promisiune că fiecare sesiune primește 12 GB: valoarea este calculată pentru runnerul selectat la pornire.</p>
 </div>
 <h2>Ghid extins: cum lucrezi eficient</h2>
+ {extra_guide}
 <div class="step"><b>05 · Organizează proiectele</b><span>Folosește foldere separate pentru experimente, date brute, rezultate și notebook-uri finale. Denumește fișierele clar și păstrează un README pentru fiecare proiect important.</span></div>
 <div class="step"><b>06 · Lucrează incremental</b><span>Rulează celule mici, verifică rezultatele și salvează după modificări importante. Dacă un calcul durează mult, măsoară-l și încearcă o variantă mai eficientă înainte să mărești volumul datelor.</span></div>
 <div class="step"><b>07 · Încarcă date cu grijă</b><span>Verifică dimensiunea fișierelor și formatul lor. Pentru seturi mari, citește doar coloanele necesare și folosește procesare în bucăți pentru a limita consumul de RAM.</span></div>
@@ -201,10 +236,10 @@ def send_onboarding_email(username,email):
  credentials=_system_mail_credentials();sender_email=credentials[0]
  digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
  msg=EmailMessage()
- msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 2)"
+ msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 3)"
  msg["From"]=f"UMN NEXORA <{sender_email}>"
  msg["To"]=email
- msg["Message-ID"]=f"<nexora-welcome-v2-{digest}@umn.internal>"
+ msg["Message-ID"]=f"<nexora-welcome-v3-{digest}@umn.internal>"
  msg.set_content(
   f"Bine ai venit în UMN NEXORA, {username}!\n"
   "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
@@ -224,17 +259,17 @@ def deliver_onboarding_email(username):
   if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
    db.rollback();return {"sent":False,"reason":"account_not_verified"}
   existing=db.execute("SELECT status,attempts,attempted_at,email_version FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
-  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=2:
+  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=3:
    db.commit();return {"sent":False,"reason":"already_sent"}
   if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
    db.commit();return {"sent":False,"reason":"delivery_in_progress"}
   attempts=(int(existing["attempts"]) if existing else 0)+1
   if attempts>8:
    db.commit();return {"sent":False,"reason":"retry_limit"}
-  message_id=f"<nexora-welcome-v2-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
+  message_id=f"<nexora-welcome-v3-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
   db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
-   VALUES(?,?,'sending',?,?,0,?,'',2)
-   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=2""",
+   VALUES(?,?,'sending',?,?,0,?,'',3)
+   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=3""",
    (row["username"],row["email"],attempts,now,message_id))
   db.commit()
  try:
@@ -252,7 +287,7 @@ def deliver_pending_onboarding_emails(limit=250):
  with connect() as db:
   users=[r["username"] for r in db.execute("""SELECT a.username FROM accounts a
    LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
-   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<2 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
+   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<3 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
    ORDER BY a.created_at LIMIT ?""",(int(time.time())-900,max(1,min(int(limit),1000)))).fetchall()]
  results={"sent":0,"already_sent":0,"failed":0,"skipped":0}
  for name in users:
