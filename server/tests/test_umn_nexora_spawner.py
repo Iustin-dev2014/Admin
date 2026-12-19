@@ -122,18 +122,26 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(runner["memory_limit"], "12g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_eight_gib_runner_reserves_four_gib_for_host_and_allocates_four_gib(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":4194304,"load1":0.1}')
+    def test_15_gib_effective_runner_gets_full_12_gib_server_cap(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":15728640,"available_kib":3145728,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "4g")
+        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["available_memory_mib"], 3072)
 
     @patch("server.umn_nexora_spawner.host")
-    def test_capacity_rejects_less_than_four_gib_available_host_reserve(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194303,"load1":0.1}')
+    def test_eight_gib_runner_reserves_three_gib_for_host(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":3145728,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "5g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_capacity_rejects_less_than_three_gib_available_host_reserve(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":3145727,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("4 GiB available host reserve", runner["capacity_error"])
+        self.assertIn("3 GiB available host reserve", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
     def test_workspace_snapshot_retains_previous_generations(self, mocked_host):
