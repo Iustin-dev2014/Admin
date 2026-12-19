@@ -1753,7 +1753,7 @@ jobs:
           print("Removed only the temporary NEXORA login-test identity.")
           PY
           }
-          trap cleanup_nexora_login_test EXIT
+          trap 'cleanup_nexora_login_test || true; rm -f "$COOKIE_JAR" "$LOGIN_COOKIE_JAR"' EXIT
           LOGIN_COOKIE_JAR="$(mktemp)"
           LOGIN_GET_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-login-form.html -w '%{http_code}' https://nexora.umn.internal/hub/login)"
           test "$LOGIN_GET_CODE" = "200"
@@ -1835,13 +1835,19 @@ jobs:
             sudo nginx -T 2>&1 | grep -A35 -B5 'server_name nexora.umn.internal'
             echo "=== Listening sockets ==="
             sudo ss -ltnp
-            for path in / /hub/health /hub/login /hub/ /hub/nexora /hub/lab /nexora/sign-up /hub/nexora/sign-up; do
+            for path in / /home /hub/health /hub/login /hub/ /hub/nexora /hub/lab /nexora/sign-up /hub/nexora/sign-up; do
               echo "=== GET $path (without following redirects) ==="
               curl --noproxy '*' --silent --show-error --max-time 10 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-diag-headers -o /tmp/umn-nexora-diag-body -w 'HTTP %{http_code}\n' "https://nexora.umn.internal$path"
               sed -n '1,20p' /tmp/umn-nexora-diag-headers
               head -c 2500 /tmp/umn-nexora-diag-body
               echo
             done
+            echo "=== Real JupyterHub login POST response (test password/cookie values are never printed) ==="
+            sed -E 's/(Set-Cookie: [^=]+=)[^;]*/\\1[REDACTED]/I' /tmp/umn-nexora-login-post.headers 2>/dev/null || true
+            head -c 5000 /tmp/umn-nexora-login-post.html 2>/dev/null || true
+            echo
+            echo "=== Authenticated /home response headers ==="
+            cat /tmp/umn-nexora-home-auth.headers 2>/dev/null || true
             echo "=== Direct Hub login handler ==="
             curl --noproxy '*' --silent --show-error --max-time 10 -D - http://127.0.0.1:8091/hub/login | head -c 5000 || true
             echo
