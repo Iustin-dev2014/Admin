@@ -82,8 +82,8 @@ def make_app():
 
 def main():
     identity.init_db()
-    app=make_app(); app.listen(8001,address="127.0.0.1")
-    print("[NEXORA signup] Standalone HTTP listener ready on 127.0.0.1:8001; no JupyterHub routing.",flush=True)
+    app=make_app(); app.listen(8002,address="127.0.0.1")
+    print("[NEXORA signup] Standalone HTTP listener ready on 127.0.0.1:8002; no JupyterHub routing.",flush=True)
     IOLoop.current().start()
 
 if __name__=="__main__": main()
