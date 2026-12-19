@@ -150,17 +150,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
         self.assertIn("RAM alocată efectiv: {allocated_gib:.1f} GiB", source)
         self.assertIn("RAM disponibilă înainte de lansare: {r.get", source)
-    def test_root_container_starts_singleuser_as_pid1_and_uses_hub_managed_stop_scope(self):
+    def test_root_container_starts_singleuser_as_pid1_and_uses_server_scoped_poweroff(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        poweroff = (root / "nexora" / "root-control" / "nexora-poweroff").read_text(encoding="utf-8")
         spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
         hub_config = (root / "server" / "umn_nexora_config.py").read_text(encoding="utf-8")
         self.assertIn("exec jupyterhub-singleuser", entrypoint)
         self.assertIn("--ServerApp.allow_root=True", entrypoint)
         self.assertNotIn("/sbin/init", dockerfile)
+        self.assertIn("umn-nexora-poweroff", dockerfile)
+        self.assertIn("nohup curl", poweroff)
+        self.assertIn("delete:servers!server", hub_config)
         self.assertIn('if "jupyterhub-singleuser" not in pid1', spawner)
-        self.assertNotIn("delete:servers!server", hub_config)
 
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
