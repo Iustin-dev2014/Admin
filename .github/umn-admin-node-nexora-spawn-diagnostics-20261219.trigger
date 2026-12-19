@@ -1,0 +1,1 @@
+Deploy NEXORA spawn diagnostics: include Docker exit code, OOMKilled state, Docker error and timestamps, and preserve the complete recent JupyterLab container logs in the visible spawn error instead of truncating them to 700 characters. No user workspace or account data is modified.
