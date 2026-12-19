@@ -28,7 +28,7 @@ c.JupyterHub.trusted_downstream_ips=["127.0.0.1",admin_ip]
 c.JupyterHub.allow_named_servers=False
 # The single-user server token may stop only its own default server. This lets
 # systemd checkpoint through the Hub before container-local poweroff completes.
-c.Spawner.server_token_scopes=["access:servers!server","users:activity!user"]
+c.Spawner.server_token_scopes=["access:servers!server","delete:servers!server","users:activity!user"]
 c.Spawner.start_timeout=1800
 c.Spawner.http_timeout=180
 c.Spawner.poll_interval=30
