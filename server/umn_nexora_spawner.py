@@ -258,9 +258,9 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle"
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False
  def get_state(self):
-  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage")});return x
+  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode")});return x
  def load_state(self,x):
   state=dict(x or {})
   # Older NEXORA state snapshots stored port=None. Normalize those snapshots
@@ -270,7 +270,7 @@ class UMNNexoraSpawner(Spawner):
    except (TypeError,ValueError):port=0
    state["port"]=port if 0<=port<=65535 else 0
   super().load_state(state)
-  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes"):
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode"):
    if k in state:setattr(self,k,state[k])
   if "port" in state:self.port=state["port"]
  def clear_state(self):
@@ -331,13 +331,15 @@ class UMNNexoraSpawner(Spawner):
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",r.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","256",
    "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
-   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
-   "--tmpfs","/home/nexora:rw,nosuid,nodev,size=1g,uid=1000,gid=1000",
-   "--tmpfs","/tmp:rw,nosuid,nodev,size=1g,uid=1000,gid=1000",
-   "--tmpfs","/run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000"]
+   "--user","0:0" if self.root_mode else "1000:1000",
+   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
+   "--tmpfs",f"/home/nexora:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
+   "--tmpfs",f"/tmp:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
+   "--tmpfs",f"/run:rw,nosuid,nodev,size=64m,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}"]
   for k,v in env.items():
    if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
   args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
+  if self.root_mode:args.append("--ServerApp.allow_root=True")
   self.spawn_stage="creare container Docker";self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
   if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
   self.spawn_stage="verificare RAM efectiv";memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
