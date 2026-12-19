@@ -1,6 +1,6 @@
 """UMN NEXORA identity authenticator and JupyterHub handlers."""
 from __future__ import annotations
-import base64, hashlib, hmac, html, json, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
+import asyncio, base64, hashlib, hmac, html, json, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode
 from pathlib import Path
@@ -665,34 +665,54 @@ class NexoraRootRestartHandler(BaseHandler):
   from server.umn_nexora_spawner import UMNNexoraSpawner
   if not isinstance(spawner,UMNNexoraSpawner):
    raise HTTPError(409,"The active server is not a managed NEXORA container.")
-  if spawner.pending:
-   raise HTTPError(409,"A server operation is already in progress. Wait for it to finish.")
-  if not (spawner.active or spawner.state or spawner.container_id):
-   raise HTTPError(409,"Start your NEXORA server normally before changing container mode.")
   requested=self.get_body_argument("root_mode",None)
   if requested not in ("true","false"):
    raise HTTPError(400,"root_mode must be true or false.")
   target_mode=requested=="true"
-  previous_mode=bool(spawner.root_mode)
   self.set_header("Cache-Control","no-store, max-age=0")
-  if target_mode==previous_mode:
+
+  # Serialize mode changes per user's spawner. JupyterHub's periodic server
+  # health check also sets Spawner.pending="check"; that harmless poll must
+  # finish before stop_single_user, but must not make ROOT OFF fail with 409.
+  lock=getattr(spawner,"_root_mode_change_lock",None)
+  if lock is None:
+   lock=asyncio.Lock()
+   spawner._root_mode_change_lock=lock
+  if lock.locked():
+   raise HTTPError(409,"Another NEXORA container-mode change is already in progress.")
+  async with lock:
+   for attempt in range(100):
+    pending=spawner.pending
+    if pending in ("spawn","stop"):
+     raise HTTPError(409,f"A NEXORA {pending} operation is already in progress.")
+    if pending!="check":
+     break
+    await asyncio.sleep(0.1)
+   else:
+    raise HTTPError(409,"JupyterHub is still checking the NEXORA server; retry the mode change in a moment.")
+
+   if not (spawner.active or spawner.state or spawner.container_id):
+    raise HTTPError(409,"Start your NEXORA server normally before changing container mode.")
+   previous_mode=bool(spawner.root_mode)
+   if target_mode==previous_mode:
+    self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
+     "redirect_url":"/hub/user-redirect/lab"}))
+    return
+   spawner.root_mode=target_mode
+   try:
+    # Hub stop removes the proxy route and invokes the spawner's encrypted
+    # workspace checkpoint before the old container is removed.
+    stop_result=await self.stop_single_user(user,"")
+    if stop_result is not None:await stop_result
+    spawn_result=await self.spawn_single_user(user,"")
+    if spawn_result is not None:await spawn_result
+   except Exception as exc:
+    spawner.root_mode=previous_mode
+    self.log.exception("NEXORA container-mode restart failed for user=%s target_root=%s",user.name,target_mode)
+    raise HTTPError(503,"Container-mode restart failed. The existing workspace checkpoint is preserved; retry after checking server status.") from exc
    self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
     "redirect_url":"/hub/user-redirect/lab"}))
-   return
-  spawner.root_mode=target_mode
-  try:
-   # Hub stop removes the proxy route and invokes the spawner's encrypted
-   # workspace checkpoint before the old container is removed.
-   stop_result=await self.stop_single_user(user,"")
-   if stop_result is not None:await stop_result
-   spawn_result=await self.spawn_single_user(user,"")
-   if spawn_result is not None:await spawn_result
-  except Exception as exc:
-   spawner.root_mode=previous_mode
-   self.log.exception("NEXORA container-mode restart failed for user=%s target_root=%s",user.name,target_mode)
-   raise HTTPError(503,"Container-mode restart failed. The existing workspace checkpoint is preserved; retry after checking server status.") from exc
-  self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
-   "redirect_url":"/hub/user-redirect/lab"}))
+
 
 
 class NexoraOneShotHandler(BaseHandler):
