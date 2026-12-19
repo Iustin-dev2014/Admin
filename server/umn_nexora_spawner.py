@@ -585,7 +585,7 @@ class UMNNexoraSpawner(Spawner):
    diagnostics=command(r,["docker","exec",self.container_id,"sh","-lc",
     "echo '=== PID 1 command ==='; ps -p 1 -o pid,ppid,stat,comm,args 2>&1 || true; "
     "echo '=== Jupyter single-user processes ==='; pgrep -af jupyterhub-singleuser 2>&1 || true; "
-    "echo '=== required runtime files ==='; ls -l /run/umn-nexora.env /workspace 2>&1 || true; "
+    "echo '=== required runtime files ==='; ls -ld /workspace /tmp/nexora 2>&1 || true; "
     "echo '=== process list ==='; ps -eo pid,ppid,stat,comm,args 2>&1 || true; "
     "echo '=== entrypoint ==='; sed -n '1,100p' /usr/local/bin/nexora-entrypoint 2>&1 || true"
     ],timeout=30,check=False)
