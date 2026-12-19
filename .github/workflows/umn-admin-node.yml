@@ -3404,7 +3404,8 @@ jobs:
           key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   nuclear-purge:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'nuclear_purge' && github.event.sender.type == 'Bot' && github.run_attempt == 1 }}
+    # Permanent repository/artifact/cache deletion is disabled by the persistent-data protection policy.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
