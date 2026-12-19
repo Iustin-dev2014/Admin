@@ -505,6 +505,9 @@ class UMNNexoraSpawner(Spawner):
   expected_user="0:0" if self.root_mode else "1000:1000"
   if actual_user!=expected_user:raise RuntimeError(f"NEXORA container UID mismatch: expected {expected_user}, got {actual_user!r}.")
   if host_config.get("Runtime")!="runsc":raise RuntimeError(f"NEXORA container is not using gVisor runsc: {host_config.get('Runtime')!r}.")
+  if host_config.get("Privileged") or host_config.get("Binds"):raise RuntimeError("NEXORA container must never be privileged or receive host bind mounts.")
+  security_opts=host_config.get("SecurityOpt") or []
+  if not any("no-new-privileges" in str(x).lower() for x in security_opts):raise RuntimeError("NEXORA container lost its no-new-privileges protection.")
   if bool(host_config.get("ReadonlyRootfs"))==bool(self.root_mode):raise RuntimeError("NEXORA root filesystem read-only policy does not match the selected user mode.")
   if "ALL" not in (host_config.get("CapDrop") or []):raise RuntimeError("NEXORA container did not drop all Linux capabilities before applying its allowlist.")
   actual_caps={str(x).removeprefix("CAP_") for x in (host_config.get("CapAdd") or [])}
