@@ -155,11 +155,10 @@ jobs:
             sleep 3
           done
 
-          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0 pytest PyYAML
 
-      # Full compile, unit and performance checks run in the dedicated CI workflows
-      # on every relevant code change; repeating them on each service restart only
-      # delays the Admin becoming available.
+      # Security, integrity and service-readiness gates stay before dependent services;
+      # all source, unit, performance and workflow tests run once in the final stage.
       - name: Validate optional UMN AI provider credentials
         if: ${{ env.UMN_AI_API_PROVIDER != '' && env.UMN_AI_API_KEY != '' }}
         shell: bash
@@ -3191,20 +3190,24 @@ jobs:
         run: |
           set -uo pipefail
           test_status=0
-          echo "[UMN tests] All service startup stages have completed. Running complete selected suites sequentially."
+          echo "[UMN tests] Every service startup stage has completed. Running the complete source, workflow, unit and performance suites sequentially."
+          python -m compileall -q server scripts || test_status=$?
           python scripts/test_umn_cloud.py || test_status=$?
+          python scripts/test_umn_admin_workflow_shell.py || test_status=$?
+          python -m pytest -q server/tests tests \
+            --ignore=server/tests/test_umn_nexora_cleanup.py \
+            --ignore=server/tests/test_umn_nexora_identity.py \
+            --ignore=server/tests/test_umn_nexora_onboarding.py \
+            --ignore=server/tests/test_umn_nexora_signup.py \
+            --ignore=server/tests/test_umn_nexora_spawner.py || test_status=$?
           node --check .github/actions/umn-cloud-cache/index.js || test_status=$?
           node --test .github/actions/umn-cloud-cache/index.test.js || test_status=$?
-          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest \
-            server.tests.test_umn_nexora_identity \
-            server.tests.test_umn_nexora_signup \
-            server.tests.test_umn_nexora_spawner \
-            server.tests.test_umn_nexora_cleanup -v || test_status=$?
+          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup -v || test_status=$?
           if [ "$test_status" -ne 0 ]; then
             echo "::error::One or more final regression suites failed (exit $test_status)."
             exit "$test_status"
           fi
-          echo "[UMN tests] Cloud and NEXORA regression suites passed after all services were started."
+          echo "[UMN tests] All Admin, Cloud, AI, Finance, GPU, workflow, NEXORA and cache regression suites passed after every service started.
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
