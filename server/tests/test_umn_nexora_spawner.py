@@ -126,6 +126,28 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("await asyncio.sleep(0.1)", handler)
         self.assertIn("_root_mode_change_lock", handler)
 
+    def test_root_systemd_service_is_started_without_basic_target_dependency_and_logs_to_console(self):
+        root = Path(__file__).resolve().parents[2]
+        service = (root / "nexora" / "root-control" / "nexora-singleuser.service").read_text(encoding="utf-8")
+        entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("DefaultDependencies=no", service)
+        self.assertNotIn("After=basic.target", service)
+        self.assertIn("WantedBy=default.target multi-user.target", service)
+        self.assertIn("StandardOutput=journal+console", service)
+        self.assertIn("StandardError=journal+console", service)
+        self.assertIn("--log-target=console", entrypoint)
+        self.assertIn("/etc/systemd/system/default.target.wants/nexora-singleuser.service", dockerfile)
+
+    def test_spawn_progress_has_fourteen_real_provisioning_stages_and_minimum_display_window(self):
+        root = Path(__file__).resolve().parents[2]
+        source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("def _publish_stage(self,stage,message,progress):", source)
+        self.assertIn("if elapsed<12:time.sleep(min(0.9,12-elapsed))", source)
+        self.assertIn('Etapa 1/14', source)
+        self.assertIn('Etapa 14/14', source)
+        self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
+
     def test_root_image_uses_systemd_pid1_and_has_a_container_local_poweroff_service(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
