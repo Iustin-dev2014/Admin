@@ -255,7 +255,11 @@ def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
  container=shlex.quote(c)
- pipeline=f"if command -v pigz >/dev/null 2>&1; then set -o pipefail; docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2; else docker exec {container} tar -C /workspace -czf - .; fi"
+ # A normal live session is checkpointed with docker exec. If the user
+ # powered off the systemd PID 1, docker exec is unavailable but Docker can
+ # still copy files from the stopped container; gzip that tar stream so the
+ # normal encrypted restore path remains unchanged.
+ pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -p 2); else (docker exec {container} tar -C /workspace -czf - .) || (docker cp {container}:/workspace/. - | gzip -1); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
  def save_part(payload,index):
