@@ -671,8 +671,12 @@ class NexoraRootRestartHandler(BaseHandler):
   spawner.root_mode=True
   self.set_header("Cache-Control","no-store, max-age=0")
   try:
-   # JupyterHub's own spawn lifecycle removes the proxy route, calls the
-   # spawner's checkpoint-preserving stop(), and waits for the replacement.
+   # Stop through JupyterHub first so the proxy route is removed and the
+   # spawner checkpoints the live workspace before its container is destroyed.
+   # If Hub's graceful-stop timeout returns a Future, wait for that stop to
+   # finish before asking JupyterHub to create the replacement server.
+   stop_result=await self.stop_single_user(user,"")
+   if stop_result is not None:await stop_result
    await self.spawn_single_user(user,"")
   except Exception as exc:
    spawner.root_mode=previous_mode
