@@ -118,9 +118,9 @@ def render_onboarding_email_html(username,email):
 <div class="panel"><h3>16 · Înțelege checkpoint-urile</h3><p>Workspace-ul notebook-ului este arhivat periodic și protejat criptografic.</p><p>Fișierele temporare din afara workspace-ului nu sunt garantate după oprirea containerului.</p></div>
 <div class="panel"><h3>17 · One‑Shot pentru sarcini scurte</h3><p>Folosește One‑Shot pentru un script punctual care nu are nevoie de stare între execuții.</p><p>Rezultatul include ieșirea standard, erorile, codul de ieșire și durata execuției.</p></div>
 <div class="panel"><h3>18 · Notebook pentru explorare</h3><p>Alege notebook-ul când ai nevoie de iterații, rezultate intermediare și explicații lângă cod.</p><p>Separă experimentele de codul final și curăță output-urile inutile.</p></div>
-<div class="panel"><h3>19 · RAM adaptivă</h3><p>Fiecare container eligibil primește cel puțin 4 GB RAM și cel mult 12 GB.</p><p>Alocarea este calculată din memoria liberă reală a runnerului, ținând cont de rezerva hostului.</p></div>
+<div class="panel"><h3>19 · RAM adaptivă</h3><p>Containerul primește 2–12 GB RAM în funcție de memoria liberă reală. Runnerul trebuie să aibă minimum 5 GB liberi înainte de pornire, iar după alocare păstrează minimum 3 GB pentru host.</p><p>Alocarea este calculată din memoria liberă reală a runnerului, ținând cont de rezerva hostului.</p></div>
 <div class="panel"><h3>20 · Alegerea runnerului</h3><p>NEXORA compară runner-ele UMN online și autorizate, apoi selectează unul potrivit pentru încărcarea curentă.</p><p>Dacă niciun runner nu poate garanta pragul minim de memorie, pornirea este refuzată în loc să creeze un container subdimensionat.</p></div>
-<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include configurația CPU de bază, workspace de 4 GB și RAM adaptivă de 4–12 GB.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
+<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include 3 vCPU, workspace de 10 GB și RAM adaptivă de 2–12 GB, calculată după memoria liberă reală a runnerului.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
 <div class="panel"><h3>22 · Izolarea gVisor</h3><p>Fiecare sesiune rulează într-un container separat cu runtime gVisor, rețea controlată și capabilități Linux restrânse.</p><p>Nu încerca să ocolești izolarea sau să accesezi resursele hostului ori ale altor utilizatori.</p></div>
 <div class="panel"><h3>23 · Protejează-ți contul</h3><p>Folosește o parolă unică și nu o introduce în notebook-uri, output-uri sau fișiere partajate.</p><p>Nu publica tokenuri, chei private, cookie-uri sau date personale în proiecte.</p></div>
 <div class="panel"><h3>24 · Cere ajutor eficient</h3><p>Descrie pagina, acțiunea, ora aproximativă și mesajul de eroare. Atașează un exemplu minim care reproduce problema.</p><p>Elimină parolele, adresele private, tokenurile și datele altor persoane înainte să trimiți un raport.</p></div>
@@ -128,7 +128,7 @@ def render_onboarding_email_html(username,email):
 <div class="step"><b>✓ Autentificare</b><span>Intră cu identitatea NEXORA confirmată și păstrează parola în siguranță.</span></div>
 <div class="step"><b>✓ Notebook</b><span>Deschide Launcher, creează un notebook Python 3 și rulează un print simplu.</span></div>
 <div class="step"><b>✓ Fișiere</b><span>Verifică directorul /workspace și creează un folder dedicat proiectului.</span></div>
-<div class="step"><b>✓ Resurse</b><span>Ține cont de limita adaptivă de 4–12 GB RAM și de workspace-ul de 4 GB.</span></div>
+<div class="step"><b>✓ Resurse</b><span>Ține cont de limita adaptivă de 2–12 GB RAM și de workspace-ul de 10 GB.</span></div>
 <div class="step"><b>✓ Salvare</b><span>Salvează notebook-ul și verifică dacă fișierele importante sunt în workspace.</span></div>
 <div class="step"><b>✓ Închidere</b><span>Oprește sesiunea când ai terminat pentru a elibera resursele runnerului.</span></div>
 <div class="panel">
@@ -207,8 +207,8 @@ def render_onboarding_email_html(username,email):
 <p>Memoria reală alocată depinde de runnerul ales și de disponibilitatea măsurată la pornire.</p>
 </div>
 <div class="panel">
-<h3>40 · Înțelege pragul de 4 GB</h3>
-<p>O sesiune nu este lansată cu mai puțin de 4 GB RAM alocați containerului.</p>
+<h3>40 · Înțelege pragul de 5 GB</h3>
+<p>Un runner nu este eligibil dacă are sub 5 GB RAM liberi; după alocare rămân minimum 3 GB pentru host.</p>
 <p>Dacă runnerul nu poate păstra și rezerva hostului, NEXORA trebuie să aleagă alt runner eligibil.</p>
 </div>
 <div class="panel">
@@ -323,8 +323,8 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
 <p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
 <p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
-<div class="panel"><h3>Resurse dinamice: de la 4 la 12 GB RAM</h3>
-<p>Fiecare sesiune Free primește minimum 4 GB RAM atunci când runnerul este eligibil. Dacă runnerul ales are multă memorie liberă, limita containerului poate crește automat până la 12 GB. Selectorul păstrează o rezervă de aproximativ 2 GB pentru sistemul gazdă și verifică memoria disponibilă înainte să lanseze sesiunea. Nu este o promisiune că fiecare sesiune primește 12 GB: valoarea este calculată pentru runnerul selectat la pornire.</p>
+<div class="panel"><h3>Resurse dinamice: de la 2 la 12 GB RAM</h3>
+<p>Fiecare sesiune Free primește 2–12 GB RAM, calculat din memoria disponibilă reală. Runnerul trebuie să aibă cel puțin 5 GB liberi înainte de pornire, containerul nu primește niciodată mai mult decât permite memoria disponibilă minus rezerva fixă de 3 GB, iar plafonul de 12 GB este folosit numai când este susținut integral de runner.</p>
 </div>
 <h2>Ghid extins: cum lucrezi eficient</h2>
  {extra_guide}
@@ -339,7 +339,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <li><strong>RAM:</strong> alocare dinamică de 4–12 GB în funcție de memoria liberă a runnerului; nu depășește plafonul de 12 GB.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
 <li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
-<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat și cu cel puțin 4 GB RAM alocabili după rezerva sistemului.</li>
+<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu minimum 5 GB RAM liberi și spațiu suficient pentru backing-ul workspace-ului de 10 GB.</li>
 <li><strong>Utilizare responsabilă:</strong> sesiunile care monopolizează CPU pentru perioade lungi pot fi oprite de mecanismele de protecție.</li>
 </ul>
 <h2>Depanare rapidă</h2>
@@ -347,7 +347,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <div class="step"><b>Notebook-ul nu răspunde?</b><span>Reîncarcă pagina după câteva secunde. Dacă problema persistă, oprește sesiunea din controlul JupyterHub și pornește-o din nou; workspace-ul persistent este separat de containerul temporar.</span></div>
 <div class="step"><b>Ai o eroare Python?</b><span>Citește traceback-ul de la ultima celulă, verifică numele variabilelor și versiunile pachetelor. O eroare de cod nu înseamnă automat că runnerul sau contul este defect.</span></div>
 <div class="step"><b>Nu găsești un fișier?</b><span>Verifică folderul curent al notebook-ului și browserul de fișiere JupyterLab. Folosește căi relative pentru proiectele păstrate în workspace.</span></div>
-<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN, dar sesiunea nu va primi niciodată mai puțin de 4 GB RAM atunci când este lansată cu succes.</p>
+<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN; containerul primește minimum 2 GB RAM, iar runnerul are minimum 5 GB liberi înainte de lansare și păstrează 3 GB pentru host.</p>
 </td></tr>
 <tr><td class="footer"><strong>UMN · NEXORA</strong><br>Mesaj automat de bun venit. Nu răspunde cu parola sau cu date de autentificare.<br>Contul NEXORA este independent de UMN Cloud / Nextcloud.<br>Dacă nu ai creat acest cont, contactează administratorul UMN.</td></tr>
 </table></td></tr></table></body></html>"""
