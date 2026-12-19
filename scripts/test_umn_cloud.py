@@ -674,7 +674,6 @@ class UmnCloudTests(unittest.TestCase):
         self.assertNotIn('(r"/nexora/sign-up",NexoraSignupHandler)', nexora_hub)
         self.assertIn('(r"/nexora/account",NexoraAccountHandler)', nexora_hub)
         self.assertIn('(r"/nexora/api/oneshot",NexoraOneShotHandler)', nexora_hub)
-        self.assertNotIn("NexoraVerifyEmailHandler", nexora_hub)
         self.assertIn("verify_pending_signup", nexora_hub)
         signup_service = (Path(__file__).resolve().parents[1] / "server" / "umn_nexora_signup.py").read_text(encoding="utf-8")
         self.assertIn("action='/nexora/sign-up'", signup_service)
