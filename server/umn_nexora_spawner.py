@@ -207,7 +207,7 @@ def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,s
     command(r,["docker","rm","-f",container_name],timeout=60,check=False)
     if logger:logger.info("Removed stale managed NEXORA container %s before retry.",container_name)
    else:
-    raise RuntimeError("A container-name collision was detected; the existing container was preserved.")
+    raise RuntimeError("A container-name collision was detected: the existing container owner label does not match; it was preserved.")
  if bridge and subnet and container_ip:
   try:firewall(r,user,bridge,subnet,container_ip,False)
   except Exception:
