@@ -31,11 +31,11 @@ jobs:
       - name: Build DASHBIRD-format update ZIP
         run: |
           python scripts/build-dashbird-update.py \
-            --version 2.5.1 \
-            --title "NEXORA standalone signup service" \
-            --summary "Moves NEXORA signup, verification and resend endpoints onto a dedicated standalone HTTP service on port 8001, and routes signup.api.umn.internal directly to it instead of JupyterHub." \
+            --version 2.5.2 \
+            --title "NEXORA standalone signup port isolation" \
+            --summary "Moves NEXORA signup, verification and resend endpoints onto a dedicated standalone HTTP service on port 8002, and routes signup.api.umn.internal directly to it instead of JupyterHub." \
             --improvement "The signup hostname now serves its own Tornado application with browser-session HMAC CSRF; /hub/ redirects to signup and signup POSTs never enter JupyterHub." \
-            --improvement "A dedicated systemd service owns signup on 127.0.0.1:8001; Admin startup verifies its health separately from the notebook Hub." \
+            --improvement "A dedicated systemd service owns signup on 127.0.0.1:8002; Admin startup verifies its health separately from the notebook Hub." \
             --file server/umn_nexora_hub.py \
             --file server/umn_nexora_signup.py \
             --file scripts/umn-nexora-service.py \
@@ -52,7 +52,7 @@ jobs:
           raw = open("dashbird-update.zip", "rb").read()
           result = inspect_package(raw)
           assert result["manifest"]["format"] == "UMN-DASHBIRD-UPDATE"
-          assert result["manifest"]["version"] == "2.5.1"
+          assert result["manifest"]["version"] == "2.5.2"
           assert set(result["files"]) == {
               "server/umn_nexora_hub.py",
               "server/umn_nexora_signup.py",
@@ -85,7 +85,7 @@ jobs:
       - name: Publish DASHBIRD upload ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: DASHBIRD-NEXORA-update-v2.5.1
+          name: DASHBIRD-NEXORA-update-v2.5.2
           path: dashbird-update.zip
           if-no-files-found: error
           retention-days: 7
