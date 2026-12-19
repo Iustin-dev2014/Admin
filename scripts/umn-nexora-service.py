@@ -171,8 +171,8 @@ access_log stdio:/var/log/squid/access.log
  tmp=Path("/tmp/umn-nexora.env");tmp.write_text(env_text);run(["sudo","install","-m","0600",str(tmp),str(ENV_FILE)]);tmp.unlink(missing_ok=True)
  unit=f"""[Unit]
 Description=UMN NEXORA JupyterHub
-After=network-online.target docker.service squid.service
-Wants=network-online.target
+After=network-online.target tailscaled.service docker.service squid.service
+Wants=network-online.target tailscaled.service
 [Service]
 Type=simple
 EnvironmentFile={ENV_FILE}
