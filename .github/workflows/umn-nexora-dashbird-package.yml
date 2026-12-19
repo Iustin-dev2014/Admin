@@ -1,0 +1,83 @@
+name: NEXORA DASHBIRD update package
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'server/umn_nexora_hub.py'
+      - 'scripts/umn-nexora-service.py'
+      - 'server/umn_dashbird_updates.py'
+      - 'scripts/build-dashbird-update.py'
+      - '.github/workflows/umn-nexora-dashbird-package.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build DASHBIRD-format update ZIP
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.5.0 \
+            --title "NEXORA signup CSRF and startup optimization" \
+            --summary "Fixes the NEXORA signup verification request and avoids reinstalling an already-valid JupyterHub runtime on every startup." \
+            --improvement "Uses a browser-session-bound HMAC CSRF token for NEXORA signup, validates it independently of JupyterHub's anonymous IP identity, and renders NEXORA-specific recovery guidance." \
+            --improvement "Skips apt, npm and pip installation when the required OS packages, configurable-http-proxy and JupyterHub 5.3.0 runtime are already present; records timings for each startup stage." \
+            --file server/umn_nexora_hub.py \
+            --file scripts/umn-nexora-service.py \
+            --output dashbird-update.zip
+      - name: Validate with the production DASHBIRD package validator
+        run: |
+          python - <<'PY'
+          import stat
+          import zipfile
+          from pathlib import PurePosixPath
+          from server.umn_dashbird_updates import MARKER, inspect_package
+
+          raw = open("dashbird-update.zip", "rb").read()
+          result = inspect_package(raw)
+          assert result["manifest"]["format"] == "UMN-DASHBIRD-UPDATE"
+          assert result["manifest"]["version"] == "2.5.0"
+          assert set(result["files"]) == {
+              "server/umn_nexora_hub.py",
+              "scripts/umn-nexora-service.py",
+          }
+          assert result["manifest"]["restart_services"] == ["admin_api"]
+          with zipfile.ZipFile("dashbird-update.zip") as archive:
+              names = archive.namelist()
+              assert names.count(MARKER) == 1
+              assert set(names) == {
+                  MARKER,
+                  "payload/server/umn_nexora_hub.py",
+                  "payload/scripts/umn-nexora-service.py",
+              }
+              for info in archive.infolist():
+                  name = PurePosixPath(info.filename)
+                  mode = (info.external_attr >> 16) & 0xFFFF
+                  assert not stat.S_ISLNK(mode), info.filename
+                  assert not name.is_absolute()
+                  assert ".." not in name.parts
+          print("DASHBIRD package accepted by production validator.")
+          print("Version:", result["manifest"]["version"])
+          print("Files:", sorted(result["files"]))
+          print("Restart services:", result["manifest"]["restart_services"])
+          print("Archive SHA-256:", result["archive_sha256"])
+          PY
+      - name: Publish DASHBIRD upload ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: DASHBIRD-NEXORA-update-v2.5.0
+          path: dashbird-update.zip
+          if-no-files-found: error
+          retention-days: 7
