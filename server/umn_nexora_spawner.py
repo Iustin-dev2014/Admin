@@ -18,7 +18,6 @@ WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
 MAX_ARCHIVE_BYTES=11*1024*1024*1024  # 10 GiB workspace plus tar/gzip overhead; streamed without full-memory buffering
-MIN_RUNNER_AVAILABLE_MIB=5*1024
 HOST_RESERVE_MIB=3*1024
 MAX_CONTAINER_MEMORY_GIB=12
 GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
@@ -43,7 +42,7 @@ def container_security_args(root_mode):
  # remain unavailable; gVisor and no-new-privileges stay enabled in both modes.
  args=["--cap-drop=ALL","--security-opt=no-new-privileges"]
  if root_mode:
-  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP"):
+  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP","SYS_BOOT"):
    args.extend(["--cap-add",cap])
  else:
   args.extend(["--cap-drop=ALL","--read-only"])
@@ -84,21 +83,14 @@ def capacity(r):
    r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
    return -1
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
-  # Require at least 5 GiB genuinely available before selecting a runner.
-  # The container may consume only the amount above a hard 3 GiB host reserve.
-  # Also respect the runner's total/cgroup ceiling; never reserve more than
-  # the smaller of current free RAM and total RAM can safely support.
-  if total<8192 or available<MIN_RUNNER_AVAILABLE_MIB:
-   r["capacity_error"]=(
-    f"runner total RAM {total} MiB / available RAM {available} MiB; "
-    f"requires at least 8 GiB total and {MIN_RUNNER_AVAILABLE_MIB} MiB available"
-   )
-   return -1
+  # Allocate every whole GiB above the hard 3 GiB host reserve.
+  # Respect both current free RAM and the total/cgroup ceiling. The container
+  # receives at least 1 GiB and at most the existing 12 GiB plan ceiling.
   safe_free_gib=(available-HOST_RESERVE_MIB)//1024
   safe_total_gib=(total-HOST_RESERVE_MIB)//1024
   memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_free_gib,safe_total_gib)
-  if memory_gib<2:
-   r["capacity_error"]=f"only {available} MiB is available; less than 2 GiB can be allocated while preserving the 3 GiB host reserve"
+  if memory_gib<1:
+   r["capacity_error"]=f"only {available} MiB is available; no 1 GiB allocation fits while preserving the 3 GiB host reserve"
    return -1
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
@@ -133,7 +125,7 @@ def select_runner(exclude_ids=None):
   else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
  if not ranked:
   detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
-  raise RuntimeError("No eligible UMN runner has at least 5 GiB free RAM while preserving the 3 GiB host reserve. "+detail)
+  raise RuntimeError("No eligible UMN runner can provide 1 GiB while preserving the 3 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
  return ranked[0][1]
 def ensure_runtime(r):
@@ -474,7 +466,7 @@ class UMNNexoraSpawner(Spawner):
     continue
    if capacity(r)>=0:break
    excluded.add(r["id"])
-   self.spawn_status=f"Runnerul {r['id']} a coborât sub pragul de 5 GiB liberi după pregătire; se caută alt runner UMN…"
+   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra rezerva de 3 GiB și 1 GiB pentru container după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded);r=self.runner
@@ -486,6 +478,7 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="configurare firewall";firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
+  env["UMN_NEXORA_ROOT_MODE"]="1" if self.root_mode else "0"
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
   memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
@@ -499,8 +492,12 @@ class UMNNexoraSpawner(Spawner):
    "--tmpfs",f"/run:rw,nosuid,nodev,size=64m,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}"]
   for k,v in env.items():
    if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
-  args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
-  if self.root_mode:args.append("--ServerApp.allow_root=True")
+  if self.root_mode:
+   # Root-mode image CMD starts systemd as PID 1; CAP_SYS_BOOT is confined
+   # to this container's PID namespace by Docker and gVisor.
+   args.extend([IMAGE])
+  else:
+   args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
   self.spawn_stage="creare container Docker";self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
   if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
   self.spawn_stage="verificare RAM efectiv";memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
@@ -520,6 +517,9 @@ class UMNNexoraSpawner(Spawner):
   security_args=container_security_args(True)
   expected_caps={security_args[i+1] for i,x in enumerate(security_args[:-1]) if x=="--cap-add"}
   if actual_caps!=(expected_caps if self.root_mode else set()):raise RuntimeError(f"NEXORA container capability allowlist mismatch: {sorted(actual_caps)}.")
+  if self.root_mode:
+   pid1=command(r,["docker","exec",self.container_id,"ps","-p","1","-o","comm="],timeout=20).stdout.decode().strip()
+   if pid1!="systemd":raise RuntimeError(f"NEXORA ROOT container must run systemd as PID 1; found {pid1!r}.")
   expected_swap_bytes=int(memory_swap_limit[:-1])*(1024**3)
   if int(host_config.get("MemorySwap") or 0)!=expected_swap_bytes:raise RuntimeError("Docker did not apply the requested NEXORA memory+swap cgroup limit.")
   expected_nano_cpus=int(float(r.get("cpu_limit",DEFAULT_CPUS))*1_000_000_000)
