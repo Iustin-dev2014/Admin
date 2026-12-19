@@ -111,6 +111,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(messages[0]["progress"], 90)
 
     @patch("server.umn_nexora_spawner.host")
+    def test_runner_with_fewer_than_three_cpu_cores_is_rejected(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
+        runner = {"id": "runner-small-cpu", "kind": "minecraft", "ip": "100.99.238.120"}
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("requires 3 vCPU", runner["capacity_error"])
+
+    @patch("server.umn_nexora_spawner.host")
     def test_runner_with_four_gib_available_is_rejected(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
