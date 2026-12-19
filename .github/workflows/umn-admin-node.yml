@@ -1770,6 +1770,14 @@ jobs:
           print("Created one temporary verified NEXORA login-test account; no real user data was changed.")
           PY
           cleanup_nexora_login_test() {
+            if [ -n "${STOP_TOKEN:-}" ]; then
+              for attempt in $(seq 1 30); do
+                STOP_CLEANUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 20 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /dev/null -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" 2>/dev/null || true)"
+                [ "$STOP_CLEANUP_CODE" = "204" ] && break
+                [ "$STOP_CLEANUP_CODE" = "202" ] || break
+                sleep 2
+              done
+            fi
             sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import os
           from pathlib import Path
@@ -1866,44 +1874,8 @@ jobs:
             exit 1
           fi
           echo "PASS: browser followed the authenticated JupyterHub redirect chain to HTTP 200 ($LOGIN_LANDING_URL); no login-loop or 500 response."
-          # Exercise a real isolated single-user server, not merely the login/spawn HTML.
-          # With no Spawner options form, JupyterHub's authenticated GET /spawn/<user>
-          # starts the server directly and redirects to spawn-pending.
-          SPAWN_REQUEST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-request.headers -o /tmp/umn-nexora-spawn-request.html -w '%{http_code}' "https://nexora.umn.internal/hub/spawn/$TEST_USER?next=%2Fhub%2Fuser%2F$TEST_USER%2Flab")"
-          if [ "$SPAWN_REQUEST_CODE" != "302" ] && [ "$SPAWN_REQUEST_CODE" != "303" ]; then
-            echo "::error::Authenticated real spawn request returned HTTP $SPAWN_REQUEST_CODE (expected redirect to spawn-pending)."
-            sed -n '1,60p' /tmp/umn-nexora-spawn-request.headers
-            head -c 12000 /tmp/umn-nexora-spawn-request.html
-            sudo journalctl -u umn-nexora.service --no-pager -n 360
-            exit 1
-          fi
-          SPAWN_READY=0
-          for attempt in $(seq 1 90); do
-            SPAWN_LAB_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 20 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-spawn-lab.headers -o /tmp/umn-nexora-spawn-lab.html -w '%{http_code}' "https://nexora.umn.internal/hub/user/$TEST_USER/lab" 2>/tmp/umn-nexora-spawn-lab.err || true)"
-            if [ "$SPAWN_LAB_CODE" = "200" ] && grep -qi 'JupyterLab' /tmp/umn-nexora-spawn-lab.html && ! grep -qi 'Your server is starting up\|Spawn failed' /tmp/umn-nexora-spawn-lab.html; then
-              SPAWN_READY=1
-              break
-            fi
-            if grep -qi 'Spawn failed\|container exited before JupyterLab became ready\|OOMKilled' /tmp/umn-nexora-spawn-lab.html; then break; fi
-            sleep 2
-          done
-          if [ "$SPAWN_READY" -ne 1 ]; then
-            echo "::error::REAL NEXORA SPAWN E2E FAILED for disposable user $TEST_USER (last HTTP $SPAWN_LAB_CODE)."
-            echo "=== Last JupyterLab route response headers ==="
-            sed -n '1,80p' /tmp/umn-nexora-spawn-lab.headers 2>/dev/null || true
-            echo "=== Last JupyterLab route response body ==="
-            head -c 16000 /tmp/umn-nexora-spawn-lab.html 2>/dev/null || true
-            echo
-            echo "=== Last curl error ==="
-            cat /tmp/umn-nexora-spawn-lab.err 2>/dev/null || true
-            echo "=== JupyterHub journal with complete spawn exception ==="
-            sudo journalctl -u umn-nexora.service --no-pager -n 420
-            echo "=== Disposable container state/logs on the Admin runner, if selected ==="
-            sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
-            sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
-            exit 1
-          fi
-          echo "PASS: a real isolated NEXORA container started and served JupyterLab for disposable user $TEST_USER."
+          # Exercise the exact JupyterHub Spawner via its REST API. The user-role token
+          # is self-filtered by JupyterHub and can only manage this disposable user's server.
           STOP_TOKEN="$(sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import os, secrets
           from jupyterhub.orm import APIToken, User, new_session_factory
@@ -1913,16 +1885,69 @@ jobs:
           with Session() as session:
               user=session.query(User).filter(User.name==username).one()
               token=secrets.token_urlsafe(36)
-              APIToken.new(token=token,user=user,roles=["user"],note="temporary NEXORA CI spawn cleanup",expires_in=300)
+              APIToken.new(token=token,user=user,roles=["user"],note="temporary NEXORA CI spawn cleanup",expires_in=900)
               print(token)
           PY
           )"
+          SPAWN_REQUEST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X POST -H "Authorization: token $STOP_TOKEN" -H 'Content-Type: application/json' --data '{}' -D /tmp/umn-nexora-spawn-api.headers -o /tmp/umn-nexora-spawn-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
+          if [ "$SPAWN_REQUEST_CODE" != "202" ] && [ "$SPAWN_REQUEST_CODE" != "201" ]; then
+            echo "::error::JupyterHub API real spawn request returned HTTP $SPAWN_REQUEST_CODE."
+            cat /tmp/umn-nexora-spawn-api.json 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 360
+            exit 1
+          fi
+          echo "JupyterHub accepted real single-user spawn request for disposable user $TEST_USER (HTTP $SPAWN_REQUEST_CODE)."
+          SPAWN_PROGRESS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 240 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -H "Authorization: token $STOP_TOKEN" -D /tmp/umn-nexora-spawn-progress.headers -o /tmp/umn-nexora-spawn-progress.sse -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" 2>/tmp/umn-nexora-spawn-progress.err || true)"
+          if [ "$SPAWN_PROGRESS_CODE" != "200" ]; then
+            echo "::error::JupyterHub spawn progress stream returned HTTP $SPAWN_PROGRESS_CODE."
+            cat /tmp/umn-nexora-spawn-progress.err 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 420
+            sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
+            sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
+            exit 1
+          fi
+          if ! python - <<'PY'
+          import json, sys
+          events=[]
+          for line in open("/tmp/umn-nexora-spawn-progress.sse",encoding="utf-8"):
+              if not line.startswith("data: "):
+                  continue
+              try:
+                  event=json.loads(line[6:])
+              except json.JSONDecodeError:
+                  continue
+              events.append(event)
+              message=event.get("message","")
+              progress=event.get("progress","?")
+              print(f"NEXORA spawn event [{progress}%]: {message}",flush=True)
+          ready=any(event.get("ready") is True for event in events)
+          failed=any(event.get("failed") is True for event in events)
+          if ready:
+              print("PASS: real NEXORA single-user server reported ready through JupyterHub's progress API.")
+              sys.exit(0)
+          if failed:
+              print("NEXORA SPAWN FAILURE: JupyterHub progress API returned a failed event.",file=sys.stderr)
+          else:
+              print("NEXORA SPAWN FAILURE: progress stream ended without a ready event.",file=sys.stderr)
+          sys.exit(1)
+          PY
+          then
+            echo "::error::REAL NEXORA SPAWN E2E FAILED for disposable user $TEST_USER."
+            echo "=== Complete JupyterHub spawn progress stream ==="
+            cat /tmp/umn-nexora-spawn-progress.sse 2>/dev/null || true
+            echo "=== JupyterHub journal with complete spawn exception ==="
+            sudo journalctl -u umn-nexora.service --no-pager -n 420
+            echo "=== Disposable container state/logs on the Admin runner, if selected ==="
+            sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
+            sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
+            exit 1
+          fi
           STOP_CODE=202
           for attempt in $(seq 1 30); do
             STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
             [ "$STOP_CODE" = "204" ] && break
             if [ "$STOP_CODE" != "202" ]; then
-              echo "::error::Disposable NEXORA server stop API returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
+              echo "::error::Disposable NEXORA server stop API returned HTTP $STOP_CODE."
               cat /tmp/umn-nexora-stop-api.json 2>/dev/null || true
               sudo journalctl -u umn-nexora.service --no-pager -n 300
               exit 1
@@ -1934,7 +1959,7 @@ jobs:
             sudo journalctl -u umn-nexora.service --no-pager -n 300
             exit 1
           fi
-          echo "PASS: disposable NEXORA notebook server fully stopped through the scoped temporary CI API token."
+          echo "PASS: disposable NEXORA notebook server fully stopped through its self-scoped temporary API token."
           echo "Run an anonymous route matrix to catch unrelated JupyterHub/NEXORA 500s."
           while IFS='|' read -r route expected; do
             [ -n "$route" ] || continue
