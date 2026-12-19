@@ -10,6 +10,8 @@ VENV=Path(os.environ.get("UMN_NEXORA_VENV","/opt/umn-nexora/venv"))
 ENV_FILE=Path("/etc/umn-nexora.env")
 UNIT=Path("/etc/systemd/system/umn-nexora.service")
 SIGNUP_UNIT=Path("/etc/systemd/system/umn-nexora-signup.service")
+ONBOARDING_UNIT=Path("/etc/systemd/system/umn-nexora-onboarding.service")
+ONBOARDING_TIMER=Path("/etc/systemd/system/umn-nexora-onboarding.timer")
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 
@@ -155,6 +157,33 @@ RestartSec=3
 WantedBy=multi-user.target
 """
  tmp=Path("/tmp/umn-nexora-signup.service");tmp.write_text(signup_unit);run(["sudo","install","-m","0644",str(tmp),str(SIGNUP_UNIT)]);tmp.unlink(missing_ok=True)
+ onboarding_unit=f"""[Unit]
+Description=UMN NEXORA verified-account welcome email delivery
+After=network-online.target umn-nexora-signup.service
+Wants=network-online.target
+[Service]
+Type=oneshot
+EnvironmentFile={ENV_FILE}
+Environment=PYTHONPATH={ROOT}
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory={ROOT}
+ExecStart={VENV}/bin/python -m server.umn_nexora_onboarding
+"""
+ tmp=Path("/tmp/umn-nexora-onboarding.service");tmp.write_text(onboarding_unit);run(["sudo","install","-m","0644",str(tmp),str(ONBOARDING_UNIT)]);tmp.unlink(missing_ok=True)
+ onboarding_timer="""[Unit]
+Description=Retry pending UMN NEXORA welcome emails
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+RandomizedDelaySec=60
+Persistent=true
+Unit=umn-nexora-onboarding.service
+
+[Install]
+WantedBy=timers.target
+"""
+ tmp=Path("/tmp/umn-nexora-onboarding.timer");tmp.write_text(onboarding_timer);run(["sudo","install","-m","0644",str(tmp),str(ONBOARDING_TIMER)]);tmp.unlink(missing_ok=True)
  # Validate imports and the complete JupyterHub config before touching the live unit.
  preflight=timed("JupyterHub configuration preflight",lambda:run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False))
  if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
@@ -163,6 +192,7 @@ WantedBy=multi-user.target
  run(purge_env)
  run(["sudo","systemctl","daemon-reload"])
  run(["sudo","systemctl","enable","umn-nexora.service","umn-nexora-signup.service"])
+ run(["sudo","systemctl","enable","--now","umn-nexora-onboarding.timer"])
  timed("systemd service restart",lambda:run(["sudo","systemctl","restart","umn-nexora.service"]))
  timed("standalone signup service restart",lambda:run(["sudo","systemctl","restart","umn-nexora-signup.service"]))
  # Type=simple only confirms that the process was forked. It does NOT mean
