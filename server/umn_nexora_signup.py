@@ -15,12 +15,15 @@ class Base(RequestHandler):
         self.set_header("X-Content-Type-Options", "nosniff")
         self.set_header("Referrer-Policy", "same-origin")
     def token(self, create=False):
-        session = self.get_cookie(COOKIE)
+        # A verification page has two independent forms. Cache the newly
+        # minted browser session so both hidden tokens bind to the same cookie.
+        session = getattr(self, "_signup_session_value", None) or self.get_cookie(COOKIE)
         if not session or len(session) < 40:
             if not create: return None
             session = secrets.token_urlsafe(48)
             self.set_cookie(COOKIE, session, path="/", secure=True, httponly=True,
                             samesite="Lax", max_age=43200)
+        self._signup_session_value = session
         return hmac.new(session.encode("ascii"), MESSAGE, hashlib.sha256).hexdigest()
     def csrf(self):
         session = self.get_cookie(COOKIE)
