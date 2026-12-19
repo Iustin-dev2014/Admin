@@ -3039,6 +3039,7 @@ jobs:
           import json, re, sys
           events=[]
           allocated_ram=[]
+          available_ram=[]
           for line in open("/tmp/umn-nexora-spawn-progress.sse",encoding="utf-8"):
               if not line.startswith("data: "):
                   continue
@@ -3053,13 +3054,22 @@ jobs:
               match=re.search(r"RAM alocată efectiv:\s*([0-9]+(?:\.[0-9]+)?)\s*GiB",message)
               if match:
                   allocated_ram.append(float(match.group(1)))
+              free_match=re.search(r"RAM disponibilă înainte de lansare:\s*([0-9]+)\s*MiB",message)
+              if free_match:
+                  available_ram.append(int(free_match.group(1)))
           ready=any(event.get("ready") is True for event in events)
           failed=any(event.get("failed") is True for event in events)
           if ready:
-              if not allocated_ram or allocated_ram[-1] < 12:
-                  print(f"NEXORA RAM REGRESSION: expected a 12 GiB server allocation on a 16 GiB runner; observed {allocated_ram or 'no RAM report'}.",file=sys.stderr)
+              if not allocated_ram or not available_ram:
+                  print(f"NEXORA RAM REGRESSION: allocation/free-RAM evidence missing; allocated={allocated_ram}, available={available_ram}.",file=sys.stderr)
                   sys.exit(1)
-              print(f"PASS: real NEXORA single-user server reported ready with {allocated_ram[-1]:.1f} GiB allocated through JupyterHub's progress API.")
+              allocated=allocated_ram[-1]
+              available_mib=available_ram[-1]
+              maximum_safe_gib=(available_mib-3072)//1024
+              if available_mib < 5120 or allocated < 2 or allocated > maximum_safe_gib:
+                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected >=5 GiB free before launch and >=3 GiB left afterward.",file=sys.stderr)
+                  sys.exit(1)
+              print(f"PASS: NEXORA allocated {allocated:.1f} GiB from {available_mib} MiB available and preserved at least 3 GiB for the host.")
               sys.exit(0)
           if failed:
               print("NEXORA SPAWN FAILURE: JupyterHub progress API returned a failed event.",file=sys.stderr)
