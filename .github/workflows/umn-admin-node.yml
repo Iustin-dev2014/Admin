@@ -1638,8 +1638,10 @@ jobs:
         shell: bash
         env:
           UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
+          UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
         run: |
           set -euo pipefail
+          test -x "$UMN_NEXORA_VENV/bin/python"
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s nexora.umn.internal signup.api.umn.internal mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/)"
@@ -1717,7 +1719,7 @@ jobs:
           TEST_EMAIL="ci${GITHUB_RUN_NUMBER}@example.invalid"
           TEST_PASSWORD="NEXORA-E2E-Login-2026!"
           export TEST_USER TEST_EMAIL TEST_PASSWORD
-          sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" TEST_EMAIL="$TEST_EMAIL" TEST_PASSWORD="$TEST_PASSWORD" python - <<'PY'
+          sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" TEST_EMAIL="$TEST_EMAIL" TEST_PASSWORD="$TEST_PASSWORD" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import hashlib, os, time
           from server import umn_nexora_hub as hub
           hub.init_db()
@@ -1731,7 +1733,7 @@ jobs:
           print("Created one temporary verified NEXORA login-test account; no real user data was changed.")
           PY
           cleanup_nexora_login_test() {
-            sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" python - <<'PY'
+            sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" "$UMN_NEXORA_VENV/bin/python" - <<'PY'
           import os
           from pathlib import Path
           from server import umn_nexora_hub as hub
