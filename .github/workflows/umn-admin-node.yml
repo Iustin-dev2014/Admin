@@ -1646,7 +1646,7 @@ jobs:
           printf '%s nexora.umn.internal signup.api.umn.internal mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/)"
           test "$ROOT_CODE" = "302" || { echo "::error::NEXORA / must redirect to /home (HTTP 302); got $ROOT_CODE."; cat /tmp/umn-nexora-root.headers; exit 1; }
-          grep -Eqi '^location: (https://nexora\\.umn\\.internal)?/home([?]|$)' /tmp/umn-nexora-root.headers || { echo "::error::NEXORA root did not redirect to /home."; cat /tmp/umn-nexora-root.headers; exit 1; }
+          grep -Eqi '^location: (https://nexora\.umn\.internal)?/home([?]|$)' /tmp/umn-nexora-root.headers || { echo "::error::NEXORA root did not redirect to /home."; cat /tmp/umn-nexora-root.headers; exit 1; }
           READY=0
           for attempt in $(seq 1 30); do
             CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-home.html -w '%{http_code}' https://nexora.umn.internal/home 2>/tmp/umn-nexora-curl.err || true)"
