@@ -56,8 +56,8 @@ body::after {
  inset: 0;
  pointer-events: none;
  content: "";
- opacity: .16;
- background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
+ opacity: .08;
+ background-image: repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0,rgba(255,255,255,.025) 1px,transparent 1px,transparent 3px);
 }
 a { color: inherit; }
 a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; }
@@ -77,10 +77,10 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  width: 420px;
  height: 420px;
  border-radius: 50%;
- filter: blur(85px);
+ filter: blur(48px);
  opacity: .16;
  pointer-events: none;
- animation: drift 19s ease-in-out infinite alternate;
+ animation: drift 30s ease-in-out infinite alternate;
 }
 .ambient-one { top: 8%; left: -220px; background: #20d9c0; }
 .ambient-two { top: 48%; right: -230px; background: #8372ff; animation-delay: -7s; }
@@ -123,7 +123,7 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  top: 0;
  border-bottom: 1px solid rgba(160,197,226,.12);
  background: rgba(6,15,27,.76);
- backdrop-filter: blur(22px);
+ backdrop-filter: blur(10px);
 }
 .nav {
  display: flex;
@@ -286,7 +286,7 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  border-radius: 16px;
  background: rgba(10,25,42,.78);
  box-shadow: var(--shadow);
- backdrop-filter: blur(18px);
+ backdrop-filter: blur(8px);
  animation: float 7s ease-in-out infinite;
 }
 .float-card small { display: block; color: var(--dim); font: 9px "DM Mono",monospace; letter-spacing: .12em; }
@@ -361,7 +361,7 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
 .metric strong { display: block; color: var(--mint); font-size: 28px; letter-spacing: -.05em; }
 .metric span { color: var(--dim); font-size: 11px; }
 .feature-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
-.feature-card {
+ .feature-card {
  position: relative;
  min-height: 225px;
  overflow: hidden;
@@ -370,7 +370,7 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  border-radius: 21px;
  background: linear-gradient(145deg,rgba(20,43,67,.82),rgba(10,23,39,.78));
  transition: transform .35s ease,border-color .35s ease,box-shadow .35s ease;
- transform-style: preserve-3d;
+ transform-style: flat;
 }
 .feature-card:hover {
  border-color: rgba(114,240,208,.45);
@@ -425,7 +425,7 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  border-radius: var(--radius);
  background: var(--panel);
  box-shadow: var(--shadow);
- backdrop-filter: blur(20px);
+ backdrop-filter: blur(8px);
 }
 .glass-panel h3 { margin-top: 0; font-size: 23px; letter-spacing: -.04em; }
 .glass-panel p,.glass-panel li { color: var(--muted); font-size: 14px; line-height: 1.85; }
@@ -531,7 +531,7 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  font-size: 11px;
 }
 .footer a { color: var(--muted); text-decoration: none; }
-.reveal { opacity: 0; transform: translateY(24px); transition: opacity .7s ease,transform .7s ease; }
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .42s ease,transform .42s ease; }
 .reveal.visible { opacity: 1; transform: translateY(0); }
 .reveal-delay-1 { transition-delay: .08s; }
 .reveal-delay-2 { transition-delay: .16s; }
@@ -567,6 +567,16 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  .terminal-body { padding: 18px; font-size: 11px; }
  .final-cta { padding: 55px 20px; }
  .button { width: 100%; }
+}
+@media (hover: none), (max-width: 760px) {
+ .ambient { filter: blur(32px); animation: none; opacity: .11; }
+ .topbar,.float-card,.glass-panel { backdrop-filter: none; }
+ .feature-card { transform: none !important; transition: border-color .2s ease,box-shadow .2s ease; }
+ .feature-card:hover { transform: none; }
+ .terminal::after { animation-duration: 16s; }
+}
+@media (prefers-reduced-motion: no-preference) {
+ .ambient { will-change: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
  *,*::before,*::after {
@@ -946,13 +956,19 @@ print("Suma:", sum(squared))</code></pre>
 </footer>
 <script>
 const progress = document.getElementById("pageProgress");
+let progressFrame = 0;
 const updateProgress = () => {
- const height = document.documentElement.scrollHeight - window.innerHeight;
- const ratio = height > 0 ? window.scrollY / height : 0;
- progress.style.width = String(Math.max(0,Math.min(1,ratio))*100) + "%";
+ if (progressFrame) return;
+ progressFrame = window.requestAnimationFrame(() => {
+  progressFrame = 0;
+  const height = document.documentElement.scrollHeight - window.innerHeight;
+  const ratio = height > 0 ? window.scrollY / height : 0;
+  progress.style.transform = "scaleX(" + Math.max(0,Math.min(1,ratio)) + ")";
+ });
 };
+progress.style.transformOrigin = "left center";
 window.addEventListener("scroll",updateProgress,{passive:true});
-window.addEventListener("resize",updateProgress);
+window.addEventListener("resize",updateProgress,{passive:true});
 updateProgress();
 
 const revealObserver = new IntersectionObserver((entries) => {
@@ -1000,16 +1016,8 @@ if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
  codeTarget.textContent = "print('Hello from NEXORA!')";
 }
 
-document.querySelectorAll(".feature-card").forEach((card) => {
- card.addEventListener("pointermove",(event) => {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const bounds = card.getBoundingClientRect();
-  const x = (event.clientX-bounds.left)/bounds.width-.5;
-  const y = (event.clientY-bounds.top)/bounds.height-.5;
-  card.style.transform = "perspective(700px) rotateX(" + (y*-3) + "deg) rotateY(" + (x*3) + "deg) translateY(-5px)";
- });
- card.addEventListener("pointerleave",() => { card.style.transform = ""; });
-});
+// Avoid per-pointer layout reads and continuous 3D compositing on long pages.
+// The cards keep their hover lift and animated accent using inexpensive CSS only.
 
 document.querySelectorAll('a[href^="#"]').forEach((link) => {
  link.addEventListener("click",(event) => {
