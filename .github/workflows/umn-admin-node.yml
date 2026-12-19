@@ -1522,7 +1522,7 @@ jobs:
             echo "=== NEXORA standalone signup journal ==="
             sudo journalctl -u umn-nexora-signup.service --no-pager -n 180
             echo "=== NEXORA standalone signup HTTP health ==="
-            curl --noproxy '*' -sS -D - --max-time 5 http://127.0.0.1:8001/health
+            curl --noproxy '*' -sS -D - --max-time 5 http://127.0.0.1:8002/health
             echo "=== Squid status and journal ==="
             sudo systemctl status --no-pager -l squid.service
             sudo journalctl -u squid.service --no-pager -n 120
