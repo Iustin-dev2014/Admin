@@ -83,7 +83,6 @@ jobs:
             ".github/scripts/umn-admin-verify-tailscale.sh"
             ".github/umn-admin-node-v2.trigger"
             ".github/workflows/umn-admin-cancel-run.yml"
-            ".github/workflows/umn-admin-node.yml"
             ".github/workflows/umn-ai-ci.yml"
             ".github/workflows/umn-ai-speed-benchmark.yml"
             ".github/workflows/umn-premium-entitlement-tests.yml"
