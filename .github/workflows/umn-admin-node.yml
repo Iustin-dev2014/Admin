@@ -3193,7 +3193,7 @@ jobs:
 
       - name: Run all Admin, Cloud and NEXORA regression tests after every service is started
         id: final-regression-tests
-        if: ${{ success() }}
+        if: ${{ always() && !cancelled() }}
         timeout-minutes: 30
         shell: bash
         env:
