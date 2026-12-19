@@ -1505,7 +1505,7 @@ jobs:
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
           python scripts/umn-nexora-service.py install
-          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup -v
+          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner -v
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; independent identity regression tests passed."
 
       - name: Capture NEXORA startup diagnostics
