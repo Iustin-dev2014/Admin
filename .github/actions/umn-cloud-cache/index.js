@@ -58,21 +58,6 @@ async function listCaches(repo, token) {
   return all;
 }
 
-async function deleteCacheEntries(entries,repo,token,concurrency=12) {
- let cursor=0,removed=0;
- const workers=Array.from({length:Math.min(concurrency,entries.length)},async()=>{
-  while(true){
-   const index=cursor++;if(index>=entries.length)return;
-   const item=entries[index];
-   const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
-   if(!response.ok&&response.status!==404)throw new Error("Could not remove obsolete UMN Cloud cache "+item.key+" (HTTP "+response.status+").");
-   removed++;
-  }
- });
- await Promise.all(workers);
- return removed;
-}
-
 async function waitForCommittedCache(repo, token, key) {
   // GitHub Actions cache entries are not reliably restorable from the same job
   // immediately after upload. Verify the committed cache record through the
@@ -85,15 +70,6 @@ async function waitForCommittedCache(repo, token, key) {
     if(attempt<12) await new Promise(resolve=>setTimeout(resolve,1000));
   }
   throw new Error("GitHub Actions accepted the Cloud cache upload but did not publish a committed cache record within 12 seconds: "+key);
-}
-async function deleteOld(repo, token, caches, prefix, keepKey) {
-  for(const item of caches) {
-    if(item.ref==="refs/heads/main" && item.key.startsWith(prefix) && item.key!==keepKey) {
-      const response=await fetch("https://api.github.com/repos/"+repo+"/actions/caches/"+item.id,{method:"DELETE",headers:apiHeaders(token)});
-      if(!response.ok && response.status!==404) throw new Error("Could not remove superseded Cloud cache "+item.key+" (HTTP "+response.status+").");
-      console.log("[UMN Cloud Cache] DELETED old cache key: "+item.key+" | replacement verified: "+keepKey);
-    }
-  }
 }
 function treeDigest(root) {
   const records=[];
@@ -191,7 +167,7 @@ async function main() {
   const usersRoot=path.join(dataDir,"users");fs.mkdirSync(usersRoot,{recursive:true});
   const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
   let existingIndexEntries=[];
-  if(fs.existsSync(indexPath)){const oldIndex=JSON.parse(fs.readFileSync(indexPath,"utf8"));if(!oldIndex||!Array.isArray(oldIndex.entries))throw new Error("Existing UMN Cloud cache index is malformed; refusing destructive cleanup.");existingIndexEntries=dedupeEntries(oldIndex.entries).filter(e=>registeredUserIds.has(String(e.user_id)));}
+  if(fs.existsSync(indexPath)){const oldIndex=JSON.parse(fs.readFileSync(indexPath,"utf8"));if(!oldIndex||!Array.isArray(oldIndex.entries))throw new Error("Existing UMN Cloud cache index is malformed; refusing destructive cleanup.");existingIndexEntries=dedupeEntries(oldIndex.entries);}
   const caches=await listCaches(repo,token);
   let fileCount=0,folderCount=0;
   const catalog=[],liveKeysByOwner=new Map();
@@ -242,15 +218,19 @@ async function main() {
    const active=liveKeysByOwner.get(oldOwner);
    if(!active||!active.has(item.key))staleCaches.push(item);
   }
-  const removedCount=await deleteCacheEntries(staleCaches,repo,token,12);
-  if(removedCount)console.log("[UMN Cloud Cache] Removed "+removedCount+" duplicate, orphan-account, obsolete-version or nonexistent-object cache entries using bounded parallel cleanup.");
-  const preservedOtherAccounts=requestedUserId?existingIndexEntries.filter(e=>String(e.user_id)!==requestedUserId):[];
-  const mergedEntries=dedupeEntries([...preservedOtherAccounts,...catalog]);
+  // Historical, duplicate, orphan-account and obsolete-version cache objects are
+  // intentionally retained. This workflow may create/verify new snapshots, but
+  // it must never delete any Cloud cache entry or erase its index metadata.
+  if(staleCaches.length)console.log("[UMN Cloud Cache] Preserved "+staleCaches.length+" historical, duplicate, orphan-account, obsolete-version or stale-path cache object(s); automatic deletion is disabled.");
+  const identity=e=>String(e.user_id)+"\\0"+e.kind+"\\0"+e.path;
+  const currentIdentities=new Set(catalog.map(identity));
+  const preservedHistorical=existingIndexEntries.filter(e=>!currentIdentities.has(identity(e)));
+  const mergedEntries=dedupeEntries([...preservedHistorical,...catalog]);
   const indexTemp=indexPath+".tmp";
   fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
   reportProgress("Saved one immutable cache per tracked file and one complete snapshot per tracked folder",null,{status:"running",percent:98,files:fileCount,folders:folderCount});
-  console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" tracked folder object(s), "+mergedEntries.length+" unique index entries. Orphan accounts, stale paths, duplicate keys and obsolete versions were reconciled.");
+  console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" tracked folder object(s), "+mergedEntries.length+" unique index entries. Historical Cloud objects and orphan-account metadata were retained; no persistent cache entries were deleted.");
   const pidPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.pid");
   let bridgeAlive=false;
   try { const pid=Number(fs.readFileSync(pidPath,"utf8").trim()); if(pid>0) { process.kill(pid,0); bridgeAlive=true; } } catch {}
