@@ -60,7 +60,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("4352 MiB", runner["capacity_error"])
+        self.assertIn("6144 MiB", runner["capacity_error"])
 
 if __name__ == "__main__":
     unittest.main()
