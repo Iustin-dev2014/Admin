@@ -110,6 +110,18 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("8.0 GiB", messages[0]["message"])
         self.assertEqual(messages[0]["progress"], 90)
 
+    def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
+        root_args = spawner_module.container_security_args(True)
+        normal_args = spawner_module.container_security_args(False)
+        self.assertIn("--cap-drop=ALL", root_args)
+        self.assertNotIn("--read-only", root_args)
+        allowed = {root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"}
+        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP"})
+        self.assertFalse({"SYS_ADMIN", "NET_ADMIN", "SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
+        self.assertIn("--cap-drop=ALL", normal_args)
+        self.assertIn("--read-only", normal_args)
+        self.assertNotIn("--cap-add", normal_args)
+
     @patch("server.umn_nexora_spawner.host")
     def test_runner_with_fewer_than_three_cpu_cores_is_rejected(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
