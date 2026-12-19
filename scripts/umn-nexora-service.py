@@ -238,7 +238,7 @@ WantedBy=timers.target
 """
  tmp=Path("/tmp/umn-nexora-onboarding.timer");tmp.write_text(onboarding_timer);run(["sudo","install","-m","0644",str(tmp),str(ONBOARDING_TIMER)]);tmp.unlink(missing_ok=True)
  # Validate imports and the complete JupyterHub config before touching the live unit.
- preflight=timed("JupyterHub configuration preflight",lambda:run(["sudo","env",f"PYTHONPATH={ROOT}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False))
+ preflight=timed("JupyterHub configuration preflight",lambda:run(["sudo","env",f"PYTHONPATH={ROOT}",f"UMN_ADMIN_TAILSCALE_IP={ADMIN_IP}",str(VENV/"bin"/"jupyterhub"),"-f",str(ROOT/"server"/"umn_nexora_config.py"),"--show-config"],check=False))
  if preflight.returncode:raise RuntimeError("NEXORA JupyterHub configuration preflight failed:\\n"+preflight.stdout[-12000:])
  run(["sudo","systemctl","stop","umn-nexora.service"],check=False)
  purge_env=["sudo","env",f"PYTHONPATH={ROOT}",f"UMN_NEXORA_DB_PATH={DATA/'nexora.sqlite3'}",f"UMN_NEXORA_DATA_DIR={DATA}",str(VENV/"bin"/"python"),"-c","from server.umn_nexora_hub import purge_legacy_accounts; print('Purged pre-verification NEXORA accounts:', purge_legacy_accounts())"]
