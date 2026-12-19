@@ -145,8 +145,12 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
                 self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
                 self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
-                parts = list((Path(temp_dir) / "workspaces").glob("iustin.*.part"))
+                workspace_dir = Path(temp_dir) / "workspaces"
+                parts = list(workspace_dir.glob("iustin.*.part"))
+                manifests = list(workspace_dir.glob("iustin.*.json"))
                 self.assertEqual(len(parts), 2)
+                self.assertEqual(len(manifests), 2)
+                self.assertTrue((workspace_dir / "iustin.json").is_file())
 
 if __name__ == "__main__":
     unittest.main()
