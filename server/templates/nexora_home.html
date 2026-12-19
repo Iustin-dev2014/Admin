@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07111f">
+<meta name="description" content="UMN NEXORA — Python notebooks și execuție izolată pe infrastructura UMN.">
+<title>UMN NEXORA — Explorează. Construiește. Rulează.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+ color-scheme: dark;
+ --ink: #eaf5ff;
+ --muted: #9eb2c8;
+ --dim: #70879f;
+ --night: #07111f;
+ --panel: rgba(15,31,51,.76);
+ --line: rgba(155,194,225,.16);
+ --mint: #72f0d0;
+ --cyan: #66cfff;
+ --blue: #7297ff;
+ --violet: #ad8bff;
+ --amber: #ffc879;
+ --rose: #ff8da7;
+ --radius: 24px;
+ --shadow: 0 24px 80px rgba(0,0,0,.32);
+ --max: 1180px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+body {
+ margin: 0;
+ min-width: 320px;
+ overflow-x: hidden;
+ background: var(--night);
+ color: var(--ink);
+ font-family: Manrope, system-ui, sans-serif;
+ line-height: 1.65;
+}
+body::before {
+ position: fixed;
+ z-index: -3;
+ inset: 0;
+ content: "";
+ background:
+  radial-gradient(ellipse at 12% 9%,rgba(35,122,151,.22),transparent 34%),
+  radial-gradient(ellipse at 87% 22%,rgba(101,88,181,.2),transparent 32%),
+  radial-gradient(ellipse at 48% 88%,rgba(25,115,113,.16),transparent 38%),
+  linear-gradient(155deg,#07111f 0%,#09182a 48%,#080f1c 100%);
+}
+body::after {
+ position: fixed;
+ z-index: -2;
+ inset: 0;
+ pointer-events: none;
+ content: "";
+ opacity: .16;
+ background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.16'/%3E%3C/svg%3E");
+}
+a { color: inherit; }
+a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; }
+.page-progress {
+ position: fixed;
+ z-index: 30;
+ top: 0;
+ left: 0;
+ width: 0;
+ height: 3px;
+ background: linear-gradient(90deg,var(--mint),var(--cyan),var(--violet));
+ box-shadow: 0 0 18px rgba(114,240,208,.7);
+}
+.ambient {
+ position: fixed;
+ z-index: -1;
+ width: 420px;
+ height: 420px;
+ border-radius: 50%;
+ filter: blur(85px);
+ opacity: .16;
+ pointer-events: none;
+ animation: drift 19s ease-in-out infinite alternate;
+}
+.ambient-one { top: 8%; left: -220px; background: #20d9c0; }
+.ambient-two { top: 48%; right: -230px; background: #8372ff; animation-delay: -7s; }
+.ambient-three { bottom: -240px; left: 35%; background: #318dff; animation-delay: -12s; }
+@keyframes drift {
+ from { transform: translate3d(0,0,0) scale(.9); }
+ to { transform: translate3d(65px,-38px,0) scale(1.16); }
+}
+@keyframes float {
+ 0%,100% { transform: translateY(0) rotate(-1deg); }
+ 50% { transform: translateY(-13px) rotate(1deg); }
+}
+@keyframes pulse {
+ 0%,100% { opacity: .65; transform: scale(.96); }
+ 50% { opacity: 1; transform: scale(1.05); }
+}
+@keyframes shimmer {
+ 0% { background-position: 0% 50%; }
+ 100% { background-position: 200% 50%; }
+}
+@keyframes scan {
+ 0% { transform: translateY(-120%); opacity: 0; }
+ 15% { opacity: .65; }
+ 85% { opacity: .65; }
+ 100% { transform: translateY(520%); opacity: 0; }
+}
+@keyframes orbit {
+ from { transform: rotate(0deg) translateX(13px) rotate(0deg); }
+ to { transform: rotate(360deg) translateX(13px) rotate(-360deg); }
+}
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes reveal {
+ from { opacity: 0; transform: translateY(24px); }
+ to { opacity: 1; transform: translateY(0); }
+}
+.shell { width: min(var(--max),calc(100% - 44px)); margin: 0 auto; }
+.topbar {
+ position: sticky;
+ z-index: 20;
+ top: 0;
+ border-bottom: 1px solid rgba(160,197,226,.12);
+ background: rgba(6,15,27,.76);
+ backdrop-filter: blur(22px);
+}
+.nav {
+ display: flex;
+ min-height: 76px;
+ align-items: center;
+ justify-content: space-between;
+ gap: 20px;
+}
+.brand {
+ display: inline-flex;
+ align-items: center;
+ gap: 12px;
+ color: var(--ink);
+ text-decoration: none;
+ font-size: 15px;
+ font-weight: 800;
+ letter-spacing: .16em;
+}
+.brand-mark {
+ display: grid;
+ width: 39px;
+ height: 39px;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.48);
+ border-radius: 13px;
+ background: linear-gradient(145deg,rgba(114,240,208,.2),rgba(102,207,255,.08));
+ box-shadow: inset 0 0 20px rgba(114,240,208,.12),0 0 24px rgba(114,240,208,.12);
+ color: var(--mint);
+ font-size: 20px;
+}
+.nav-links { display: flex; align-items: center; gap: 26px; }
+.nav-links a {
+ color: var(--muted);
+ font-size: 12px;
+ font-weight: 700;
+ text-decoration: none;
+ transition: color .2s ease;
+}
+.nav-links a:hover { color: var(--mint); }
+.nav-note {
+ padding: 8px 12px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ color: var(--dim);
+ font: 10px "DM Mono",monospace;
+ letter-spacing: .08em;
+}
+.eyebrow {
+ display: inline-flex;
+ align-items: center;
+ gap: 10px;
+ color: var(--mint);
+ font: 11px "DM Mono",monospace;
+ letter-spacing: .18em;
+ text-transform: uppercase;
+}
+.eyebrow::before {
+ width: 22px;
+ height: 1px;
+ content: "";
+ background: currentColor;
+ box-shadow: 0 0 12px currentColor;
+}
+.hero {
+ position: relative;
+ display: grid;
+ min-height: 690px;
+ align-items: center;
+ grid-template-columns: 1.03fr .97fr;
+ gap: 54px;
+ padding-top: 76px;
+ padding-bottom: 90px;
+}
+.hero-copy { position: relative; z-index: 2; }
+.hero h1 {
+ max-width: 720px;
+ margin: 22px 0;
+ font-size: clamp(48px,7vw,88px);
+ font-weight: 800;
+ letter-spacing: -.075em;
+ line-height: .99;
+}
+.gradient-text {
+ color: transparent;
+ background: linear-gradient(100deg,#eaf5ff 4%,var(--mint) 36%,var(--cyan) 68%,#bca5ff 100%);
+ background-size: 200% auto;
+ background-clip: text;
+ -webkit-background-clip: text;
+ animation: shimmer 8s linear infinite;
+}
+.hero-lead {
+ max-width: 610px;
+ color: #b4c6d9;
+ font-size: clamp(16px,1.7vw,19px);
+ line-height: 1.85;
+}
+.hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.meta-chip {
+ padding: 8px 12px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: rgba(12,29,48,.62);
+ color: #b9cadb;
+ font: 10px "DM Mono",monospace;
+}
+.hero-visual { position: relative; min-height: 480px; perspective: 1200px; }
+.orbital {
+ position: absolute;
+ top: 50%;
+ left: 50%;
+ width: min(390px,88%);
+ aspect-ratio: 1;
+ border: 1px solid rgba(114,240,208,.2);
+ border-radius: 50%;
+ transform: translate(-50%,-50%);
+ box-shadow: 0 0 80px rgba(76,195,205,.1),inset 0 0 80px rgba(76,195,205,.07);
+ animation: float 8s ease-in-out infinite;
+}
+.orbital::before,.orbital::after {
+ position: absolute;
+ inset: 25px;
+ border: 1px dashed rgba(102,207,255,.24);
+ border-radius: 50%;
+ content: "";
+ transform: rotateX(68deg) rotateY(-16deg);
+}
+.orbital::after { inset: 58px; transform: rotateX(70deg) rotateY(34deg); }
+.core {
+ position: absolute;
+ top: 50%;
+ left: 50%;
+ display: grid;
+ width: 150px;
+ aspect-ratio: 1;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.52);
+ border-radius: 38px;
+ background: linear-gradient(145deg,rgba(114,240,208,.22),rgba(58,106,170,.16));
+ box-shadow: 0 0 75px rgba(114,240,208,.23),inset 0 0 40px rgba(114,240,208,.1);
+ transform: translate(-50%,-50%) rotate(-8deg);
+ animation: pulse 5s ease-in-out infinite;
+}
+.core span { color: var(--mint); font-size: 50px; font-weight: 800; letter-spacing: -.1em; }
+.orbit-dot {
+ position: absolute;
+ top: 16%;
+ right: 17%;
+ width: 14px;
+ height: 14px;
+ border-radius: 50%;
+ background: var(--mint);
+ box-shadow: 0 0 25px var(--mint);
+ animation: orbit 9s linear infinite;
+}
+.float-card {
+ position: absolute;
+ z-index: 3;
+ padding: 14px 16px;
+ border: 1px solid rgba(157,195,225,.2);
+ border-radius: 16px;
+ background: rgba(10,25,42,.78);
+ box-shadow: var(--shadow);
+ backdrop-filter: blur(18px);
+ animation: float 7s ease-in-out infinite;
+}
+.float-card small { display: block; color: var(--dim); font: 9px "DM Mono",monospace; letter-spacing: .12em; }
+.float-card strong { display: block; margin-top: 4px; font-size: 13px; }
+.float-a { top: 13%; left: 0; }
+.float-b { right: 0; bottom: 17%; animation-delay: -2s; }
+.float-c { bottom: 4%; left: 8%; animation-delay: -4s; }
+.status-dot {
+ display: inline-block;
+ width: 7px;
+ height: 7px;
+ margin-right: 7px;
+ border-radius: 50%;
+ background: var(--mint);
+ box-shadow: 0 0 12px var(--mint);
+}
+.section { padding: 100px 0; }
+.section-head { max-width: 760px; margin-bottom: 42px; }
+.section-head h2 {
+ margin: 16px 0;
+ font-size: clamp(34px,5vw,54px);
+ letter-spacing: -.06em;
+ line-height: 1.08;
+}
+.section-head p { color: var(--muted); font-size: 16px; line-height: 1.85; }
+.terminal {
+ position: relative;
+ overflow: hidden;
+ border: 1px solid rgba(123,177,210,.24);
+ border-radius: 22px;
+ background: #07111d;
+ box-shadow: 0 35px 100px rgba(0,0,0,.4);
+}
+.terminal::after {
+ position: absolute;
+ top: -50%;
+ left: 0;
+ width: 100%;
+ height: 35%;
+ content: "";
+ background: linear-gradient(transparent,rgba(114,240,208,.045),transparent);
+ animation: scan 8s linear infinite;
+ pointer-events: none;
+}
+.terminal-bar {
+ display: flex;
+ align-items: center;
+ gap: 7px;
+ padding: 15px 18px;
+ border-bottom: 1px solid var(--line);
+ background: rgba(20,42,64,.72);
+}
+.window-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff7185; }
+.window-dot:nth-child(2) { background: #ffc879; }
+.window-dot:nth-child(3) { background: #72e0b8; }
+.terminal-title { margin-left: 9px; color: var(--dim); font: 10px "DM Mono",monospace; }
+.terminal-body { min-height: 220px; padding: 24px; color: #b8d5dc; font: 13px/2 "DM Mono",monospace; }
+.terminal-body .prompt { color: var(--mint); }
+.terminal-body .comment { color: #6d8b9b; }
+.terminal-body .output { color: #d3e6f4; }
+.cursor {
+ display: inline-block;
+ width: 7px;
+ height: 15px;
+ margin-left: 4px;
+ vertical-align: middle;
+ background: var(--mint);
+ animation: blink 1s steps(2) infinite;
+}
+.metrics { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-top: 26px; }
+.metric { padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: rgba(14,31,51,.62); }
+.metric strong { display: block; color: var(--mint); font-size: 28px; letter-spacing: -.05em; }
+.metric span { color: var(--dim); font-size: 11px; }
+.feature-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+.feature-card {
+ position: relative;
+ min-height: 225px;
+ overflow: hidden;
+ padding: 25px;
+ border: 1px solid var(--line);
+ border-radius: 21px;
+ background: linear-gradient(145deg,rgba(20,43,67,.82),rgba(10,23,39,.78));
+ transition: transform .35s ease,border-color .35s ease,box-shadow .35s ease;
+ transform-style: preserve-3d;
+}
+.feature-card:hover {
+ border-color: rgba(114,240,208,.45);
+ box-shadow: 0 22px 55px rgba(0,0,0,.25);
+ transform: translateY(-7px);
+}
+.feature-card::before {
+ position: absolute;
+ top: -70px;
+ right: -70px;
+ width: 150px;
+ height: 150px;
+ border-radius: 50%;
+ content: "";
+ background: radial-gradient(circle,rgba(114,240,208,.13),transparent 70%);
+}
+.feature-icon {
+ display: grid;
+ width: 46px;
+ height: 46px;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.22);
+ border-radius: 14px;
+ background: rgba(114,240,208,.08);
+ color: var(--mint);
+ font-size: 21px;
+}
+.feature-card h3 { margin: 18px 0 8px; font-size: 17px; }
+.feature-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+.steps { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; counter-reset: step; }
+.step {
+ position: relative;
+ padding: 24px;
+ border-top: 1px solid rgba(114,240,208,.45);
+ background: linear-gradient(180deg,rgba(17,40,61,.8),rgba(9,22,38,.4));
+ counter-increment: step;
+}
+.step::before {
+ display: block;
+ margin-bottom: 22px;
+ color: var(--mint);
+ content: "0" counter(step);
+ font: 12px "DM Mono",monospace;
+ letter-spacing: .16em;
+}
+.step h3 { margin: 0 0 9px; font-size: 16px; }
+.step p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch; }
+.glass-panel {
+ padding: 32px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius);
+ background: var(--panel);
+ box-shadow: var(--shadow);
+ backdrop-filter: blur(20px);
+}
+.glass-panel h3 { margin-top: 0; font-size: 23px; letter-spacing: -.04em; }
+.glass-panel p,.glass-panel li { color: var(--muted); font-size: 14px; line-height: 1.85; }
+.glass-panel ul { padding-left: 20px; }
+.safe-list li::marker { color: var(--mint); }
+.warning-list li::marker { color: var(--amber); }
+.limit-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; }
+.limit-card {
+ padding: 24px;
+ border: 1px solid rgba(114,240,208,.25);
+ border-radius: 20px;
+ background: linear-gradient(145deg,rgba(17,54,67,.68),rgba(12,28,47,.76));
+}
+.limit-card strong { display: block; color: var(--mint); font-size: 36px; letter-spacing: -.06em; }
+.limit-card span { display: block; margin-top: 6px; color: #d4e4f2; font-size: 12px; font-weight: 800; }
+.limit-card small { display: block; margin-top: 8px; color: var(--dim); font-size: 11px; line-height: 1.7; }
+.plan-note {
+ margin-top: 18px;
+ padding: 18px 20px;
+ border: 1px solid rgba(255,200,121,.24);
+ border-radius: 16px;
+ background: rgba(74,51,22,.18);
+ color: #d7c3a6;
+ font-size: 12px;
+ line-height: 1.8;
+}
+.code-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: #07111d; }
+.code-card pre { overflow-x: auto; margin: 0; padding: 25px; color: #c8e8e3; font: 13px/1.9 "DM Mono",monospace; }
+.code-label { padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--dim); font: 10px "DM Mono",monospace; letter-spacing: .12em; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.tag { padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; color: #b9cddd; font: 10px "DM Mono",monospace; }
+.timeline { position: relative; display: grid; gap: 0; }
+.timeline::before {
+ position: absolute;
+ top: 8px;
+ bottom: 8px;
+ left: 14px;
+ width: 1px;
+ content: "";
+ background: linear-gradient(var(--mint),rgba(102,207,255,.1));
+}
+.timeline-item { position: relative; padding: 0 0 28px 48px; }
+.timeline-item::before {
+ position: absolute;
+ top: 5px;
+ left: 8px;
+ width: 13px;
+ height: 13px;
+ border: 2px solid var(--mint);
+ border-radius: 50%;
+ background: var(--night);
+ box-shadow: 0 0 15px rgba(114,240,208,.5);
+ content: "";
+}
+.timeline-item h4 { margin: 0 0 5px; font-size: 14px; }
+.timeline-item p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+details { padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: rgba(13,29,48,.66); }
+summary { cursor: pointer; color: #e5f1fb; font-size: 13px; font-weight: 800; }
+details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.85; }
+.final-cta {
+ position: relative;
+ overflow: hidden;
+ padding: 72px 32px;
+ border: 1px solid rgba(114,240,208,.3);
+ border-radius: 32px;
+ background:
+  radial-gradient(circle at 15% 15%,rgba(114,240,208,.18),transparent 34%),
+  radial-gradient(circle at 88% 85%,rgba(130,116,255,.2),transparent 38%),
+  linear-gradient(125deg,rgba(18,49,66,.96),rgba(12,26,47,.96));
+ text-align: center;
+ box-shadow: 0 30px 100px rgba(0,0,0,.32);
+}
+.final-cta h2 { max-width: 760px; margin: 16px auto; font-size: clamp(34px,5vw,58px); letter-spacing: -.06em; line-height: 1.05; }
+.final-cta p { max-width: 650px; margin: 0 auto; color: var(--muted); font-size: 14px; line-height: 1.9; }
+.cta-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 30px; }
+.button {
+ display: inline-flex;
+ min-height: 52px;
+ align-items: center;
+ justify-content: center;
+ gap: 10px;
+ padding: 0 23px;
+ border: 1px solid transparent;
+ border-radius: 14px;
+ background: linear-gradient(110deg,var(--mint),#83dcff);
+ box-shadow: 0 12px 35px rgba(74,212,196,.2);
+ color: #061521;
+ font-size: 13px;
+ font-weight: 900;
+ text-decoration: none;
+ transition: transform .2s ease,box-shadow .2s ease;
+}
+.button:hover { box-shadow: 0 16px 45px rgba(74,212,196,.32); transform: translateY(-3px); }
+.button.secondary { border-color: rgba(170,201,228,.24); background: rgba(7,17,31,.45); box-shadow: none; color: var(--ink); }
+.footer {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: space-between;
+ gap: 20px;
+ padding: 32px 0 46px;
+ color: var(--dim);
+ font-size: 11px;
+}
+.footer a { color: var(--muted); text-decoration: none; }
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity .7s ease,transform .7s ease; }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+.reveal-delay-1 { transition-delay: .08s; }
+.reveal-delay-2 { transition-delay: .16s; }
+.reveal-delay-3 { transition-delay: .24s; }
+.mono { font-family: "DM Mono",monospace; }
+.accent { color: var(--mint); }
+.muted { color: var(--muted); }
+@media (max-width: 900px) {
+ .hero { grid-template-columns: 1fr; gap: 10px; padding-top: 68px; }
+ .hero-visual { min-height: 420px; }
+ .feature-grid { grid-template-columns: repeat(2,1fr); }
+ .steps { grid-template-columns: repeat(2,1fr); }
+ .limit-grid { grid-template-columns: repeat(2,1fr); }
+ .metrics { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width: 620px) {
+ .shell { width: min(100% - 28px,var(--max)); }
+ .nav { min-height: 66px; }
+ .nav-links { gap: 12px; }
+ .nav-links a { font-size: 10px; }
+ .nav-note { display: none; }
+ .hero { min-height: auto; padding: 60px 0 70px; }
+ .hero h1 { font-size: clamp(44px,15vw,66px); }
+ .hero-visual { min-height: 330px; }
+ .orbital { width: 290px; }
+ .core { width: 112px; border-radius: 28px; }
+ .core span { font-size: 38px; }
+ .float-card { padding: 11px 12px; }
+ .section { padding: 72px 0; }
+ .feature-grid,.steps,.split,.faq { grid-template-columns: 1fr; }
+ .limit-grid,.metrics { grid-template-columns: repeat(2,1fr); }
+ .glass-panel { padding: 24px; }
+ .terminal-body { padding: 18px; font-size: 11px; }
+ .final-cta { padding: 55px 20px; }
+ .button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+ *,*::before,*::after {
+  scroll-behavior: auto !important;
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+ }
+ .reveal { opacity: 1; transform: none; }
+}
+</style>
+</head>
+<body>
+<div class="page-progress" id="pageProgress"></div>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<div class="ambient ambient-three"></div>
+<header class="topbar">
+ <div class="shell nav">
+  <a class="brand" href="/home" aria-label="UMN NEXORA — pagina principală">
+   <span class="brand-mark">N</span>
+   <span>UMN · NEXORA</span>
+  </a>
+  <nav class="nav-links" aria-label="Navigare în prezentare">
+   <a href="#platforma">Platformă</a>
+   <a href="#cum-functioneaza">Cum funcționează</a>
+   <a href="#free">Free</a>
+   <a href="#siguranta">Siguranță</a>
+   <span class="nav-note">PRIVATE COMPUTE · UMN</span>
+  </nav>
+ </div>
+</header>
+<main>
+<section class="shell hero" id="top">
+ <div class="hero-copy">
+  <span class="eyebrow">Un spațiu de lucru Python, reinventat</span>
+  <h1>Ideile tale.<br><span class="gradient-text">Puterea NEXORA.</span></h1>
+  <p class="hero-lead">UMN NEXORA este platforma UMN pentru notebook-uri Python și execuție de cod în medii izolate. Scrii, experimentezi, construiești și rulezi — fără să transformi calculatorul tău într-un server și fără să primești acces la infrastructura care găzduiește platforma.</p>
+  <div class="hero-meta">
+   <span class="meta-chip">PYTHON NOTEBOOKS</span>
+   <span class="meta-chip">ISOLATED EXECUTION</span>
+   <span class="meta-chip">UMN RUNNER NETWORK</span>
+  </div>
+ </div>
+ <div class="hero-visual" aria-label="Ilustrație animată a nucleului NEXORA">
+  <div class="orbital"><div class="orbit-dot"></div></div>
+  <div class="core"><span>NX</span></div>
+  <div class="float-card float-a"><small>EXECUTION MODE</small><strong><span class="status-dot"></span>Sandboxed Python</strong></div>
+  <div class="float-card float-b"><small>RUNNER SELECTION</small><strong>Adaptive · Least-loaded</strong></div>
+  <div class="float-card float-c"><small>YOUR WORKSPACE</small><strong>Encrypted checkpoints</strong></div>
+ </div>
+</section>
+<section class="shell section" id="platforma">
+ <div class="section-head reveal">
+  <span class="eyebrow">01 · Ce este NEXORA</span>
+  <h2>Un laborator Python care începe cu o pagină goală și se termină cu o idee funcțională.</h2>
+  <p>NEXORA reunește experiența notebook-urilor interactive cu infrastructura distribuită UMN. Poți explora date, învăța Python, testa algoritmi, construi prototipuri și rula scripturi fără să gestionezi manual containere sau servere.</p>
+ </div>
+ <div class="terminal reveal">
+  <div class="terminal-bar"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span><span class="terminal-title">nexora · python-session.ipynb</span></div>
+  <div class="terminal-body" aria-live="polite">
+   <div><span class="prompt">In [1]:</span> values = [4, 8, 15, 16, 23, 42]</div>
+   <div><span class="prompt">In [2]:</span> average = sum(values) / len(values)</div>
+   <div><span class="prompt">In [3]:</span> print(f"Your next idea starts here: {average:.2f}")</div>
+   <div class="output">Your next idea starts here: 18.00</div>
+   <div class="comment"># Edit the cells. Run them. Learn by doing.</div>
+   <div><span class="prompt">In [4]:</span> <span id="typedCode"></span><span class="cursor"></span></div>
+  </div>
+ </div>
+ <div class="metrics reveal">
+  <div class="metric"><strong>Python</strong><span>Notebook-first workflow</span></div>
+  <div class="metric"><strong>gVisor</strong><span>Isolated execution runtime</span></div>
+  <div class="metric"><strong>UMN</strong><span>Distributed eligible runners</span></div>
+  <div class="metric"><strong>Auto</strong><span>Runner selection by capacity</span></div>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">02 · Ce poți face</span>
+  <h2>Mai mult decât un terminal. Un loc pentru întregul proces de lucru.</h2>
+  <p>De la primul print până la experimente mai elaborate, NEXORA îți oferă un flux de lucru coerent: scrii cod, rulezi, inspectezi rezultatele și continui de unde ai rămas.</p>
+ </div>
+ <div class="feature-grid">
+  <article class="feature-card reveal">
+   <div class="feature-icon">▦</div>
+   <h3>Notebook-uri interactive</h3>
+   <p>Lucrează în celule, combină explicații cu Python și păstrează un fir clar al experimentelor.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">▶</div>
+   <h3>Execuție RUN</h3>
+   <p>Pornește codul într-un mediu de execuție izolat, separat de procesele și fișierele hostului.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">⌁</div>
+   <h3>One‑Shot</h3>
+   <p>Rulează un script într-un container nou, temporar, care este eliminat după terminarea execuției.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">◈</div>
+   <h3>JupyterLab</h3>
+   <p>Folosește editorul, terminalul și browserul de fișiere din interfața familiară JupyterLab.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">⇄</div>
+   <h3>Runner adaptiv</h3>
+   <p>NEXORA selectează automat runnerul eligibil cu încărcarea cea mai redusă.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">▣</div>
+   <h3>Workspace separat</h3>
+   <p>Fișierele de lucru aparțin spațiului tău NEXORA, nu contului UMN Cloud.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⟲</div>
+   <h3>Checkpoint-uri</h3>
+   <p>Spațiul notebook-ului este salvat periodic prin snapshot-uri criptate.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">⌘</div>
+   <h3>Python pentru învățare</h3>
+   <p>Testează sintaxă, funcții, colecții, module și concepte pas cu pas.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">▤</div>
+   <h3>Analiză de date</h3>
+   <p>Explorează seturi de date și construiește calcule sau transformări în Python.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⌗</div>
+   <h3>Prototipuri</h3>
+   <p>Validează idei și mici demonstrații înainte să le transformi în proiecte complete.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">◉</div>
+   <h3>Rezultate clare</h3>
+   <p>Vezi stdout, stderr, codul de ieșire și durata execuțiilor One‑Shot.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">⚙</div>
+   <h3>Fără administrare de server</h3>
+   <p>Nu trebuie să instalezi sau să configurezi manual un server Python local.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⛨</div>
+   <h3>Izolare de procese</h3>
+   <p>Codul nu primește acces la procesele hostului sau la bazele lui de date.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">▧</div>
+   <h3>Sesiuni individuale</h3>
+   <p>Fiecare utilizator are propria identitate NEXORA și propriul spațiu de lucru.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">↗</div>
+   <h3>Continuă proiectul</h3>
+   <p>Reia notebook-ul și fișierele salvate în workspace-ul contului tău.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">◎</div>
+   <h3>Infrastructură UMN</h3>
+   <p>Execuția este distribuită pe runner-ele UMN care îndeplinesc condițiile de eligibilitate.</p>
+  </article>
+
+ </div>
+</section>
+<section class="shell section" id="cum-functioneaza">
+ <div class="section-head reveal">
+  <span class="eyebrow">03 · Cum funcționează</span>
+  <h2>Patru pași. Nicio magie ascunsă. Doar un flux simplu.</h2>
+  <p>Tu alegi ce vrei să construiești. NEXORA se ocupă de pornirea mediului de lucru și de alegerea runnerului disponibil.</p>
+ </div>
+ <div class="steps reveal">
+  <article class="step"><h3>Autentifică-te</h3><p>Folosește contul NEXORA confirmat prin e-mail. Identitatea NEXORA este independentă de UMN Cloud.</p></article>
+  <article class="step"><h3>Deschide notebook-ul</h3><p>Intră în JupyterLab și creează un notebook Python sau deschide un fișier din workspace.</p></article>
+  <article class="step"><h3>Scrie și rulează</h3><p>Rulează celulele și urmărește rezultatele. Pentru scripturi rapide, folosește modul One‑Shot.</p></article>
+  <article class="step"><h3>Continuă mai târziu</h3><p>Workspace-ul notebook-ului este salvat periodic. One‑Shot este temporar și nu păstrează fișiere.</p></article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="split">
+  <article class="glass-panel reveal">
+   <span class="eyebrow">04 · Notebook mode</span>
+   <h3>Un spațiu de lucru pentru proiecte care evoluează.</h3>
+   <p>Notebook mode este potrivit când vrei să revii la același proiect. Containerul utilizatorului rulează într-un sandbox și workspace-ul este salvat prin snapshot-uri criptate.</p>
+   <ul class="safe-list">
+    <li>Celule interactive și rezultate vizibile.</li>
+    <li>Fișiere de proiect în directorul de lucru.</li>
+    <li>Checkpoint automat la intervalul configurat.</li>
+    <li>Restaurarea workspace-ului la o sesiune viitoare.</li>
+    <li>Resurse limitate pentru a proteja runnerul comun.</li>
+   </ul>
+  </article>
+  <article class="glass-panel reveal reveal-delay-1">
+   <span class="eyebrow">05 · One‑Shot mode</span>
+   <h3>Un RUN curat, pentru o sarcină punctuală.</h3>
+   <p>One‑Shot pornește un container gVisor nou pentru fiecare execuție. După terminare, containerul, rețeaua sa și sistemul de fișiere temporar sunt eliminate.</p>
+   <ul class="safe-list">
+    <li>Un mediu nou pentru fiecare RUN.</li>
+    <li>Ieșire standard și erori separate.</li>
+    <li>Cod de ieșire și timp de execuție.</li>
+    <li>Fără persistența fișierelor temporare.</li>
+    <li>Potrivit pentru calcule, verificări și experimente rapide.</li>
+   </ul>
+  </article>
+ </div>
+</section>
+<section class="shell section" id="free">
+ <div class="section-head reveal">
+  <span class="eyebrow">06 · Planul Free</span>
+  <h2>Începe gratuit. Știi exact ce resurse folosești.</h2>
+  <p>Planul Free oferă resurse de bază pentru notebook-uri și execuții Python. Limitele de mai jos reflectă configurația curentă a mediului NEXORA.</p>
+ </div>
+ <div class="limit-grid reveal">
+  <div class="limit-card"><strong>2</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
+  <div class="limit-card"><strong>4 GB</strong><span>RAM</span><small>Memorie maximă configurată pentru container.</small></div>
+  <div class="limit-card"><strong>4 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru montat pentru notebook.</small></div>
+  <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
+ </div>
+ <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
+</section>
+<section class="shell section" id="siguranta">
+ <div class="section-head reveal">
+  <span class="eyebrow">07 · Siguranță și izolare</span>
+  <h2>Codul tău rulează în spațiul lui. Nu în interiorul hostului.</h2>
+  <p>NEXORA este proiectată să separe execuția utilizatorului de infrastructura care administrează serviciul și de datele celorlalți utilizatori.</p>
+ </div>
+ <div class="split">
+  <article class="glass-panel reveal">
+   <h3><span class="accent">✓</span> Ce este izolat</h3>
+   <ul class="safe-list">
+    <li>Procesele containerului față de procesele hostului.</li>
+    <li>Sistemul de fișiere temporar al fiecărei execuții.</li>
+    <li>Rețeaua containerului față de alte containere.</li>
+    <li>Resursele CPU, memoria și numărul de procese.</li>
+    <li>Workspace-ul individual al utilizatorului.</li>
+    <li>Identitatea NEXORA față de identitatea UMN Cloud.</li>
+   </ul>
+  </article>
+  <article class="glass-panel reveal reveal-delay-1">
+   <h3><span style="color:var(--amber)">!</span> Ce nu este permis</h3>
+   <ul class="warning-list">
+    <li>Acces neautorizat la host, servicii sau baze de date.</li>
+    <li>Citirea secretelor, credentialelor sau fișierelor altor utilizatori.</li>
+    <li>Ocolirea izolării, limitelor sau controalelor de rețea.</li>
+    <li>Malware, atacuri, scanări abuzive și persistență neautorizată.</li>
+    <li>Crypto-mining și activități care consumă abuziv resursele.</li>
+    <li>Abuz CPU susținut: utilizarea 99–100% timp de aproximativ 10 minute poate declanșa oprirea și măsuri asupra contului.</li>
+   </ul>
+  </article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">08 · Începe să folosești</span>
+  <h2>Primul tău notebook, fără configurări complicate.</h2>
+  <p>Urmează pașii de mai jos după ce ai intrat în cont.</p>
+ </div>
+ <div class="split">
+  <div class="timeline reveal">
+   <div class="timeline-item"><h4>Deschide JupyterLab</h4><p>După autentificare, NEXORA pornește serverul tău și te trimite în interfața de notebook.</p></div>
+   <div class="timeline-item"><h4>Creează un notebook</h4><p>Alege un notebook Python 3 din launcher sau creează un fișier nou din browserul de fișiere.</p></div>
+   <div class="timeline-item"><h4>Scrie prima celulă</h4><p>Începe cu print("Salut, NEXORA!") și rulează celula cu Shift + Enter.</p></div>
+   <div class="timeline-item"><h4>Salvează și continuă</h4><p>Folosește Save pentru notebook. NEXORA face și checkpoint-uri ale workspace-ului.</p></div>
+  </div>
+  <div class="code-card reveal reveal-delay-1">
+   <div class="code-label">FIRST NOTEBOOK · PYTHON 3</div>
+   <pre><code># Salut, UMN NEXORA!
+name = "Explorer"
+
+def welcome(user):
+    return f"Bine ai venit, {user}!"
+
+print(welcome(name))
+
+numbers = [2, 4, 6, 8, 10]
+squared = [n ** 2 for n in numbers]
+
+print("Pătratele:", squared)
+print("Suma:", sum(squared))</code></pre>
+  </div>
+ </div>
+ <div class="tag-row reveal">
+  <span class="tag">SHIFT + ENTER · RUN CELL</span>
+  <span class="tag">CTRL + S · SAVE</span>
+  <span class="tag">ESC · COMMAND MODE</span>
+  <span class="tag">A / B · INSERT CELL</span>
+  <span class="tag">DD · DELETE CELL</span>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">09 · Înțelege infrastructura</span>
+  <h2>Un runner ales automat. Un mediu separat pentru codul tău.</h2>
+  <p>NEXORA verifică runner-ele eligibile și alege resursa cu disponibilitatea cea mai bună. În funcție de starea infrastructurii, aceasta poate fi componenta Admin sau un runner UMN Minecraft Hosting înregistrat și online.</p>
+ </div>
+ <div class="feature-grid">
+  <article class="feature-card reveal"><div class="feature-icon">01</div><h3>Eligibilitate</h3><p>Runnerul trebuie să fie online, înregistrat, autorizat și să aibă runtime-ul de izolare disponibil.</p></article>
+  <article class="feature-card reveal reveal-delay-1"><div class="feature-icon">02</div><h3>Capacitate</h3><p>NEXORA compară încărcarea și memoria disponibilă pentru a selecta un runner potrivit.</p></article>
+  <article class="feature-card reveal reveal-delay-2"><div class="feature-icon">03</div><h3>Izolare</h3><p>Containerul este lansat cu runtime gVisor și limite explicite pentru resurse și procese.</p></article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">10 · Întrebări frecvente</span>
+  <h2>Răspunsuri înainte de primul RUN.</h2>
+ </div>
+ <div class="faq reveal">
+  <details>
+   <summary>Am nevoie să instalez Python pe dispozitivul meu?</summary>
+   <p>Nu pentru a folosi mediul NEXORA. Codul este executat în mediul de lucru furnizat de platformă.</p>
+  </details>
+  <details>
+   <summary>Planul Free include GPU sau TPU?</summary>
+   <p>Nu. Planul Free actual oferă execuție CPU și nu include accelerare GPU sau TPU.</p>
+  </details>
+  <details>
+   <summary>Unde rulează codul meu?</summary>
+   <p>Pe un runner UMN eligibil, într-un container izolat. Runnerul este selectat automat după disponibilitate.</p>
+  </details>
+  <details>
+   <summary>Pot accesa fișierele hostului?</summary>
+   <p>Nu. Izolarea este proiectată să blocheze accesul la procesele, fișierele, porturile, bazele de date și secretele hostului.</p>
+  </details>
+  <details>
+   <summary>Ce se întâmplă cu fișierele One‑Shot?</summary>
+   <p>One‑Shot folosește un container temporar. Containerul și fișierele sale temporare sunt șterse după execuție.</p>
+  </details>
+  <details>
+   <summary>Notebook-ul meu se păstrează?</summary>
+   <p>Workspace-ul notebook-ului este salvat periodic prin checkpoint-uri criptate și poate fi restaurat la o sesiune ulterioară.</p>
+  </details>
+  <details>
+   <summary>Contul NEXORA este același cu UMN Cloud?</summary>
+   <p>Nu. NEXORA are identitate și bază de date separate de UMN Cloud și Nextcloud.</p>
+  </details>
+  <details>
+   <summary>Ce se întâmplă dacă folosesc prea mult CPU?</summary>
+   <p>Utilizarea susținută la 99–100% timp de aproximativ 10 minute poate opri sesiunea și poate declanșa măsuri de protecție.</p>
+  </details>
+  <details>
+   <summary>Pot folosi NEXORA pentru mining?</summary>
+   <p>Nu. Crypto-mining, malware și încercările de ocolire a izolării sunt interzise.</p>
+  </details>
+  <details>
+   <summary>Ce limbaj este disponibil?</summary>
+   <p>Experiența curentă este construită în jurul Python și a notebook-urilor Jupyter.</p>
+  </details>
+  <details>
+   <summary>De ce uneori pornirea durează?</summary>
+   <p>Platforma trebuie să aleagă un runner eligibil, să verifice runtime-ul și să pornească mediul izolat.</p>
+  </details>
+  <details>
+   <summary>Cum îmi șterg contul?</summary>
+   <p>Din Account settings poți solicita ștergerea contului NEXORA și a workspace-ului său. Contul UMN Cloud nu este modificat.</p>
+  </details>
+
+ </div>
+</section>
+<section class="shell section">
+ <div class="final-cta reveal" id="incepe">
+  <span class="eyebrow">UMN NEXORA · READY WHEN YOU ARE</span>
+  <h2>Ai ajuns la capătul turului.<br><span class="gradient-text">Acum e rândul ideilor tale.</span></h2>
+  <p>Creează-ți contul, confirmă adresa de e-mail și intră în laboratorul tău Python. Dacă ai deja un cont, autentifică-te și continuă direct în JupyterLab.</p>
+  <div class="cta-actions">
+   <a class="button" href="/hub/login">SIGN IN <span aria-hidden="true">→</span></a>
+   <a class="button secondary" href="https://signup.api.umn.internal/nexora/sign-up">CREATE ACCOUNT <span aria-hidden="true">↗</span></a>
+  </div>
+  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 2 vCPU · 4 GB RAM · 4 GB workspace · CPU-only</p>
+ </div>
+</section>
+</main>
+<footer class="shell footer">
+ <div><strong>UMN · NEXORA</strong><br>Private Python workspace on UMN infrastructure.</div>
+ <div><a href="#top">Înapoi sus ↑</a> · <a href="#free">Limite Free</a> · <a href="#siguranta">Siguranță</a></div>
+ <div>© UMN · NEXORA</div>
+</footer>
+<script>
+const progress = document.getElementById("pageProgress");
+const updateProgress = () => {
+ const height = document.documentElement.scrollHeight - window.innerHeight;
+ const ratio = height > 0 ? window.scrollY / height : 0;
+ progress.style.width = String(Math.max(0,Math.min(1,ratio))*100) + "%";
+};
+window.addEventListener("scroll",updateProgress,{passive:true});
+window.addEventListener("resize",updateProgress);
+updateProgress();
+
+const revealObserver = new IntersectionObserver((entries) => {
+ entries.forEach((entry) => {
+  if (entry.isIntersecting) {
+   entry.target.classList.add("visible");
+   revealObserver.unobserve(entry.target);
+  }
+ });
+},{threshold:.12});
+document.querySelectorAll(".reveal").forEach((item) => revealObserver.observe(item));
+
+const codeTarget = document.getElementById("typedCode");
+const codeSamples = [
+ "import numpy as np",
+ "data = np.arange(12).reshape(3, 4)",
+ "print(data.mean(axis=0))",
+ "result = [value ** 2 for value in range(5)]",
+ "print('Experiment complete!')"
+];
+let sampleIndex = 0;
+let characterIndex = 0;
+let deleting = false;
+function typeCode() {
+ if (!codeTarget) return;
+ const sample = codeSamples[sampleIndex];
+ codeTarget.textContent = deleting
+  ? sample.slice(0,Math.max(0,characterIndex-1))
+  : sample.slice(0,characterIndex+1);
+ characterIndex += deleting ? -1 : 1;
+ let delay = deleting ? 24 : 55;
+ if (!deleting && characterIndex >= sample.length) {
+  deleting = true;
+  delay = 1200;
+ } else if (deleting && characterIndex <= 0) {
+  deleting = false;
+  sampleIndex = (sampleIndex+1)%codeSamples.length;
+  delay = 350;
+ }
+ window.setTimeout(typeCode,delay);
+}
+if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+ typeCode();
+} else if (codeTarget) {
+ codeTarget.textContent = "print('Hello from NEXORA!')";
+}
+
+document.querySelectorAll(".feature-card").forEach((card) => {
+ card.addEventListener("pointermove",(event) => {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const bounds = card.getBoundingClientRect();
+  const x = (event.clientX-bounds.left)/bounds.width-.5;
+  const y = (event.clientY-bounds.top)/bounds.height-.5;
+  card.style.transform = "perspective(700px) rotateX(" + (y*-3) + "deg) rotateY(" + (x*3) + "deg) translateY(-5px)";
+ });
+ card.addEventListener("pointerleave",() => { card.style.transform = ""; });
+});
+
+document.querySelectorAll('a[href^="#"]').forEach((link) => {
+ link.addEventListener("click",(event) => {
+  const target = document.querySelector(link.getAttribute("href"));
+  if (!target) return;
+  event.preventDefault();
+  target.scrollIntoView({behavior:"smooth",block:"start"});
+ });
+});
+</script>
+</body>
+</html>
