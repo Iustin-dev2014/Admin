@@ -146,6 +146,36 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
         self.assertEqual(runner["memory_limit"], "2g")
 
+    @patch("server.umn_nexora_spawner.host_popen")
+    def test_streamed_checkpoint_restore_authenticates_chunks_and_uses_root_ownership(self, mocked_popen):
+        class Capture:
+            def __init__(self):
+                self.data = bytearray()
+                self.closed = False
+            def write(self, value):
+                self.data.extend(value)
+            def close(self):
+                self.closed = True
+        capture = Capture()
+        process = SimpleNamespace(stdin=capture, wait=lambda timeout: 0, kill=lambda: None)
+        mocked_popen.return_value = process
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        plain = b"streamed tar payload"
+        nonce = b"0123456789ab"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
+                base = Path(temp_dir) / "workspaces" / "iustin"
+                base.parent.mkdir(parents=True)
+                encrypted = nonce + spawner_module.AESGCM(spawner_module.key("iustin")).encrypt(nonce, plain, b"iustin")
+                part = base.parent / "iustin.stream.000.part"
+                part.write_bytes(encrypted)
+                manifest = {"version": 2, "size": len(plain), "parts": [{"name": part.name, "size": len(plain), "sha256": __import__("hashlib").sha256(encrypted).hexdigest()}]}
+                (base.parent / "iustin.json").write_text(__import__("json").dumps(manifest))
+                spawner_module.restore(runner, "container-id", "iustin", root_mode=True)
+        self.assertEqual(bytes(capture.data), plain)
+        self.assertTrue(capture.closed)
+        self.assertIn("--no-same-owner", mocked_popen.call_args.args[1])
+
     @patch("server.umn_nexora_spawner.unseal", return_value=b"archive")
     @patch("server.umn_nexora_spawner.run")
     def test_root_mode_restore_extracts_workspace_as_container_root(self, mocked_run, mocked_unseal):
