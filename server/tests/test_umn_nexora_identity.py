@@ -94,7 +94,7 @@ class NexoraIdentityTests(unittest.TestCase):
             hub.create_pending_signup("validuser", "user@mail.umn.internal", "short")
 
 
-    def test_legacy_cleanup_removes_unverified_but_preserves_verified_accounts(self):
+    def test_legacy_cleanup_preserves_unverified_accounts_and_workspace_files(self):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("verifieduser", "verified@mail.umn.internal", "correct-horse-battery")
         with patch.object(hub, "deliver_onboarding_email"):
@@ -104,12 +104,17 @@ class NexoraIdentityTests(unittest.TestCase):
                 "INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",
                 ("legacyuser", "legacy@mail.umn.internal", b"x" * 16, b"y" * 32, "active", 1, 0),
             )
+        workspace = Path(self.temp.name) / "workspaces" / "legacyuser"
+        workspace.mkdir(parents=True)
+        marker = workspace / "important.ipynb"
+        marker.write_text("user data must survive")
         with patch("server.umn_nexora_spawner.workspace_path",
                    side_effect=lambda name: Path(self.temp.name) / "workspaces" / name):
             removed = hub.purge_legacy_accounts()
-        self.assertEqual(removed, 1)
+        self.assertEqual(removed, 0)
         self.assertIsNotNone(hub.account("verifieduser"))
-        self.assertIsNone(hub.account("legacyuser"))
+        self.assertIsNotNone(hub.account("legacyuser"))
+        self.assertEqual(marker.read_text(), "user data must survive")
 
     def test_signup_csrf_is_browser_scoped_and_validated_without_jupyterhub_ip_identity(self):
         class FakeHandler:
