@@ -108,6 +108,10 @@ class NexoraIdentityTests(unittest.TestCase):
     def test_signup_csrf_is_browser_scoped_and_validated_without_jupyterhub_ip_identity(self):
         class FakeHandler:
             _xsrf_safe_methods = {"GET", "HEAD", "OPTIONS"}
+            _signup_session_cookie = hub.NexoraSignupBaseHandler._signup_session_cookie
+            _signup_csrf_message = hub.NexoraSignupBaseHandler._signup_csrf_message
+            _signup_session = hub.NexoraSignupBaseHandler._signup_session
+            _signup_csrf_token = hub.NexoraSignupBaseHandler._signup_csrf_token
 
             def __init__(self):
                 self.cookie = None
