@@ -4,7 +4,7 @@ import { Widget } from '@lumino/widgets';
 const PLUGIN_ID = '@umn/nexora-root-control:plugin';
 
 function xsrfToken() {
-  const match = document.cookie.match(/(?:^|;\\s*)_xsrf=([^;]+)/);
+  const match = document.cookie.match(/(?:^|;\s*)_xsrf=([^;]+)/);
   return match ? decodeURIComponent(match[1]) : '';
 }
 
