@@ -1499,6 +1499,19 @@ jobs:
           path: ${{ runner.temp }}/umn-nexora-venv
           key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
 
+      - name: Remove obsolete versioned NEXORA image caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" --jq '.actions_caches[] | select(.key | startswith("umn-nexora-image-")) | .id' |
+            while read -r cache_id; do
+              [ -n "$cache_id" ] || continue
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+              echo "[UMN NEXORA] Removed obsolete version-tagged image cache $cache_id."
+            done
+
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
         shell: bash
