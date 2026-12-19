@@ -605,11 +605,44 @@ class NexoraAccountHandler(BaseHandler):
   button{padding:12px 18px;border:0;border-radius:9px;background:#a83c4c;color:white;font-weight:800}
   a{color:#65d5c4}</style><main><h1>NEXORA account</h1><p>Signed in as <b>"""+username+"""</b>.</p>
   <p>Your NEXORA identity, notebooks and account data are independent of UMN Cloud/Nextcloud.</p>
-  <h2>Persistent-data protection</h2><p>Account deletion is disabled. Your NEXORA identity, notebooks, workspace checkpoints and UMN Cloud files are protected from deletion.</p>
-  <p><a href='/hub/nexora'>Back to NEXORA</a></p></main>""")
+  <h2>Delete this NEXORA account</h2><p>This permanently deletes this NEXORA identity and its saved NEXORA workspace. Your UMN Cloud/Nextcloud account and files are not changed.</p>
+  <form method='post' action='/hub/nexora/account'>"""+self.xsrf_form_html()+"""
+  <label>Confirm with your NEXORA password</label><input name='password' type='password' autocomplete='current-password' required>
+  <p><label><input type='checkbox' name='confirm' value='yes' required> I understand this permanently deletes my NEXORA account and workspace.</label></p>
+  <button type='submit'>Delete NEXORA account permanently</button></form><p><a href='/hub/nexora'>Back to NEXORA</a></p></main>""")
  @authenticated
  async def post(self):
-  raise HTTPError(403,"NEXORA account deletion is disabled by persistent-data protection.")
+  username=self.current_user.name
+  password=self.get_body_argument("password","")
+  if self.get_body_argument("confirm","")!="yes":
+   raise HTTPError(400,"Explicit account-deletion confirmation is required.")
+  row=account(username)
+  if not password_matches(row,password):
+   raise HTTPError(403,"The NEXORA password is incorrect.")
+  user=self.current_user
+  try:
+   for server_name,spawner in list(user.spawners.items()):
+    if spawner.pending:
+     raise HTTPError(409,"A NEXORA server operation is in progress. Wait for it to finish, then retry account deletion.")
+    if spawner.active or spawner.state:
+     await self.stop_single_user(user,server_name)
+   self.users.delete(user.orm_user)
+  except HTTPError:
+   raise
+  except Exception as exc:
+   raise HTTPError(503,"NEXORA servers could not be stopped and removed safely; the account and workspace were preserved.") from exc
+  from server.umn_nexora_spawner import workspace_path
+  base=workspace_path(username)
+  for item in base.parent.glob(base.name+".*"):
+   if item.is_file() or item.is_symlink():item.unlink(missing_ok=True)
+   elif item.is_dir():shutil.rmtree(item)
+  with connect() as db:
+   db.execute("DELETE FROM jobs WHERE username=?",(username,))
+   db.execute("DELETE FROM sanctions WHERE username=?",(username,))
+   db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE",(username,))
+   db.execute("INSERT INTO audit(username,action,detail,created_at) VALUES(?,?,?,?)",
+    (username,"account.delete","User requested permanent NEXORA account deletion.",int(time.time())))
+  self.redirect("/hub/logout")
 
 
 class NexoraOneShotHandler(BaseHandler):
