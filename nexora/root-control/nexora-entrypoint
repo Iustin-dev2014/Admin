@@ -22,7 +22,7 @@ with open("/run/umn-nexora.env", "w", encoding="utf-8") as handle:
 os.chmod("/run/umn-nexora.env", 0o600)
 PY
   unset UMN_ROOT_CA_B64
-  exec /sbin/init
+  exec /sbin/init --log-target=console --log-level=info
 fi
 unset UMN_ROOT_CA_B64
 exec "$@"
