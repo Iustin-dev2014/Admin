@@ -2,7 +2,7 @@
 from __future__ import annotations
 import base64, hashlib, hmac, html, json, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
 from email.message import EmailMessage
-from urllib.parse import urlencode
+from urllib.parse import urlencode, quote
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -645,6 +645,35 @@ class NexoraAccountHandler(BaseHandler):
   self.redirect("/hub/logout")
 
 
+
+class NexoraRootRestartHandler(BaseHandler):
+ @authenticated
+ async def post(self):
+  """Checkpoint and recreate only this user's default NEXORA container as UID 0."""
+  user=self.current_user
+  spawner=user.spawners.get("")
+  from server.umn_nexora_spawner import UMNNexoraSpawner
+  if not isinstance(spawner,UMNNexoraSpawner):
+   raise HTTPError(409,"The active server is not a managed NEXORA container.")
+  if spawner.pending:
+   raise HTTPError(409,"A server operation is already in progress. Wait for it to finish.")
+  if not (spawner.active or spawner.state or spawner.container_id):
+   raise HTTPError(409,"Start your NEXORA server normally before requesting root mode.")
+  previous_mode=spawner.root_mode
+  spawner.root_mode=True
+  self.set_header("Cache-Control","no-store, max-age=0")
+  try:
+   # JupyterHub's own spawn lifecycle removes the proxy route, calls the
+   # spawner's checkpoint-preserving stop(), and waits for the replacement.
+   await self.spawn_single_user(user,"")
+  except Exception as exc:
+   spawner.root_mode=previous_mode
+   self.log.exception("NEXORA root-mode restart failed for user=%s",user.name)
+   raise HTTPError(503,"Root-mode restart failed. The existing workspace checkpoint is preserved; retry from JupyterLab after checking server status.") from exc
+  self.finish(json_encode({"ok":True,"mode":"root-container-uid-0",
+   "redirect_url":"/hub/user/"+quote(user.name,safe="")+"/lab"}))
+
+
 class NexoraOneShotHandler(BaseHandler):
  @authenticated
  def get(self):
@@ -702,4 +731,4 @@ def configure(c):
  # JupyterHub already owns that protected route and would redirect guests to login.
  c.JupyterHub.extra_handlers=[(r"/nexora/?$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
-  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
+  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/admin",NexoraAdminHandler)]
