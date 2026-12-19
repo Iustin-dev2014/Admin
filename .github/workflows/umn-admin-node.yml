@@ -1643,8 +1643,8 @@ jobs:
           result=hub.deliver_pending_onboarding_emails(limit=1000)
           print("Existing verified NEXORA account onboarding:", result)
           with hub.connect() as db:
-              sent=db.execute("SELECT COUNT(*) FROM accounts a JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND o.status='sent' AND o.email_version>=2").fetchone()[0]
-              pending=db.execute("SELECT a.username,o.status,o.last_error FROM accounts a LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.status!='sent' OR o.email_version<2)").fetchall()
+              sent=db.execute("SELECT COUNT(*) FROM accounts a JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND o.status='sent' AND o.email_version>=3").fetchone()[0]
+              pending=db.execute("SELECT a.username,o.status,o.last_error FROM accounts a LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.status!='sent' OR o.email_version<3)").fetchall()
           print(f"Verified accounts: {verified}; welcome emails accepted by SMTP: {sent}")
           if pending:
               for row in pending:
