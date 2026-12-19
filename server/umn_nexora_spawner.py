@@ -37,14 +37,32 @@ def peers():
   return {x.get("TailscaleIPs",[""])[0]:x for x in d.get("Peer",{}).values() if x.get("TailscaleIPs")}
  except Exception: return {}
 def capacity(r):
- cmd="printf '%s\\n' \"$(nproc)\" \"$(awk '/MemTotal:/{t=$2}/MemAvailable:/{a=$2}END{printf \\\"%d %d\\\\n\\\",t,a}' /proc/meminfo)\" \"$(cut -d' ' -f1 /proc/loadavg)\""
+ # Parse /proc/meminfo using Python. This avoids brittle nested shell/awk
+ # quoting that previously made the only Admin runner appear unavailable.
+ probe=("import json,os; m={}; "
+        "[m.__setitem__(p[0].rstrip(':'),int(p[1])) for p in "
+        "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:')]; "
+        "print(json.dumps({'cores':os.cpu_count() or 1,'total_kib':m.get('MemTotal',0),"
+        "'available_kib':m.get('MemAvailable',0),'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
-  x=host(r,cmd,timeout=15).stdout.decode().splitlines(); cores=max(1,int(x[0])); total,avail=map(int,x[1].split())
-  return min(max(0,cores-float(x[2]))/cores,avail/max(1,total))
- except Exception: return -1
+  raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
+  stats=json.loads(raw);cores=max(1,int(stats["cores"]))
+  total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
+  if total<=0 or available<6144:
+   r["capacity_error"]=f"available RAM {available} MiB; at least 6144 MiB is required to reserve 4 GiB for NEXORA plus 2 GiB for the host"
+   return -1
+  memory_gib=min(12,max(4,(available-2048)//1024))
+  r["memory_limit"]=f"{memory_gib}g"
+  r["available_memory_mib"]=available
+  r["total_memory_mib"]=total
+  cpu_free=max(0.0,cores-float(stats["load1"]))/cores
+  return min(cpu_free,available/max(1,total))
+ except Exception as exc:
+  r["capacity_error"]=f"capacity probe failed: {type(exc).__name__}: {exc}"
+  return -1
 def select_runner():
- c=[]
- if ADMIN_IP:c.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
+ candidates=[]
+ if ADMIN_IP:candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
  p=peers()
  try:d=json.loads(REGISTRY.read_text())
  except Exception:d={}
@@ -54,13 +72,20 @@ def select_runner():
   if x.get("revoked") or x.get("resetted") or x.get("unregistered") or x.get("status") not in {"online","starting"}:continue
   ip=str(x.get("tailscale_ip",""))
   try:
-   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00"))).total_seconds()
+   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00")).total_seconds()
    if age>45 or ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10") or p.get(ip,{}).get("Online") is not True:continue
   except Exception:continue
-  c.append({"id":iid,"kind":"minecraft","ip":ip})
- ranked=[(capacity(x),x) for x in c]; ranked=[x for x in ranked if x[0]>=0]
- if not ranked:raise RuntimeError("No online UMN runner has a verified Docker/gVisor execution path.")
- ranked.sort(key=lambda x:x[0],reverse=True);return ranked[0][1]
+  candidates.append({"id":iid,"kind":"minecraft","ip":ip})
+ ranked=[];failures=[]
+ for runner in candidates:
+  score=capacity(runner)
+  if score>=0:ranked.append((score,runner))
+  else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
+ if not ranked:
+  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
+  raise RuntimeError("No eligible UMN runner has enough free RAM for a 4 GiB NEXORA server. "+detail)
+ ranked.sort(key=lambda x:x[0],reverse=True)
+ return ranked[0][1]
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
@@ -196,7 +221,7 @@ class UMNNexoraSpawner(Spawner):
    "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
-   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",DEFAULT_MEMORY,"--pids-limit","256",
+   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",r.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","256",
    "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
    "--tmpfs","/home/nexora:rw,nosuid,nodev,size=1g,uid=1000,gid=1000",
@@ -249,7 +274,7 @@ async def run_oneshot(username,code):
  firewall(runner,job,bridge,subnet,ip,True)
  ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
  args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
-  "--cpus",str(DEFAULT_CPUS),"--memory",DEFAULT_MEMORY,"--pids-limit","128","--cap-drop=ALL",
+  "--cpus",str(DEFAULT_CPUS),"--memory",runner.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","128","--cap-drop=ALL",
   "--security-opt=no-new-privileges","--read-only","--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
   "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
   "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
