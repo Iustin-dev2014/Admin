@@ -648,6 +648,14 @@ class NexoraAccountHandler(BaseHandler):
 
 class NexoraRootRestartHandler(BaseHandler):
  @authenticated
+ def get(self):
+  # Return Tornado's rendered XSRF form token. Cookie parsing in the browser
+  # is ambiguous when duplicate cookie names have different path scopes.
+  self.set_header("Cache-Control","no-store, max-age=0")
+  self.set_header("Content-Type","text/html; charset=utf-8")
+  self.finish(self.xsrf_form_html())
+
+ @authenticated
  async def post(self):
   """Checkpoint and recreate only this user's default NEXORA container as UID 0."""
   user=self.current_user
