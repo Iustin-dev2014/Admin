@@ -579,6 +579,12 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
 @media (prefers-reduced-motion: no-preference) {
  .ambient { will-change: auto; }
 }
+@media (max-width: 760px) {
+ .ambient { display: none; }
+ .orbital, .float-card { animation: none !important; }
+ .topbar, .glass-panel, .float-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
+ .terminal::after { animation: none; }
+}
 @media (prefers-reduced-motion: reduce) {
  *,*::before,*::after {
   scroll-behavior: auto !important;
@@ -793,10 +799,11 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  </div>
  <div class="limit-grid reveal">
   <div class="limit-card"><strong>2</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
-  <div class="limit-card"><strong>4 GB</strong><span>RAM</span><small>Memorie maximă configurată pentru container.</small></div>
+  <div class="limit-card"><strong>4–12 GB</strong><span>RAM ADAPTIV</span><small>Minimum 4 GB; până la 12 GB când runnerul are suficientă memorie liberă.</small></div>
   <div class="limit-card"><strong>4 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru montat pentru notebook.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
+ <div class="plan-note reveal"><strong>RAM adaptiv:</strong> fiecare pornire eligibilă rezervă cel puțin 4 GB RAM pentru container și poate crește automat până la 12 GB când runnerul are suficientă memorie liberă. Selectorul păstrează aproximativ 2 GB pentru sistemul gazdă. Valoarea este calculată la pornire; nu este o promisiune că toate sesiunile primesc plafonul maxim.</div>
  <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
 </section>
 <section class="shell section" id="siguranta">
@@ -946,7 +953,7 @@ print("Suma:", sum(squared))</code></pre>
    <a class="button" href="/hub/login">SIGN IN <span aria-hidden="true">→</span></a>
    <a class="button secondary" href="https://signup.api.umn.internal/nexora/sign-up">CREATE ACCOUNT <span aria-hidden="true">↗</span></a>
   </div>
-  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 2 vCPU · 4 GB RAM · 4 GB workspace · CPU-only</p>
+  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 2 vCPU · 4–12 GB RAM adaptiv · 4 GB workspace · CPU-only</p>
  </div>
 </section>
 </main>
