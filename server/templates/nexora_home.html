@@ -794,7 +794,7 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  <div class="limit-grid reveal">
   <div class="limit-card"><strong>3</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
   <div class="limit-card"><strong>2–12 GB</strong><span>RAM ADAPTIV</span><small>Minimum 2 GB pentru container; maximum 12 GB numai după verificarea RAM-ului liber și păstrarea rezervei hostului.</small></div>
-  <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru montat și checkpoint criptat, cu limită separată pentru arhiva de siguranță.</small></div>
+  <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
  <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul trebuie să aibă minimum 5 GB RAM disponibilă înainte de selecție. Containerul primește cel mult RAM-ul disponibil minus rezerva fixă de 3 GB pentru host și nu depășește niciodată memoria totală sigură a runnerului. Limita este recalculată înainte de pornire.</div>
@@ -1181,7 +1181,7 @@ print("Suma:", sum(squared))</code></pre>
    </details>
    <details>
     <summary>14 · Înțelege limita workspace</summary>
-    <p>Workspace-ul Free are un plafon configurat de 12 GB. RAM-ul containerului este o resursă diferită.</p>
+    <p>Workspace-ul Free are un plafon configurat de 10 GB. RAM-ul containerului este o resursă diferită.</p>
     <p>Un notebook poate avea RAM disponibilă fără să poată salva un volum nelimitat de fișiere.</p>
    </details>
    <details>
