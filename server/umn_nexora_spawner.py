@@ -141,6 +141,9 @@ iptables -A {chain} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8888 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+# The single-user process calls HubAuth with Tornado, which does not consume
+# HTTP(S)_PROXY. Permit only the private Tailscale Hub API listener as well.
+iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain} -j DROP
 iptables -C DOCKER-USER -i {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -i {bridge} -j {chain}
 iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -o {bridge} -j {chain}"""
@@ -149,6 +152,7 @@ iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER
 iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
 iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain}I -j DROP
 iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
  else:
@@ -200,11 +204,14 @@ def singleuser_environment(spawner):
  # Match the actual listener inside the isolated container, not the Hub-side
  # random-port sentinel used before Docker publishes the host port.
  env=spawner.get_env()
+ if not ADMIN_IP:raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required for the private JupyterHub API.")
  env.update({"JUPYTERHUB_SERVICE_URL":"http://0.0.0.0:8888",
-  "JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
+  # Use the private numeric Tailscale endpoint. Tornado's AsyncHTTPClient
+  # does not honor HTTP_PROXY, and container DNS cannot resolve .umn.internal.
+  "JUPYTERHUB_API_URL":f"http://{ADMIN_IP}:8091/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
   "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
   "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
-  "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
+  "NO_PROXY":f"127.0.0.1,localhost,{ADMIN_IP}","no_proxy":f"127.0.0.1,localhost,{ADMIN_IP}",
   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
  return env
 
