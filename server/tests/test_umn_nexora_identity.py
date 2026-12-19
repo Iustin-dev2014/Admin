@@ -30,7 +30,9 @@ class NexoraIdentityTests(unittest.TestCase):
     def test_account_is_created_and_authenticated_from_nexora_database(self):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("alice", "alice@mail.umn.internal", "correct-horse-battery")
-        hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
+        with patch.object(hub, "deliver_onboarding_email"):
+            with patch.object(hub, "deliver_onboarding_email"):
+            hub.verify_pending_signup("alice@mail.umn.internal", send.call_args.args[1])
         row = hub.account("ALICE")
         self.assertIsNotNone(row)
         self.assertEqual(row["username"], "alice")
@@ -46,13 +48,15 @@ class NexoraIdentityTests(unittest.TestCase):
         with patch.dict(os.environ, {"UMN_CLOUD_DB_PATH": str(cloud_db)}):
             with patch.object(hub, "send_verification_email") as send:
                 hub.create_pending_signup("sharedname", "same@mail.umn.internal", "correct-horse-battery")
-            hub.verify_pending_signup("same@mail.umn.internal", send.call_args.args[1])
+            with patch.object(hub, "deliver_onboarding_email"):
+                hub.verify_pending_signup("same@mail.umn.internal", send.call_args.args[1])
         self.assertEqual(hub.account("sharedname")["username"], "sharedname")
 
     def test_jupyterhub_authenticator_accepts_the_nexora_local_account(self):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("authuser", "authuser@mail.umn.internal", "correct-horse-battery")
-        hub.verify_pending_signup("authuser@mail.umn.internal", send.call_args.args[1])
+        with patch.object(hub, "deliver_onboarding_email"):
+            hub.verify_pending_signup("authuser@mail.umn.internal", send.call_args.args[1])
         authenticator = hub.UMNIdentityAuthenticator()
         result = asyncio.run(authenticator.authenticate(
             None, {"username": "authuser", "password": "correct-horse-battery"}
@@ -68,7 +72,8 @@ class NexoraIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             hub.verify_pending_signup("pending@mail.umn.internal", "A" * 24)
         self.assertIsNone(hub.account("pendinguser"))
-        hub.verify_pending_signup("pending@mail.umn.internal", code)
+        with patch.object(hub, "deliver_onboarding_email"):
+            hub.verify_pending_signup("pending@mail.umn.internal", code)
         self.assertGreater(hub.account("pendinguser")["email_verified_at"], 0)
 
     def test_username_and_email_are_unique_case_insensitively(self):
@@ -92,7 +97,8 @@ class NexoraIdentityTests(unittest.TestCase):
     def test_legacy_cleanup_removes_unverified_but_preserves_verified_accounts(self):
         with patch.object(hub, "send_verification_email") as send:
             hub.create_pending_signup("verifieduser", "verified@mail.umn.internal", "correct-horse-battery")
-        hub.verify_pending_signup("verified@mail.umn.internal", send.call_args.args[1])
+        with patch.object(hub, "deliver_onboarding_email"):
+            hub.verify_pending_signup("verified@mail.umn.internal", send.call_args.args[1])
         with hub.connect() as db:
             db.execute(
                 "INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",
