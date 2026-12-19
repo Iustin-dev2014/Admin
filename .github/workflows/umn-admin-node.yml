@@ -1889,14 +1889,10 @@ jobs:
               print(token)
           PY
           )"
-          SPAWN_REQUEST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X POST -H "Authorization: token $STOP_TOKEN" -H 'Content-Type: application/json' --data '{}' -D /tmp/umn-nexora-spawn-api.headers -o /tmp/umn-nexora-spawn-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
-          if [ "$SPAWN_REQUEST_CODE" != "202" ] && [ "$SPAWN_REQUEST_CODE" != "201" ]; then
-            echo "::error::JupyterHub API real spawn request returned HTTP $SPAWN_REQUEST_CODE."
-            cat /tmp/umn-nexora-spawn-api.json 2>/dev/null || true
-            sudo journalctl -u umn-nexora.service --no-pager -n 360
-            exit 1
-          fi
-          echo "JupyterHub accepted real single-user spawn request for disposable user $TEST_USER (HTTP $SPAWN_REQUEST_CODE)."
+          # The authenticated browser redirect chain above already visited /hub/spawn,
+          # which starts the default server when no options form is configured.
+          # Attach to that exact in-flight spawn; do not submit a second request.
+          echo "Authenticated post-login redirect has initiated the real NEXORA spawn for $TEST_USER; attaching to its progress stream."
           SPAWN_PROGRESS_CODE="$(curl --noproxy '*' --silent --show-error --max-time 240 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -H "Authorization: token $STOP_TOKEN" -D /tmp/umn-nexora-spawn-progress.headers -o /tmp/umn-nexora-spawn-progress.sse -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" 2>/tmp/umn-nexora-spawn-progress.err || true)"
           if [ "$SPAWN_PROGRESS_CODE" != "200" ]; then
             echo "::error::JupyterHub spawn progress stream returned HTTP $SPAWN_PROGRESS_CODE."
