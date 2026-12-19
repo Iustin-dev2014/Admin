@@ -1663,7 +1663,22 @@ jobs:
           echo "signup.api /hub/ redirects to the standalone signup page; signup HTML and POST do not invoke JupyterHub."
           VERIFY_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-verify.html -w '%{http_code}' 'https://signup.api.umn.internal/nexora/verify-email?email=smoke%40example.invalid')"
           test "$VERIFY_CODE" = "200"
-          grep -q "24-character code" /tmp/umn-nexora-verify.html
+          grep -qi "codul de 24 de caractere" /tmp/umn-nexora-verify.html || { echo "::error::Standalone verification page does not contain its expected Romanian 24-character code prompt."; cat /tmp/umn-nexora-verify.html; exit 1; }
+          echo "NEXORA standalone verification page passed its real Romanian UI content check."
+          HUB_LOGIN_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-hub-login.headers -o /tmp/umn-hub-login.html -w '%{http_code}' https://nexora.umn.internal/hub/login)"
+          if [ "$HUB_LOGIN_CODE" != "200" ]; then
+            echo "::error::JupyterHub login UI returned HTTP $HUB_LOGIN_CODE (expected 200)."
+            cat /tmp/umn-hub-login.headers
+            head -c 5000 /tmp/umn-hub-login.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 180
+            exit 1
+          fi
+          grep -Eqi 'name=["'"'"'](username|password)["'"'"']' /tmp/umn-hub-login.html || { echo "::error::JupyterHub login page is HTTP 200 but lacks its username/password form."; head -c 5000 /tmp/umn-hub-login.html; exit 1; }
+          echo "JupyterHub login UI passed: HTTP 200 and login form is rendered."
+          HUB_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-hub-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/)"
+          test "$HUB_ROOT_CODE" = "302" || { echo "::error::Unauthenticated JupyterHub root returned HTTP $HUB_ROOT_CODE (expected redirect to login)."; cat /tmp/umn-hub-root.headers; sudo journalctl -u umn-nexora.service --no-pager -n 180; exit 1; }
+          grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-hub-root.headers || { echo "::error::JupyterHub root did not redirect unauthenticated users to login."; cat /tmp/umn-hub-root.headers; exit 1; }
+          echo "JupyterHub root route passed: unauthenticated browser is redirected to /hub/login."
           LAB_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-lab.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/lab)"
           test "$LAB_CODE" = "302"
           grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-nexora-lab.headers
@@ -1699,12 +1714,22 @@ jobs:
             sudo nginx -T 2>&1 | grep -A35 -B5 'server_name nexora.umn.internal'
             echo "=== Listening sockets ==="
             sudo ss -ltnp
-            for path in / /nexora/sign-up /hub/nexora/sign-up; do
+            for path in / /hub/health /hub/login /hub/ /hub/nexora /hub/lab /nexora/sign-up /hub/nexora/sign-up; do
               echo "=== GET $path (without following redirects) ==="
               curl --noproxy '*' --silent --show-error --max-time 10 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-diag-headers -o /tmp/umn-nexora-diag-body -w 'HTTP %{http_code}\n' "https://nexora.umn.internal$path"
-              sed -n '1,15p' /tmp/umn-nexora-diag-headers
-              grep -Eo 'UMN NEXORA|This account is stored only in NEXORA|name="_xsrf"|action="/?hub[^"]*' /tmp/umn-nexora-diag-body | head -20
+              sed -n '1,20p' /tmp/umn-nexora-diag-headers
+              head -c 2500 /tmp/umn-nexora-diag-body
+              echo
             done
+            echo "=== Direct Hub login handler ==="
+            curl --noproxy '*' --silent --show-error --max-time 10 -D - http://127.0.0.1:8091/hub/login | head -c 5000 || true
+            echo
+            echo "=== Direct public proxy login handler ==="
+            curl --noproxy '*' --silent --show-error --max-time 10 -D - http://127.0.0.1:8000/hub/login | head -c 5000 || true
+            echo
+            echo "=== Hub process and dependency versions ==="
+            sudo systemctl show umn-nexora.service -p ExecStart -p EnvironmentFiles -p MainPID
+            sudo journalctl -u umn-nexora.service --no-pager -n 220
           } > runtime/umn-nexora/public-diagnostics.log 2>&1
           cat runtime/umn-nexora/public-diagnostics.log
 
