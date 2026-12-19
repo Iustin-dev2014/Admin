@@ -1532,13 +1532,15 @@ jobs:
             sudo runsc install
             sudo systemctl reload docker
           fi
-          # The NEXORA image is built from the current checked-out source on
-          # every deployment. Do not cache a version-tagged image archive:
-          # Actions caches are immutable, so an r8 archive would otherwise
-          # survive an r9 code update or force versioned cache keys.
-          docker build --pull -t umn-nexora:2026.12.19-r9 -f nexora/Dockerfile nexora
+          # Reuse Docker build layers through one stable GHA cache scope. This
+          # keeps dependency layers warm while source changes rebuild only the
+          # extension/image layers that actually changed.
+          docker buildx build --load \
+            --cache-from type=gha,scope=umn-nexora-image \
+            --cache-to type=gha,scope=umn-nexora-image,mode=max \
+            -t umn-nexora:2026.12.19-r10 -f nexora/Dockerfile nexora
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
-          docker image inspect umn-nexora:2026.12.19-r9 >/dev/null
+          docker image inspect umn-nexora:2026.12.19-r10 >/dev/null
           echo "[UMN NEXORA] Current source image and gVisor are prewarmed before JupyterHub starts."
 
       - name: Install and start UMN NEXORA notebook platform
