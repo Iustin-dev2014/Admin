@@ -1,0 +1,1 @@
+Deploy the standalone NEXORA signup service and dedicated signup.api.umn.internal HTTPS virtual host. The dedicated NEXORA cookie end-to-end workflow passed on main; the Admin Node run must install/restart umn-nexora-signup.service, reload Nginx, and pass the live signup POST smoke test before this change is considered active.
