@@ -200,7 +200,7 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True
  def get_state(self):
   x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes")});return x
  def load_state(self,x):
@@ -220,13 +220,24 @@ class UMNNexoraSpawner(Spawner):
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
   self.port=0
   self.last_snapshot=0
-  self.spawn_status=None;self.allocated_memory_bytes=0
+  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True
  async def progress(self):
-  if self.spawn_status:
-   yield {"progress":90 if self.allocated_memory_bytes else 15,"message":self.spawn_status}
+  last_status=None
+  while True:
+   status=self.spawn_status
+   if status and status!=last_status:
+    yield {"progress":90 if self.allocated_memory_bytes else 15,"message":status}
+    last_status=status
+   if self.spawn_complete:return
+   await asyncio.sleep(0.25)
  async def start(self):
+  self.spawn_complete=False
   self.spawn_status="Se selectează runnerul UMN și se verifică memoria disponibilă…"
-  return await asyncio.to_thread(self._start)
+  try:return await asyncio.to_thread(self._start)
+  except Exception as exc:
+   self.spawn_status=f"Spawn eșuat: {type(exc).__name__}: {exc}"
+   raise
+  finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name;self.runner=select_runner();r=self.runner
   self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă: {r.get('available_memory_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
