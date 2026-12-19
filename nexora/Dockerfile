@@ -15,7 +15,7 @@ COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
 COPY root-control/nexora-singleuser /usr/local/bin/nexora-singleuser
 COPY root-control/nexora-checkpoint-before-poweroff /usr/local/bin/nexora-checkpoint-before-poweroff
 COPY root-control/nexora-singleuser.service /etc/systemd/system/nexora-singleuser.service
-RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/nexora-singleuser /usr/local/bin/nexora-checkpoint-before-poweroff && mkdir -p /etc/systemd/system/multi-user.target.wants && ln -sf /etc/systemd/system/nexora-singleuser.service /etc/systemd/system/multi-user.target.wants/nexora-singleuser.service
+RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/nexora-singleuser /usr/local/bin/nexora-checkpoint-before-poweroff && mkdir -p /etc/systemd/system/multi-user.target.wants /etc/systemd/system/default.target.wants && ln -sf /etc/systemd/system/nexora-singleuser.service /etc/systemd/system/multi-user.target.wants/nexora-singleuser.service && ln -sf /etc/systemd/system/nexora-singleuser.service /etc/systemd/system/default.target.wants/nexora-singleuser.service
 ENV HOME=/home/nexora JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
 USER 1000:1000
 WORKDIR /workspace
