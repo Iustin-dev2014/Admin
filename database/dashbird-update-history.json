@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-19T09:21:24+00:00",
+  "updated_at": "2026-12-19T09:29:34+00:00",
   "updates": [
     {
       "active": true,
@@ -310,6 +310,41 @@
       "summary": "Fixes the NEXORA signup verification request and avoids reinstalling an already-valid JupyterHub runtime on every startup.",
       "title": "NEXORA signup CSRF and startup optimization",
       "version": "2.5.0"
+    },
+    {
+      "active": true,
+      "archive_sha256": "4884ebbd780af9ccfc3b6f1dbe180ab86f5670dea7a3cffcc6673fe43c8774f9",
+      "backup": "database/dashbird-update-backups/18de61ca2dc58ddea6ec4756.zip",
+      "files": {
+        "scripts/umn-mail-service.py": {
+          "sha256": "fe8dcf035939969688da15f523d4050098073805bf83da3675c4eef02f994dbb",
+          "size": 63981
+        },
+        "scripts/umn-nexora-service.py": {
+          "sha256": "9dec02a4164e04ff9062fcd543056d78ed73e7f95811f930fcb848b6ed09cef9",
+          "size": 10558
+        },
+        "server/umn_nexora_hub.py": {
+          "sha256": "be1322874ebed1ae5345e3e864ef8e31f3196cccb816617daa26707cce221d4f",
+          "size": 29974
+        },
+        "server/umn_nexora_signup.py": {
+          "sha256": "f19f5ae983da3959d9cec0b59eae2923c2f51d58c6eaf200710c836a4ffe766d",
+          "size": 6102
+        }
+      },
+      "improvements": [
+        "The signup hostname now serves its own Tornado application with browser-session HMAC CSRF; /hub/ redirects to signup and signup POSTs never enter JupyterHub.",
+        "A dedicated systemd service owns signup on 127.0.0.1:8001; Admin startup verifies its health separately from the notebook Hub."
+      ],
+      "installed_at": "2026-12-19T09:29:34+00:00",
+      "job_id": "18de61ca2dc58ddea6ec4756",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Moves NEXORA signup, verification and resend endpoints onto a dedicated standalone HTTP service on port 8001, and routes signup.api.umn.internal directly to it instead of JupyterHub.",
+      "title": "NEXORA standalone signup service",
+      "version": "2.5.1"
     }
   ]
 }
