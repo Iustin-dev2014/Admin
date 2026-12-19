@@ -1646,7 +1646,7 @@ jobs:
           printf '%s nexora.umn.internal signup.api.umn.internal mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
           ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/)"
           test "$ROOT_CODE" = "302" || { echo "::error::NEXORA / must redirect to /home (HTTP 302); got $ROOT_CODE."; cat /tmp/umn-nexora-root.headers; exit 1; }
-          grep -Eqi '^location: (https://nexora\.umn\.internal)?/home([?]|$)' /tmp/umn-nexora-root.headers || { echo "::error::NEXORA root did not redirect to /home."; cat /tmp/umn-nexora-root.headers; exit 1; }
+          tr -d '\r' < /tmp/umn-nexora-root.headers | grep -Eqi '^location: (https://nexora\.umn\.internal)?/home([?]|$)' || { echo "::error::NEXORA root did not redirect to /home."; cat /tmp/umn-nexora-root.headers; exit 1; }
           READY=0
           for attempt in $(seq 1 30); do
             CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-home.html -w '%{http_code}' https://nexora.umn.internal/home 2>/tmp/umn-nexora-curl.err || true)"
@@ -1698,7 +1698,7 @@ jobs:
           echo "NEXORA standalone signup POST passed its own CSRF verification and reached application validation (HTTP 400 expected for test username)."
           HUB_REDIRECT="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-hub-redirect.headers -o /dev/null -w '%{http_code}' https://signup.api.umn.internal/hub/)"
           test "$HUB_REDIRECT" = "302"
-          grep -Eqi '^location: /nexora/sign-up' /tmp/umn-nexora-hub-redirect.headers
+          tr -d '\r' < /tmp/umn-nexora-hub-redirect.headers | grep -Eqi '^location: /nexora/sign-up'
           ! grep -qi 'JupyterHub' /tmp/umn-nexora-signup.html
           echo "signup.api /hub/ redirects to the standalone signup page; signup HTML and POST do not invoke JupyterHub."
           VERIFY_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-verify.html -w '%{http_code}' 'https://signup.api.umn.internal/nexora/verify-email?email=smoke%40example.invalid')"
@@ -1840,7 +1840,7 @@ jobs:
           /hub/nexora/admin|403
           NEXORA_ROUTES
           HOME_AUTH_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-home-auth.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/home)"
-          if [ "$HOME_AUTH_CODE" != "302" ] || ! grep -Eqi '^location: /hub/' /tmp/umn-nexora-home-auth.headers; then
+          if [ "$HOME_AUTH_CODE" != "302" ] || ! tr -d '\r' < /tmp/umn-nexora-home-auth.headers | grep -Eqi '^location: /hub/'; then
             echo "::error::Authenticated /home must redirect away from the public presentation into the notebook entry point; got HTTP $HOME_AUTH_CODE."
             cat /tmp/umn-nexora-home-auth.headers
             sudo journalctl -u umn-nexora.service --no-pager -n 260
@@ -1849,11 +1849,11 @@ jobs:
           echo "PASS: real verified test credentials authenticated through JupyterHub; /home detected the session and redirected to /hub/."
           HUB_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-hub-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/)"
           test "$HUB_ROOT_CODE" = "302" || { echo "::error::Unauthenticated JupyterHub root returned HTTP $HUB_ROOT_CODE (expected redirect to login)."; cat /tmp/umn-hub-root.headers; sudo journalctl -u umn-nexora.service --no-pager -n 180; exit 1; }
-          grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-hub-root.headers || { echo "::error::JupyterHub root did not redirect unauthenticated users to login."; cat /tmp/umn-hub-root.headers; exit 1; }
+          tr -d '\r' < /tmp/umn-hub-root.headers | grep -Eqi '^location: /hub/login([?]|$)' || { echo "::error::JupyterHub root did not redirect unauthenticated users to login."; cat /tmp/umn-hub-root.headers; exit 1; }
           echo "JupyterHub root route passed: unauthenticated browser is redirected to /hub/login."
           LAB_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-lab.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/lab)"
           test "$LAB_CODE" = "302"
-          grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-nexora-lab.headers
+          tr -d '\r' < /tmp/umn-nexora-lab.headers | grep -Eqi '^location: /hub/login([?]|$)'
           sudo env UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" python - <<'PY'
           import os, sqlite3
           db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
