@@ -1788,7 +1788,7 @@ jobs:
           PY
           # Follow the same post-login redirect chain as a browser. A 302 from
           # the POST is not enough if /hub/ or the spawn landing page returns 500.
-          LOGIN_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-nexora-login-post.headers)"
+          LOGIN_LOCATION="$(awk 'BEGIN{IGNORECASE=1} /^Location:/ {sub(/\r$/, "", $0); sub(/^[^:]*:[[:space:]]*/, "", $0); print; exit}' /tmp/umn-nexora-login-post.headers)"
           LOGIN_LANDING_PATH="$(python - "$LOGIN_LOCATION" <<'PY'
           import sys
           from urllib.parse import urlparse
@@ -1806,7 +1806,7 @@ jobs:
           LOGIN_LANDING_RESULT="$(curl --noproxy '*' --location --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-login-chain.headers -o /tmp/umn-nexora-login-chain.html -w '%{http_code} %{url_effective}' "https://nexora.umn.internal$LOGIN_LANDING_PATH")"
           LOGIN_LANDING_CODE="${LOGIN_LANDING_RESULT%% *}"
           LOGIN_LANDING_URL="${LOGIN_LANDING_RESULT#* }"
-          if [ "$LOGIN_LANDING_CODE" != "200" ] || [[ "$LOGIN_LANDING_URL" == *"/hub/login"* ]] || grep -qi '500 Internal Server Error\\|Traceback (most recent call last)' /tmp/umn-nexora-login-chain.html; then
+          if [ "$LOGIN_LANDING_CODE" != "200" ] || [[ "$LOGIN_LANDING_URL" == *"/hub/login"* ]] || grep -qi '500 Internal Server Error\|Traceback (most recent call last)' /tmp/umn-nexora-login-chain.html; then
             echo "::error::The browser-style post-login redirect chain failed (HTTP $LOGIN_LANDING_CODE; final URL: $LOGIN_LANDING_URL)."
             sed -n '1,60p' /tmp/umn-nexora-login-chain.headers
             head -c 7000 /tmp/umn-nexora-login-chain.html
