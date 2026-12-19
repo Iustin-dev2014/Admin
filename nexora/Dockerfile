@@ -2,12 +2,12 @@ FROM python:3.12-slim-bookworm
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git build-essential gcc g++ gfortran libopenblas-dev libffi-dev libssl-dev libgomp1 procps iproute2 tini && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs && rm -rf /var/lib/apt/lists/*
-RUN python -m pip install --no-cache-dir jupyterlab==4.7.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
+RUN python -m pip install --no-cache-dir jupyterlab==4.7.0 jupyter-builder==1.0.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/src/index.js /opt/umn-nexora-root-control/src/index.js
-RUN jupyter labextension build /opt/umn-nexora-root-control && \
+RUN cd /opt/umn-nexora-root-control && jlpm install && jupyter-builder build . && \
     mkdir -p /usr/local/share/jupyter/labextensions/@umn/nexora-root-control && \
-    cp -a /opt/umn-nexora-root-control/. /usr/local/share/jupyter/labextensions/@umn/nexora-root-control/ && \
+    cp -a /opt/umn-nexora-root-control/labextension/. /usr/local/share/jupyter/labextensions/@umn/nexora-root-control/ && \
     jupyter labextension list
 RUN groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
 RUN printf '%s\n' '#!/bin/sh' 'set -eu' 'mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_DATA_DIR" "$JUPYTER_CONFIG_DIR"' 'if [ -n "$UMN_ROOT_CA_B64" ]; then printf "%s" "$UMN_ROOT_CA_B64" | base64 -d > /tmp/umn-root-ca.crt; cat /etc/ssl/certs/ca-certificates.crt /tmp/umn-root-ca.crt > /tmp/umn-ca-bundle.crt; export SSL_CERT_FILE=/tmp/umn-ca-bundle.crt REQUESTS_CA_BUNDLE=/tmp/umn-ca-bundle.crt CURL_CA_BUNDLE=/tmp/umn-ca-bundle.crt; fi' 'unset UMN_ROOT_CA_B64' 'exec "$@"' > /usr/local/bin/nexora-entrypoint && chmod 0755 /usr/local/bin/nexora-entrypoint
