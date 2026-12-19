@@ -110,6 +110,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("8.0 GiB", messages[0]["message"])
         self.assertEqual(messages[0]["progress"], 90)
 
+    def test_root_toolbar_is_hidden_and_disabled_outside_notebook_panels(self):
+        extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
+        source = extension.read_text(encoding="utf-8")
+        self.assertIn("instanceof NotebookPanel", source)
+        self.assertIn("widget.node.style.display = notebookActive ? 'flex' : 'none'", source)
+        self.assertIn("button.disabled = !notebookActive", source)
+
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
         normal_args = spawner_module.container_security_args(False)
