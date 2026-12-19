@@ -118,6 +118,14 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("umn-root-active", source)
         self.assertIn("root_mode: String(targetMode)", source)
 
+    def test_root_toggle_waits_for_nonblocking_hub_health_check_instead_of_rejecting_409(self):
+        root = Path(__file__).resolve().parents[2]
+        handler = (root / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
+        self.assertIn('pending in ("spawn","stop")', handler)
+        self.assertIn('pending!="check"', handler)
+        self.assertIn("await asyncio.sleep(0.1)", handler)
+        self.assertIn("_root_mode_change_lock", handler)
+
     def test_root_image_uses_systemd_pid1_and_has_a_container_local_poweroff_service(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
