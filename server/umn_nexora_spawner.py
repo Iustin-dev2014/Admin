@@ -69,7 +69,12 @@ def capacity(r):
         "total=m.get('MemTotal',0); avail=m.get('MemAvailable',0); "
         "total=min(total,limit//1024) if limit else total; "
         "avail=min(avail,max(0,limit-used)//1024) if limit else avail; "
-        "print(json.dumps({'cores':os.cpu_count() or 1,'total_kib':total,"
+        "cpu=read('/sys/fs/cgroup/cpu.max').split(); "
+        "quota=(int(cpu[0])//int(cpu[1])) if len(cpu)==2 and cpu[0]!='max' and cpu[1].isdigit() and int(cpu[1])>0 else 0; "
+        "q1=read('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'); p1=read('/sys/fs/cgroup/cpu/cpu.cfs_period_us'); "
+        "quota=quota or ((int(q1)//int(p1)) if q1.isdigit() and p1.isdigit() and int(p1)>0 else 0); "
+        "cores=os.cpu_count() or 1; cores=min(cores,quota) if quota else cores; "
+        "print(json.dumps({'cores':cores,'total_kib':total,"
         "'available_kib':avail,'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
