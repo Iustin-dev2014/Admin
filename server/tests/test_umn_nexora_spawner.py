@@ -160,7 +160,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("EnvironmentFile=-/run/umn-nexora.env", service)
         self.assertIn("ExecStart=/usr/local/bin/nexora-singleuser", service)
         self.assertIn("ExecStop=/usr/local/bin/nexora-checkpoint-before-poweroff", service)
-        self.assertIn("TimeoutStopSec=infinity", service)
+        self.assertIn("TimeoutStopSec=30", service)
         self.assertIn("DELETE", poweroff)
         self.assertIn("delete:servers!server", hub_config)
         root_args = spawner_module.container_security_args(True)
