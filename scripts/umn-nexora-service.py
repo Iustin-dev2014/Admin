@@ -173,7 +173,7 @@ WantedBy=multi-user.target
   status=run(["sudo","systemctl","is-active","umn-nexora.service"],check=False)
   probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8000/hub/health"],check=False)
   signup_status=run(["sudo","systemctl","is-active","umn-nexora-signup.service"],check=False)
-  signup_probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8001/health"],check=False)
+  signup_probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2","http://127.0.0.1:8002/health"],check=False)
   if status.returncode==0 and status.stdout.strip()=="active" and probe.returncode==0 and signup_status.returncode==0 and signup_status.stdout.strip()=="active" and signup_probe.returncode==0:
    ready=True;break
   time.sleep(2)
@@ -182,7 +182,7 @@ WantedBy=multi-user.target
   journal=run(["sudo","journalctl","-u","umn-nexora.service","-u","umn-nexora-signup.service","--no-pager","-n","160"],check=False)
   listeners=run(["sudo","ss","-ltnp"],check=False)
   raise RuntimeError("NEXORA failed its 180-second HTTP readiness check.\\n--- systemd journal ---\\n"+journal.stdout[-12000:]+"\\n--- listening TCP sockets ---\\n"+listeners.stdout[-4000:])
- print("UMN NEXORA Hub HTTP health check passed on 127.0.0.1:8000; standalone signup HTTP health check passed on 127.0.0.1:8001.")
+ print("UMN NEXORA Hub HTTP health check passed on 127.0.0.1:8000; standalone signup HTTP health check passed on 127.0.0.1:8002.")
 
 def main():
  action=sys.argv[1] if len(sys.argv)>1 else "status"
