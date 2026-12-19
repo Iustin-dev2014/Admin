@@ -159,16 +159,27 @@ def command(r,args,input_data=None,timeout=120,check=True):
 
 class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.port=None;self.last_snapshot=0;self.cpu_hot_since=None
+  # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
+  # unallocated sentinel to be 0, never None (which breaks login itself).
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None
  def get_state(self):
   x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since")});return x
  def load_state(self,x):
-  super().load_state(x)
-  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since"):
-   if k in x:setattr(self,k,x[k])
+  state=dict(x or {})
+  # Older NEXORA state snapshots stored port=None. Normalize those snapshots
+  # before Traitlets sees them, and reject malformed/out-of-range values.
+  if "port" in state:
+   try:port=int(state["port"] or 0)
+   except (TypeError,ValueError):port=0
+   state["port"]=port if 0<=port<=65535 else 0
+  super().load_state(state)
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since"):
+   if k in state:setattr(self,k,state[k])
+  if "port" in state:self.port=state["port"]
  def clear_state(self):
   super().clear_state()
-  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","cpu_hot_since"):setattr(self,k,None)
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
+  self.port=0
   self.last_snapshot=0
  async def start(self):return await asyncio.to_thread(self._start)
  def _start(self):
