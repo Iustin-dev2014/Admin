@@ -183,7 +183,23 @@ def snapshot(r,c,user):
   name=f"{base.name}.{generation}.{len(names):03d}.part";tmp=base.parent/(name+".tmp")
   tmp.write_bytes(payload[i:i+40*1024*1024]);os.chmod(tmp,0o600);tmp.replace(base.parent/name);names.append(name)
  manifest={"version":1,"generation":generation,"parts":names,"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}
- mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(base.parent/(base.name+".json"))
+ current_manifest=base.parent/(base.name+".json")
+ # Preserve the previous generation's manifest before advancing the current
+ # pointer, so every retained encrypted checkpoint remains independently
+ # discoverable and verifiable.
+ if current_manifest.is_file():
+  try:
+   previous=json.loads(current_manifest.read_text())
+   previous_generation=str(previous.get("generation") or "")
+   if previous_generation:
+    archived=base.parent/(base.name+"."+previous_generation+".json")
+    if not archived.exists():
+     archived.write_text(json.dumps(previous));os.chmod(archived,0o600)
+  except Exception:
+   raise RuntimeError("Existing NEXORA checkpoint manifest is unreadable; refusing to replace it.")
+ archived_current=base.parent/(base.name+"."+generation+".json")
+ at=base.parent/(archived_current.name+".tmp");at.write_text(json.dumps(manifest));os.chmod(at,0o600);at.replace(archived_current)
+ mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(current_manifest)
  # Retain every verified generation. A previous checkpoint is recovery
  # material and must never be deleted by autosave rotation.
  return True
