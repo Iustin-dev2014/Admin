@@ -397,7 +397,7 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0
  def get_state(self):
   x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress")});return x
  def load_state(self,x):
@@ -417,7 +417,7 @@ class UMNNexoraSpawner(Spawner):
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
   self.port=0
   self.last_snapshot=0
-  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle"
+  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.spawn_started_at=0
  async def progress(self):
   last_status=None
   while True:
