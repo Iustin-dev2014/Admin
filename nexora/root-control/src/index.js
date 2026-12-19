@@ -1,8 +1,8 @@
 import { Dialog, showDialog } from '@jupyterlab/apputils';
 import { Widget } from '@lumino/widgets';
-import { NotebookPanel } from '@jupyterlab/notebook';
 
 const PLUGIN_ID = '@umn/nexora-root-control:plugin';
+const ENDPOINT = '/hub/nexora/api/root-restart';
 
 function installStyles() {
   if (document.getElementById('umn-nexora-root-control-style')) return;
@@ -14,14 +14,15 @@ function installStyles() {
       padding:7px 17px; border:1px solid #d97706; border-radius:12px;
       color:#fff; background:linear-gradient(135deg,#9a3412,#c2410c 55%,#ea580c);
       box-shadow:0 3px 12px #9a341244; font:800 13px/1.1 system-ui,sans-serif;
-      letter-spacing:.045em; cursor:pointer; transition:transform .15s,filter .15s; }
+      letter-spacing:.045em; cursor:pointer; transition:transform .15s,filter .15s,background .2s; }
     .umn-root-button:hover { filter:brightness(1.12); transform:translateY(-1px); }
     .umn-root-button:disabled { opacity:.58; cursor:wait; transform:none; }
+    .umn-root-button.umn-root-active { border-color:#16a34a;
+      background:linear-gradient(135deg,#166534,#15803d 55%,#22c55e);
+      box-shadow:0 3px 14px #16a34a55; }
     .umn-root-button svg { width:29px; height:29px; flex:none; }
     .umn-root-label { display:flex; flex-direction:column; gap:3px; text-align:left; }
-    .umn-root-label small { font-size:9px; font-weight:650; letter-spacing:.13em; opacity:.82; }
-    .umn-root-dialog { max-width:540px; line-height:1.55; }
-    .umn-root-dialog strong { color:#b45309; }
+    .umn-root-label small { font-size:9px; font-weight:650; letter-spacing:.13em; opacity:.86; }
   `;
   document.head.appendChild(style);
 }
@@ -45,61 +46,83 @@ const plugin = {
         <path d="M24 26v5" stroke="#9a3412" stroke-width="2.8" stroke-linecap="round"/>
         <circle cx="24" cy="26" r="1.7" fill="#9a3412"/>
       </svg>
-      <span class="umn-root-label">RESTART AS ROOT<small>ISOLATED CONTAINER · UID 0</small></span>`;
-    button.addEventListener('click', async () => {
+      <span class="umn-root-label">RUN AS ROOT<small>ISOLATED CONTAINER · UID 0</small></span>`;
+    const label = button.querySelector('.umn-root-label');
+    let rootMode = false;
+    let busy = false;
+
+    const paint = () => {
+      button.classList.toggle('umn-root-active', rootMode);
+      label.innerHTML = rootMode
+        ? 'ROOT MODE ACTIVE<small>CLICK TO RETURN TO NORMAL USER</small>'
+        : 'RUN AS ROOT<small>ISOLATED CONTAINER · UID 0</small>';
+      button.setAttribute('aria-pressed', String(rootMode));
+      button.title = rootMode ? 'Disable ROOT and restart as normal user' : 'Restart this container as ROOT';
+    };
+
+    const getXsrfAndState = async () => {
+      const response = await fetch(ENDPOINT, { method: 'GET', credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) throw new Error(`Could not obtain Hub security token (HTTP ${response.status}).`);
+      const markup = await response.text();
+      const doc = new DOMParser().parseFromString(markup, 'text/html');
+      const token = doc.querySelector('input[name="_xsrf"]')?.value;
+      const state = doc.querySelector('[data-root-mode]')?.getAttribute('data-root-mode');
+      if (!token || state === null) throw new Error('Hub security token or ROOT state is missing. Reload JupyterLab.');
+      return { token, rootMode: state === 'true' };
+    };
+
+    const setMode = async targetMode => {
       const result = await showDialog({
-        title: 'Restart NEXORA as ROOT?',
-        body: 'This will checkpoint your current workspace, stop the current container, and recreate your isolated NEXORA container with UID 0 (root). Root access is limited to this gVisor container: only container-local file and package-management capabilities are enabled; host, kernel, network-administration and ptrace capabilities remain dropped. Privilege escalation stays disabled, and the host and other containers remain isolated. Changes outside /workspace are temporary and reset when the container is recreated. Your /workspace files are checkpointed and restored.',
+        title: targetMode ? 'Restart NEXORA as ROOT?' : 'Return to normal user mode?',
+        body: targetMode
+          ? 'Your workspace will be checkpointed and this container restarted with UID 0. ROOT is confined to this gVisor container. systemd runs as PID 1 and CAP_SYS_BOOT can power off only this container; the physical runner and other containers remain isolated. Changes outside /workspace are temporary.'
+          : 'Your workspace will be checkpointed and this container restarted as the normal unprivileged user (UID 1000). Container-local ROOT privileges and CAP_SYS_BOOT will be removed.',
         buttons: [
           Dialog.cancelButton({ label: 'Cancel' }),
-          Dialog.okButton({ label: 'Continue', accept: true })
+          Dialog.okButton({ label: targetMode ? 'Enable ROOT' : 'Disable ROOT', accept: true })
         ]
       });
-      if (!result.button.accept) return;
+      if (!result.button.accept || busy) return;
+      busy = true;
       button.disabled = true;
-      const label = button.querySelector('.umn-root-label');
       label.innerHTML = 'RESTARTING…<small>CHECKPOINTING WORKSPACE</small>';
       try {
-        const tokenResponse = await fetch('/hub/nexora/api/root-restart', {
-          method: 'GET', credentials: 'same-origin', cache: 'no-store'
-        });
-        if (!tokenResponse.ok) throw new Error(`Could not obtain Hub security token (HTTP ${tokenResponse.status}).`);
-        const tokenMarkup = await tokenResponse.text();
-        const tokenDocument = new DOMParser().parseFromString(tokenMarkup, 'text/html');
-        const token = tokenDocument.querySelector('input[name="_xsrf"]')?.value;
-        if (!token) throw new Error('Hub security token is missing. Reload JupyterLab and try again.');
-        const response = await fetch('/hub/nexora/api/root-restart', {
-          method: 'POST',
-          credentials: 'same-origin',
+        const { token } = await getXsrfAndState();
+        const response = await fetch(ENDPOINT, {
+          method: 'POST', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-          body: new URLSearchParams({ _xsrf: token }).toString()
+          body: new URLSearchParams({ _xsrf: token, root_mode: String(targetMode) }).toString()
         });
         const raw = await response.text();
         let payload = {};
         try { payload = JSON.parse(raw); } catch { payload = { message: raw.replace(/<[^>]*>/g, ' ').trim().slice(0, 500) }; }
         if (!response.ok) throw new Error(payload.message || payload.detail || `Server returned HTTP ${response.status}`);
-        label.innerHTML = 'ROOT MODE READY<small>OPENING JUPYTERLAB…</small>';
         window.location.assign(payload.redirect_url || '/hub/user-redirect/lab');
       } catch (error) {
+        busy = false;
         button.disabled = false;
-        label.innerHTML = 'RESTART AS ROOT<small>ISOLATED CONTAINER · UID 0</small>';
+        paint();
         await showDialog({
-          title: 'Root restart failed',
+          title: 'Container mode change failed',
           body: String(error && error.message ? error.message : error),
           buttons: [Dialog.okButton({ label: 'Close' })]
         });
       }
-    });
-    widget.node.appendChild(button);
-    const updateNotebookVisibility = () => {
-      const notebookActive = app.shell.currentWidget instanceof NotebookPanel;
-      widget.node.hidden = !notebookActive;
-      widget.node.style.display = notebookActive ? 'flex' : 'none';
-      button.disabled = !notebookActive;
     };
-    app.shell.currentChanged.connect(updateNotebookVisibility);
+
+    button.addEventListener('click', () => setMode(!rootMode));
+    widget.node.appendChild(button);
     app.shell.add(widget, 'top');
-    updateNotebookVisibility();
+    button.disabled = true;
+    label.innerHTML = 'CHECKING MODE…<small>READING CONTAINER STATE</small>';
+    getXsrfAndState().then(state => {
+      rootMode = state.rootMode;
+      paint();
+      button.disabled = false;
+    }).catch(async error => {
+      label.innerHTML = 'ROOT CONTROL UNAVAILABLE<small>RELOAD AFTER SIGN-IN</small>';
+      await showDialog({ title: 'Could not read container mode', body: String(error.message || error), buttons: [Dialog.okButton({ label: 'Close' })] });
+    });
   }
 };
 
