@@ -1508,6 +1508,13 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner -v
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; independent identity regression tests passed."
 
+      - name: Save reusable NEXORA Python runtime before the long-lived service loop
+        if: ${{ success() }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/umn-nexora-venv
+          key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
+
       - name: Capture NEXORA startup diagnostics
         if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
         shell: bash
