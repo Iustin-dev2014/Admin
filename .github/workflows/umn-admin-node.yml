@@ -1526,8 +1526,6 @@ jobs:
           set -euo pipefail
           docker info >/dev/null
           if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl gnupg
             curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
             printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
             sudo apt-get update -qq
