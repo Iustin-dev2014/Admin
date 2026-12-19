@@ -678,7 +678,8 @@ class NexoraRootRestartHandler(BaseHandler):
    # finish before asking JupyterHub to create the replacement server.
    stop_result=await self.stop_single_user(user,"")
    if stop_result is not None:await stop_result
-   await self.spawn_single_user(user,"")
+   spawn_result=await self.spawn_single_user(user,"")
+   if spawn_result is not None:await spawn_result
   except Exception as exc:
    spawner.root_mode=previous_mode
    self.log.exception("NEXORA root-mode restart failed for user=%s",user.name)
