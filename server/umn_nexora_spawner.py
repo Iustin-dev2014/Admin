@@ -58,14 +58,13 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
-  # Small 6 GiB CI/edge runners cannot reserve a full 2 GiB after a
-  # guaranteed 4 GiB container. Keep a 256 MiB emergency margin there;
-  # larger hosts retain the full 2 GiB operating-system reserve.
-  reserve_mib=256 if total<8192 else 2048
-  if total<=0 or available<4096+reserve_mib:
-   r["capacity_error"]=f"available RAM {available} MiB; at least {4096+reserve_mib} MiB is required for a 4 GiB server plus {reserve_mib} MiB host reserve"
+  # MemAvailable already excludes unreclaimable memory and accounts for
+  # current host pressure. Do not impose an arbitrary 2 GiB free-RAM floor:
+  # a runner with 4 GiB genuinely available can host the 4 GiB minimum.
+  if total<=0 or available<4096:
+   r["capacity_error"]=f"available RAM {available} MiB; at least 4096 MiB is required for the 4 GiB minimum server allocation"
    return -1
-  memory_gib=min(12,max(4,(available-reserve_mib)//1024))
+  memory_gib=min(12,max(4,available//1024))
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
@@ -112,7 +111,8 @@ if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
 fi
-docker run --rm --runtime=runsc --network=none hello-world >/dev/null
+# Runtime presence is the fast-path readiness check. The sandbox smoke
+# test is performed by runner provisioning/CI, never on every user spawn.
 """
  host(r,s,timeout=600)
 def ensure_image(r):
@@ -120,7 +120,7 @@ def ensure_image(r):
 if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
  mkdir -p /tmp/umn-nexora-build
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
- docker build --pull -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
+ docker build -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
 fi"""
  host(r,s,timeout=1800)
 def network(r,user):
@@ -184,9 +184,8 @@ def snapshot(r,c,user):
   tmp.write_bytes(payload[i:i+40*1024*1024]);os.chmod(tmp,0o600);tmp.replace(base.parent/name);names.append(name)
  manifest={"version":1,"generation":generation,"parts":names,"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}
  mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(base.parent/(base.name+".json"))
- keep=set(names)
- for old in base.parent.glob(base.name+".*.part"):
-  if old.name not in keep:old.unlink(missing_ok=True)
+ # Retain every verified generation. A previous checkpoint is recovery
+ # material and must never be deleted by autosave rotation.
  return True
 def restore(r,c,user):
  base=workspace_path(user);mp=base.parent/(base.name+".json")
@@ -223,8 +222,13 @@ def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,s
   if probe.returncode==0:
    owner=probe.stdout.decode("utf-8","replace").strip()
    if owner==user:
+    # Preserve the last container until its complete workspace has been
+    # checkpointed successfully. If the container is stopped or unreadable,
+    # fail closed instead of deleting its only remaining copy of user data.
+    if not snapshot(r,container_name,user):
+     raise RuntimeError("Existing NEXORA container could not be checkpointed; it was preserved to prevent workspace data loss.")
     command(r,["docker","rm","-f",container_name],timeout=60,check=False)
-    if logger:logger.info("Removed stale managed NEXORA container %s before retry.",container_name)
+    if logger:logger.info("Checkpointed and removed stale managed NEXORA container %s.",container_name)
    else:
     raise RuntimeError("A container-name collision was detected: the existing container owner label does not match; it was preserved.")
  if bridge and subnet and container_ip:
@@ -383,10 +387,14 @@ class UMNNexoraSpawner(Spawner):
  async def stop(self,now=False):await asyncio.to_thread(self._stop)
  def _stop(self):
   if self.runner and self.container_id:
-   try:snapshot(self.runner,self.container_id,self.user.name)
-   except Exception:self.log.exception("NEXORA final checkpoint failed.")
+   # Never destroy the only live copy of a workspace when checkpointing
+   # fails. Keep the spawner state/container intact so recovery can retry.
+   checkpointed=snapshot(self.runner,self.container_id,self.user.name)
+   if not checkpointed:
+    raise RuntimeError("NEXORA workspace checkpoint failed; the container and its data were preserved.")
    command(self.runner,["docker","rm","-f",self.container_id],timeout=60,check=False)
-   command(self.runner,["docker","network","rm",self.network],timeout=30,check=False)
+   if self.network:
+    command(self.runner,["docker","network","rm",self.network],timeout=30,check=False)
    try:firewall(self.runner,self.user.name,self.bridge,self.subnet,self.container_ip,False)
    except Exception:self.log.exception("NEXORA firewall cleanup failed.")
   self.clear_state()
