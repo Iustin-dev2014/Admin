@@ -72,17 +72,8 @@ a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-o
  background: linear-gradient(90deg,var(--mint),var(--cyan),var(--violet));
  box-shadow: 0 0 18px rgba(114,240,208,.7);
 }
-.ambient {
- position: fixed;
- z-index: -1;
- width: 420px;
- height: 420px;
- border-radius: 50%;
- filter: blur(48px);
- opacity: .16;
- pointer-events: none;
- animation: drift 30s ease-in-out infinite alternate;
-}
+/* Static radial gradients on body replace costly fixed blurred layers. */
+.ambient { display: none; }
 .ambient-one { top: 8%; left: -220px; background: #20d9c0; }
 .ambient-two { top: 48%; right: -230px; background: #8372ff; animation-delay: -7s; }
 .ambient-three { bottom: -240px; left: 35%; background: #318dff; animation-delay: -12s; }
@@ -570,11 +561,14 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  .button { width: 100%; }
 }
 @media (hover: none), (max-width: 760px) {
- .ambient { filter: blur(32px); animation: none; opacity: .11; }
- .topbar,.float-card,.glass-panel { backdrop-filter: none; }
- .feature-card { transform: none !important; transition: border-color .2s ease,box-shadow .2s ease; }
+ .ambient { display: none; }
+ .topbar,.float-card,.glass-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+ .feature-card { transform: none !important; transition: border-color .18s ease; }
  .feature-card:hover { transform: none; }
- .terminal::after { animation-duration: 16s; }
+ .terminal::after { animation: none; }
+ .reveal { opacity: 1; transform: none; transition: none; }
+ .reveal-delay-1,.reveal-delay-2,.reveal-delay-3 { transition-delay: 0s; }
+ .orbital,.float-card { animation: none !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
  .ambient { will-change: auto; }
@@ -1113,6 +1107,175 @@ print("Suma:", sum(squared))</code></pre>
   </details>
  </div>
 </section>
+<section class="shell section" id="manual-avansat">
+  <div class="section-head reveal">
+   <span class="eyebrow">12 · NEXORA FIELD GUIDE</span>
+   <h2>Încă un nivel de detaliu. Fără scripturi grele, fără efecte inutile.</h2>
+   <p>Un manual suplimentar pentru fluxuri de lucru, bune practici Python, organizare și folosirea responsabilă a resurselor Free. Deschide numai subiectele care îți sunt utile.</p>
+  </div>
+  <div class="faq">
+   <details>
+    <summary>01 · Începe cu un obiectiv verificabil</summary>
+    <p>Scrie într-o propoziție ce trebuie să obții. Definește un rezultat pe care îl poți verifica, nu doar o intenție generală.</p>
+    <p>Împarte proiectul în pași mici și păstrează o celulă pentru fiecare etapă importantă.</p>
+   </details>
+   <details>
+    <summary>02 · Separă datele de cod</summary>
+    <p>Păstrează datele brute într-un director dedicat și nu suprascrie originalul în timpul experimentelor.</p>
+    <p>Salvează rezultatele procesate într-un director diferit pentru a putea reproduce transformările.</p>
+   </details>
+   <details>
+    <summary>03 · Construiește un README util</summary>
+    <p>Descrie scopul proiectului, fișierele importante, pașii de rulare și rezultatele așteptate.</p>
+    <p>Un README scurt reduce timpul necesar pentru a relua proiectul după o pauză.</p>
+   </details>
+   <details>
+    <summary>04 · Testează funcțiile separat</summary>
+    <p>Înainte să rulezi întregul notebook, testează funcțiile cu intrări mici și rezultate cunoscute.</p>
+    <p>Verifică și cazurile-limită: valori lipsă, liste goale și tipuri neașteptate.</p>
+   </details>
+   <details>
+    <summary>05 · Evită starea ascunsă</summary>
+    <p>Un notebook poate păstra variabile vechi chiar dacă ai schimbat ordinea celulelor.</p>
+    <p>Folosește Restart Kernel și Run All pentru a verifica dacă documentul funcționează de la zero.</p>
+   </details>
+   <details>
+    <summary>06 · Folosește excepțiile clar</summary>
+    <p>Prinde doar erorile pe care știi să le tratezi. Nu ascunde toate excepțiile cu un except gol.</p>
+    <p>Adaugă un mesaj util și păstrează contextul erorii pentru depanare.</p>
+   </details>
+   <details>
+    <summary>07 · Nu afișa date uriașe</summary>
+    <p>Folosește head, tail, sample și describe pentru inspecția inițială a tabelelor.</p>
+    <p>Afișarea integrală a unui obiect mare poate încetini browserul și notebook-ul.</p>
+   </details>
+   <details>
+    <summary>08 · Controlează graficele</summary>
+    <p>Închide figurile pe care nu le mai folosești și evită să generezi sute de grafice simultan.</p>
+    <p>Redu rezoluția pentru previzualizări și exportă la calitate mai mare doar rezultatul final.</p>
+   </details>
+   <details>
+    <summary>09 · Alege algoritmi potriviți</summary>
+    <p>Verifică dacă o operație poate fi vectorizată înainte să folosești bucle Python foarte mari.</p>
+    <p>Compară complexitatea și memoria consumată, nu doar numărul de linii de cod.</p>
+   </details>
+   <details>
+    <summary>10 · Folosește loturi pentru fișiere</summary>
+    <p>Încarcă fișiere mari pe bucăți și procesează fiecare lot înainte de a citi următorul.</p>
+    <p>Astfel reduci vârfurile de memorie și poți detecta mai ușor datele defecte.</p>
+   </details>
+   <details>
+    <summary>11 · Verifică encoding-ul</summary>
+    <p>La importul textului, confirmă encoding-ul și separatorul. Diacriticele afișate greșit indică adesea o problemă de encoding.</p>
+    <p>Nu modifica fișierul original până când nu ai verificat o copie de test.</p>
+   </details>
+   <details>
+    <summary>12 · Normalizează căile</summary>
+    <p>Folosește pathlib pentru construirea căilor și evită dependența de directorul implicit al terminalului.</p>
+    <p>Verifică existența fișierelor înainte să începi o operație costisitoare.</p>
+   </details>
+   <details>
+    <summary>13 · Nu păstra parole în cod</summary>
+    <p>Nu introduce parole, tokenuri, cookie-uri sau chei private în celule ori fișiere care pot fi exportate.</p>
+    <p>Dacă ai afișat accidental un secret, rotește-l și curăță istoricul relevant.</p>
+   </details>
+   <details>
+    <summary>14 · Înțelege limita workspace</summary>
+    <p>Workspace-ul Free are un plafon configurat de 4 GB. RAM-ul containerului este o resursă diferită.</p>
+    <p>Un notebook poate avea RAM disponibilă fără să poată salva un volum nelimitat de fișiere.</p>
+   </details>
+   <details>
+    <summary>15 · RAM alocată la pornire</summary>
+    <p>Selectorul verifică memoria disponibilă și rezervă minimum 4 GB pentru containerul eligibil.</p>
+    <p>Pe runner-ele foarte libere, limita poate urca până la 12 GB. Alocarea nu depășește plafonul.</p>
+   </details>
+   <details>
+    <summary>16 · Rezerva sistemului gazdă</summary>
+    <p>O parte din memoria liberă rămâne rezervată sistemului de operare și serviciilor runnerului.</p>
+    <p>Dacă pragul de siguranță nu poate fi păstrat, runnerul nu este ales pentru o sesiune nouă.</p>
+   </details>
+   <details>
+    <summary>17 · Alegerea runnerului este automată</summary>
+    <p>NEXORA verifică runner-ele înregistrate, starea Tailscale și capacitatea disponibilă.</p>
+    <p>Runner-ele offline, revocate sau cu memorie insuficientă sunt excluse din selecție.</p>
+   </details>
+   <details>
+    <summary>18 · Prima pornire poate pregăti runtime-ul</summary>
+    <p>Un runner nou poate avea nevoie de configurarea gVisor și de descărcarea imaginii de execuție.</p>
+    <p>După pregătirea inițială, pornirile următoare pot reutiliza runtime-ul și imaginea locală.</p>
+   </details>
+   <details>
+    <summary>19 · De ce One‑Shot este temporar</summary>
+    <p>Fiecare execuție punctuală pornește într-un container separat și returnează rezultatul scriptului.</p>
+    <p>La final, containerul temporar și rețeaua sa sunt eliminate pentru a nu păstra procese inutile.</p>
+   </details>
+   <details>
+    <summary>20 · De ce notebook-ul are stare</summary>
+    <p>Notebook mode păstrează kernelul și variabilele cât timp sesiunea este activă.</p>
+    <p>Salvează fișierele importante în workspace pentru a putea restaura proiectul ulterior.</p>
+   </details>
+   <details>
+    <summary>21 · Checkpoint-urile nu sunt un buton Save</summary>
+    <p>Checkpoint-urile automate sunt o măsură suplimentară de protecție a workspace-ului.</p>
+    <p>Apasă Save în JupyterLab după schimbări importante și verifică indicatorul de salvare.</p>
+   </details>
+   <details>
+    <summary>22 · Planul Free nu promite acceleratoare</summary>
+    <p>Execuția standard Free este CPU-only. GPU și TPU nu fac parte din limitele standard descrise aici.</p>
+    <p>Nu presupune că un pachet Python poate accesa un accelerator dacă acesta nu a fost alocat explicit.</p>
+   </details>
+   <details>
+    <summary>23 · Folosește resursele cu respect</summary>
+    <p>Evită procesele infinite, buclele fără oprire și sarcinile care monopolizează CPU pentru perioade lungi.</p>
+    <p>Încheie sesiunile inactive pentru a elibera runnerul pentru ceilalți utilizatori.</p>
+   </details>
+   <details>
+    <summary>24 · Înțelege oprirea automată</summary>
+    <p>Protecțiile pot opri o sesiune care menține CPU aproape de 100% pentru o perioadă îndelungată.</p>
+    <p>Optimizează bucla, folosește loturi și verifică dacă procesul are nevoie să ruleze continuu.</p>
+   </details>
+   <details>
+    <summary>25 · Izolarea nu înlocuiește prudența</summary>
+    <p>gVisor și regulile de rețea reduc suprafața de risc, dar nu fac sigur orice cod necunoscut.</p>
+    <p>Rulează numai programe și biblioteci din surse în care ai încredere.</p>
+   </details>
+   <details>
+    <summary>26 · Păstrează output-ul curat</summary>
+    <p>Șterge output-urile voluminoase înainte să distribui sau să arhivezi notebook-ul.</p>
+    <p>Un document mai mic se deschide mai repede și este mai ușor de revizuit.</p>
+   </details>
+   <details>
+    <summary>27 · Folosește Markdown pentru explicații</summary>
+    <p>Adaugă context înaintea unei celule și interpretează rezultatul imediat după ea.</p>
+    <p>Astfel notebook-ul devine un raport tehnic, nu doar o colecție de comenzi.</p>
+   </details>
+   <details>
+    <summary>28 · Versionează schimbările</summary>
+    <p>Păstrează versiuni clare ale fișierelor importante și notează ce s-a schimbat între experimente.</p>
+    <p>Un istoric bine organizat te ajută să revii la o variantă stabilă.</p>
+   </details>
+   <details>
+    <summary>29 · Reproduce o problemă</summary>
+    <p>Redu proiectul la un exemplu minim care reproduce eroarea și elimină datele private.</p>
+    <p>Include mesajul complet, pagina, ora aproximativă și pașii care au declanșat problema.</p>
+   </details>
+   <details>
+    <summary>30 · Încheie o sesiune ordonat</summary>
+    <p>Salvează notebook-ul, verifică workspace-ul și oprește sesiunea când ai terminat.</p>
+    <p>Un runner eliberat poate servi următoarea sesiune fără să concureze cu procese inactive.</p>
+   </details>
+   <details>
+    <summary>31 · Construiește un proiect demonstrabil</summary>
+    <p>Include un scop, date de intrare, pași de prelucrare, rezultate și concluzii verificabile.</p>
+    <p>Elimină informațiile personale și explică limitările experimentului.</p>
+   </details>
+   <details>
+    <summary>32 · Fă următorul pas</summary>
+    <p>Începe cu o idee mică, rulează primul notebook și extinde proiectul numai după ce baza funcționează.</p>
+    <p>NEXORA îți oferă un spațiu Python izolat pentru a explora, testa și construi în ritmul tău.</p>
+   </details>
+  </div>
+ </section>
 <section class="shell section">
  <div class="final-cta reveal" id="incepe">
   <span class="eyebrow">UMN NEXORA · READY WHEN YOU ARE</span>
@@ -1169,29 +1332,29 @@ const codeSamples = [
 let sampleIndex = 0;
 let characterIndex = 0;
 let deleting = false;
+let typingTimer = 0;
+let typingRuns = 0;
 function typeCode() {
- if (!codeTarget) return;
+ if (!codeTarget || document.hidden) return;
  const sample = codeSamples[sampleIndex];
- codeTarget.textContent = deleting
-  ? sample.slice(0,Math.max(0,characterIndex-1))
-  : sample.slice(0,characterIndex+1);
+ codeTarget.textContent = deleting ? sample.slice(0,Math.max(0,characterIndex-1)) : sample.slice(0,characterIndex+1);
  characterIndex += deleting ? -1 : 1;
- let delay = deleting ? 24 : 55;
- if (!deleting && characterIndex >= sample.length) {
-  deleting = true;
-  delay = 1200;
- } else if (deleting && characterIndex <= 0) {
-  deleting = false;
-  sampleIndex = (sampleIndex+1)%codeSamples.length;
-  delay = 350;
+ let delay = deleting ? 28 : 62;
+ if (!deleting && characterIndex >= sample.length) { deleting = true; delay = 900; }
+ else if (deleting && characterIndex <= 0) {
+  deleting = false; sampleIndex += 1; typingRuns += 1;
+  if (sampleIndex >= codeSamples.length || typingRuns >= codeSamples.length) { codeTarget.textContent = "print('Hello from NEXORA!')"; return; }
+  delay = 260;
  }
- window.setTimeout(typeCode,delay);
+ typingTimer = window.setTimeout(typeCode,delay);
 }
-if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
- typeCode();
-} else if (codeTarget) {
- codeTarget.textContent = "print('Hello from NEXORA!')";
-}
+const motionAllowed = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const lowMotionViewport = window.matchMedia("(max-width: 760px)").matches || !window.matchMedia("(hover: hover)").matches;
+if (motionAllowed && !lowMotionViewport) typeCode();
+else if (codeTarget) codeTarget.textContent = "print('Hello from NEXORA!')";
+document.addEventListener("visibilitychange",() => {
+ if (document.hidden && typingTimer) { window.clearTimeout(typingTimer); typingTimer = 0; }
+});
 
 // Avoid per-pointer layout reads and continuous 3D compositing on long pages.
 // The cards keep their hover lift and animated accent using inexpensive CSS only.
