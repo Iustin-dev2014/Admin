@@ -36,6 +36,7 @@ def init_db():
   CREATE TABLE IF NOT EXISTS sanctions(username TEXT PRIMARY KEY,status TEXT NOT NULL,reason TEXT NOT NULL,created_at INTEGER NOT NULL,expires_at INTEGER,created_by TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,username TEXT NOT NULL,mode TEXT NOT NULL,runner_id TEXT NOT NULL,state TEXT NOT NULL,exit_code INTEGER,duration_ms INTEGER,output TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS onboarding_emails(username TEXT PRIMARY KEY COLLATE NOCASE,email TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,attempted_at INTEGER NOT NULL DEFAULT 0,sent_at INTEGER NOT NULL DEFAULT 0,message_id TEXT NOT NULL,last_error TEXT NOT NULL DEFAULT '');
   """)
   if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(accounts)")}:
    db.execute("ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER NOT NULL DEFAULT 0")
@@ -67,18 +68,174 @@ def render_verification_email_html(email,code):
  e=html.escape(email,quote=True);c=html.escape(code,quote=True)
  return f"""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="margin:0;background:#edf2f8;font-family:Arial,sans-serif;color:#14243b"><table width="100%" role="presentation" style="padding:30px;background:#edf2f8"><tr><td align="center"><table width="100%" role="presentation" style="max-width:620px;background:white;border-radius:22px;overflow:hidden"><tr><td style="padding:30px;background:linear-gradient(125deg,#07172d,#12395a,#087e83);color:white"><b style="letter-spacing:4px;color:#8ef0e1">UMN · NEXORA</b><div>SECURE NOTEBOOK PLATFORM</div></td></tr><tr><td style="padding:36px"><h1>Confirmă adresa ta de e-mail</h1><p>Confirmă adresa <b>{e}</b> pentru a activa contul UMN NEXORA.</p><div style="padding:26px 12px;text-align:center;background:#f0fbfa;border:1px solid #b8ece5;border-radius:16px"><div style="font-size:11px;letter-spacing:2px;color:#0f766e">CODUL TĂU DE CONFIRMARE</div><div style="font:800 25px Consolas,monospace;letter-spacing:2px;color:#0b3446;margin-top:12px;overflow-wrap:anywhere">{c}</div><div style="font-size:12px;color:#55717a;margin-top:9px">24 de caractere · litere mari, mici și cifre</div></div><p>Codul expiră în <b>15 minute</b> și poate fi folosit o singură dată.</p><div style="padding:16px;background:#fff8e9;border-left:4px solid #e6a23c">Nu ai solicitat acest cont? Ignoră mesajul. Contul nu va fi creat fără confirmare.</div><p style="font-size:12px;color:#7a8798">Mesaj automat UMN. Nu trimite parola nimănui.</p></td></tr><tr><td align="center" style="padding:18px;background:#f6f8fb;color:#8a97a8;font-size:11px">UMN NEXORA · Private Infrastructure</td></tr></table></td></tr></table></body></html>"""
 
-def send_verification_email(email,code):
+def _system_mail_credentials():
  sender=json.loads((ROOT/"database"/"mailboxes.json").read_text())["system_sender"]
  if sender.get("email")!="noreply-system@admin.umn.internal" or sender.get("email_send_enabled") is not True:raise RuntimeError("UMN system sender disabled.")
  from cryptography.hazmat.primitives import hashes,serialization
  from cryptography.hazmat.primitives.asymmetric import padding
- pem=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]);key=serialization.load_pem_private_key(pem,password=None)
+ pem=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"],validate=True)
+ key=serialization.load_pem_private_key(pem,password=None)
  password=key.decrypt(base64.b64decode(sender["password_ciphertext"],validate=True),padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=b"UMN-MAILBOX-PASSWORD-v1")).decode()
- msg=EmailMessage();msg["Subject"]="Confirmă adresa ta pentru UMN NEXORA";msg["From"]=f"UMN NEXORA <{sender['email']}>";msg["To"]=email
+ return sender["email"],password
+
+def _send_system_message(msg):
+ sender_email,password=_system_mail_credentials()
+ with smtplib.SMTP_SSL("mail.umn.internal",465,timeout=25,context=ssl.create_default_context()) as smtp:
+  smtp.login(sender_email,password)
+  smtp.send_message(msg)
+
+def send_verification_email(email,code):
+ sender_email,_=_system_mail_credentials()
+ msg=EmailMessage();msg["Subject"]="Confirmă adresa ta pentru UMN NEXORA";msg["From"]=f"UMN NEXORA <{sender_email}>";msg["To"]=email
  msg.set_content(f"Codul tău UMN NEXORA: {code}\nExpiră în 15 minute. Confirmă la https://signup.api.umn.internal/nexora/verify-email")
  msg.add_alternative(render_verification_email_html(email,code),subtype="html")
- with smtplib.SMTP_SSL("mail.umn.internal",465,timeout=20,context=ssl.create_default_context()) as smtp:smtp.login(sender["email"],password);smtp.send_message(msg)
+ _send_system_message(msg)
 
+def render_onboarding_email_html(username,email):
+ user=html.escape(username,quote=True);address=html.escape(email,quote=True)
+ cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
+ memory=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g"))
+ workspace=html.escape(os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"))
+ return f"""<!doctype html>
+<html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+@keyframes glow {{0%,100%{{opacity:.55}}50%{{opacity:1}}}}
+@keyframes drift {{0%,100%{{transform:translateY(0)}}50%{{transform:translateY(-5px)}}}}
+@keyframes sweep {{0%{{background-position:0% 50%}}100%{{background-position:200% 50%}}}}
+body{{margin:0;padding:0;background:#edf2f8;color:#15263a;font-family:Arial,Helvetica,sans-serif}}
+table{{border-collapse:collapse}}.shell{{width:100%;padding:28px 12px;background:#edf2f8}}
+.card{{width:100%;max-width:680px;background:#fff;border-radius:24px;overflow:hidden;box-shadow:0 20px 60px rgba(13,36,60,.14)}}
+.hero{{padding:38px 34px;background:linear-gradient(115deg,#07172d,#123b58,#087f83);background-size:200% 200%;animation:sweep 12s ease infinite;color:#fff}}
+.brand{{font-size:12px;letter-spacing:5px;font-weight:bold;color:#8ef0e1}}
+.hero h1{{font-size:34px;line-height:1.12;margin:18px 0 12px;letter-spacing:-1px}}
+.hero p{{font-size:15px;line-height:1.8;color:#d4e7f2;margin:0}}
+.body{{padding:34px}}.kicker{{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#087e83;font-weight:bold}}
+h2{{font-size:23px;line-height:1.3;color:#142c43;margin:8px 0 14px}}
+p{{font-size:14px;line-height:1.85;color:#53677b}}
+.grid{{width:100%;margin:20px 0}}.tile{{background:#f2f8fb;border:1px solid #dceaf0;border-radius:15px;padding:17px 14px;vertical-align:top}}
+.tile strong{{display:block;font-size:23px;color:#087e83}}.tile span{{display:block;font-size:10px;letter-spacing:1px;font-weight:bold;color:#31536a;margin-top:5px}}
+.tile small{{display:block;font-size:11px;line-height:1.55;color:#6b8191;margin-top:7px}}
+.panel{{margin:18px 0;padding:20px 22px;background:#f4faf9;border:1px solid #d7eee8;border-radius:16px}}
+.panel h3{{margin:0 0 8px;color:#0c615e;font-size:16px}}.panel p{{margin:0}}
+.list{{padding-left:20px;margin:12px 0}}.list li{{padding:0 0 8px;color:#53677b;font-size:13px;line-height:1.7}}
+.list li::marker{{color:#0a9b87}}.step{{padding:15px 0;border-bottom:1px solid #e8eef3}}.step:last-child{{border-bottom:0}}
+.step b{{display:block;color:#19354d;font-size:14px;margin-bottom:4px}}.step span{{display:block;color:#607589;font-size:12px;line-height:1.7}}
+.cta{{display:inline-block;padding:15px 24px;border-radius:12px;background:#0b8d82;color:#fff!important;text-decoration:none;font-size:13px;font-weight:bold;letter-spacing:.5px}}
+.footer{{padding:22px 30px;background:#f5f8fb;color:#8495a5;font-size:10px;line-height:1.8;text-align:center}}
+@media(max-width:520px){{.hero{{padding:28px 22px}}.hero h1{{font-size:27px}}.body{{padding:24px 20px}}.tile{{padding:13px 10px}}}}
+</style></head><body>
+<table role="presentation" width="100%" class="shell"><tr><td align="center">
+<table role="presentation" class="card" width="100%">
+<tr><td class="hero"><div class="brand">UMN · NEXORA</div><h1>Bine ai venit în laboratorul tău Python.</h1><p>Contul tău este activ. De acum poți explora, construi și rula cod în mediul UMN NEXORA.</p></td></tr>
+<tr><td class="body">
+<div class="kicker">Cont activat cu succes</div><h2>Salut, {user}!</h2>
+<p>Adresa <strong>{address}</strong> a fost confirmată. Identitatea ta NEXORA este separată de contul UMN Cloud și de Nextcloud.</p>
+<p>Acesta este ghidul tău de început: ce găsești în platformă, cum pornești primul notebook și ce limite are planul Free.</p>
+<div class="panel"><h3>Primii pași</h3>
+<div class="step"><b>01 · Deschide NEXORA</b><span>Intră în platformă cu numele de utilizator și parola alese la înregistrare.</span></div>
+<div class="step"><b>02 · Deschide JupyterLab</b><span>După autentificare, serverul tău pornește și ești trimis în spațiul de lucru Python.</span></div>
+<div class="step"><b>03 · Creează un notebook</b><span>Din Launcher alege Notebook → Python 3. Scrie cod în celule și rulează cu Shift + Enter.</span></div>
+<div class="step"><b>04 · Salvează proiectul</b><span>Folosește Save pentru notebook. Workspace-ul este salvat periodic prin checkpoint-uri criptate.</span></div></div>
+<div class="kicker">Planul tău actual</div><h2>Free · resursele incluse</h2>
+<p>Acestea sunt limitele tehnice de bază configurate pentru mediul Free NEXORA:</p>
+<table role="presentation" class="grid" width="100%"><tr>
+<td class="tile" width="33%"><strong>{cpus}</strong><span>vCPU</span><small>Capacitate CPU per container.</small></td><td width="8"></td>
+<td class="tile" width="33%"><strong>{memory}</strong><span>RAM</span><small>Memorie maximă per container.</small></td><td width="8"></td>
+<td class="tile" width="33%"><strong>{workspace}</strong><span>WORKSPACE</span><small>Spațiu de lucru al notebook-ului.</small></td>
+</tr></table>
+<div class="panel"><h3>GPU și TPU</h3><p>Planul Free nu include GPU sau TPU. Execuția este CPU-only în această versiune.</p></div>
+<h2>Ce poți face în NEXORA?</h2>
+<ul class="list">
+<li><strong>Notebook-uri Python:</strong> construiește proiecte în celule interactive, combină codul cu explicații și vezi rezultatele imediat.</li>
+<li><strong>JupyterLab:</strong> folosește editorul, terminalul și browserul de fișiere pentru a organiza proiectele.</li>
+<li><strong>One‑Shot:</strong> trimite un script pentru o execuție punctuală într-un container proaspăt, apoi primește stdout, stderr, codul de ieșire și durata.</li>
+<li><strong>Runner adaptiv:</strong> platforma alege runnerul UMN eligibil cu încărcarea cea mai redusă. Nu trebuie să selectezi manual un server.</li>
+<li><strong>Workspace persistent:</strong> fișierele notebook-ului sunt păstrate în spațiul tău NEXORA și protejate prin checkpoint-uri criptate.</li>
+</ul>
+<h2>Cum este izolată execuția?</h2>
+<p>Codul rulează în containere separate, cu runtime gVisor și limite de resurse. Containerul nu trebuie să poată citi procesele, fișierele, porturile, bazele de date sau secretele hostului și nici spațiile altor utilizatori.</p>
+<p>Modul One‑Shot este temporar: la final containerul, rețeaua și fișierele temporare sunt eliminate. Notebook mode folosește un workspace individual, salvat periodic.</p>
+<h2>Reguli importante de utilizare</h2>
+<ul class="list">
+<li>Nu încerca să accesezi hostul, secretele, bazele de date sau fișierele altor utilizatori.</li>
+<li>Nu executa malware, atacuri, scanări abuzive, crypto-mining sau cod destinat ocolirii izolării.</li>
+<li>Utilizarea CPU susținută la 99–100% timp de aproximativ 10 minute poate opri sesiunea și poate declanșa măsuri asupra contului.</li>
+<li>Nu partaja parola și nu introduce secrete personale în notebook-uri publice sau în cod pe care îl distribui.</li>
+</ul>
+<div class="panel"><h3>Un exemplu pentru primul tău notebook</h3>
+<p style="font-family:Consolas,monospace;background:#0b1c2b;color:#b9f4e3;padding:16px;border-radius:10px;line-height:1.9">name = "NEXORA"<br>for step in range(1, 4):<br>&nbsp;&nbsp;&nbsp;&nbsp;print(f"{name} · step {step}")</p>
+<p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
+<p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
+<p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
+</td></tr>
+<tr><td class="footer"><strong>UMN · NEXORA</strong><br>Mesaj automat de bun venit. Nu răspunde cu parola sau cu date de autentificare.<br>Contul NEXORA este independent de UMN Cloud / Nextcloud.<br>Dacă nu ai creat acest cont, contactează administratorul UMN.</td></tr>
+</table></td></tr></table></body></html>"""
+
+def send_onboarding_email(username,email):
+ sender_email,_=_system_mail_credentials()
+ digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
+ msg=EmailMessage()
+ msg["Subject"]="Bine ai venit în UMN NEXORA — ghidul tău de început"
+ msg["From"]=f"UMN NEXORA <{sender_email}>"
+ msg["To"]=email
+ msg["Message-ID"]=f"<nexora-welcome-{digest}@umn.internal>"
+ msg.set_content(
+  f"Bine ai venit în UMN NEXORA, {username}!\\n"
+  "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\\n"
+  f"Plan Free: {os.environ.get('UMN_NEXORA_DEFAULT_CPUS','2')} vCPU, "
+  f"{os.environ.get('UMN_NEXORA_DEFAULT_MEMORY','4g')} RAM, "
+  f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','4g')} workspace, fără GPU/TPU.\\n"
+  "NEXORA folosește runnerul eligibil cel mai puțin încărcat și sandbox-uri izolate.")
+ msg.add_alternative(render_onboarding_email_html(username,email),subtype="html")
+ _send_system_message(msg)
+
+def deliver_onboarding_email(username):
+ """Idempotent per NEXORA username; failed deliveries are retried, sent rows never resend."""
+ init_db();now=int(time.time());username=str(username or "").strip()
+ with connect() as db:
+  db.execute("BEGIN IMMEDIATE")
+  row=db.execute("SELECT username,email,status,email_verified_at FROM accounts WHERE username=? COLLATE NOCASE",(username,)).fetchone()
+  if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
+   db.rollback();return {"sent":False,"reason":"account_not_verified"}
+  existing=db.execute("SELECT status,attempts,attempted_at FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
+  if existing and existing["status"]=="sent":
+   db.commit();return {"sent":False,"reason":"already_sent"}
+  if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
+   db.commit();return {"sent":False,"reason":"delivery_in_progress"}
+  attempts=(int(existing["attempts"]) if existing else 0)+1
+  if attempts>8:
+   db.commit();return {"sent":False,"reason":"retry_limit"}
+  message_id=f"<nexora-welcome-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
+  db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error)
+   VALUES(?,?,'sending',?,?,0,?,'')
+   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error=''""",
+   (row["username"],row["email"],attempts,now,message_id))
+  db.commit()
+ try:
+  send_onboarding_email(row["username"],row["email"])
+ except Exception as exc:
+  with connect() as db:
+   db.execute("UPDATE onboarding_emails SET status='failed',last_error=? WHERE username=? COLLATE NOCASE",(str(exc)[:500],row["username"]))
+  return {"sent":False,"reason":"smtp_failed","error":str(exc)[:240]}
+ with connect() as db:
+  db.execute("UPDATE onboarding_emails SET status='sent',sent_at=?,last_error='' WHERE username=? COLLATE NOCASE",(int(time.time()),row["username"]))
+ return {"sent":True,"reason":"sent"}
+
+def deliver_pending_onboarding_emails(limit=250):
+ init_db()
+ with connect() as db:
+  users=[r["username"] for r in db.execute("""SELECT a.username FROM accounts a
+   LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
+   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
+   ORDER BY a.created_at LIMIT ?""",(int(time.time())-900,max(1,min(int(limit),1000)))).fetchall()]
+ results={"sent":0,"already_sent":0,"failed":0,"skipped":0}
+ for name in users:
+  result=deliver_onboarding_email(name)
+  if result["sent"]:results["sent"]+=1
+  elif result["reason"]=="already_sent":results["already_sent"]+=1
+  elif result["reason"] in {"smtp_failed","retry_limit"}:results["failed"]+=1
+  else:results["skipped"]+=1
+ return results
 def create_pending_signup(username,email,password):
  init_db();username,email=_validate_signup(username,email,password);now=int(time.time());salt=secrets.token_bytes(16);ph=hashlib.pbkdf2_hmac("sha256",password.encode(),salt,PBKDF2_ROUNDS,dklen=32)
  code="".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") for _ in range(24));cs=secrets.token_bytes(16)
@@ -173,14 +330,19 @@ class UMNIdentityAuthenticator(Authenticator):
   if blocked and blocked["status"] in {"suspended","banned"}:return None
   return row["username"]
 
-class NexoraLandingHandler(BaseHandler):
+class NexoraHomeHandler(BaseHandler):
  def get(self):
   self.set_header("Cache-Control","no-store, max-age=0")
-  self.finish("""<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>
-  <title>UMN NEXORA</title><style>body{font:16px system-ui;background:#0b1220;color:#e5edf8;margin:0;padding:40px}main{max-width:760px;margin:6vh auto;background:#132139;padding:34px;border-radius:20px}a{display:inline-block;margin:10px 10px 10px 0;padding:12px 18px;border-radius:10px;background:#65d5c4;color:#071321;text-decoration:none;font-weight:700}.secondary{background:#263b59;color:#e5edf8}</style>
-  <main><h1>UMN NEXORA</h1><p>Cloud notebooks and isolated Python execution, powered by UMN runners.</p>
-  <a href='/hub/login'>Sign in</a><a href='https://signup.api.umn.internal/nexora/sign-up'>Create NEXORA account</a>
-  <p><a class='secondary' href='/hub/nexora/oneshot'>One-Shot execution</a><a class='secondary' href='/hub/nexora/account'>Account settings</a><a class='secondary' href='/hub/admin'>Admin</a></p></main>""")
+  if self.current_user is not None:
+   self.redirect("/hub/")
+   return
+  page=ROOT/"server"/"templates"/"nexora_home.html"
+  if not page.is_file():raise HTTPError(503,"NEXORA home page template is unavailable.")
+  self.set_header("Content-Type","text/html; charset=utf-8")
+  self.finish(page.read_text(encoding="utf-8"))
+
+class NexoraLandingHandler(NexoraHomeHandler):
+ pass
 
 class NexoraSignupBaseHandler(BaseHandler):
  # Signup has its own browser-scoped CSRF token. JupyterHub's normal anonymous
@@ -381,6 +543,6 @@ def configure(c):
  c.Authenticator.admin_users={"admin"}
  # JupyterHub automatically prefixes every extra_handler with /hub/.
  # Keep patterns relative here; forms and API clients use the resulting /hub/nexora/* URLs.
- c.JupyterHub.extra_handlers=[(r"/nexora$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
+ c.JupyterHub.extra_handlers=[(r"/home/?$",NexoraHomeHandler),(r"/nexora/?$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
   (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/admin",NexoraAdminHandler)]
