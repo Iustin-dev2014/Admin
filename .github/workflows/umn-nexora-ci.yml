@@ -9,6 +9,7 @@ name: UMN NEXORA CI
       - 'server/tests/test_umn_nexora_onboarding.py'
       - 'server/tests/test_umn_nexora_signup.py'
       - 'server/tests/test_umn_nexora_identity.py'
+      - 'server/tests/test_umn_nexora_spawner.py'
       - 'scripts/umn-nexora-service.py'
       - 'nexora/**'
       - '.github/workflows/umn-nexora-ci.yml'
