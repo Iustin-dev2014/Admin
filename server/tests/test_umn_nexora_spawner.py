@@ -118,6 +118,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("umn-root-active", source)
         self.assertIn("root_mode: String(targetMode)", source)
 
+    def test_root_image_uses_systemd_pid1_and_has_a_container_local_poweroff_service(self):
+        root = Path(__file__).resolve().parents[2]
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        service = (root / "nexora" / "root-control" / "nexora-singleuser.service").read_text(encoding="utf-8")
+        entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        self.assertIn('CMD ["/sbin/init"]', dockerfile)
+        self.assertIn("exec /sbin/init", entrypoint)
+        self.assertIn("EnvironmentFile=-/run/umn-nexora.env", service)
+        self.assertIn("ExecStart=/usr/local/bin/nexora-singleuser", service)
+        root_args = spawner_module.container_security_args(True)
+        normal_args = spawner_module.container_security_args(False)
+        self.assertIn("SYS_BOOT", [root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"])
+        self.assertNotIn("--cap-add", normal_args)
+
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
         normal_args = spawner_module.container_security_args(False)
