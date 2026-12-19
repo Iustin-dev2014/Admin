@@ -139,21 +139,11 @@ if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
 fi
-# Install only targeted CPU/RAM utilities when absent. This also applies
-# to Minecraft Hosting runners, not just the Admin Actions VM.
-for tool in numactl zstd pigz iostat irqbalance; do
- command -v "$tool" >/dev/null 2>&1 || NEED_PERF_TOOLS=1
-done
-if [ "${NEED_PERF_TOOLS:-0}" = "1" ]; then
- if apt-get update -qq && apt-get install -y -qq --no-install-recommends numactl zstd pigz sysstat irqbalance; then
-  echo "UMN performance utilities installed."
- else
-  echo "WARNING: optional UMN performance utilities could not be installed; safe runtime defaults remain active."
- fi
-fi
+# Keep runner preparation on the critical path minimal. Optional NUMA,
+# compression and scheduler utilities are not required to launch NEXORA;
+# installing them here used to trigger an avoidable apt update on fresh runners.
 sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
 sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
-if command -v systemctl >/dev/null 2>&1; then systemctl enable --now irqbalance >/dev/null 2>&1 || true; fi
 # Runtime presence is the fast-path readiness check. The sandbox smoke
 # test is performed by runner provisioning/CI, never on every user spawn.
 """
