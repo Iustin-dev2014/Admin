@@ -75,7 +75,7 @@ const plugin = {
       const result = await showDialog({
         title: targetMode ? 'Restart NEXORA as ROOT?' : 'Return to normal user mode?',
         body: targetMode
-          ? 'Your workspace will be checkpointed and this container restarted with UID 0. ROOT is confined to this gVisor container. systemd runs as PID 1 and CAP_SYS_BOOT can power off only this container; the physical runner and other containers remain isolated. Changes outside /workspace are temporary.'
+          ? 'Your workspace will be checkpointed and this container restarted with UID 0. ROOT is confined to this gVisor container. systemd runs as PID 1; when you run poweroff, its shutdown hook asks JupyterHub to checkpoint the workspace and stop only this container. The physical runner and other containers remain isolated. Changes outside /workspace are temporary.'
           : 'Your workspace will be checkpointed and this container restarted as the normal unprivileged user (UID 1000). Container-local ROOT privileges and CAP_SYS_BOOT will be removed.',
         buttons: [
           Dialog.cancelButton({ label: 'Cancel' }),
