@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+: "${JUPYTERHUB_API_URL:?JupyterHub API URL is unavailable; refusing to power off without a workspace checkpoint.}"
+: "${JUPYTERHUB_API_TOKEN:?JupyterHub server token is unavailable; refusing to power off without a workspace checkpoint.}"
+: "${JUPYTERHUB_USER:?JupyterHub username is unavailable; refusing to power off without a workspace checkpoint.}"
+endpoint="${JUPYTERHUB_API_URL%/}/users/${JUPYTERHUB_USER}/server"
+echo "NEXORA: requesting an authenticated Hub stop so the encrypted workspace checkpoint completes before poweroff."
+while :; do
+  code="$(curl --silent --show-error --max-time 10 --output /dev/null --write-out '%{http_code}' \
+    --request DELETE --header "Authorization: token $JUPYTERHUB_API_TOKEN" "$endpoint" 2>/dev/null || true)"
+  case "$code" in
+    204|404)
+      echo "NEXORA: Hub confirmed the server is stopped; workspace checkpoint completed."
+      exit 0
+      ;;
+    202)
+      sleep 1
+      ;;
+    *)
+      # Fail closed: if the Hub cannot confirm the checkpoint and stop, keep
+      # systemd's shutdown transaction waiting rather than discard tmpfs data.
+      sleep 2
+      ;;
+  esac
+done
