@@ -12,7 +12,8 @@ RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
     cp -a /opt/umn-nexora-root-control/labextension/. /usr/local/share/jupyter/labextensions/@umn/nexora-root-control/ && \
     jupyter labextension list
 COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
-RUN chmod 0755 /usr/local/bin/nexora-entrypoint && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
+COPY root-control/nexora-poweroff /usr/local/sbin/umn-nexora-poweroff
+RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
 ENV HOME=/home/nexora JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
 USER 1000:1000
 WORKDIR /workspace
