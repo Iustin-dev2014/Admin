@@ -102,6 +102,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         spawner.runner = {"id": "runner-42", "kind": "minecraft"}
         spawner.allocated_memory_bytes = 8 * 1024 ** 3
         spawner.spawn_status = "Runner activ: runner-42 (Minecraft Hosting) | RAM alocată efectiv: 8.0 GiB"
+        spawner.spawn_progress = 90
         async def collect():
             return [item async for item in spawner.progress()]
         messages = asyncio.run(collect())
