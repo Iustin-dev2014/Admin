@@ -1498,6 +1498,48 @@ jobs:
           path: ${{ runner.temp }}/umn-nexora-venv
           key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
 
+      - name: Restore prebuilt NEXORA sandbox image cache
+        id: nexora-image-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/umn-nexora-image.tar
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
+
+      - name: Prewarm gVisor and NEXORA image before notebook service startup
+        id: nexora-prewarm
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker info >/dev/null
+          if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends apt-transport-https ca-certificates curl gnupg
+            curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+            printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends runsc
+            sudo runsc install
+            sudo systemctl reload docker
+          fi
+          if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
+            docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
+          else
+            if ! docker image inspect umn-nexora:2026.12.19-r2 >/dev/null 2>&1; then
+              docker build -t umn-nexora:2026.12.19-r2 -f nexora/Dockerfile nexora
+            fi
+            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r2
+          fi
+          docker run --rm --runtime=runsc --network=none hello-world >/dev/null
+          docker image inspect umn-nexora:2026.12.19-r2 >/dev/null
+          echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before JupyterHub starts."
+
+      - name: Save prebuilt NEXORA sandbox image cache
+        if: ${{ success() && steps.nexora-image-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/umn-nexora-image.tar
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('nexora/Dockerfile') }}
+
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
         shell: bash
