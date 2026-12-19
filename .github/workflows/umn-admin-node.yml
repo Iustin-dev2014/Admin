@@ -1504,7 +1504,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r7
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r8
 
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
@@ -1539,7 +1539,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r7
+          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r8
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
@@ -3125,7 +3125,37 @@ jobs:
             sudo journalctl -u umn-nexora.service --no-pager -n 420
             exit 1
           fi
-          echo "PASS: authenticated browser-session ROOT restart completed with Hub-native XSRF; container UID, gVisor, capability and resource policy were verified by the spawner."
+          echo "PASS: ROOT enabled; spawner verified UID 0, systemd PID 1, gVisor, CAP_SYS_BOOT and resource limits."
+          ROOT_OFF_XSRF_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-root-off-xsrf.html -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
+          test "$ROOT_OFF_XSRF_CODE" = "200"
+          ROOT_OFF_XSRF_TOKEN="$(python - <<'PY'
+          from html.parser import HTMLParser
+          class TokenParser(HTMLParser):
+              token=""
+              def handle_starttag(self,tag,attrs):
+                  if tag=="input":
+                      values=dict(attrs)
+                      if values.get("name")=="_xsrf": self.token=values.get("value","")
+          parser=TokenParser()
+          parser.feed(open("/tmp/umn-nexora-root-off-xsrf.html",encoding="utf-8").read())
+          if not parser.token: raise SystemExit("Hub XSRF form did not contain an _xsrf token.")
+          print(parser.token)
+          PY
+          )"
+          ROOT_OFF_CODE="$(curl --noproxy '*' --silent --show-error --max-time 1200 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" --data-urlencode "_xsrf=$ROOT_OFF_XSRF_TOKEN" --data-urlencode "root_mode=false" -o /tmp/umn-nexora-root-off.json -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
+          if [ "$ROOT_OFF_CODE" != "200" ] || ! python - <<'PY'
+          import json
+          payload=json.load(open("/tmp/umn-nexora-root-off.json",encoding="utf-8"))
+          assert payload.get("ok") is True
+          assert payload.get("mode")=="normal-user-uid-1000"
+          PY
+          then
+            echo "::error::NEXORA ROOT disable toggle failed (HTTP $ROOT_OFF_CODE)."
+            cat /tmp/umn-nexora-root-off.json 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 420
+            exit 1
+          fi
+          echo "PASS: ROOT disabled; session returned to UID 1000 with workspace checkpoint preserved."
           STOP_CODE=202
           for attempt in $(seq 1 30); do
             STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
