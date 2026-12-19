@@ -87,17 +87,21 @@ access_log stdio:/var/log/squid/access.log
  def configure_squid():
   target=Path("/etc/squid/squid.conf")
   current=target.read_text() if target.is_file() else ""
-  if current!=proxy:
+  active=run(["sudo","systemctl","is-active","squid"],check=False)
+  is_active=active.returncode==0 and active.stdout.strip()=="active"
+  changed=current!=proxy
+  if changed:
    tmp=Path("/tmp/umn-nexora-squid.conf");tmp.write_text(proxy)
    run(["sudo","install","-m","0644",str(tmp),str(target)]);tmp.unlink(missing_ok=True)
+  if not is_active:
+   # Fresh GitHub runners have Squid stopped by the Admin bootstrap.
+   # Starting an inactive unit avoids the unnecessary stop phase of restart.
+   run(["sudo","systemctl","start","squid"])
+   print("[NEXORA startup] Squid started with "+("updated" if changed else "existing")+" configuration.",flush=True)
+  elif changed:
    run(["sudo","systemctl","restart","squid"])
-   print("[NEXORA startup] Squid configuration changed; service restarted.",flush=True)
-  else:
-   active=run(["sudo","systemctl","is-active","squid"],check=False)
-   if active.returncode or active.stdout.strip()!="active":
-    run(["sudo","systemctl","start","squid"])
-    print("[NEXORA startup] Existing Squid configuration reused; service started.",flush=True)
-   else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
+   print("[NEXORA startup] Active Squid service restarted for configuration change.",flush=True)
+  else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
   run(["sudo","systemctl","enable","squid"])
  timed("Squid proxy configuration/start",configure_squid)
  secret_file=DATA/"cookie_secret"
