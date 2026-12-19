@@ -428,17 +428,17 @@ class UMNNexoraSpawner(Spawner):
   excluded=set()
   while True:
    self.spawn_stage="verificare runtime gVisor";ensure_runtime(r)
+   self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
    try:
     self.spawn_stage="pregătire workspace 10 GiB";ensure_workspace_swap(r)
    except Exception as exc:
     excluded.add(r["id"])
-    self.spawn_status=f"Runnerul {r['id']} nu poate asigura backing storage-ul workspace-ului; se caută alt runner UMN…"
+    self.spawn_status=f"Runnerul {r['id']} nu poate asigura 10 GiB de backing storage după pregătirea imaginii; se caută alt runner UMN…"
     self.log.warning("NEXORA SPAWN runner=%s cannot provide workspace swap backing: %s",r["id"],exc)
     self.spawn_stage="selectare runner alternativ"
     self.runner=select_runner(exclude_ids=excluded);r=self.runner
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
-   self.spawn_stage="construire/verificare imagine Docker";ensure_image(r)
    if capacity(r)>=0:break
    excluded.add(r["id"])
    self.spawn_status=f"Runnerul {r['id']} a coborât sub pragul de 5 GiB liberi după pregătire; se caută alt runner UMN…"
