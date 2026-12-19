@@ -7,10 +7,11 @@ Type=simple
 EnvironmentFile=-/run/umn-nexora.env
 WorkingDirectory=/workspace
 ExecStart=/usr/local/bin/nexora-singleuser
+ExecStop=/usr/local/bin/nexora-checkpoint-before-poweroff
 Restart=on-failure
 RestartSec=2
 KillMode=mixed
-TimeoutStopSec=15
+TimeoutStopSec=infinity
 
 [Install]
 WantedBy=multi-user.target
