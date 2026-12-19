@@ -117,6 +117,17 @@ access_log stdio:/var/log/squid/access.log
   else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
   run(["sudo","systemctl","enable","squid"])
  timed("Squid proxy configuration/start",configure_squid)
+
+ def configure_private_hub_api_firewall():
+  # Single-user containers reach only the Hub API over Tailscale. Keep port
+  # 8091 off the public interface and accept peers from the private Tailscale
+  # address range; per-container egress rules restrict which containers use it.
+  rule=["-i","tailscale0","-s","100.64.0.0/10","-d",ADMIN_IP,"-p","tcp","--dport","8091","-j","ACCEPT"]
+  check=run(["sudo","iptables","-C","INPUT",*rule],check=False)
+  if check.returncode:
+   run(["sudo","iptables","-I","INPUT","1",*rule])
+  print("[NEXORA startup] Private Hub API firewall allows TCP 8091 only on tailscale0.",flush=True)
+ timed("Private Tailscale Hub API firewall",configure_private_hub_api_firewall)
  secret_file=DATA/"cookie_secret"
  if secret_file.is_symlink():raise RuntimeError("NEXORA cookie_secret must not be a symbolic link.")
  existing_secret=""
