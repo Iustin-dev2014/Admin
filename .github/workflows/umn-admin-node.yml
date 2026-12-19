@@ -1525,13 +1525,13 @@ jobs:
           if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
             docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
           else
-            if ! docker image inspect umn-nexora:2026.12.19-r7 >/dev/null 2>&1; then
-              docker build -t umn-nexora:2026.12.19-r7 -f nexora/Dockerfile nexora
+            if ! docker image inspect umn-nexora:2026.12.19-r8 >/dev/null 2>&1; then
+              docker build -t umn-nexora:2026.12.19-r8 -f nexora/Dockerfile nexora
             fi
-            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r7
+            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r8
           fi
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
-          docker image inspect umn-nexora:2026.12.19-r7 >/dev/null
+          docker image inspect umn-nexora:2026.12.19-r8 >/dev/null
           echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before JupyterHub starts."
 
       - name: Save prebuilt NEXORA sandbox image cache
@@ -3066,8 +3066,8 @@ jobs:
               allocated=allocated_ram[-1]
               available_mib=available_ram[-1]
               maximum_safe_gib=(available_mib-3072)//1024
-              if available_mib < 5120 or allocated < 2 or allocated > maximum_safe_gib:
-                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected >=5 GiB free before launch and >=3 GiB left afterward.",file=sys.stderr)
+              if available_mib < 4096 or allocated < 1 or allocated > maximum_safe_gib:
+                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected >=4 GiB free for a 1 GiB minimum container and >=3 GiB left afterward.",file=sys.stderr)
                   sys.exit(1)
               print(f"PASS: NEXORA allocated {allocated:.1f} GiB from {available_mib} MiB available and preserved at least 3 GiB for the host.")
               sys.exit(0)
@@ -3112,7 +3112,7 @@ jobs:
           print(parser.token)
           PY
           )"
-          ROOT_RESTART_CODE="$(curl --noproxy '*' --silent --show-error --max-time 1200 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" --data-urlencode "_xsrf=$ROOT_XSRF_TOKEN" -o /tmp/umn-nexora-root-restart.json -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
+          ROOT_RESTART_CODE="$(curl --noproxy '*' --silent --show-error --max-time 1200 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" --data-urlencode "_xsrf=$ROOT_XSRF_TOKEN" --data-urlencode "root_mode=true" -o /tmp/umn-nexora-root-restart.json -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
           if [ "$ROOT_RESTART_CODE" != "200" ] || ! python - <<'PY'
           import json
           payload=json.load(open("/tmp/umn-nexora-root-restart.json",encoding="utf-8"))
