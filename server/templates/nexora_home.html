@@ -797,7 +797,7 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
   <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
- <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul trebuie să aibă minimum 5 GB RAM disponibilă înainte de selecție. Containerul primește cel mult RAM-ul disponibil minus rezerva fixă de 3 GB pentru host și nu depășește niciodată memoria totală sigură a runnerului. Limita este recalculată înainte de pornire.</div>
+ <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul păstrează minimum 3 GB RAM pentru host. Containerul poate primi toată memoria disponibilă peste această rezervă, până la plafonul de 12 GB și în limita RAM-ului total sigur. Limita este recalculată înainte de pornire.</div>
  <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
 </section>
 <section class="shell section" id="siguranta">
@@ -1011,7 +1011,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Cunoaște alocarea dinamică</summary>
-   <p>Containerul primește 2–12 GB RAM numai dacă runnerul are minimum 5 GB liberi înainte de pornire; după alocare rămân cel puțin 3 GB pentru host.</p>
+   <p>Containerul primește 1–12 GB RAM din memoria liberă reală, minus rezerva de 3 GB pentru host.</p>
   </details>
   <details>
    <summary>Așteaptă prima pornire</summary>
