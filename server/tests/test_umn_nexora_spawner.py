@@ -137,6 +137,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         normal_args = spawner_module.container_security_args(False)
         self.assertIn("SYS_BOOT", [root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"])
         self.assertNotIn("--cap-add", normal_args)
+        self.assertNotIn("writable-cgroups=true", normal_args)
 
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
@@ -144,8 +145,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", root_args)
         self.assertNotIn("--read-only", root_args)
         allowed = {root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"}
-        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP", "SYS_BOOT"})
-        self.assertFalse({"SYS_ADMIN", "NET_ADMIN", "SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
+        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP", "SYS_ADMIN", "NET_ADMIN", "SYS_BOOT"})
+        self.assertIn("writable-cgroups=true", root_args)
+        self.assertFalse({"SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
         self.assertIn("--cap-drop=ALL", normal_args)
         self.assertIn("--read-only", normal_args)
         self.assertNotIn("--cap-add", normal_args)
