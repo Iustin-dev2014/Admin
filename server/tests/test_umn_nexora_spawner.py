@@ -39,6 +39,25 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
 
 
+    @patch("server.umn_nexora_spawner.command")
+    def test_stale_container_owned_by_same_user_is_removed(self, mocked_command):
+        mocked_command.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"iustin"),
+            SimpleNamespace(returncode=0, stdout=b""),
+        ]
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        self.assertEqual(mocked_command.call_count, 2)
+        self.assertEqual(mocked_command.call_args.args[1][:3], ["docker", "rm", "-f"])
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_container_owned_by_another_user_is_never_removed(self, mocked_command):
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"another-user")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with self.assertRaisesRegex(RuntimeError, "owner label"):
+            spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        self.assertEqual(mocked_command.call_count, 1)
+
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
         spawner.runner = {"id": "runner-42", "kind": "minecraft"}
