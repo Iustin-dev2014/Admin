@@ -209,7 +209,7 @@ def send_onboarding_email(username,email):
   f"Bine ai venit în UMN NEXORA, {username}!\n"
   "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
   f"Plan Free: {os.environ.get('UMN_NEXORA_DEFAULT_CPUS','2')} vCPU, "
-  f"{os.environ.get('UMN_NEXORA_DEFAULT_MEMORY','4g')} RAM, "
+  "4–12 GB RAM adaptivă, "
   f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','4g')} workspace, fără GPU/TPU.\n"
   "NEXORA folosește runnerul eligibil cel mai puțin încărcat și sandbox-uri izolate.")
  msg.add_alternative(render_onboarding_email_html(username,email),subtype="html")
@@ -223,7 +223,7 @@ def deliver_onboarding_email(username):
   row=db.execute("SELECT username,email,status,email_verified_at FROM accounts WHERE username=? COLLATE NOCASE",(username,)).fetchone()
   if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
    db.rollback();return {"sent":False,"reason":"account_not_verified"}
-  existing=db.execute("SELECT status,attempts,attempted_at FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
+  existing=db.execute("SELECT status,attempts,attempted_at,email_version FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
   if existing and existing["status"]=="sent":
    db.commit();return {"sent":False,"reason":"already_sent"}
   if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
@@ -565,6 +565,8 @@ def configure(c):
  c.JupyterHub.authenticator_class=UMNIdentityAuthenticator
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
  c.Spawner.default_url="/lab"
+ c.Spawner.start_timeout=1800
+ c.Spawner.http_timeout=120
  c.Spawner.start_timeout=1800
  c.Spawner.http_timeout=120
  c.Authenticator.allow_all=True
