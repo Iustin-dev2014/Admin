@@ -122,11 +122,16 @@ access_log stdio:/var/log/squid/access.log
   # Single-user containers reach only the Hub API over Tailscale. Keep port
   # 8091 off the public interface and accept peers from the private Tailscale
   # address range; per-container egress rules restrict which containers use it.
-  rule=["-i","tailscale0","-s","100.64.0.0/10","-d",ADMIN_IP,"-p","tcp","--dport","8091","-j","ACCEPT"]
-  check=run(["sudo","iptables","-C","INPUT",*rule],check=False)
-  if check.returncode:
-   run(["sudo","iptables","-I","INPUT","1",*rule])
-  print("[NEXORA startup] Private Hub API firewall allows TCP 8091 only on tailscale0.",flush=True)
+  rules=[
+   ["-i","tailscale0","-s","100.64.0.0/10","-d",ADMIN_IP,"-p","tcp","--dport","8091","-j","ACCEPT"],
+   # Local Hub/proxy processes connect to the Tailscale-bound listener through lo.
+   ["-i","lo","-d",ADMIN_IP,"-p","tcp","--dport","8091","-j","ACCEPT"],
+  ]
+  for rule in rules:
+   check=run(["sudo","iptables","-C","INPUT",*rule],check=False)
+   if check.returncode:
+    run(["sudo","iptables","-I","INPUT","1",*rule])
+  print("[NEXORA startup] Private Hub API firewall allows TCP 8091 on tailscale0 and local loopback only.",flush=True)
  timed("Private Tailscale Hub API firewall",configure_private_hub_api_firewall)
  secret_file=DATA/"cookie_secret"
  if secret_file.is_symlink():raise RuntimeError("NEXORA cookie_secret must not be a symbolic link.")
