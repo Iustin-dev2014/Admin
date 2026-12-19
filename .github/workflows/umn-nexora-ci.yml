@@ -46,5 +46,5 @@ jobs:
         run: python -m py_compile server/umn_nexora_hub.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: docker build --pull -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
-      - name: Run NEXORA identity, email verification, cleanup and routing tests
+      - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
         run: python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup -v
