@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r9")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r10")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -37,14 +37,11 @@ def host_popen(runner,script):
  args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
  return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
 def container_security_args(root_mode):
- # Root mode adds only the capabilities systemd needs inside gVisor:
- # SYS_ADMIN/NET_ADMIN for sandbox-local mounts, cgroups and network setup,
- # SYS_BOOT for PID-namespace-local poweroff. No host mounts or privileged
- # mode are allowed; gVisor and no-new-privileges remain enabled.
+ # ROOT is a UID-0 Jupyter process inside gVisor, not a nested systemd host.
+ # gVisor does not expose the writable cgroup controller systemd requires.
  args=["--cap-drop=ALL","--security-opt=no-new-privileges"]
  if root_mode:
-  args.extend(["--security-opt","writable-cgroups=true"])
-  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP","SYS_ADMIN","NET_ADMIN","SYS_BOOT"):
+  for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP"):
    args.extend(["--cap-add",cap])
  else:
   args.extend(["--cap-drop=ALL","--read-only"])
@@ -512,8 +509,8 @@ class UMNNexoraSpawner(Spawner):
   for k,v in env.items():
    if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
   if self.root_mode:
-   # Root-mode image CMD starts systemd as PID 1; CAP_SYS_BOOT is confined
-   # to this container's PID namespace by Docker and gVisor.
+   # The image entrypoint launches JupyterLab directly with allow_root=True.
+   # Do not start systemd: gVisor does not expose writable cgroups.
    args.extend([IMAGE])
   else:
    args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
@@ -539,8 +536,8 @@ class UMNNexoraSpawner(Spawner):
   expected_caps={security_args[i+1] for i,x in enumerate(security_args[:-1]) if x=="--cap-add"}
   if actual_caps!=(expected_caps if self.root_mode else set()):raise RuntimeError(f"NEXORA container capability allowlist mismatch: {sorted(actual_caps)}.")
   if self.root_mode:
-   pid1=command(r,["docker","exec",self.container_id,"ps","-p","1","-o","comm="],timeout=20).stdout.decode().strip()
-   if pid1!="systemd":raise RuntimeError(f"NEXORA ROOT container must run systemd as PID 1; found {pid1!r}.")
+   pid1=command(r,["docker","exec",self.container_id,"ps","-p","1","-o","args="],timeout=20).stdout.decode().strip()
+   if "jupyterhub-singleuser" not in pid1:raise RuntimeError(f"NEXORA ROOT container PID 1 must be the Jupyter single-user process; found {pid1!r}.")
   expected_swap_bytes=int(memory_swap_limit[:-1])*(1024**3)
   if int(host_config.get("MemorySwap") or 0)!=expected_swap_bytes:raise RuntimeError("Docker did not apply the requested NEXORA memory+swap cgroup limit.")
   expected_nano_cpus=int(float(r.get("cpu_limit",DEFAULT_CPUS))*1_000_000_000)
