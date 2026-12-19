@@ -327,7 +327,7 @@ class UMNNexoraSpawner(Spawner):
   deadline=time.monotonic()+150
   last_probe=""
   while time.monotonic()<deadline:
-      state=command(r,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
+   state=command(r,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
    state_detail=state.stdout.decode("utf-8","replace").strip()
    try:
     state_data=json.loads(state_detail)
