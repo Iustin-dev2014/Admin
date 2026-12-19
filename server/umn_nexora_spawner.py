@@ -17,7 +17,7 @@ DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","2g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","12g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
-MAX_ARCHIVE_BYTES=512*1024*1024  # encrypted checkpoint safety cap; workspace tmpfs has a separate 12 GiB ceiling
+MAX_ARCHIVE_BYTES=10*1024*1024*1024  # streamed encrypted checkpoint ceiling; never buffer the full archive in memory
 MIN_RUNNER_AVAILABLE_MIB=5*1024
 HOST_RESERVE_MIB=3*1024
 MAX_CONTAINER_MEMORY_GIB=12
@@ -34,6 +34,9 @@ def run(args,input_data=None,timeout=180,check=True):
 def host(runner,script,input_data=None,timeout=240,check=True):
  if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
  return run(["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script],input_data,timeout,check)
+def host_popen(runner,script):
+ args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
+ return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
 def peers():
  try:
   d=json.loads(run(["tailscale","status","--json"],timeout=10).stdout)
@@ -188,20 +191,43 @@ def unseal(user,data):
  if not data.startswith(b"UMNNEXORA1"):raise RuntimeError("Invalid encrypted NEXORA workspace.")
  return AESGCM(key(user)).decrypt(data[10:22],data[22:],user.encode())
 def snapshot(r,c,user):
- x=host(r,f"docker exec {shlex.quote(c)} tar -C /workspace -czf - .",timeout=180,check=False)
- if x.returncode:return False
- payload=seal(user,x.stdout)
- if len(payload)>MAX_ARCHIVE_BYTES:raise RuntimeError("Workspace snapshot exceeds the 512 MiB limit.")
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
- generation=str(int(time.time()))+"-"+secrets.token_hex(4);names=[]
- for i in range(0,len(payload),40*1024*1024):
-  name=f"{base.name}.{generation}.{len(names):03d}.part";tmp=base.parent/(name+".tmp")
-  tmp.write_bytes(payload[i:i+40*1024*1024]);os.chmod(tmp,0o600);tmp.replace(base.parent/name);names.append(name)
- manifest={"version":1,"generation":generation,"parts":names,"size":len(payload),"sha256":hashlib.sha256(payload).hexdigest()}
+ generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
+ script="docker exec "+shlex.quote(c)+" tar -C /workspace -czf - ."
+ proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
+ def save_part(payload,index):
+  nonce=secrets.token_bytes(12)
+  encrypted=nonce+AESGCM(key(user)).encrypt(nonce,payload,user.encode())
+  name=f"{base.name}.{generation}.{index:03d}.part"
+  tmp=base.parent/(name+".tmp")
+  tmp.write_bytes(encrypted);os.chmod(tmp,0o600);tmp.replace(base.parent/name)
+  created.append(name)
+  parts.append({"name":name,"size":len(payload),"sha256":hashlib.sha256(encrypted).hexdigest()})
+ try:
+  while True:
+   chunk=proc.stdout.read(1024*1024)
+   if not chunk:break
+   total+=len(chunk)
+   if total>MAX_ARCHIVE_BYTES:raise RuntimeError("Workspace checkpoint exceeds the 10 GiB encrypted archive safety limit.")
+   buffer.extend(chunk)
+   while len(buffer)>=part_bytes:
+    save_part(bytes(buffer[:part_bytes]),len(parts));del buffer[:part_bytes]
+  proc.stdout.close()
+  code=proc.wait(timeout=240)
+  if code:raise RuntimeError(f"Workspace tar checkpoint failed with exit code {code}.")
+  if buffer:save_part(bytes(buffer),len(parts))
+  if not parts:raise RuntimeError("Workspace checkpoint produced an empty archive.")
+ except Exception:
+  try:proc.kill()
+  except Exception:pass
+  try:proc.wait(timeout=10)
+  except Exception:pass
+  for name in created:
+   try:(base.parent/name).unlink()
+   except OSError:pass
+  raise
+ manifest={"version":2,"generation":generation,"parts":parts,"size":total}
  current_manifest=base.parent/(base.name+".json")
- # Preserve the previous generation's manifest before advancing the current
- # pointer, so every retained encrypted checkpoint remains independently
- # discoverable and verifiable.
  if current_manifest.is_file():
   try:
    previous=json.loads(current_manifest.read_text())
@@ -211,22 +237,49 @@ def snapshot(r,c,user):
     if not archived.exists():
      archived.write_text(json.dumps(previous));os.chmod(archived,0o600)
   except Exception:
+   for name in created:
+    try:(base.parent/name).unlink()
+    except OSError:pass
    raise RuntimeError("Existing NEXORA checkpoint manifest is unreadable; refusing to replace it.")
  archived_current=base.parent/(base.name+"."+generation+".json")
  at=base.parent/(archived_current.name+".tmp");at.write_text(json.dumps(manifest));os.chmod(at,0o600);at.replace(archived_current)
  mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(current_manifest)
- # Retain every verified generation. A previous checkpoint is recovery
- # material and must never be deleted by autosave rotation.
  return True
 def restore(r,c,user,root_mode=False):
  base=workspace_path(user);mp=base.parent/(base.name+".json")
  if not mp.is_file():return
- manifest=json.loads(mp.read_text());payload=b"".join((base.parent/n).read_bytes() for n in manifest["parts"])
+ manifest=json.loads(mp.read_text())
+ if int(manifest.get("version",1))==2:
+  tar_args=["docker","exec","-i",c,"tar","-C","/workspace","-xzf","-"]
+  if root_mode:tar_args.append("--no-same-owner")
+  script=" ".join(shlex.quote(x) for x in tar_args)
+  proc=host_popen(r,script)
+  try:
+   restored=0
+   for part in manifest["parts"]:
+    encrypted=(base.parent/part["name"]).read_bytes()
+    if hashlib.sha256(encrypted).hexdigest()!=part["sha256"]:raise RuntimeError("NEXORA encrypted workspace part failed integrity verification.")
+    if len(encrypted)<28:raise RuntimeError("NEXORA encrypted workspace part is truncated.")
+    plain=AESGCM(key(user)).decrypt(encrypted[:12],encrypted[12:],user.encode())
+    if len(plain)!=int(part["size"]):raise RuntimeError("NEXORA workspace part has an invalid plaintext size.")
+    restored+=len(plain);proc.stdin.write(plain)
+   if restored!=int(manifest["size"]):raise RuntimeError("NEXORA workspace checkpoint size does not match its manifest.")
+   proc.stdin.close()
+   code=proc.wait(timeout=240)
+   if code:raise RuntimeError(f"NEXORA workspace restore failed with exit code {code}.")
+  except Exception:
+   try:proc.kill()
+   except Exception:pass
+   try:proc.wait(timeout=10)
+   except Exception:pass
+   raise
+  return
+ # Backward compatibility for existing UMNNEXORA1 checkpoints.
+ payload=b"".join((base.parent/n).read_bytes() for n in manifest["parts"])
  if len(payload)!=int(manifest["size"]) or hashlib.sha256(payload).hexdigest()!=manifest["sha256"]:raise RuntimeError("NEXORA workspace checkpoint failed integrity verification.")
  if len(payload)>MAX_ARCHIVE_BYTES:raise RuntimeError("NEXORA workspace snapshot is larger than allowed.")
  data=unseal(user,payload)
- if root_mode:
-  tar_args=["tar","-C","/workspace","-xzf","-","--no-same-owner"]
+ if root_mode:tar_args=["tar","-C","/workspace","-xzf","-","--no-same-owner"]
  else:tar_args=["tar","-C","/workspace","-xzf","-"]
  if r["kind"]=="admin":run(["docker","exec","-i",c,*tar_args],data,240)
  else:host(r,"docker exec -i "+shlex.quote(c)+" "+" ".join(shlex.quote(x) for x in tar_args),data,240)
