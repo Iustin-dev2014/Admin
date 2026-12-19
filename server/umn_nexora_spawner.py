@@ -249,7 +249,7 @@ class UMNNexoraSpawner(Spawner):
   p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
   self.port=int(p.rsplit(":",1)[1]);self.host="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   restore(r,self.container_id,user);self.last_snapshot=time.time()
-  self.log.info("NEXORA server for %s scheduled on %s.",user,r["id"]);return self.host,self.port
+  self.log.info("NEXORA server for %s scheduled on %s with a %s RAM limit (available before launch: %s MiB).",user,r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"));return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
   if not self.runner or not self.container_id:return 1
