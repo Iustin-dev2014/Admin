@@ -189,6 +189,8 @@ class NexoraIdentityTests(unittest.TestCase):
         self.assertEqual(config.Spawner.default_url, "/lab")
         self.assertIn("/hub/nexora/account", paths)
         self.assertIn("/hub/nexora/api/oneshot", paths)
+        self.assertIn("/hub/nexora/api/root-restart", paths)
+        self.assertIn("class NexoraRootRestartHandler", inspect.getsource(hub))
         self.assertIn('self.redirect("/hub/spawn?"', inspect.getsource(hub.NexoraLabRedirectHandler.get))
         self.assertNotIn("/hub/hub/nexora/sign-up", paths)
 
