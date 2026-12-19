@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-15T14:28:53+00:00",
+  "updated_at": "2026-12-19T09:21:24+00:00",
   "updates": [
     {
       "active": true,
@@ -283,6 +283,33 @@
       "summary": "Forwards authenticated Colab and Kaggle heartbeats through isolated per-request ingress clients, preventing concurrent request context collisions; exposes structured HTTP authentication failures in worker logs.",
       "title": "Fix threaded GPU heartbeat forwarding and expose authentication response details",
       "version": "2.4.9"
+    },
+    {
+      "active": true,
+      "archive_sha256": "777645a338df8532e29b5f13a2fbfa7b4194826992fd853b2e7cdd2646ff28de",
+      "backup": "database/dashbird-update-backups/0967115a8a51c7cc371530e8.zip",
+      "files": {
+        "scripts/umn-nexora-service.py": {
+          "sha256": "869ac1e038020226c1176c253f1d37aaf384f325e05f4aa2a0ab0f5e778695e5",
+          "size": 9270
+        },
+        "server/umn_nexora_hub.py": {
+          "sha256": "33b59229e4bd8d90dcadb48d8714d1dac6f7324b6f8a81202a8444aeafb4b910",
+          "size": 30115
+        }
+      },
+      "improvements": [
+        "Uses a browser-session-bound HMAC CSRF token for NEXORA signup, validates it independently of JupyterHub's anonymous IP identity, and renders NEXORA-specific recovery guidance.",
+        "Skips apt, npm and pip installation when the required OS packages, configurable-http-proxy and JupyterHub 5.3.0 runtime are already present; records timings for each startup stage."
+      ],
+      "installed_at": "2026-12-19T09:21:24+00:00",
+      "job_id": "0967115a8a51c7cc371530e8",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Fixes the NEXORA signup verification request and avoids reinstalling an already-valid JupyterHub runtime on every startup.",
+      "title": "NEXORA signup CSRF and startup optimization",
+      "version": "2.5.0"
     }
   ]
 }
