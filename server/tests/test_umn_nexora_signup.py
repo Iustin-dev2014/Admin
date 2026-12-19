@@ -26,6 +26,35 @@ class StandaloneSignupTests(AsyncHTTPTestCase):
         self.assertIn(b"test validation",post.body)
         self.assertNotIn(b"XSRF cookie does not match",post.body)
 
+    def test_verification_forms_share_one_browser_csrf_session(self):
+        response=self.fetch("/nexora/verify-email?email=welcome%40example.invalid")
+        self.assertEqual(response.code,200)
+        import re, html
+        tokens=re.findall(rb"name='_xsrf' value='([^']+)'",response.body)
+        self.assertEqual(len(tokens),2)
+        self.assertEqual(tokens[0],tokens[1])
+        cookies=response.headers.get_list("Set-Cookie")
+        sessions=[item for item in cookies if "umn_nexora_signup_session=" in item]
+        self.assertTrue(sessions)
+        values={item.split("umn_nexora_signup_session=",1)[1].split(";",1)[0] for item in sessions}
+        self.assertEqual(len(values),1)
+
+    def test_successful_verification_dispatches_welcome_email(self):
+        response=self.fetch("/nexora/verify-email?email=welcome%40example.invalid")
+        import re
+        token=re.search(rb"name='_xsrf' value='([^']+)'",response.body).group(1).decode()
+        cookies=response.headers.get_list("Set-Cookie")
+        headers={"Cookie":"; ".join(item.split(";",1)[0] for item in cookies),
+                 "Content-Type":"application/x-www-form-urlencoded"}
+        from urllib.parse import urlencode
+        with patch("server.umn_nexora_signup.identity.verify_pending_signup",return_value="welcomeuser"), \
+             patch("server.umn_nexora_signup.identity.deliver_onboarding_email",return_value={"sent":True,"reason":"sent"}) as welcome:
+            post=self.fetch("/nexora/verify-email",method="POST",headers=headers,
+                            body=urlencode({"_xsrf":token,"email":"welcome@example.invalid","code":"A"*24}))
+        self.assertEqual(post.code,302)
+        self.assertEqual(post.headers["Location"],"https://nexora.umn.internal/home")
+        welcome.assert_called_once_with("welcomeuser")
+
     def test_post_without_token_is_rejected_by_nexora_csrf_not_jupyterhub(self):
         response=self.fetch("/nexora/sign-up",method="POST",body="username=x")
         self.assertEqual(response.code,403)
