@@ -95,7 +95,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-squid-v1
+          key: umn-permanent-20261219-nexora-apt-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: |
+            umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-
 
       - name: UMN CPU and memory optimization baseline (before services)
         shell: bash
@@ -124,9 +126,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: umn-admin-pip-${{ runner.os }}-py312-v1
+          key: umn-permanent-20261219-admin-pip-${{ runner.os }}
           restore-keys: |
-            umn-admin-pip-${{ runner.os }}-py312-
+            umn-admin-pip-${{ runner.os }}-
 
       - name: Validate Tailscale federation discovery variables
         shell: bash
@@ -315,9 +317,9 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-v4
+          key: umn-permanent-20261219-ai-runtime-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
-            umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-v2
+            umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
 
@@ -328,7 +330,7 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-stable-v1
+          key: umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
 
@@ -820,7 +822,7 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-v4
+          key: umn-permanent-20261219-ai-runtime-${{ runner.os }}-${{ runner.arch }}
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -1497,7 +1499,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
+          key: umn-permanent-20261219-nexora-python-${{ runner.os }}-${{ runner.arch }}
+          restore-keys: |
+            umn-nexora-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Remove obsolete versioned NEXORA image caches
         env:
@@ -1558,7 +1562,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
+          key: umn-permanent-20261219-nexora-python-${{ runner.os }}-${{ runner.arch }}
 
       - name: Prepare NEXORA OS package cache for readable archive snapshot
         if: ${{ success() }}
@@ -1581,7 +1585,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-squid-v1
+          key: umn-permanent-20261219-nexora-apt-${{ runner.os }}-${{ runner.arch }}
 
       - name: Capture NEXORA startup diagnostics
         if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
@@ -3551,21 +3555,34 @@ jobs:
           PY
             fi
           done
-      - name: Replace the fixed UMN AI memory cache key
+      - name: Retire legacy UMN service cache keys and refresh the permanent AI memory key
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          prefix="umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-            --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id" |
-            while read -r cache_id; do
-              [ -n "$cache_id" ] || continue
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-              echo "[UMN AI Cache] Replaced prior snapshot while retaining the fixed cache key."
-            done
+          # The new permanent namespaces were restored/migrated and saved above.
+          # Retire only old build/dependency/model caches; Cloud's content-addressed
+          # per-file and full-folder snapshots (cloud-*/umn-cloud-*) are untouched.
+          prefixes=(
+            "umn-nexora-apt-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-admin-pip-${RUNNER_OS}-"
+            "umn-admin-llamacpp-qwen-gemma4-q4-runtime-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-admin-llamacpp-qwen3-4b-q4km-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-nexora-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-nexora-image-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-permanent-20261219-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}"
+          )
+          for prefix in "${prefixes[@]}"; do
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
+              --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id"
+          done | sort -u | while read -r cache_id; do
+            [ -n "$cache_id" ] || continue
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+            echo "[UMN Cache] Retired legacy or previous mutable cache object $cache_id after migration."
+          done
       - name: Persist UMN AI memory cache between Admin workflow runs
         if: always()
         uses: actions/cache/save@v4
@@ -3574,4 +3591,4 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-stable-v1
+          key: umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
