@@ -12,12 +12,15 @@ IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r4")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
-DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
-DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","12g")
-WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g")
+DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
+DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","2g")
+WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","12g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
-MAX_ARCHIVE_BYTES=512*1024*1024
+MAX_ARCHIVE_BYTES=512*1024*1024  # encrypted checkpoint safety cap; workspace tmpfs has a separate 12 GiB ceiling
+MIN_RUNNER_AVAILABLE_MIB=5*1024
+HOST_RESERVE_MIB=3*1024
+MAX_CONTAINER_MEMORY_GIB=12
 GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
@@ -58,14 +61,22 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
-  # GitHub's nominal 16 GiB runner is exposed to this job with a 15 GiB
-  # cgroup ceiling. Reserve 3 GiB for the host, allowing the requested 12 GiB
-  # server limit without the old arbitrary 2 GiB free-memory gate.
-  # MemAvailable validates the 3 GiB host reserve; it does not shrink the cap.
-  if total<8192 or available<3072:
-   r["capacity_error"]=f"runner total RAM {total} MiB / available RAM {available} MiB; requires at least 8 GiB total and 3 GiB available host reserve"
+  # Require at least 5 GiB genuinely available before selecting a runner.
+  # The container may consume only the amount above a hard 3 GiB host reserve.
+  # Also respect the runner's total/cgroup ceiling; never reserve more than
+  # the smaller of current free RAM and total RAM can safely support.
+  if total<8192 or available<MIN_RUNNER_AVAILABLE_MIB:
+   r["capacity_error"]=(
+    f"runner total RAM {total} MiB / available RAM {available} MiB; "
+    f"requires at least 8 GiB total and {MIN_RUNNER_AVAILABLE_MIB} MiB available"
+   )
    return -1
-  memory_gib=min(12,max(4,total//1024-3))
+  safe_free_gib=(available-HOST_RESERVE_MIB)//1024
+  safe_total_gib=(total-HOST_RESERVE_MIB)//1024
+  memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_free_gib,safe_total_gib)
+  if memory_gib<2:
+   r["capacity_error"]=f"only {available} MiB is available; less than 2 GiB can be allocated while preserving the 3 GiB host reserve"
+   return -1
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
