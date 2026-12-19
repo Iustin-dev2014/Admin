@@ -1,0 +1,1 @@
+Deploy NEXORA image r8: dynamic RAM with a 3 GiB runner reserve, ROOT on/off toggle for Notebook and Terminal, systemd PID 1 and CAP_SYS_BOOT container-local poweroff. Verify all Admin, Cloud and NEXORA regressions.
