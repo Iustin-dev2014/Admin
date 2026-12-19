@@ -40,6 +40,8 @@ def init_db():
   """)
   if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(accounts)")}:
    db.execute("ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER NOT NULL DEFAULT 0")
+  if "email_version" not in {r[1] for r in db.execute("PRAGMA table_info(onboarding_emails)")}:
+   db.execute("ALTER TABLE onboarding_emails ADD COLUMN email_version INTEGER NOT NULL DEFAULT 1")
 
 def account(identity):
  identity=str(identity or "").strip()
@@ -167,6 +169,30 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
 <p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
 <p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
+<div class="panel"><h3>Resurse dinamice: de la 4 la 12 GB RAM</h3>
+<p>Fiecare sesiune Free primește minimum 4 GB RAM atunci când runnerul este eligibil. Dacă runnerul ales are multă memorie liberă, limita containerului poate crește automat până la 12 GB. Selectorul păstrează o rezervă de aproximativ 2 GB pentru sistemul gazdă și verifică memoria disponibilă înainte să lanseze sesiunea. Nu este o promisiune că fiecare sesiune primește 12 GB: valoarea este calculată pentru runnerul selectat la pornire.</p>
+</div>
+<h2>Ghid extins: cum lucrezi eficient</h2>
+<div class="step"><b>05 · Organizează proiectele</b><span>Folosește foldere separate pentru experimente, date brute, rezultate și notebook-uri finale. Denumește fișierele clar și păstrează un README pentru fiecare proiect important.</span></div>
+<div class="step"><b>06 · Lucrează incremental</b><span>Rulează celule mici, verifică rezultatele și salvează după modificări importante. Dacă un calcul durează mult, măsoară-l și încearcă o variantă mai eficientă înainte să mărești volumul datelor.</span></div>
+<div class="step"><b>07 · Încarcă date cu grijă</b><span>Verifică dimensiunea fișierelor și formatul lor. Pentru seturi mari, citește doar coloanele necesare și folosește procesare în bucăți pentru a limita consumul de RAM.</span></div>
+<div class="step"><b>08 · Înțelege mediul</b><span>Notebook-ul rulează într-un container izolat. Nu presupune că memoria temporară, procesele sau pachetele instalate în afara workspace-ului vor rămâne după închiderea sesiunii.</span></div>
+<div class="step"><b>09 · Protejează-ți datele</b><span>Nu pune parole, tokenuri API sau chei private direct în notebook-uri pe care le exporți. Șterge datele sensibile din output înainte să distribui un proiect.</span></div>
+<h2>Limitele planului Free, explicate</h2>
+<ul class="list">
+<li><strong>CPU:</strong> limita implicită este configurată prin numărul de vCPU al planului Free.</li>
+<li><strong>RAM:</strong> alocare dinamică de 4–12 GB în funcție de memoria liberă a runnerului; nu depășește plafonul de 12 GB.</li>
+<li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
+<li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
+<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat și cu cel puțin 4 GB RAM alocabili după rezerva sistemului.</li>
+<li><strong>Utilizare responsabilă:</strong> sesiunile care monopolizează CPU pentru perioade lungi pot fi oprite de mecanismele de protecție.</li>
+</ul>
+<h2>Depanare rapidă</h2>
+<div class="step"><b>Serverul încă pornește?</b><span>Așteaptă verificarea runnerului și lansarea containerului. Prima pornire pe un runner nou poate necesita pregătirea runtime-ului gVisor și descărcarea imaginii NEXORA.</span></div>
+<div class="step"><b>Notebook-ul nu răspunde?</b><span>Reîncarcă pagina după câteva secunde. Dacă problema persistă, oprește sesiunea din controlul JupyterHub și pornește-o din nou; workspace-ul persistent este separat de containerul temporar.</span></div>
+<div class="step"><b>Ai o eroare Python?</b><span>Citește traceback-ul de la ultima celulă, verifică numele variabilelor și versiunile pachetelor. O eroare de cod nu înseamnă automat că runnerul sau contul este defect.</span></div>
+<div class="step"><b>Nu găsești un fișier?</b><span>Verifică folderul curent al notebook-ului și browserul de fișiere JupyterLab. Folosește căi relative pentru proiectele păstrate în workspace.</span></div>
+<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN, dar sesiunea nu va primi niciodată mai puțin de 4 GB RAM atunci când este lansată cu succes.</p>
 </td></tr>
 <tr><td class="footer"><strong>UMN · NEXORA</strong><br>Mesaj automat de bun venit. Nu răspunde cu parola sau cu date de autentificare.<br>Contul NEXORA este independent de UMN Cloud / Nextcloud.<br>Dacă nu ai creat acest cont, contactează administratorul UMN.</td></tr>
 </table></td></tr></table></body></html>"""
@@ -175,10 +201,10 @@ def send_onboarding_email(username,email):
  credentials=_system_mail_credentials();sender_email=credentials[0]
  digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
  msg=EmailMessage()
- msg["Subject"]="Bine ai venit în UMN NEXORA — ghidul tău de început"
+ msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 2)"
  msg["From"]=f"UMN NEXORA <{sender_email}>"
  msg["To"]=email
- msg["Message-ID"]=f"<nexora-welcome-{digest}@umn.internal>"
+ msg["Message-ID"]=f"<nexora-welcome-v2-{digest}@umn.internal>"
  msg.set_content(
   f"Bine ai venit în UMN NEXORA, {username}!\n"
   "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
@@ -205,10 +231,10 @@ def deliver_onboarding_email(username):
   attempts=(int(existing["attempts"]) if existing else 0)+1
   if attempts>8:
    db.commit();return {"sent":False,"reason":"retry_limit"}
-  message_id=f"<nexora-welcome-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
-  db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error)
-   VALUES(?,?,'sending',?,?,0,?,'')
-   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error=''""",
+  message_id=f"<nexora-welcome-v2-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
+  db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
+   VALUES(?,?,'sending',?,?,0,?,'',2)
+   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=2""",
    (row["username"],row["email"],attempts,now,message_id))
   db.commit()
  try:
@@ -539,6 +565,8 @@ def configure(c):
  c.JupyterHub.authenticator_class=UMNIdentityAuthenticator
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
  c.Spawner.default_url="/lab"
+ c.Spawner.start_timeout=1800
+ c.Spawner.http_timeout=120
  c.Authenticator.allow_all=True
  c.Authenticator.admin_users={"admin"}
  # JupyterHub automatically prefixes every extra_handler with /hub/.
