@@ -196,6 +196,18 @@ def restore(r,c,user):
 def command(r,args,input_data=None,timeout=120,check=True):
  return host(r," ".join(shlex.quote(str(x)) for x in args),input_data,timeout,check)
 
+def singleuser_environment(spawner):
+ # Match the actual listener inside the isolated container, not the Hub-side
+ # random-port sentinel used before Docker publishes the host port.
+ env=spawner.get_env()
+ env.update({"JUPYTERHUB_SERVICE_URL":"http://0.0.0.0:8888",
+  "JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
+  "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
+  "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
+  "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
+  "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
+ return env
+
 def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,subnet=None,container_ip=None,logger=None):
  """Idempotently remove only this user's managed NEXORA runtime resources."""
  if not r:return
@@ -285,15 +297,7 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage="creare rețea izolată";self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
   self.spawn_stage="configurare firewall";firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
-  # The single-user process listens inside its container on 0.0.0.0:8888.
-  # Spawner.get_env() would otherwise export the Hub-side defaults
-  # (127.0.0.1:0), which do not describe the actual container listener.
-  env=self.get_env();env.update({"JUPYTERHUB_SERVICE_URL":"http://0.0.0.0:8888",
-   "JUPYTERHUB_API_URL":PUBLIC_URL+"/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
-   "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
-   "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
-   "NO_PROXY":"127.0.0.1,localhost","no_proxy":"127.0.0.1,localhost",
-   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
+  env=singleuser_environment(self)
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",r.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","256",
