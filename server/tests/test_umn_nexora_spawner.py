@@ -54,7 +54,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     def test_container_owned_by_another_user_is_never_removed(self, mocked_command):
         mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"another-user")
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        with self.assertRaisesRegex(RuntimeError, "owner label"):
+        with self.assertRaisesRegex(RuntimeError, "owner label does not match"):
             spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
         self.assertEqual(mocked_command.call_count, 1)
 
