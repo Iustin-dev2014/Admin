@@ -1499,13 +1499,6 @@ jobs:
           path: ${{ runner.temp }}/umn-nexora-venv
           key: umn-nexora-${{ runner.os }}-${{ runner.arch }}-python3.14-jupyterhub5.3.0-v1
 
-      - name: Restore prebuilt NEXORA sandbox image cache
-        id: nexora-image-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r9
-
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
         shell: bash
@@ -1522,24 +1515,14 @@ jobs:
             sudo runsc install
             sudo systemctl reload docker
           fi
-          if [ -s "${RUNNER_TEMP}/umn-nexora-image.tar" ]; then
-            docker load -i "${RUNNER_TEMP}/umn-nexora-image.tar"
-          else
-            if ! docker image inspect umn-nexora:2026.12.19-r9 >/dev/null 2>&1; then
-              docker build -t umn-nexora:2026.12.19-r9 -f nexora/Dockerfile nexora
-            fi
-            docker save -o "${RUNNER_TEMP}/umn-nexora-image.tar" umn-nexora:2026.12.19-r9
-          fi
+          # The NEXORA image is built from the current checked-out source on
+          # every deployment. Do not cache a version-tagged image archive:
+          # Actions caches are immutable, so an r8 archive would otherwise
+          # survive an r9 code update or force versioned cache keys.
+          docker build --pull -t umn-nexora:2026.12.19-r9 -f nexora/Dockerfile nexora
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
           docker image inspect umn-nexora:2026.12.19-r9 >/dev/null
-          echo "[UMN NEXORA] gVisor and the exact single-user image are prewarmed before JupyterHub starts."
-
-      - name: Save prebuilt NEXORA sandbox image cache
-        if: ${{ success() && steps.nexora-image-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/umn-nexora-image.tar
-          key: umn-nexora-image-${{ runner.os }}-${{ runner.arch }}-r9
+          echo "[UMN NEXORA] Current source image and gVisor are prewarmed before JupyterHub starts."
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
