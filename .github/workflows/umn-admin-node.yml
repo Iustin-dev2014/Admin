@@ -1597,6 +1597,39 @@ jobs:
               smtp.rset()
           print("NEXORA verification SMTP TLS, authentication and sender checks passed.")
 
+      - name: Send the NEXORA welcome guide once to every existing verified account
+        id: nexora-onboarding-backfill
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nexora-service.outcome == 'success' }}
+        shell: bash
+        env:
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
+          UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import base64, os
+          from server import umn_nexora_hub as hub
+          pem=os.environ["UMN_GH_APP_PRIVATE_KEY"].replace("\\r\\n","\\n").replace("\\n","\n").encode()
+          os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]=base64.b64encode(pem).decode()
+          hub.init_db()
+          with hub.connect() as db:
+              verified=db.execute("SELECT COUNT(*) FROM accounts WHERE status='active' AND email_verified_at>0").fetchone()[0]
+          if verified < 1:
+              raise SystemExit("No verified NEXORA accounts were found; refusing to report onboarding delivery as complete.")
+          result=hub.deliver_pending_onboarding_emails(limit=1000)
+          print("Existing verified NEXORA account onboarding:", result)
+          with hub.connect() as db:
+              sent=db.execute("SELECT COUNT(*) FROM accounts a JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND o.status='sent'").fetchone()[0]
+              pending=db.execute("SELECT a.username,o.status,o.last_error FROM accounts a LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.status!='sent')").fetchall()
+          print(f"Verified accounts: {verified}; welcome emails accepted by SMTP: {sent}")
+          if pending:
+              for row in pending:
+                  print(f"Pending welcome email for {row['username']}: {row['status'] or 'not queued'} — {(row['last_error'] or '')[:180]}")
+              raise SystemExit("At least one existing verified NEXORA account has not received its welcome email.")
+          print("PASS: every existing verified NEXORA account has exactly one sent onboarding ledger entry.")
+          PY
+
       - name: Verify UMN NEXORA public HTTPS endpoint
         id: umn-nexora-public-health
         if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
@@ -1607,10 +1640,13 @@ jobs:
           set -euo pipefail
           ADMIN_IP="${UMN_ADMIN_TAILSCALE_IP:?Admin Tailscale address is unavailable.}"
           printf '%s nexora.umn.internal signup.api.umn.internal mail.umn.internal\n' "$ADMIN_IP" | sudo tee -a /etc/hosts >/dev/null
+          ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/)"
+          test "$ROOT_CODE" = "302" || { echo "::error::NEXORA / must redirect to /home (HTTP 302); got $ROOT_CODE."; cat /tmp/umn-nexora-root.headers; exit 1; }
+          grep -Eqi '^location: /home' /tmp/umn-nexora-root.headers || { echo "::error::NEXORA root did not redirect to /home."; cat /tmp/umn-nexora-root.headers; exit 1; }
           READY=0
           for attempt in $(seq 1 30); do
-            CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-home.html -w '%{http_code}' https://nexora.umn.internal/ 2>/tmp/umn-nexora-curl.err || true)"
-            if [ "$CODE" = "200" ] && grep -q "UMN NEXORA" /tmp/umn-nexora-home.html; then READY=1; break; fi
+            CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-nexora-home.html -w '%{http_code}' https://nexora.umn.internal/home 2>/tmp/umn-nexora-curl.err || true)"
+            if [ "$CODE" = "200" ] && grep -q "UMN NEXORA" /tmp/umn-nexora-home.html && grep -q "Planul Free" /tmp/umn-nexora-home.html; then READY=1; break; fi
             sleep 2
           done
           if [ "$READY" -ne 1 ]; then
@@ -1623,7 +1659,7 @@ jobs:
             sudo journalctl -u nginx --no-pager -n 80 || true
             exit 1
           fi
-          echo "UMN NEXORA public HTTPS endpoint passed: https://nexora.umn.internal/"
+          echo "UMN NEXORA public HTTPS endpoint passed: / redirects to the full animated /home presentation."
           COOKIE_JAR="$(mktemp)"
           trap 'rm -f "$COOKIE_JAR"' EXIT
           SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -D /tmp/umn-nexora-signup-headers -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
@@ -1675,6 +1711,89 @@ jobs:
           fi
           grep -Eqi 'name="(username|password)"' /tmp/umn-hub-login.html || { echo "::error::JupyterHub login page is HTTP 200 but lacks its username/password form."; head -c 5000 /tmp/umn-hub-login.html; exit 1; }
           echo "JupyterHub login UI passed: HTTP 200 and login form is rendered."
+          TEST_USER="ci${GITHUB_RUN_NUMBER}"
+          TEST_EMAIL="ci${GITHUB_RUN_NUMBER}@example.invalid"
+          TEST_PASSWORD="NEXORA-E2E-Login-2026!"
+          export TEST_USER TEST_EMAIL TEST_PASSWORD
+          sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" TEST_EMAIL="$TEST_EMAIL" TEST_PASSWORD="$TEST_PASSWORD" python - <<'PY'
+          import hashlib, os, time
+          from server import umn_nexora_hub as hub
+          hub.init_db()
+          username=os.environ["TEST_USER"]
+          salt=os.urandom(16)
+          digest=hashlib.pbkdf2_hmac("sha256",os.environ["TEST_PASSWORD"].encode(),salt,hub.PBKDF2_ROUNDS,dklen=32)
+          now=int(time.time())
+          with hub.connect() as db:
+              db.execute("INSERT INTO accounts(username,email,password_salt,password_hash,status,created_at,email_verified_at) VALUES(?,?,?,?,?,?,?)",
+                         (username,os.environ["TEST_EMAIL"],salt,digest,"active",now,now))
+          print("Created one temporary verified NEXORA login-test account; no real user data was changed.")
+          PY
+          cleanup_nexora_login_test() {
+            sudo env PYTHONPATH="$GITHUB_WORKSPACE" UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" UMN_NEXORA_DATA_DIR="$GITHUB_WORKSPACE/runtime/umn-cloud-data/nexora" TEST_USER="$TEST_USER" python - <<'PY'
+          import os
+          from pathlib import Path
+          from server import umn_nexora_hub as hub
+          from jupyterhub.orm import User, new_session_factory
+          username=os.environ["TEST_USER"]
+          hub.init_db()
+          hub_db=hub.NEXORA_DB.parent/"jupyterhub.sqlite"
+          if hub_db.is_file():
+              Session=new_session_factory(url="sqlite:///"+str(hub_db))
+              with Session() as session:
+                  user=session.query(User).filter(User.name==username).first()
+                  if user:
+                      session.delete(user)
+                      session.commit()
+          with hub.connect() as db:
+              db.execute("DELETE FROM onboarding_emails WHERE username=? COLLATE NOCASE",(username,))
+              db.execute("DELETE FROM pending_signups WHERE username=? COLLATE NOCASE",(username,))
+              db.execute("DELETE FROM accounts WHERE username=? COLLATE NOCASE",(username,))
+              db.execute("DELETE FROM sanctions WHERE username=? COLLATE NOCASE",(username,))
+              db.execute("DELETE FROM jobs WHERE username=? COLLATE NOCASE",(username,))
+          print("Removed only the temporary NEXORA login-test identity.")
+          PY
+          }
+          trap cleanup_nexora_login_test EXIT
+          LOGIN_COOKIE_JAR="$(mktemp)"
+          LOGIN_GET_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-login-form.html -w '%{http_code}' https://nexora.umn.internal/hub/login)"
+          test "$LOGIN_GET_CODE" = "200"
+          LOGIN_XSRF="$(python - <<'PY'
+          from html.parser import HTMLParser
+          class Parser(HTMLParser):
+              token=None
+              def handle_starttag(self,tag,attrs):
+                  if tag.lower()=="input":
+                      values=dict(attrs)
+                      if values.get("name")=="_xsrf": self.token=values.get("value")
+          parser=Parser()
+          parser.feed(open("/tmp/umn-nexora-login-form.html",encoding="utf-8").read())
+          if not parser.token: raise SystemExit("JupyterHub login form has no _xsrf token.")
+          print(parser.token)
+          PY
+          )"
+          LOGIN_POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 30 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$LOGIN_XSRF" --data-urlencode "username=$TEST_USER" --data-urlencode "password=$TEST_PASSWORD" -D /tmp/umn-nexora-login-post.headers -o /tmp/umn-nexora-login-post.html -w '%{http_code}' https://nexora.umn.internal/hub/login)"
+          if [ "$LOGIN_POST_CODE" != "302" ] && [ "$LOGIN_POST_CODE" != "303" ]; then
+            echo "::error::Real JupyterHub login POST expected HTTP 302/303 for a verified test account; received $LOGIN_POST_CODE."
+            sed -n '1,40p' /tmp/umn-nexora-login-post.headers
+            head -c 5000 /tmp/umn-nexora-login-post.html
+            sudo journalctl -u umn-nexora.service --no-pager -n 260
+            exit 1
+          fi
+          python - "$LOGIN_COOKIE_JAR" <<'PY'
+          import sys
+          rows=[line.split() for line in open(sys.argv[1]) if line.strip() and not line.startswith("#") and "jupyterhub-session-id" in line]
+          if not rows: raise SystemExit("JupyterHub login POST redirected but did not issue a session cookie.")
+          if rows[-1][2] != "/": raise SystemExit("JupyterHub session cookie path was not rewritten to / for the /home landing route.")
+          print("JupyterHub authenticated session cookie is present and scoped to /.")
+          PY
+          HOME_AUTH_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" -D /tmp/umn-nexora-home-auth.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/home)"
+          if [ "$HOME_AUTH_CODE" != "302" ] || ! grep -Eqi '^location: /hub/' /tmp/umn-nexora-home-auth.headers; then
+            echo "::error::Authenticated /home must redirect away from the public presentation into the notebook entry point; got HTTP $HOME_AUTH_CODE."
+            cat /tmp/umn-nexora-home-auth.headers
+            sudo journalctl -u umn-nexora.service --no-pager -n 260
+            exit 1
+          fi
+          echo "PASS: real verified test credentials authenticated through JupyterHub; /home detected the session and redirected to /hub/."
           HUB_ROOT_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-hub-root.headers -o /dev/null -w '%{http_code}' https://nexora.umn.internal/hub/)"
           test "$HUB_ROOT_CODE" = "302" || { echo "::error::Unauthenticated JupyterHub root returned HTTP $HUB_ROOT_CODE (expected redirect to login)."; cat /tmp/umn-hub-root.headers; sudo journalctl -u umn-nexora.service --no-pager -n 180; exit 1; }
           grep -Eqi '^location: /hub/login([?]|$)' /tmp/umn-hub-root.headers || { echo "::error::JupyterHub root did not redirect unauthenticated users to login."; cat /tmp/umn-hub-root.headers; exit 1; }
