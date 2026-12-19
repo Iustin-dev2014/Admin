@@ -176,17 +176,20 @@ jobs:
           rm -f "$COOKIE_JAR" /tmp/umn-nexora-cookie-e2e-submission.json
 
           echo "[1/8] GET signup page through HTTPS hostname and Nginx reverse proxy."
-          GET_CODE="$("${CURL[@]}" --cookie-jar "$COOKIE_JAR" -D "$GET_HEADERS" -o "$GET_BODY" -w '%{http_code}' "$BASE/nexora/sign-up")"
+          GET_RESULT="$("${CURL[@]}" --location --cookie-jar "$COOKIE_JAR" -D "$GET_HEADERS" -o "$GET_BODY" -w '%{http_code} %{url_effective}' "$BASE/hub/")"
+          GET_CODE="${GET_RESULT%% *}"
+          GET_FINAL_URL="${GET_RESULT#* }"
           if [ "$GET_CODE" != 200 ]; then
-            echo "::error::Signup GET expected HTTP 200; received $GET_CODE."
+            echo "::error::Browser entry GET /hub/ expected final HTTP 200; received $GET_CODE (final URL: $GET_FINAL_URL)."
             sed -n '1,30p' "$GET_HEADERS" || true
             head -c 2000 "$GET_BODY" || true
             exit 1
           fi
+          [[ "$GET_FINAL_URL" == "$BASE/nexora/sign-up" ]] || { echo "::error::Browser entry /hub/ did not finish at standalone /nexora/sign-up (got $GET_FINAL_URL)."; exit 1; }
           grep -Fq 'Send verification code' "$GET_BODY" || { echo "::error::Signup form button is missing."; head -c 2000 "$GET_BODY"; exit 1; }
           grep -Fq "action='/nexora/sign-up'" "$GET_BODY" || { echo "::error::Signup form action is not the standalone NEXORA endpoint."; cat "$GET_BODY"; exit 1; }
           ! grep -qi 'JupyterHub' "$GET_BODY" || { echo "::error::JupyterHub HTML leaked into the standalone signup page."; exit 1; }
-          echo "PASS: signup page returned HTTP 200 and contains the NEXORA form, not JupyterHub."
+          echo "PASS: browser GET /hub/ followed the redirect to $GET_FINAL_URL; the final page is NEXORA, not JupyterHub."
 
           echo "[2/8] Verify browser session cookie attributes without printing its secret."
           grep -Eqi '^set-cookie: umn_nexora_signup_session=.*;.*secure' "$GET_HEADERS" || { echo "::error::Session cookie is missing Secure."; cat "$GET_HEADERS"; exit 1; }
