@@ -13,7 +13,7 @@ PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
-DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g")
+DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","12g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
@@ -58,13 +58,14 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
-  # MemAvailable already excludes unreclaimable memory and accounts for
-  # current host pressure. Do not impose an arbitrary 2 GiB free-RAM floor:
-  # a runner with 4 GiB genuinely available can host the 4 GiB minimum.
-  if total<=0 or available<4096:
-   r["capacity_error"]=f"available RAM {available} MiB; at least 4096 MiB is required for the 4 GiB minimum server allocation"
+  # Each 16 GiB runner reserves 4 GiB for the host and gives the server
+  # a fixed 12 GiB cgroup ceiling. MemAvailable is used only to verify that
+  # the host reserve is currently intact; it does not shrink the server cap.
+  # Smaller supported runners receive total_RAM - 4 GiB, with a 4 GiB minimum.
+  if total<8192 or available<4096:
+   r["capacity_error"]=f"runner total RAM {total} MiB / available RAM {available} MiB; requires at least 8 GiB total and 4 GiB available host reserve"
    return -1
-  memory_gib=min(12,max(4,available//1024))
+  memory_gib=min(12,max(4,total//1024-4))
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
