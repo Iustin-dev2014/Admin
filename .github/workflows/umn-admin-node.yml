@@ -1624,9 +1624,9 @@ jobs:
           trap 'rm -f "$COOKIE_JAR"' EXIT
           SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -D /tmp/umn-nexora-signup-headers -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
           test "$SIGNUP_CODE" = "200"
-          grep -q "Account activation requires the 24-character UMN email verification code." /tmp/umn-nexora-signup.html
+          grep -q "Crează contul NEXORA." /tmp/umn-nexora-signup.html
           grep -q "action='/nexora/sign-up'" /tmp/umn-nexora-signup.html
-          grep -qi 'set-cookie: _xsrf=.*path=/' /tmp/umn-nexora-signup-headers
+          ! grep -qi 'set-cookie: _xsrf=' /tmp/umn-nexora-signup-headers
           grep -qi 'set-cookie: umn_nexora_signup_session=' /tmp/umn-nexora-signup-headers
           grep -qi 'umn_nexora_signup_session=.*secure' /tmp/umn-nexora-signup-headers
           grep -qi 'umn_nexora_signup_session=.*httponly' /tmp/umn-nexora-signup-headers
@@ -1642,7 +1642,12 @@ jobs:
           POST_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$COOKIE_JAR" --cookie-jar "$COOKIE_JAR" -H 'Content-Type: application/x-www-form-urlencoded' --data-urlencode "_xsrf=$XSRF_TOKEN" --data-urlencode "username=x" --data-urlencode "email=smoke@example.invalid" --data-urlencode "password=not-a-valid-password" --data-urlencode "password_confirm=not-a-valid-password" --data-urlencode "terms=yes" -o /tmp/umn-nexora-signup-post.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
           test "$POST_CODE" = "400"
           ! grep -qi 'XSRF cookie does not match' /tmp/umn-nexora-signup-post.html
-          echo "NEXORA signup POST passed XSRF verification and reached application validation (HTTP 400 expected for test username)."
+          echo "NEXORA standalone signup POST passed its own CSRF verification and reached application validation (HTTP 400 expected for test username)."
+          HUB_REDIRECT="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -D /tmp/umn-nexora-hub-redirect.headers -o /dev/null -w '%{http_code}' https://signup.api.umn.internal/hub/)"
+          test "$HUB_REDIRECT" = "302"
+          grep -Eqi '^location: /nexora/sign-up' /tmp/umn-nexora-hub-redirect.headers
+          ! grep -qi 'JupyterHub' /tmp/umn-nexora-signup.html
+          echo "signup.api /hub/ redirects to the standalone signup page; signup HTML and POST do not invoke JupyterHub."
           VERIFY_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -o /tmp/umn-nexora-verify.html -w '%{http_code}' 'https://signup.api.umn.internal/nexora/verify-email?email=smoke%40example.invalid')"
           test "$VERIFY_CODE" = "200"
           grep -q "24-character code" /tmp/umn-nexora-verify.html
@@ -1657,7 +1662,7 @@ jobs:
               raise SystemExit(f"Unverified legacy accounts remain: {active}")
           db.close()
           PY
-          echo "NEXORA signup host, root-scoped XSRF, verification form, legacy-account purge and /hub/lab redirect passed."
+          echo "NEXORA standalone signup host, browser CSRF, verification form, legacy-account purge and /hub/lab redirect passed."
       - name: Capture NEXORA public HTTPS and signup diagnostics
         if: ${{ always() && steps.umn-nexora-public-health.outcome == 'failure' }}
         shell: bash
