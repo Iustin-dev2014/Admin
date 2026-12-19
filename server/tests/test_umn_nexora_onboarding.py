@@ -46,7 +46,7 @@ class NexoraOnboardingTests(unittest.TestCase):
     def test_welcome_html_explains_free_limits_and_security(self):
         page = hub.render_onboarding_email_html("welcomeuser", "welcome@example.invalid")
         self.assertIn("2", page)
-        self.assertIn("4g", page)
+        self.assertIn("4–12 GB adaptiv", page)
         self.assertIn("GPU", page)
         self.assertIn("TPU", page)
         self.assertIn("runner", page.lower())
