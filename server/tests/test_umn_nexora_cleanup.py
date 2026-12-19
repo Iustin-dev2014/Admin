@@ -16,11 +16,17 @@ class NexoraDataProtectionTests(unittest.TestCase):
             self.assertEqual(umn_nexora_hub.purge_legacy_accounts(), 0)
             init_db.assert_not_called()
 
-    def test_account_deletion_handler_is_disabled_and_workspace_deletion_is_absent(self):
+    def test_account_deletion_is_available_only_after_explicit_user_confirmation(self):
         source = Path(umn_nexora_hub.__file__).read_text(encoding="utf-8")
-        self.assertIn("NEXORA account deletion is disabled by persistent-data protection", source)
-        self.assertNotIn("self.users.delete(user.orm_user)", source)
-        self.assertNotIn("shutil.rmtree(item)", source)
+        handler = source.split("class NexoraAccountHandler", 1)[1].split("class NexoraOneShotHandler", 1)[0]
+        self.assertIn("action='/hub/nexora/account'", handler)
+        self.assertIn('self.get_body_argument("confirm","")!="yes"', handler)
+        self.assertIn("password_matches(row,password)", handler)
+        self.assertIn("await self.stop_single_user(user,server_name)", handler)
+        self.assertIn("self.users.delete(user.orm_user)", handler)
+        self.assertIn("shutil.rmtree(item)", handler)
+        service = (Path(umn_nexora_hub.__file__).resolve().parents[1] / "scripts" / "umn-nexora-service.py").read_text(encoding="utf-8")
+        self.assertNotIn("purge_legacy_accounts()", service)
 
 
 if __name__ == "__main__":
