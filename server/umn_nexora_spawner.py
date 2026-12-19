@@ -206,15 +206,18 @@ def snapshot(r,c,user):
  # Retain every verified generation. A previous checkpoint is recovery
  # material and must never be deleted by autosave rotation.
  return True
-def restore(r,c,user):
+def restore(r,c,user,root_mode=False):
  base=workspace_path(user);mp=base.parent/(base.name+".json")
  if not mp.is_file():return
  manifest=json.loads(mp.read_text());payload=b"".join((base.parent/n).read_bytes() for n in manifest["parts"])
  if len(payload)!=int(manifest["size"]) or hashlib.sha256(payload).hexdigest()!=manifest["sha256"]:raise RuntimeError("NEXORA workspace checkpoint failed integrity verification.")
  if len(payload)>MAX_ARCHIVE_BYTES:raise RuntimeError("NEXORA workspace snapshot is larger than allowed.")
  data=unseal(user,payload)
- if r["kind"]=="admin":run(["docker","exec","-i",c,"tar","-C","/workspace","-xzf","-"],data,240)
- else:host(r,f"docker exec -i {shlex.quote(c)} tar -C /workspace -xzf -",data,240)
+ if root_mode:
+  tar_args=["tar","-C","/workspace","-xzf","-","--no-same-owner"]
+ else:tar_args=["tar","-C","/workspace","-xzf","-"]
+ if r["kind"]=="admin":run(["docker","exec","-i",c,*tar_args],data,240)
+ else:host(r,"docker exec -i "+shlex.quote(c)+" "+" ".join(shlex.quote(x) for x in tar_args),data,240)
 def command(r,args,input_data=None,timeout=120,check=True):
  return host(r," ".join(shlex.quote(str(x)) for x in args),input_data,timeout,check)
 
@@ -384,7 +387,7 @@ class UMNNexoraSpawner(Spawner):
    logs=command(r,["docker","logs","--tail","160",self.container_id],timeout=20,check=False)
    detail=logs.stdout.decode("utf-8","replace")[-12000:]+"\n"+logs.stderr.decode("utf-8","replace")[-12000:]
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-18000:])
-  self.spawn_stage="restaurare workspace și checkpoint";restore(r,self.container_id,user);self.last_snapshot=time.time()
+  self.spawn_stage="restaurare workspace și checkpoint";restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   self.spawn_stage="gata";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
