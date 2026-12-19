@@ -110,12 +110,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("8.0 GiB", messages[0]["message"])
         self.assertEqual(messages[0]["progress"], 90)
 
-    def test_root_toolbar_is_hidden_and_disabled_outside_notebook_panels(self):
+    def test_root_toolbar_is_available_in_notebook_and_terminal_and_is_a_green_toggle(self):
         extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
         source = extension.read_text(encoding="utf-8")
-        self.assertIn("instanceof NotebookPanel", source)
-        self.assertIn("widget.node.style.display = notebookActive ? 'flex' : 'none'", source)
-        self.assertIn("button.disabled = !notebookActive", source)
+        self.assertNotIn("NotebookPanel", source)
+        self.assertIn("app.shell.add(widget, 'top')", source)
+        self.assertIn("umn-root-active", source)
+        self.assertIn("root_mode: String(targetMode)", source)
 
     def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
         root_args = spawner_module.container_security_args(True)
@@ -123,7 +124,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("--cap-drop=ALL", root_args)
         self.assertNotIn("--read-only", root_args)
         allowed = {root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"}
-        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP"})
+        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP", "SYS_BOOT"})
         self.assertFalse({"SYS_ADMIN", "NET_ADMIN", "SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
         self.assertIn("--cap-drop=ALL", normal_args)
         self.assertIn("--read-only", normal_args)
@@ -137,19 +138,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("requires 3 vCPU", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_runner_with_four_gib_available_is_rejected(self, mocked_host):
+    def test_four_gib_available_allocates_one_and_preserves_three(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("5120 MiB available", runner["capacity_error"])
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "1g")
+        self.assertEqual(runner["available_memory_mib"] - 1024, 3 * 1024)
 
     @patch("server.umn_nexora_spawner.host")
-    def test_five_gib_available_allocates_only_two_and_preserves_three(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":5242880,"load1":0.1}')
+    def test_ten_gib_available_allocates_seven_and_preserves_three(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":10485760,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "2g")
-        self.assertEqual(runner["available_memory_mib"] - 2 * 1024, 3 * 1024)
+        self.assertEqual(runner["memory_limit"], "7g")
+        self.assertEqual(runner["available_memory_mib"] - 7 * 1024, 3 * 1024)
 
     @patch("server.umn_nexora_spawner.host")
     def test_six_gib_available_allocates_three_not_twelve(self, mocked_host):
