@@ -1,12 +1,8 @@
 import { Dialog, showDialog } from '@jupyterlab/apputils';
 import { Widget } from '@lumino/widgets';
+import { NotebookPanel } from '@jupyterlab/notebook';
 
 const PLUGIN_ID = '@umn/nexora-root-control:plugin';
-
-function xsrfToken() {
-  const match = document.cookie.match(/(?:^|;\s*)_xsrf=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
 
 function installStyles() {
   if (document.getElementById('umn-nexora-root-control-style')) return;
@@ -64,15 +60,23 @@ const plugin = {
       const label = button.querySelector('.umn-root-label');
       label.innerHTML = 'RESTARTING…<small>CHECKPOINTING WORKSPACE</small>';
       try {
-        const token = xsrfToken();
-        if (!token) throw new Error('Security token missing. Reload JupyterLab and try again.');
+        const tokenResponse = await fetch('/hub/nexora/api/root-restart', {
+          method: 'GET', credentials: 'same-origin', cache: 'no-store'
+        });
+        if (!tokenResponse.ok) throw new Error(`Could not obtain Hub security token (HTTP ${tokenResponse.status}).`);
+        const tokenMarkup = await tokenResponse.text();
+        const tokenDocument = new DOMParser().parseFromString(tokenMarkup, 'text/html');
+        const token = tokenDocument.querySelector('input[name="_xsrf"]')?.value;
+        if (!token) throw new Error('Hub security token is missing. Reload JupyterLab and try again.');
         const response = await fetch('/hub/nexora/api/root-restart', {
           method: 'POST',
           credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json', 'X-XSRFToken': token },
-          body: '{}'
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+          body: new URLSearchParams({ _xsrf: token }).toString()
         });
-        const payload = await response.json().catch(() => ({}));
+        const raw = await response.text();
+        let payload = {};
+        try { payload = JSON.parse(raw); } catch { payload = { message: raw.replace(/<[^>]*>/g, ' ').trim().slice(0, 500) }; }
         if (!response.ok) throw new Error(payload.message || payload.detail || `Server returned HTTP ${response.status}`);
         label.innerHTML = 'ROOT MODE READY<small>OPENING JUPYTERLAB…</small>';
         window.location.assign(payload.redirect_url || '/hub/user-redirect/lab');
@@ -87,7 +91,14 @@ const plugin = {
       }
     });
     widget.node.appendChild(button);
+    const updateNotebookVisibility = () => {
+      const notebookActive = app.shell.currentWidget instanceof NotebookPanel;
+      widget.node.hidden = !notebookActive;
+      button.disabled = !notebookActive;
+    };
+    app.shell.currentChanged.connect(updateNotebookVisibility);
     app.shell.add(widget, 'top');
+    updateNotebookVisibility();
   }
 };
 
