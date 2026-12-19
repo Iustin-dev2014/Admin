@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, re, secrets, shlex, subprocess, sys, time
+import base64, json, os, re, secrets, shlex, subprocess, sys, time, shutil
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -30,21 +30,30 @@ def install():
   finally:print(f"[NEXORA startup] {label}: {time.monotonic()-started:.1f}s",flush=True)
 
  def install_system_packages():
-  required=("squid","python3-venv","python3-pip","nodejs","npm")
+  required=("squid","python3-venv","python3-pip")
   missing=[]
   for package in required:
    check=run(["dpkg-query","-W","-f=${db:Status-Status}",package],check=False)
    if check.returncode or check.stdout.strip()!="installed":missing.append(package)
+  # Hosted runners may provide Node/npm from the Actions tool cache rather
+  # than Debian packages; test the actual executables before using apt.
+  if not shutil.which("node"):missing.append("nodejs")
+  if not shutil.which("npm"):missing.append("npm")
   if missing:
    print("[NEXORA startup] Missing OS packages: "+", ".join(missing),flush=True)
-   # Admin bootstrap often refreshed apt indexes earlier in the same run.
-   # Try the existing index first and refresh only if it is actually stale.
-   install_args=["sudo","apt-get","install","-y","--no-install-recommends",*missing]
+   apt_cache=Path(os.environ.get("UMN_NEXORA_APT_CACHE_DIR","/var/cache/apt/archives"))
+   run(["sudo","install","-d","-m","0755",str(apt_cache),str(apt_cache/"partial")])
+   # Reuse cached .deb archives across ephemeral Admin workflow runners.
+   install_args=["sudo","apt-get","-o",f"Dir::Cache::archives={apt_cache}",
+                 "-o","APT::Keep-Downloaded-Packages=true",
+                 "install","-y","--no-install-recommends",*missing]
    attempt=run(install_args,check=False)
    if attempt.returncode:
     print("[NEXORA startup] Cached apt indexes could not satisfy dependencies; refreshing once.",flush=True)
     run(["sudo","apt-get","update"])
     run(install_args)
+   cached_bytes=sum(p.stat().st_size for p in apt_cache.glob("*.deb") if p.is_file())
+   print(f"[NEXORA startup] Reusable OS package archive size: {cached_bytes} bytes.",flush=True)
   else:print("[NEXORA startup] OS dependencies already installed; skipping apt update/install.",flush=True)
 
  timed("OS dependency check/install",install_system_packages)
@@ -99,8 +108,12 @@ access_log stdio:/var/log/squid/access.log
    run(["sudo","systemctl","start","squid"])
    print("[NEXORA startup] Squid started with "+("updated" if changed else "existing")+" configuration.",flush=True)
   elif changed:
-   run(["sudo","systemctl","restart","squid"])
-   print("[NEXORA startup] Active Squid service restarted for configuration change.",flush=True)
+   reconfigure=run(["sudo","squid","-k","reconfigure"],check=False)
+   if reconfigure.returncode:
+    print("[NEXORA startup] Squid hot-reload failed; falling back to a controlled service restart.",flush=True)
+    run(["sudo","systemctl","restart","squid"])
+    print("[NEXORA startup] Active Squid service restarted for configuration change.",flush=True)
+   else:print("[NEXORA startup] Active Squid configuration hot-reloaded without restarting the service.",flush=True)
   else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
   run(["sudo","systemctl","enable","squid"])
  timed("Squid proxy configuration/start",configure_squid)
