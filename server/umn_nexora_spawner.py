@@ -516,7 +516,10 @@ class UMNNexoraSpawner(Spawner):
   expected_nano_cpus=int(float(r.get("cpu_limit",DEFAULT_CPUS))*1_000_000_000)
   if int(host_config.get("NanoCpus") or 0)!=expected_nano_cpus:raise RuntimeError("Docker did not apply the requested NEXORA vCPU quota.")
   tmpfs=host_config.get("Tmpfs") or {}
-  if f"size={WORKSPACE_LIMIT}" not in str(tmpfs.get("/workspace","")):raise RuntimeError("NEXORA workspace tmpfs does not have the configured storage ceiling.")
+  workspace_spec=str(tmpfs.get("/workspace","")).lower()
+  workspace_size=re.search(r"(?:^|,)size=([^,]+)",workspace_spec)
+  expected_workspace_bytes=int(WORKSPACE_LIMIT[:-1])*(1024**3)
+  if not workspace_size or workspace_size.group(1) not in {WORKSPACE_LIMIT.lower(),str(expected_workspace_bytes)}:raise RuntimeError("NEXORA workspace tmpfs does not have the configured storage ceiling.")
   allocated_gib=self.allocated_memory_bytes/(1024**3)
   runner_label="Admin" if r["kind"]=="admin" else "Minecraft Hosting"
   self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB."
