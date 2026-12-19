@@ -1917,15 +1917,24 @@ jobs:
               print(token)
           PY
           )"
-          STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
-          if [ "$STOP_CODE" != "204" ] && [ "$STOP_CODE" != "202" ]; then
-            echo "::error::Disposable NEXORA server stop API returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
-            cat /tmp/umn-nexora-stop-api.json 2>/dev/null || true
+          STOP_CODE=202
+          for attempt in $(seq 1 30); do
+            STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
+            [ "$STOP_CODE" = "204" ] && break
+            if [ "$STOP_CODE" != "202" ]; then
+              echo "::error::Disposable NEXORA server stop API returned HTTP $STOP_CODE; refusing to treat cleanup as successful."
+              cat /tmp/umn-nexora-stop-api.json 2>/dev/null || true
+              sudo journalctl -u umn-nexora.service --no-pager -n 300
+              exit 1
+            fi
+            sleep 2
+          done
+          if [ "$STOP_CODE" != "204" ]; then
+            echo "::error::Disposable NEXORA server did not finish stopping within 60 seconds."
             sudo journalctl -u umn-nexora.service --no-pager -n 300
             exit 1
           fi
-          sleep 5
-          echo "PASS: disposable NEXORA notebook server stopped through the scoped temporary CI API token."
+          echo "PASS: disposable NEXORA notebook server fully stopped through the scoped temporary CI API token."
           echo "Run an anonymous route matrix to catch unrelated JupyterHub/NEXORA 500s."
           while IFS='|' read -r route expected; do
             [ -n "$route" ] || continue
