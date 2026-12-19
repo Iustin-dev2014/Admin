@@ -50,7 +50,7 @@ class StandaloneSignupTests(AsyncHTTPTestCase):
         with patch("server.umn_nexora_signup.identity.verify_pending_signup",return_value="welcomeuser"), \
              patch("server.umn_nexora_signup.identity.deliver_onboarding_email",return_value={"sent":True,"reason":"sent"}) as welcome:
             post=self.fetch("/nexora/verify-email",method="POST",headers=headers,
-                            body=urlencode({"_xsrf":token,"email":"welcome@example.invalid","code":"A"*24}))
+                            body=urlencode({"_xsrf":token,"email":"welcome@example.invalid","code":"A"*24}),follow_redirects=False)
         self.assertEqual(post.code,302)
         self.assertEqual(post.headers["Location"],"https://nexora.umn.internal/home")
         welcome.assert_called_once_with("welcomeuser")
