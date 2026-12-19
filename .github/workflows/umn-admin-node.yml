@@ -1503,9 +1503,9 @@ jobs:
           UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py
+          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
           python scripts/umn-nexora-service.py install
-          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity -v
+          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup -v
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; independent identity regression tests passed."
 
       - name: Capture NEXORA startup diagnostics
@@ -1516,9 +1516,13 @@ jobs:
           mkdir -p runtime
           {
             echo "=== NEXORA service status ==="
-            sudo systemctl status --no-pager -l umn-nexora.service
-            echo "=== NEXORA journal ==="
-            sudo journalctl -u umn-nexora.service --no-pager -n 250
+            sudo systemctl status --no-pager -l umn-nexora.service umn-nexora-signup.service
+            echo "=== NEXORA Hub journal ==="
+            sudo journalctl -u umn-nexora.service --no-pager -n 180
+            echo "=== NEXORA standalone signup journal ==="
+            sudo journalctl -u umn-nexora-signup.service --no-pager -n 180
+            echo "=== NEXORA standalone signup HTTP health ==="
+            curl --noproxy '*' -sS -D - --max-time 5 http://127.0.0.1:8001/health
             echo "=== Squid status and journal ==="
             sudo systemctl status --no-pager -l squid.service
             sudo journalctl -u squid.service --no-pager -n 120
