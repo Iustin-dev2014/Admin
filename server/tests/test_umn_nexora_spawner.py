@@ -39,6 +39,18 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         state = spawner.get_state()
         self.assertIsInstance(state["port"], int)
 
+    def test_root_mode_is_persisted_across_hub_state_reload_and_stop(self):
+        spawner = UMNNexoraSpawner()
+        self.assertFalse(spawner.root_mode)
+        spawner.root_mode = True
+        state = spawner.get_state()
+        self.assertIs(state["root_mode"], True)
+        restored = UMNNexoraSpawner()
+        restored.load_state(state)
+        self.assertTrue(restored.root_mode)
+        restored.clear_state()
+        self.assertTrue(restored.root_mode)
+
 
 
     def test_singleuser_service_url_and_private_hub_api_match_container_network(self):
