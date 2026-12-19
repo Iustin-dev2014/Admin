@@ -3088,6 +3088,44 @@ jobs:
             sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
             exit 1
           fi
+          echo "Exercise the authenticated NEXORA ROOT restart endpoint with the browser session and Hub-native XSRF form token."
+          ROOT_XSRF_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-root-xsrf.html -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
+          if [ "$ROOT_XSRF_CODE" != "200" ]; then
+            echo "::error::NEXORA root restart XSRF bootstrap returned HTTP $ROOT_XSRF_CODE."
+            head -c 3000 /tmp/umn-nexora-root-xsrf.html 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 300
+            exit 1
+          fi
+          ROOT_XSRF_TOKEN="$(python - <<'PY'
+          from html.parser import HTMLParser
+          class TokenParser(HTMLParser):
+              token=""
+              def handle_starttag(self,tag,attrs):
+                  if tag=="input":
+                      values=dict(attrs)
+                      if values.get("name")=="_xsrf":
+                          self.token=values.get("value","")
+          parser=TokenParser()
+          parser.feed(open("/tmp/umn-nexora-root-xsrf.html",encoding="utf-8").read())
+          if not parser.token:
+              raise SystemExit("Hub XSRF form did not contain an _xsrf token.")
+          print(parser.token)
+          PY
+          )"
+          ROOT_RESTART_CODE="$(curl --noproxy '*' --silent --show-error --max-time 1200 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" --data-urlencode "_xsrf=$ROOT_XSRF_TOKEN" -o /tmp/umn-nexora-root-restart.json -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
+          if [ "$ROOT_RESTART_CODE" != "200" ] || ! python - <<'PY'
+          import json
+          payload=json.load(open("/tmp/umn-nexora-root-restart.json",encoding="utf-8"))
+          assert payload.get("ok") is True
+          assert payload.get("mode")=="root-container-uid-0"
+          PY
+          then
+            echo "::error::NEXORA root restart failed (HTTP $ROOT_RESTART_CODE); this must not return 403."
+            cat /tmp/umn-nexora-root-restart.json 2>/dev/null || true
+            sudo journalctl -u umn-nexora.service --no-pager -n 420
+            exit 1
+          fi
+          echo "PASS: authenticated browser-session ROOT restart completed with Hub-native XSRF; container UID, gVisor, capability and resource policy were verified by the spawner."
           STOP_CODE=202
           for attempt in $(seq 1 30); do
             STOP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X DELETE -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-stop-api.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
