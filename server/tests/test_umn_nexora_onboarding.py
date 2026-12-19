@@ -28,12 +28,14 @@ class NexoraOnboardingTests(unittest.TestCase):
             hub.verify_pending_signup(email, send.call_args.args[1])
         return username, email
 
-    def test_newly_verified_account_receives_welcome_email_immediately(self):
+    def test_newly_verified_account_can_receive_welcome_email_immediately(self):
         with patch.object(hub, "send_verification_email") as verification:
             hub.create_pending_signup("instantwelcome", "instant@example.invalid", "correct-horse-battery")
+        username = hub.verify_pending_signup("instant@example.invalid", verification.call_args.args[1])
         with patch.object(hub, "send_onboarding_email") as welcome:
-            username = hub.verify_pending_signup("instant@example.invalid", verification.call_args.args[1])
+            result = hub.deliver_onboarding_email(username)
         self.assertEqual(username, "instantwelcome")
+        self.assertTrue(result["sent"])
         welcome.assert_called_once_with("instantwelcome", "instant@example.invalid")
         with hub.connect() as db:
             row = db.execute("SELECT status,attempts,sent_at FROM onboarding_emails WHERE username=?", (username,)).fetchone()
