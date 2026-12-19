@@ -49,7 +49,7 @@ const plugin = {
     button.addEventListener('click', async () => {
       const result = await showDialog({
         title: 'Restart NEXORA as ROOT?',
-        body: 'This will checkpoint your current workspace, stop the current container, and recreate your isolated NEXORA container with UID 0 (root). Root access is limited to this gVisor container: Linux capabilities remain dropped, privilege escalation stays disabled, and the host and other containers remain isolated. Use this only when necessary. Your /workspace files are restored after restart.',
+        body: 'This will checkpoint your current workspace, stop the current container, and recreate your isolated NEXORA container with UID 0 (root). Root access is limited to this gVisor container: only container-local file and package-management capabilities are enabled; host, kernel, network-administration and ptrace capabilities remain dropped. Privilege escalation stays disabled, and the host and other containers remain isolated. Changes outside /workspace are temporary and reset when the container is recreated. Your /workspace files are checkpointed and restored.',
         buttons: [
           Dialog.cancelButton({ label: 'Cancel' }),
           Dialog.okButton({ label: 'Continue', accept: true })
