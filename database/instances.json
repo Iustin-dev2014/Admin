@@ -32,7 +32,7 @@
       "run_id": "50506406181",
       "server_software": "Forge",
       "sha": "3aa6dc37ac60c145a12358c9628952b92c9862f2",
-      "status": "starting",
+      "status": "offline",
       "tailscale_ip": "100.102.212.4",
       "tailscale_share": {
         "accepted": false,
@@ -48,5 +48,5 @@
   },
   "registration_epoch": 2026120103,
   "schema_version": 1,
-  "updated_at": "2026-12-19T15:45:33+00:00"
+  "updated_at": "2026-12-19T15:50:45+00:00"
 }
