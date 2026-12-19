@@ -1,4 +1,5 @@
 """Regression tests for the JupyterHub NEXORA spawner lifecycle."""
+import asyncio
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,6 +38,19 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIsInstance(state["port"], int)
 
 
+
+    def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.allocated_memory_bytes = 8 * 1024 ** 3
+        spawner.spawn_status = "Runner activ: runner-42 (Minecraft Hosting) | RAM alocată efectiv: 8.0 GiB"
+        async def collect():
+            return [item async for item in spawner.progress()]
+        messages = asyncio.run(collect())
+        self.assertEqual(len(messages), 1)
+        self.assertIn("runner-42", messages[0]["message"])
+        self.assertIn("8.0 GiB", messages[0]["message"])
+        self.assertEqual(messages[0]["progress"], 90)
 
     @patch("server.umn_nexora_spawner.host")
     def test_capacity_assigns_four_gib_at_minimum_eligible_free_ram(self, mocked_host):
