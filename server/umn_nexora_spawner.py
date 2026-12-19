@@ -258,7 +258,8 @@ def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
  container=shlex.quote(c)
- script=f"if command -v pigz >/dev/null 2>&1; then set -o pipefail; docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2; else docker exec {container} tar -C /workspace -czf - .; fi"
+ pipeline=f"if command -v pigz >/dev/null 2>&1; then set -o pipefail; docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2; else docker exec {container} tar -C /workspace -czf - .; fi"
+ script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
  def save_part(payload,index):
   nonce=secrets.token_bytes(12)
@@ -317,7 +318,7 @@ def restore(r,c,user,root_mode=False):
  if int(manifest.get("version",1))==2:
   tar_args=["docker","exec","-i",c,"tar","-C","/workspace","-xzf","-"]
   if root_mode:tar_args.append("--no-same-owner")
-  script=" ".join(shlex.quote(x) for x in tar_args)
+  script="timeout 300s "+" ".join(shlex.quote(x) for x in tar_args)
   proc=host_popen(r,script)
   try:
    restored=0
