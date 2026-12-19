@@ -1516,6 +1516,9 @@ jobs:
               echo "[UMN NEXORA] Removed obsolete version-tagged image cache $cache_id."
             done
 
+      - name: Initialize reusable Docker BuildKit cache
+        uses: docker/setup-buildx-action@v3
+
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
         shell: bash
@@ -3127,7 +3130,7 @@ jobs:
             sudo journalctl -u umn-nexora.service --no-pager -n 420
             exit 1
           fi
-          echo "PASS: ROOT enabled; spawner verified UID 0, systemd PID 1, gVisor, CAP_SYS_BOOT and resource limits."
+          echo "PASS: ROOT enabled; spawner verified UID 0, direct Jupyter single-user PID 1, gVisor, server-scoped poweroff and resource limits."
           ROOT_OFF_XSRF_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-root-off-xsrf.html -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
           test "$ROOT_OFF_XSRF_CODE" = "200"
           ROOT_OFF_XSRF_TOKEN="$(python - <<'PY'
