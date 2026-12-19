@@ -661,6 +661,7 @@ server {{
 server {{
     listen {admin_ip}:443 ssl;
     server_name signup.api.umn.internal;
+    absolute_redirect off;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
     ssl_protocols TLSv1.2 TLSv1.3;
