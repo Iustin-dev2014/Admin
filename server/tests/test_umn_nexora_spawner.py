@@ -155,7 +155,6 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(spawner_module.capacity(runner), -1)
         self.assertIn("3 GiB available host reserve", runner["capacity_error"])
 
-    @patch("server.umn_nexora_spawner.host")
     @patch("server.umn_nexora_spawner.unseal", return_value=b"archive")
     @patch("server.umn_nexora_spawner.run")
     def test_root_mode_restore_extracts_workspace_as_container_root(self, mocked_run, mocked_unseal):
@@ -175,6 +174,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("--no-same-owner", args)
         self.assertEqual(args[:4], ["docker", "exec", "-i", "container-id"])
 
+    @patch("server.umn_nexora_spawner.host")
     def test_workspace_snapshot_retains_previous_generations(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"workspace checkpoint")
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
