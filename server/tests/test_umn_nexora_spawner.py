@@ -241,6 +241,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
                 self.assertEqual(len(manifests), 2)
                 self.assertEqual(current["version"], 2)
                 self.assertTrue((workspace_dir / "iustin.json").is_file())
+                self.assertIn("docker cp", mocked_popen.call_args_list[0].args[1])
 
 if __name__ == "__main__":
     unittest.main()
