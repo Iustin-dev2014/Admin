@@ -41,7 +41,7 @@ def container_security_args(root_mode):
  # Root mode gets only container-local file/process/package-management caps.
  # Host administration, kernel, network-admin, raw-device and ptrace caps
  # remain unavailable; gVisor and no-new-privileges stay enabled in both modes.
- args=["--security-opt=no-new-privileges"]
+ args=["--cap-drop=ALL","--security-opt=no-new-privileges"]
  if root_mode:
   for cap in ("CHOWN","DAC_OVERRIDE","FOWNER","FSETID","KILL","SETGID","SETUID","NET_BIND_SERVICE","SYS_CHROOT","AUDIT_WRITE","SETFCAP"):
    args.extend(["--cap-add",cap])
