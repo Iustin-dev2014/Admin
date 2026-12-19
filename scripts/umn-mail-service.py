@@ -640,8 +640,23 @@ server {{
     ssl_session_cache shared:UMNNEXORA:10m;
     ssl_session_timeout 10m;
     client_max_body_size 64m;
+    # JupyterHub normally scopes its session cookie to /hub/. The public
+    # /home landing route must see that same session to redirect signed-in users.
+    proxy_cookie_path /hub/ /;
     location = / {{
-        return 302 /nexora;
+        return 302 /home;
+    }}
+    location = /home {{
+        proxy_pass http://127.0.0.1:8000/hub/home;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
     }}
     location / {{
         proxy_pass http://127.0.0.1:8000;
