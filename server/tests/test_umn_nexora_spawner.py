@@ -126,7 +126,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('pending!="check"', handler)
         self.assertIn("await asyncio.sleep(0.1)", handler)
         self.assertIn("_root_mode_change_lock", handler)
-
+        self.assertIn("async def wait_for_server(require_container,timeout_seconds=300):", handler)
+        self.assertIn("await wait_for_server(False)", handler)
+        self.assertIn("await wait_for_server(True)", handler)
+        self.assertIn("recovered user=", handler)
     def test_root_systemd_service_is_started_without_basic_target_dependency_and_logs_to_console(self):
         root = Path(__file__).resolve().parents[2]
         service = (root / "nexora" / "root-control" / "nexora-singleuser.service").read_text(encoding="utf-8")
@@ -148,7 +151,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('Etapa 1/14', source)
         self.assertIn('Etapa 14/14', source)
         self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
-
+        self.assertIn("RAM alocată efectiv: {allocated_gib:.1f} GiB", source)
+        self.assertIn("RAM disponibilă înainte de lansare: {r.get", source)
     def test_root_image_uses_systemd_pid1_and_has_a_container_local_poweroff_service(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
