@@ -91,10 +91,19 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
+      - name: Restore fixed-key Admin NEXORA OS package archive cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
+          key: umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-squid-v1
+
       - name: UMN CPU and memory optimization baseline (before services)
         shell: bash
         run: |
           set -euo pipefail
+          APT_CACHE="${GITHUB_WORKSPACE}/.cache/umn-nexora-apt/archives"
+          mkdir -p "$APT_CACHE"
+          echo "Dir::Cache::archives \"$APT_CACHE\";" | sudo tee /etc/apt/apt.conf.d/99umn-nexora-cache >/dev/null
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends numactl zstd pigz sysstat irqbalance
           # Apply only safe, reversible VM-level tuning. Unsupported knobs are
@@ -1483,12 +1492,6 @@ jobs:
             exit 1
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
-
-      - name: Restore cached NEXORA OS package archives
-        uses: actions/cache@v4
-        with:
-          path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-squid-v1
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
