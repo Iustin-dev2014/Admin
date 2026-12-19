@@ -198,6 +198,8 @@ if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/package.json -o /tmp/umn-nexora-build/root-control/package.json
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/.yarnrc.yml -o /tmp/umn-nexora-build/root-control/.yarnrc.yml
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/src/index.js -o /tmp/umn-nexora-build/root-control/src/index.js
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/nexora-entrypoint -o /tmp/umn-nexora-build/root-control/nexora-entrypoint
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/nexora-poweroff -o /tmp/umn-nexora-build/root-control/nexora-poweroff
  docker build -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
 fi"""
  host(r,s,timeout=1800)
