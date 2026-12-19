@@ -128,6 +128,7 @@ jobs:
             server {
               listen 127.0.0.1:8443 ssl;
               server_name signup.api.umn.internal;
+              absolute_redirect off;
               ssl_certificate CERT_PATH;
               ssl_certificate_key KEY_PATH;
               ssl_protocols TLSv1.2 TLSv1.3;
