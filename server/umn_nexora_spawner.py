@@ -64,6 +64,10 @@ def capacity(r):
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
+  if cores<DEFAULT_CPUS:
+   r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
+   return -1
+  r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
   # Require at least 5 GiB genuinely available before selecting a runner.
   # The container may consume only the amount above a hard 3 GiB host reserve.
   # Also respect the runner's total/cgroup ceiling; never reserve more than
@@ -453,7 +457,7 @@ class UMNNexoraSpawner(Spawner):
   memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
-   "--publish",f"{bind}::8888","--cpus",str(DEFAULT_CPUS),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
+   "--publish",f"{bind}::8888","--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
    "--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
    "--user","0:0" if self.root_mode else "1000:1000",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
