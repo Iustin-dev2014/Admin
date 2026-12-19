@@ -1685,9 +1685,11 @@ jobs:
           sudo env UMN_NEXORA_DB_PATH="$UMN_NEXORA_DB_PATH" python - <<'PY'
           import os, sqlite3
           db = sqlite3.connect(os.environ["UMN_NEXORA_DB_PATH"])
-          active = db.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
-          if active:
-              raise SystemExit(f"Unverified legacy accounts remain: {active}")
+          unverified = db.execute("SELECT COUNT(*) FROM accounts WHERE email_verified_at<=0").fetchone()[0]
+          if unverified:
+              raise SystemExit(f"Unverified legacy NEXORA accounts remain after cleanup: {unverified}")
+          verified = db.execute("SELECT COUNT(*) FROM accounts WHERE email_verified_at>0").fetchone()[0]
+          print(f"Verified NEXORA accounts preserved: {verified}")
           db.close()
           PY
           echo "NEXORA standalone signup host, browser CSRF, verification form, legacy-account purge and /hub/lab redirect passed."
