@@ -96,7 +96,7 @@ def send_verification_email(email,code):
 def render_onboarding_email_html(username,email):
  user=html.escape(username,quote=True);address=html.escape(email,quote=True)
  cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"))
- memory=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g"))
+ memory="4–12 GB adaptiv"
  workspace=html.escape(os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"))
  extra_guide = """
 <h2>Ghid practic extins · 24 idei pentru proiecte mai bune</h2>
