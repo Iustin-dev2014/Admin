@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_DATA_DIR" "$JUPYTER_CONFIG_DIR" /run/lock
+if [ -n "${UMN_ROOT_CA_B64:-}" ]; then
+  printf "%s" "$UMN_ROOT_CA_B64" | base64 -d > /tmp/umn-root-ca.crt
+  cat /etc/ssl/certs/ca-certificates.crt /tmp/umn-root-ca.crt > /tmp/umn-ca-bundle.crt
+  export SSL_CERT_FILE=/tmp/umn-ca-bundle.crt REQUESTS_CA_BUNDLE=/tmp/umn-ca-bundle.crt CURL_CA_BUNDLE=/tmp/umn-ca-bundle.crt
+fi
+if [ "${UMN_NEXORA_ROOT_MODE:-0}" = "1" ]; then
+  python - <<'PY'
+import os
+keys = [k for k in os.environ if k.startswith("JUPYTERHUB_") or k in {
+    "HOME", "PATH", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
+    "http_proxy", "https_proxy", "no_proxy", "SSL_CERT_FILE",
+    "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE"
+}]
+def quote(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+with open("/run/umn-nexora.env", "w", encoding="utf-8") as handle:
+    for key in sorted(keys):
+        handle.write(key + "=" + quote(os.environ[key]) + "\n")
+os.chmod("/run/umn-nexora.env", 0o600)
+PY
+  unset UMN_ROOT_CA_B64
+  exec /sbin/init
+fi
+unset UMN_ROOT_CA_B64
+exec "$@"
