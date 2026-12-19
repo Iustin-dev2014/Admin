@@ -4,6 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certifi
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
+COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
 COPY root-control/src/index.js /opt/umn-nexora-root-control/src/index.js
 RUN cd /opt/umn-nexora-root-control && jlpm install && jupyter-builder build . && \
     mkdir -p /usr/local/share/jupyter/labextensions/@umn/nexora-root-control && \
