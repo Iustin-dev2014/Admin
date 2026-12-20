@@ -1545,7 +1545,7 @@ jobs:
             fi
             echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
             sudo apt-get update -qq
-            if dpkg-query -W -f='\${Status}' runsc 2>/dev/null | grep -q 'install ok installed'; then
+            if dpkg-query -W -f='${Status}' runsc 2>/dev/null | grep -q 'install ok installed'; then
               sudo apt-get install -y --no-install-recommends --reinstall "runsc=$GVISOR_VERSION"
             else
               sudo apt-get install -y --no-install-recommends "runsc=$GVISOR_VERSION"
