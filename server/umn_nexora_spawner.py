@@ -594,6 +594,9 @@ class UMNNexoraSpawner(Spawner):
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
   if not self.runner or not self.container_id:return 1
+  if self.session_deadline and time.time()>=self.session_deadline:
+   self.log.info("NEXORA session timer expired; requesting complete container stop user=%s runner=%s",self.user.name,self.runner.get("id"))
+   return 1
   x=command(self.runner,["docker","inspect","-f","{{.State.Running}}",self.container_id],timeout=15,check=False)
   probe_error=(x.stderr or x.stdout).decode("utf-8","replace").strip()
   if x.returncode:
