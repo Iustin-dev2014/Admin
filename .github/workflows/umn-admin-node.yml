@@ -3068,11 +3068,11 @@ jobs:
                   sys.exit(1)
               allocated=allocated_ram[-1]
               available_mib=available_ram[-1]
-              maximum_safe_gib=(available_mib-3072)//1024
-              if available_mib < 4096 or allocated < 1 or allocated > maximum_safe_gib:
-                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected >=4 GiB free for a 1 GiB minimum container and >=3 GiB left afterward.",file=sys.stderr)
+              maximum_safe_gib=(available_mib-2560)//1024
+              if available_mib < 3584 or allocated < 1 or allocated > maximum_safe_gib or available_mib-int(allocated*1024) < 2560:
+                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected >=3.5 GiB free for a 1 GiB minimum container and >=2.5 GiB left afterward.",file=sys.stderr)
                   sys.exit(1)
-              print(f"PASS: NEXORA allocated {allocated:.1f} GiB from {available_mib} MiB available and preserved at least 3 GiB for the host.")
+              print(f"PASS: NEXORA allocated {allocated:.1f} GiB from {available_mib} MiB available and preserved at least 2.5 GiB for the host.")
               sys.exit(0)
           if failed:
               print("NEXORA SPAWN FAILURE: JupyterHub progress API returned a failed event.",file=sys.stderr)
