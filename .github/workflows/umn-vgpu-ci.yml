@@ -1,0 +1,32 @@
+name: UMN VGPU Phase 1 CI
+
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - 'server/umn_vgpu.py'
+      - 'server/umn_nexora_signup.py'
+      - 'server/tests/test_umn_vgpu.py'
+      - 'scripts/umn-mail-service.py'
+      - 'server/umn_api.py'
+      - '.github/workflows/umn-vgpu-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vgpu-phase1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install minimal test dependencies
+        run: python -m pip install --disable-pip-version-check pytest tornado
+      - name: Compile integrated VGPU and ingress modules
+        run: python -m py_compile server/umn_vgpu.py server/umn_nexora_signup.py server/umn_api.py scripts/umn-mail-service.py
+      - name: Run isolated identity, security and enrollment tests
+        run: python -m pytest -q --import-mode=importlib server/tests/test_umn_vgpu.py
