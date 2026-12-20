@@ -127,7 +127,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.20-r12", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.20-r13", script)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
@@ -187,11 +187,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("/sbin/init", dockerfile)
         self.assertNotIn("systemd", dockerfile.lower())
 
-    def test_spawn_progress_has_fourteen_real_provisioning_stages_and_minimum_display_window(self):
+    def test_spawn_progress_has_fourteen_real_provisioning_stages_without_artificial_waits(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
         self.assertIn("def _publish_stage(self,stage,message,progress):", source)
-        self.assertIn("if elapsed<12:time.sleep(min(0.9,12-elapsed))", source)
+        self.assertNotIn("time.sleep(min(0.9,12-elapsed))", source)
         self.assertIn('Etapa 1/14', source)
         self.assertIn('Etapa 14/14', source)
         self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
