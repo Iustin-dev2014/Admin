@@ -335,7 +335,7 @@ class NexoraPagesAuthHandler(BaseHandler):
         if not match: raise HTTPError(404,"Unknown NEXORA Pages hostname.")
         slug=match.group(1); _ensure()
         with connect() as db:
-            page=db.execute("SELECT username,public,access_mode,password_salt,password_hash,wake_on_request,start_command,active FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
+            page=db.execute("SELECT username,public,access_mode,password_salt,password_hash,wake_on_request,start_command,active,container_ip,port FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
         if not page: raise HTTPError(404,"NEXORA Page does not exist.")
         # Authenticate before starting a runner so unauthenticated requests cannot consume compute.
         if int(page["public"] or 0)!=1 and page["access_mode"]!="public":
@@ -362,12 +362,15 @@ class NexoraPagesAuthHandler(BaseHandler):
                 raise HTTPError(404,"NEXORA Page is not active.")
             try:
                 from server.umn_nexora_pages_runtime import start_page
-                await asyncio.to_thread(start_page,page["username"],slug,page["start_command"])
+                backend_host,backend_port=await asyncio.to_thread(start_page,page["username"],slug,page["start_command"])
+                page_backend=str(backend_host)+":"+str(backend_port)
             except Exception as exc:
                 raise HTTPError(503,"NEXORA Wake-on-Request could not start this page: "+str(exc)[:1000]) from exc
         else:
             with connect() as db:
                 db.execute("UPDATE nexora_page_runtime SET last_accessed=? WHERE subdomain=? COLLATE NOCASE",(int(time.time()),slug))
+            page_backend=str(page["container_ip"])+":"+str(int(page["port"]))
+        self.set_header("X-NEXORA-Page-Backend",page_backend)
         self.set_status(204); self.finish()
 
 def issue_pages_token(username, runner_host):
