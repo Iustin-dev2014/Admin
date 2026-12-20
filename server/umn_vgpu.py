@@ -189,7 +189,7 @@ mem=int(result["machine"]["memory_bytes"]); mem_budget=int(mem*0.80) if mem else
 os.environ["OMP_NUM_THREADS"]=str(threads); os.environ["MKL_NUM_THREADS"]=str(threads)
 os.environ["OPENBLAS_NUM_THREADS"]=str(threads); os.environ["NUMEXPR_NUM_THREADS"]=str(threads)
 os.environ["UMN_VGPU_PROFILE"]=runtime["profile"]; os.environ["UMN_VGPU_MEMORY_BUDGET_BYTES"]=str(mem_budget)
-os.environ["UMN_VGPU_PRECISION_POLICY"]=runtime["precision"]; os.environ["UMN_VGPU_PRIORITY"]=runtime["priority"]
+os.environ["UMN_VGPU_PRECISION_POLICY"]=runtime["precision"]; os.environ["UMN_VGPU_PRIORITY"]=runtime["priority"]\nos.environ["UMN_VGPU_PURPOSES"]=json.dumps(runtime["purposes"])
 try:
     import threadpoolctl
     _umn_vgpu_thread_limit=threadpoolctl.threadpool_limits(limits=threads)
