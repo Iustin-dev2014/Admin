@@ -44,7 +44,7 @@ class Health(Base):
 class Signup(Base):
     def get(self, message=""):
         msg="<p>"+html.escape(message)+"</p>" if message else ""
-        self.page("NEXORA · Create account",msg+"<p>Crează contul NEXORA. Codul de verificare va fi trimis prin e-mail.</p><form method='post' action='/nexora/sign-up'>"+self.form_token()+"<input name='username' placeholder='Username' minlength='3' maxlength='32' required><input name='email' type='email' placeholder='Email' required><input name='password' type='password' placeholder='Password (12+ characters)' minlength='12' required><input name='password_confirm' type='password' placeholder='Confirm password' minlength='12' required><label><input style='width:auto' type='checkbox' name='terms' value='yes' required> I accept the NEXORA terms.</label><button type='submit'>Send verification code</button></form>")
+        self.page("NEXORA · Create account",msg+"<p>Crează contul NEXORA. Codul de verificare va fi trimis prin e-mail.</p><form method='post' action='/nexora/sign-up'>"+self.form_token()+"<input name='username' placeholder='Username' minlength='3' maxlength='32' required><input name='email' type='email' placeholder='Email' required><input name='password' type='password' placeholder='Password (12+ characters)' minlength='12' required><input name='password_confirm' type='password' placeholder='Confirm password' minlength='12' required><label><input style='width:auto' type='checkbox' name='terms' value='yes' required> I accept the NEXORA terms.</label><button type='submit'>Trimite codul de verificare</button></form>")
     def post(self):
         if not self.csrf(): return
         username=self.get_body_argument("username",""); email=self.get_body_argument("email","").strip().lower()
