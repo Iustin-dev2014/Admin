@@ -801,6 +801,7 @@ def configure(c):
  # Keep patterns relative here; forms and API clients use the resulting /hub/nexora/* URLs.
  # /home is a public Nginx alias to /hub/nexora. Do not register /hub/home:
  # JupyterHub already owns that protected route and would redirect guests to login.
+ from server.umn_nexora_features import extra_handlers as nexora_feature_handlers
  c.JupyterHub.extra_handlers=[(r"/nexora/?$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
-  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/admin",NexoraAdminHandler)]
+  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/admin",NexoraAdminHandler),*nexora_feature_handlers()]
