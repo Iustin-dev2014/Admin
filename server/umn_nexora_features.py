@@ -75,6 +75,16 @@ def _page_access_policy(public: bool, password: str | None) -> tuple[str, bool]:
     return ("public", True) if public else ("login", False)
 
 
+def _effective_page_access_mode(page) -> str:
+    """Resolve legacy page rows safely; a stored password always wins over public=True."""
+    mode=str(page["access_mode"] or "public")
+    if page["password_hash"] and mode=="public":
+        return "password"
+    if mode=="public" and int(page["public"] or 0)!=1:
+        return "login"
+    return mode
+
+
 def _verify_page_password(candidate: str, salt, stored_hash) -> bool:
     """Verify a Pages password using the same PBKDF2 parameters used at publish time."""
     if not isinstance(candidate, str) or not candidate or len(candidate) > 256:
@@ -379,13 +389,7 @@ class NexoraPagesAuthHandler(BaseHandler):
             page=db.execute("SELECT username,public,access_mode,password_salt,password_hash,wake_on_request,start_command,active,container_ip,port FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
         if not page: raise HTTPError(404,"NEXORA Page does not exist.")
         # Authenticate before starting a runner so unauthenticated requests cannot consume compute.
-        access_mode=str(page["access_mode"] or "public")
-        # Fail closed for rows created by the earlier SDK, which stored a
-        # password hash but accidentally left the page marked public.
-        if page["password_hash"] and access_mode=="public":
-            access_mode="password"
-        elif access_mode=="public" and int(page["public"] or 0)!=1:
-            access_mode="login"
+        access_mode=_effective_page_access_mode(page)
         if access_mode=="login":
             current=self.get_current_user()
             identity=await current if inspect.isawaitable(current) else current
