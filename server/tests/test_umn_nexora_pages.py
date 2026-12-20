@@ -19,7 +19,7 @@ class NexoraPagesSdkTests(unittest.TestCase):
         self.assertEqual(result, "https://iustin.pages.umn.internal")
         request.assert_called_once_with("POST", {
             "port": 8080, "subdomain": "iustin", "public": True,
-            "password": None, "wake_on_request": False
+            "password": None, "wake_on_request": False, "command": None
         })
 
     def test_publish_rejects_invalid_port(self):
@@ -53,10 +53,10 @@ class NexoraPagesSdkTests(unittest.TestCase):
     @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
     def test_publish_supports_password_and_wake_on_request(self, request):
         nexora.publish(port=8080, subdomain="iustin", public=False,
-                       password="correct-horse-battery", wake_on_request=True)
+                       password="correct-horse-battery", wake_on_request=True, command="python app.py")
         request.assert_called_once_with("POST", {
             "port": 8080, "subdomain": "iustin", "public": False,
-            "password": "correct-horse-battery", "wake_on_request": True
+            "password": "correct-horse-battery", "wake_on_request": True, "command": "python app.py"
         })
 
     def test_publish_rejects_weak_password(self):
