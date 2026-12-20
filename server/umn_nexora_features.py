@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket, threading
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
-from tornado.web import HTTPError
+from tornado.web import HTTPError, authenticated
 
-PAGE_REAPER_STARTED = False, authenticated
+PAGE_REAPER_STARTED = False
 from server.umn_nexora_hub import BaseHandler, connect, init_db
 
 ROOT=Path(__file__).resolve().parents[1]
