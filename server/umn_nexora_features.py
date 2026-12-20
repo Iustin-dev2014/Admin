@@ -33,7 +33,7 @@ def _ensure():
         CREATE TABLE IF NOT EXISTS nexora_pages(
           subdomain TEXT PRIMARY KEY COLLATE NOCASE, username TEXT NOT NULL,
           container_ip TEXT NOT NULL, port INTEGER NOT NULL, public INTEGER NOT NULL DEFAULT 1,
-          updated_at INTEGER NOT NULL);
+          active INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_nexora_pages_owner ON nexora_pages(username);
         """)
 
@@ -269,15 +269,18 @@ def issue_pages_token(username, container_ip):
                    (username,digest,str(ipaddress.ip_address(container_ip)),int(time.time())))
         # Keep published hostnames stable when a user's notebook container is
         # recreated on another runner; the route follows the current session.
-        db.execute("UPDATE nexora_pages SET container_ip=?,updated_at=? WHERE username=? COLLATE NOCASE",
+        db.execute("UPDATE nexora_pages SET container_ip=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE",
                    (str(ipaddress.ip_address(container_ip)),int(time.time()),username))
+        has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
+    if has_pages:
+        _write_pages_map()
     return token
 
 
 def _write_pages_map():
     _ensure()
     with connect() as db:
-        rows=list(db.execute("SELECT subdomain,container_ip,port FROM nexora_pages WHERE public=1 ORDER BY subdomain"))
+        rows=list(db.execute("SELECT subdomain,container_ip,port FROM nexora_pages WHERE public=1 AND active=1 ORDER BY subdomain"))
     lines=["# Managed by UMN NEXORA. Do not edit by hand.",
            "map $host $umn_nexora_page_backend {","    default \"\";"]
     for row in rows:
@@ -302,6 +305,21 @@ def _write_pages_map():
     if reload_result.returncode:
         raise RuntimeError("NEXORA Pages Nginx reload failed: "+(reload_result.stderr or reload_result.stdout)[-1200:])
     return len(rows)
+
+
+def deactivate_pages(username):
+    """Stop routing published hostnames when the notebook session ends."""
+    _ensure()
+    with connect() as db:
+        changed=db.execute("UPDATE nexora_pages SET active=0,updated_at=? WHERE username=? COLLATE NOCASE AND active=1",
+                           (int(time.time()),username)).rowcount
+    if changed:
+        try:_write_pages_map()
+        except Exception:
+            # Session shutdown must still checkpoint and stop the container;
+            # a stale route returns 502 rather than exposing another user's data.
+            pass
+    return changed
 
 
 class NexoraPagesHandler(BaseHandler):
