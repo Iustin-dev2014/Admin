@@ -229,6 +229,7 @@ def firewall(r,user,bridge,subnet,ip,on=True):
 iptables -N {chain} 2>/dev/null || iptables -F {chain}
 iptables -A {chain} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8888 -j ACCEPT
+iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8080 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
 # The single-user process calls HubAuth with Tornado, which does not consume
@@ -242,6 +243,7 @@ iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER
 iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
 iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain}I -j DROP
 iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
@@ -570,14 +572,14 @@ class UMNNexoraSpawner(Spawner):
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
   from server.umn_nexora_features import issue_pages_token
-  env["NEXORA_PAGES_TOKEN"]=issue_pages_token(user,self.container_ip)
+  env["NEXORA_PAGES_TOKEN"]=issue_pages_token(user,bind)
   env["NEXORA_PAGES_API_URL"]=PUBLIC_URL+"/hub/nexora/api/pages"
   env["UMN_NEXORA_ROOT_MODE"]="1" if self.root_mode else "0"
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
   memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
-   "--publish",f"{bind}::8888","--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
+   "--publish",f"{bind}::8888","--publish",f"{bind}::8080","--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
    *container_security_args(self.root_mode),
    "--user","0:0" if self.root_mode else "1000:1000",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
@@ -594,6 +596,11 @@ class UMNNexoraSpawner(Spawner):
    args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
   self._publish_stage("creare container Docker","Etapa 10/14 · Creare container gVisor cu UID "+("0" if self.root_mode else "1000")+", limite CPU/RAM și workspace separat…",68);self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
   if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
+  page_mapping=command(r,["docker","port",self.container_id,"8080/tcp"],timeout=20).stdout.decode().strip().splitlines()
+  if not page_mapping or ":" not in page_mapping[0]:raise RuntimeError("Docker did not publish the NEXORA Pages HTTP port.")
+  page_host,page_port_text=page_mapping[0].rsplit(":",1)
+  from server.umn_nexora_features import set_pages_endpoint
+  set_pages_endpoint(user,page_host,int(page_port_text))
   memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
   self.allocated_memory_bytes=int(memory_raw)
   allocated_gib=self.allocated_memory_bytes/(1024**3)
@@ -753,6 +760,10 @@ class UMNNexoraSpawner(Spawner):
    checkpointed=snapshot(self.runner,self.container_id,self.user.name)
    if not checkpointed:
     raise RuntimeError("NEXORA workspace checkpoint failed; the container and its data were preserved.")
+   try:
+    from server.umn_nexora_features import deactivate_pages
+    deactivate_pages(self.user.name)
+   except Exception:self.log.exception("NEXORA Pages route cleanup failed during session stop.")
    command(self.runner,["docker","rm","-f",self.container_id],timeout=60,check=False)
    if self.network:
     command(self.runner,["docker","network","rm",self.network],timeout=30,check=False)
