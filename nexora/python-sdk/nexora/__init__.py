@@ -529,3 +529,5 @@ __all__ = ["publish", "unpublish", "list_pages", "status", "list_jobs", "submit_
 
 # Broad, workspace-confined convenience utilities.
 from .toolkit import *
+from .toolkit import __all__ as _toolkit_all
+__all__ += _toolkit_all
