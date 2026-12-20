@@ -588,7 +588,8 @@ class UMNNexoraSpawner(Spawner):
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
-  self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
+  if not self.session_started_at:
+   self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
