@@ -77,9 +77,15 @@ def test_sessions_store_only_token_digest_and_csrf_digest(service):
     assert row["csrfhash"] == hashlib.sha256(csrf.encode()).hexdigest()
     assert token not in row["tokenhash"] and csrf not in row["csrfhash"]
 
-def test_generated_notebook_script_is_valid_python():
+def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
+    monkeypatch.setattr(vgpu, "ROOT", tmp_path)
+    ca = tmp_path / "runtime" / "umn-root-ca.crt"
+    ca.parent.mkdir()
+    ca.write_text("-----BEGIN CERTIFICATE-----\\nTEST-ROOT\\n-----END CERTIFICATE-----\\n")
     script = vgpu.enrollment_script("single-use-placeholder")
     compile(script, "umn_vgpu_enrollment.py", "exec")
     assert "https://signup.api.umn.internal/vgpu/api/enroll" in script
     assert "UMN_VGPU_MEMORY_BUDGET_BYTES" in script
+    assert "UMN_ROOT_CA_PEM" in script
+    assert "create_default_context(cadata=UMN_ROOT_CA_PEM)" in script
     assert "TOKEN=None" in script
