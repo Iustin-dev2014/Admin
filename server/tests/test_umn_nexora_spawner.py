@@ -220,6 +220,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertFalse(messages[0]["ready"])
         self.assertFalse(messages[0]["failed"])
 
+    def test_spawn_capacity_evidence_contains_all_four_admission_values(self):
+        evidence = spawner_module.spawn_capacity_evidence({
+            "available_memory_mib": 10240,
+            "swap_free_mib": 8192,
+            "combined_available_mib": 15872,
+        }, 16.0)
+        self.assertIn("RAM alocată efectiv: 16.0 GiB", evidence)
+        self.assertIn("RAM disponibilă înainte de lansare: 10240 MiB", evidence)
+        self.assertIn("swap liber înainte de lansare: 8192 MiB", evidence)
+        self.assertIn("capacitate combinată după rezerva hostului: 15872 MiB", evidence)
+
     def test_spawn_progress_marks_success_and_failure_explicitly(self):
         async def collect(spawner):
             return [item async for item in spawner.progress()]
