@@ -166,11 +166,11 @@ access_log stdio:/var/log/squid/access.log
   "UMN_DASHBOARD_PASSWORD_B64":base64.b64encode(dashboard_password.encode()).decode(),
   "UMN_ROOT_CA_CERT_PATH":str(ROOT/"runtime"/"umn-root-ca.crt"),
   "CONFIGPROXY_AUTH_TOKEN":proxy_token.read_text().strip(),
-  "UMN_NEXORA_DEFAULT_CPUS":os.environ.get("UMN_NEXORA_DEFAULT_CPUS","2"),
-  "UMN_NEXORA_DEFAULT_MEMORY":os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","4g"),
-  "UMN_NEXORA_WORKSPACE_LIMIT":os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","4g"),
+  "UMN_NEXORA_DEFAULT_CPUS":os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"),
+  "UMN_NEXORA_DEFAULT_MEMORY":os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","1g"),
+  "UMN_NEXORA_WORKSPACE_LIMIT":os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g"),
   "UMN_NEXORA_SNAPSHOT_SECONDS":os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"),
-  "UMN_NEXORA_CPU_STOP_SECONDS":os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"),
+  "UMN_NEXORA_CPU_STOP_SECONDS":os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","0"),
  }
  env_text="".join(k+"="+v.replace("\n","")+"\n" for k,v in values.items())
  tmp=Path("/tmp/umn-nexora.env");tmp.write_text(env_text);run(["sudo","install","-m","0600",str(tmp),str(ENV_FILE)]);tmp.unlink(missing_ok=True)
