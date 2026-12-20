@@ -542,7 +542,7 @@ class UMNNexoraSpawner(Spawner):
   excluded=set()
   while True:
    self._publish_stage("verificare runtime gVisor","Etapa 4/14 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
-   self._publish_stage("pregătire imagine Docker","Etapa 5/14 · Verificare/compilare imaginea NEXORA din sursa curentă…",33);ensure_image(r)
+   self._publish_stage("pregătire imagine Docker","Etapa 5/14 · Verificare imagine NEXORA preîncărcată…",33);ensure_image(r)
    try:
     self._publish_stage("pregătire backing storage","Etapa 6/14 · Pregătire backing storage de 10 GiB pentru workspace…",40);ensure_workspace_swap(r)
    except Exception as exc:
