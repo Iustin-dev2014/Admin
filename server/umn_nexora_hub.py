@@ -210,12 +210,12 @@ def render_onboarding_email_html(username,email):
 </div>
 <div class="panel">
 <h3>40 · Înțelege rezerva hostului</h3>
-<p>Fiecare container are o limită de 12 GiB RAM. Pornirea așteaptă rezervarea celor 12 GiB peste rezerva de 2,5 GiB a hostului.</p>
+<p>Fiecare container are o limită de 12 GiB RAM și până la 10 GiB swap backing. Pornirea cere 12 GiB capacitate combinată RAM/swap după păstrarea rezervei de 2,5 GiB RAM fizică pentru host.</p>
 <p>Dacă runnerul nu poate păstra și rezerva hostului, NEXORA trebuie să aleagă alt runner eligibil.</p>
 </div>
 <div class="panel">
 <h3>41 · De ce poate fi refuzată pornirea</h3>
-<p>Un runner offline, neautorizat sau cu memorie liberă insuficientă nu poate găzdui în siguranță o sesiune nouă.</p>
+<p>Un runner offline, neautorizat sau fără 12 GiB backing RAM/swap disponibil după rezerva fizică a hostului nu poate găzdui în siguranță o sesiune nouă.</p>
 <p>Așteaptă revenirea unui runner sau eliberarea resurselor înainte de a reîncerca.</p>
 </div>
 <div class="panel">
@@ -350,10 +350,10 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <h2>Limitele planului Free, explicate</h2>
 <ul class="list">
 <li><strong>CPU:</strong> limita implicită este configurată prin numărul de vCPU al planului Free.</li>
-<li><strong>RAM:</strong> 12 GiB RAM per sesiune; pornirea este admisă numai când există 12 GiB disponibili peste rezerva de 2,5 GiB a hostului.</li>
+<li><strong>RAM:</strong> limită de 12 GiB RAM per sesiune, cu până la 10 GiB swap; admiterea cere 12 GiB backing combinat după rezerva de 2,5 GiB RAM fizică a hostului.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
 <li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
-<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu 12 GiB RAM disponibili peste rezerva de 2,5 GiB a hostului și spațiu suficient pentru backing-ul workspace-ului de 10 GB.</li>
+<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu 12 GiB backing RAM/swap disponibili după rezerva de 2,5 GiB RAM fizică a hostului și spațiu suficient pentru workspace-ul de 10 GB.</li>
 <li><strong>Utilizare responsabilă:</strong> limita CPU este aplicată la nivel de container; activitatea susținută nu oprește automat o sesiune activă.</li>
 </ul>
 <h2>Depanare rapidă</h2>
