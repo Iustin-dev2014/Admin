@@ -37,7 +37,13 @@ def init_db():
   CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,username TEXT NOT NULL,mode TEXT NOT NULL,runner_id TEXT NOT NULL,state TEXT NOT NULL,exit_code INTEGER,duration_ms INTEGER,output TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS onboarding_emails(username TEXT PRIMARY KEY COLLATE NOCASE,email TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,attempted_at INTEGER NOT NULL DEFAULT 0,sent_at INTEGER NOT NULL DEFAULT 0,message_id TEXT NOT NULL,last_error TEXT NOT NULL DEFAULT '');
-  """)
+  <div class="panel"><h3>49 · Monitorizează resursele live</h3><p>Deschide NEXORA Center pentru CPU, RAM, procese, spațiul workspace-ului și runnerul activ. Valorile se actualizează periodic cât timp panoul este deschis.</p></div>
+<div class="panel"><h3>50 · Autosave și Version History</h3><p>Workspace-ul este checkpoint-uit periodic și la oprirea sesiunii. Din NEXORA Center poți vedea versiunile salvate și restaura un checkpoint anterior.</p><p>Înainte de restaurare, starea curentă este salvată pentru a putea reveni dacă restaurarea eșuează.</p></div>
+<div class="panel"><h3>51 · Background Jobs</h3><p>Rulează un script într-un container gVisor separat, fără să blochezi notebook-ul interactiv. Poți urmări starea și rezultatul și poți anula un job în curs.</p><p>La expirarea timerului sesiunii, joburile de fundal ale contului sunt oprite.</p></div>
+<div class="panel"><h3>52 · Usage Center</h3><p>Vezi numărul de joburi și timpul de execuție pentru ultimele 24 de ore și 30 de zile, împreună cu statisticile de resurse disponibile.</p></div>
+<div class="panel"><h3>53 · Collaboration și partajare</h3><p>Poți partaja un checkpoint al workspace-ului cu un alt cont NEXORA, cu permisiune de vizualizare sau de editare a unei copii descărcate.</p><p>Partajarea actuală este bazată pe snapshot; modificările făcute de colaborator nu se sincronizează automat în timp real în workspace-ul proprietarului.</p></div>
+<div class="panel"><h3>54 · Timerul sesiunii</h3><p>Fiecare sesiune începe cu 5 minute. Butonul +5 min prelungește sesiunea în pași de câte cinci minute, până la maximum 30 de minute în total.</p><p>Când timerul expiră, containerul interactiv este oprit complet, workspace-ul este checkpoint-uit și joburile de fundal ale utilizatorului sunt anulate.</p></div>
+""")
   if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(accounts)")}:
    db.execute("ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER NOT NULL DEFAULT 0")
   if "email_version" not in {r[1] for r in db.execute("PRAGMA table_info(onboarding_emails)")}:
