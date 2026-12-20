@@ -763,6 +763,23 @@ server {{
         proxy_cache_valid 200 1h;
         proxy_cache_valid 404 30s;
         proxy_cache_revalidate on;
+        proxy_set_header Accept-Encoding "";
+        sub_filter_once off;
+        sub_filter_types text/html application/vnd.pypi.simple.v1+json application/vnd.pypi.simple.v1+html;
+        sub_filter "https://files.pythonhosted.org/" "https://pypi.api.umn.internal/files/";
+    }}
+    location /files/ {{
+        proxy_pass https://files.pythonhosted.org/;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name files.pythonhosted.org;
+        proxy_set_header Host files.pythonhosted.org;
+        proxy_cache umn_pypi;
+        proxy_cache_lock on;
+        proxy_cache_valid 200 365d;
+        proxy_cache_valid 404 30s;
+        proxy_cache_revalidate on;
+        add_header Cache-Control "public, max-age=31536000, immutable";
     }}
     location / {{ return 404; }}
 }}
