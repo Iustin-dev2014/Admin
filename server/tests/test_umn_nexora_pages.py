@@ -131,6 +131,23 @@ class NexoraPagesSdkTests(unittest.TestCase):
         self.assertIs(resolved, user)
         self.assertEqual(fake.looked_up, "iustin")
 
+    def test_stopped_session_bearer_token_is_rejected(self):
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params): return self
+            def fetchone(self): return {"username": "iustin", "host_port": 0}
+        class FakeHandler:
+            request = SimpleNamespace(headers={"X-NEXORA-Pages-Token": "expired-token"})
+            settings = {}
+            async def get_current_user(self): return None
+            def find_user(self, username):
+                raise AssertionError("A stopped session must not resolve to a Hub user.")
+        with patch("server.umn_nexora_features.connect", return_value=FakeDB()):
+            with self.assertRaises(HTTPError) as raised:
+                asyncio.run(NexoraAPIHandler.require_user(FakeHandler()))
+        self.assertEqual(raised.exception.status_code, 401)
+
     def test_nexora_api_errors_are_json_not_html(self):
         import json
         class FakeHandler:
