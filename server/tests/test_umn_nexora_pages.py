@@ -1,6 +1,10 @@
 """Tests for the NEXORA Pages SDK and publishing contract."""
+import asyncio
+import hashlib
+import secrets
 import sys
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +12,7 @@ SDK = Path(__file__).resolve().parents[2] / "nexora" / "python-sdk"
 sys.path.insert(0, str(SDK))
 
 import nexora
+from server.umn_nexora_features import NexoraAPIHandler, _page_access_policy, _verify_page_password
 
 
 class NexoraPagesSdkTests(unittest.TestCase):
@@ -58,6 +63,47 @@ class NexoraPagesSdkTests(unittest.TestCase):
             "port": 8080, "subdomain": "iustin", "public": False,
             "password": "correct-horse-battery", "wake_on_request": True, "command": "python app.py"
         })
+
+
+    @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
+    def test_password_alone_is_supported_with_default_public_argument(self, request):
+        nexora.publish(port=8080, subdomain="iustin", password="correct-horse-battery")
+        request.assert_called_once_with("POST", {
+            "port": 8080, "subdomain": "iustin", "public": True,
+            "password": "correct-horse-battery", "wake_on_request": False, "command": None
+        })
+
+    def test_password_policy_overrides_public_default(self):
+        self.assertEqual(_page_access_policy(True, "correct-horse-battery"), ("password", False))
+        self.assertEqual(_page_access_policy(False, "correct-horse-battery"), ("password", False))
+        self.assertEqual(_page_access_policy(False, None), ("login", False))
+        self.assertEqual(_page_access_policy(True, None), ("public", True))
+
+    def test_page_password_hash_verification(self):
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac("sha256", b"correct-horse-battery", salt, 310000, dklen=32)
+        self.assertTrue(_verify_page_password("correct-horse-battery", salt, digest))
+        self.assertFalse(_verify_page_password("wrong-password", salt, digest))
+        self.assertFalse(_verify_page_password("correct-horse-battery", b"", digest))
+        self.assertFalse(_verify_page_password("", salt, digest))
+
+    def test_async_api_user_resolution_awaits_jupyterhub_user(self):
+        user = SimpleNamespace(name="iustin")
+        class FakeHandler:
+            request = SimpleNamespace(headers={})
+            settings = {}
+            async def get_current_user(self):
+                await asyncio.sleep(0)
+                return user
+        resolved = asyncio.run(NexoraAPIHandler.require_user(FakeHandler()))
+        self.assertIs(resolved, user)
+
+    def test_bearer_xsrf_hook_does_not_access_async_current_user_synchronously(self):
+        class FakeHandler:
+            request = SimpleNamespace(headers={"X-NEXORA-Pages-Token": "opaque-session-token"})
+            def require_user(self):
+                raise AssertionError("Async authentication must run inside the async handler.")
+        NexoraAPIHandler.check_xsrf_cookie(FakeHandler())
 
     def test_publish_requires_command_for_wake_on_request(self):
         with self.assertRaises(ValueError):
