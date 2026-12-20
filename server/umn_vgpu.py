@@ -9,7 +9,7 @@ ROOT=Path(__file__).resolve().parents[1]
 DB=Path(os.environ.get("UMN_VGPU_DB_PATH",ROOT/"database"/"vgpu"/"vgpu.sqlite3"))
 COOKIE="umn_vgpu_session"; CSRF_COOKIE="umn_vgpu_csrf"
 USER_RE=re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$")
-EMAIL_RE=re.compile(r"^[^\\s@]{1,64}@[A-Za-z0-9.-]{1,190}\\.[A-Za-z]{2,24}$")
+EMAIL_RE=re.compile(r"^[^\s@]{1,64}@[A-Za-z0-9.-]{1,190}\.[A-Za-z]{2,24}$")
 ALPHABET="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
 ROUNDS=310000; SESSION_TTL=1209600; CODE_TTL=900; ENROLL_TTL=3600
 SIGNUP_HOST="signup.api.umn.internal"
@@ -39,7 +39,9 @@ def rate(d,key,maximum,window):
     now=int(time.time()); r=d.execute("SELECT started,count FROM limits WHERE bucket=?",(key,)).fetchone()
     if not r or now-r["started"]>=window:
         d.execute("INSERT INTO limits VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET started=excluded.started,count=1",(key,now)); return
-    if r["count"]>=maximum: raise ValueError("Prea multe încercări. Așteaptă și încearcă din nou.")
+    if r["count"]>=maximum:
+        d.commit()
+        raise ValueError("Prea multe încercări. Așteaptă și încearcă din nou.")
     d.execute("UPDATE limits SET count=count+1 WHERE bucket=?",(key,))
 
 def send_code(email,code):
@@ -130,7 +132,7 @@ def enroll(token,machine):
     if not isinstance(machine,dict): raise ValueError("Raportul notebook-ului este invalid.")
     safe={k:str(machine.get(k,""))[:160] for k in ("python","platform","architecture","cpu","logical_cpus","memory_bytes","simd","container")}
     for k,default,maximum in (("logical_cpus",1,512),("memory_bytes",0,2**63-1)):
-        try: safe[k]=max(0,min(maximum,int(safe[k])))
+        try: safe[k]=max(1 if k=="logical_cpus" else 0,min(maximum,int(safe[k])))
         except (ValueError,TypeError): safe[k]=default
     digest=hashlib.sha256(str(token or "").encode()).hexdigest(); now=int(time.time())
     with db_connect() as d:
@@ -173,7 +175,25 @@ target=root/"instance.json"; temp=target.with_suffix(".tmp")
 temp.write_text(json.dumps({{"schema_version":1,"instance_id":result["instance_id"],"state":"enrolled","runtime":result["config"],"machine":result["machine"]}},indent=2)+"\\n")
 os.chmod(temp,0o600); temp.replace(target); TOKEN=None
 print("UMN VGPU enrollment successful:",result["instance_id"])
-print("CPU threads:",result["machine"]["logical_cpus"],"| memory limit GiB:",round(result["machine"]["memory_bytes"]/1024**3,2))
+runtime=result["config"]
+threads=runtime["threads"] if runtime["threads"]!="auto" else max(1,int(result["machine"]["logical_cpus"]))
+threads=min(threads,max(1,int(result["machine"]["logical_cpus"])))
+mem=int(result["machine"]["memory_bytes"]); mem_budget=int(mem*0.80) if mem else 0
+os.environ["OMP_NUM_THREADS"]=str(threads); os.environ["MKL_NUM_THREADS"]=str(threads)
+os.environ["OPENBLAS_NUM_THREADS"]=str(threads); os.environ["NUMEXPR_NUM_THREADS"]=str(threads)
+os.environ["UMN_VGPU_PROFILE"]=runtime["profile"]; os.environ["UMN_VGPU_MEMORY_BUDGET_BYTES"]=str(mem_budget)
+try:
+    import threadpoolctl
+    _umn_vgpu_thread_limit=threadpoolctl.threadpool_limits(limits=threads)
+except Exception: pass
+try:
+    import torch
+    torch.set_num_threads(threads)
+except Exception: pass
+if runtime["priority"]=="low":
+    try: os.nice(5)
+    except (AttributeError,OSError): pass
+print("CPU threads configured:",threads,"| memory budget GiB:",round(mem_budget/1024**3,2))
 print("Configuration saved:",target)
 print("Phase 1 registers and configures the software runtime; AI/graphics kernel engines follow in later phases.")
 '''
