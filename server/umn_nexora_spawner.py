@@ -1,6 +1,6 @@
 """NEXORA gVisor spawner and ephemeral One-Shot executor."""
 from __future__ import annotations
-import asyncio, base64, hashlib, ipaddress, json, os, re, secrets, shlex, subprocess, time
+import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, subprocess, time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
