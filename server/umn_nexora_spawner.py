@@ -168,10 +168,14 @@ INSTALLED_VERSION=""
 if command -v runsc >/dev/null 2>&1; then
  INSTALLED_VERSION="$(runsc --version 2>/dev/null | head -n1 || true)"
 fi
-if ! printf '%s' "$INSTALLED_VERSION" | grep -Fq "$GVISOR_VERSION"; then
+RUNSC_DIR=""
+if command -v runsc >/dev/null 2>&1; then RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"; fi
+if ! printf '%s' "$INSTALLED_VERSION" | grep -Fq "$GVISOR_VERSION" || [ ! -d "$RUNSC_DIR/gvisor-bin" ]; then
  apt-get update -qq
- apt-get install -y --no-install-recommends "runsc=$GVISOR_VERSION"
+ apt-get install -y --no-install-recommends --reinstall "runsc=$GVISOR_VERSION"
 fi
+RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"
+[ -d "$RUNSC_DIR/gvisor-bin" ] || { echo "Pinned gVisor sidecar bundle is missing."; exit 1; }
 runsc --version | head -n1 | grep -F "$GVISOR_VERSION" >/dev/null
 if ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
  runsc install
