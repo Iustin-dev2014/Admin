@@ -33,13 +33,18 @@ def _ensure():
         CREATE TABLE IF NOT EXISTS nexora_pages(
           subdomain TEXT PRIMARY KEY COLLATE NOCASE, username TEXT NOT NULL,
           container_ip TEXT NOT NULL, port INTEGER NOT NULL, public INTEGER NOT NULL DEFAULT 1,
-          active INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
+          active INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL,
+          access_mode TEXT NOT NULL DEFAULT 'public', password_salt BLOB, password_hash BLOB,
+          wake_on_request INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS idx_nexora_pages_owner ON nexora_pages(username);
         """)
         if "active" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}:
             db.execute("ALTER TABLE nexora_pages ADD COLUMN active INTEGER NOT NULL DEFAULT 0")
         if "host_port" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_page_tokens)")}:
             db.execute("ALTER TABLE nexora_page_tokens ADD COLUMN host_port INTEGER NOT NULL DEFAULT 0")
+        page_columns={r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}
+        for column,definition in (("access_mode","TEXT NOT NULL DEFAULT 'public'"),("password_salt","BLOB"),("password_hash","BLOB"),("wake_on_request","INTEGER NOT NULL DEFAULT 0")):
+            if column not in page_columns:db.execute(f"ALTER TABLE nexora_pages ADD COLUMN {column} {definition}")
 
 def _workspace_base(username):
     from server.umn_nexora_spawner import workspace_path
