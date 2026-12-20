@@ -224,6 +224,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn(r"/nexora/api/control", patterns)
         self.assertIn(r"/nexora/api/jobs", patterns)
         self.assertIn(r"/nexora/api/pages", patterns)
+        self.assertEqual(patterns[-1], r"/nexora/api/(.*)")
         self.assertIn(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download", patterns)
 
     def test_root_toolbar_includes_five_minute_timer_and_control_center(self):
