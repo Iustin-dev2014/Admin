@@ -206,7 +206,7 @@ jobs:
             exit 1
           fi
           [[ "$GET_FINAL_URL" == "$BASE/nexora/sign-up" ]] || { echo "::error::Browser entry /hub/ did not finish at standalone /nexora/sign-up (got $GET_FINAL_URL)."; exit 1; }
-          grep -Fq 'Send verification code' "$GET_BODY" || { echo "::error::Signup form button is missing."; head -c 2000 "$GET_BODY"; exit 1; }
+          grep -Fq 'Trimite codul de verificare' "$GET_BODY" || { echo "::error::Signup form button is missing."; head -c 2000 "$GET_BODY"; exit 1; }
           grep -Fq "action='/nexora/sign-up'" "$GET_BODY" || { echo "::error::Signup form action is not the standalone NEXORA endpoint."; cat "$GET_BODY"; exit 1; }
           ! grep -qi 'JupyterHub' "$GET_BODY" || { echo "::error::JupyterHub HTML leaked into the standalone signup page."; exit 1; }
           echo "PASS: browser GET /hub/ followed the redirect to $GET_FINAL_URL; the final page is NEXORA, not JupyterHub."
