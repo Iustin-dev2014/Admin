@@ -2895,6 +2895,15 @@ jobs:
             exit 1
           fi
           echo "UMN NEXORA public HTTPS endpoint passed: / redirects to the full animated /home presentation."
+          VGPU_PORTAL_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "vgpu.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-vgpu-portal.html -w '%{http_code}' https://vgpu.umn.internal/)"
+          test "$VGPU_PORTAL_CODE" = "200" || { echo "::error::VGPU portal returned HTTP $VGPU_PORTAL_CODE."; cat /tmp/umn-vgpu-portal.html; exit 1; }
+          grep -q "UMN VGPU" /tmp/umn-vgpu-portal.html
+          grep -q "Software Compute Fabric" /tmp/umn-vgpu-portal.html
+          VGPU_SIGNUP_CODE="$(curl --noproxy '*' --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -o /tmp/umn-vgpu-signup.html -w '%{http_code}' https://signup.api.umn.internal/vgpu/sign-up)"
+          test "$VGPU_SIGNUP_CODE" = "200" || { echo "::error::VGPU signup route returned HTTP $VGPU_SIGNUP_CODE."; cat /tmp/umn-vgpu-signup.html; exit 1; }
+          grep -q "NEW IDENTITY" /tmp/umn-vgpu-signup.html
+          grep -q "UMN VGPU" /tmp/umn-vgpu-signup.html
+          echo "VGPU public portal and separate email-verification signup route passed real HTTPS smoke tests."
           COOKIE_JAR="$(mktemp)"
           trap 'rm -f "$COOKIE_JAR"' EXIT
           SIGNUP_CODE="$(curl --noproxy '*' --location --silent --show-error --max-time 12 --resolve "signup.api.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie-jar "$COOKIE_JAR" -D /tmp/umn-nexora-signup-headers -o /tmp/umn-nexora-signup.html -w '%{http_code}' https://signup.api.umn.internal/nexora/sign-up)"
