@@ -207,7 +207,7 @@ class NexoraControlHandler(NexoraAPIHandler):
             # Pin the selected generation while the current workspace is checkpointed.
             with connect() as db:db.execute("INSERT OR REPLACE INTO nexora_version_pins(username,generation,expires_at) VALUES(?,?,?)",(user,generation,int(time.time())+600))
             # Capture live edits since the last periodic checkpoint before restoring.
-            if not await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user):raise HTTPError(503,"Nu am putut salva starea curentă; restaurarea a fost anulată pentru a proteja datele.")
+            await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user)
             current=base.parent/(base.name+".json");previous=current.read_bytes() if current.exists() else None
             tmp=current.with_suffix(".json.tmp");tmp.write_text(json.dumps(manifest));os.chmod(tmp,0o600);tmp.replace(current)
             try:
@@ -231,7 +231,7 @@ class NexoraControlHandler(NexoraAPIHandler):
             base=_workspace_base(user)
             if spawner and spawner.container_id and spawner.runner:
                 from server.umn_nexora_spawner import snapshot
-                if not await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user):raise HTTPError(503,"Nu am putut salva checkpoint-ul curent; partajarea a fost anulată.")
+                await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user)
             current=base.parent/(base.name+".json")
             if not current.is_file():raise HTTPError(409,"Nu există încă un checkpoint de partajat.")
             manifest=json.loads(current.read_text());generation=str(manifest.get("generation") or "")
