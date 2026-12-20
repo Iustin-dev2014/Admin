@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, re, secrets, shlex, subprocess, sys, time, shutil
+import base64, json, os, re, secrets, shlex, subprocess, sys, time, shutil, tempfile
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -80,11 +80,22 @@ def install():
   package_source=ROOT/"nexora"/"python-sdk"
   if not (package_source/"pyproject.toml").is_file():
    raise RuntimeError("The NEXORA SDK package source is missing from the Admin checkout.")
-  build_dir=Path("/tmp/umn-nexora-pypi-build")
+  # Build from a fresh writable copy. The checkout can contain stale or
+  # read-only *.egg-info metadata (for example after cache restoration), and
+  # setuptools calls os.utime() on that directory during egg_info.
+  build_dir=Path(tempfile.mkdtemp(prefix="umn-nexora-pypi-build-"))
   packages=build_dir/"packages"
+  build_source=build_dir/"source"
   packages.mkdir(parents=True,exist_ok=True)
+  shutil.copytree(package_source,build_source,
+                  ignore=shutil.ignore_patterns("*.egg-info","build","dist","__pycache__",".pytest_cache"))
+  for current,dirs,files in os.walk(build_source):
+   os.chmod(current,0o755)
+   for filename in files:
+    target=Path(current)/filename
+    if not target.is_symlink():os.chmod(target,0o644)
   run([str(VENV/"bin"/"python"),"-m","pip","wheel","--disable-pip-version-check",
-       "--no-deps","--wheel-dir",str(packages),str(package_source)],timeout=240)
+       "--no-deps","--wheel-dir",str(packages),str(build_source)],timeout=240)
   wheels=sorted(packages.glob("nexora-*.whl"),key=lambda p:p.stat().st_mtime,reverse=True)
   if not wheels:raise RuntimeError("Building the private NEXORA wheel produced no nexora-*.whl file.")
   wheel=wheels[0]
