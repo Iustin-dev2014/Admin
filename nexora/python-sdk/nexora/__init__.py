@@ -525,3 +525,7 @@ __all__ = ["publish", "unpublish", "list_pages", "status", "list_jobs", "submit_
            "append_text", "current_directory", "set_current_directory",
            "list_environment_keys", "is_installed", "package_version", "install",
            "upgrade_nexora", "page_url"]
+
+
+# Broad, workspace-confined convenience utilities.
+from .toolkit import *
