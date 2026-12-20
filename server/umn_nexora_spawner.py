@@ -34,6 +34,11 @@ def run(args,input_data=None,timeout=180,check=True):
 def host(runner,script,input_data=None,timeout=240,check=True):
  if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
  return run(["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script],input_data,timeout,check)
+def command(runner,args,input_data=None,timeout=180,check=True):
+ # Preserve argv boundaries when using the runner's existing Tailscale SSH transport.
+ if isinstance(args,(str,bytes)):raise TypeError("command requires an argument list, not a shell string")
+ script=" ".join(shlex.quote(str(part)) for part in args)
+ return host(runner,script,input_data=input_data,timeout=timeout,check=check)
 def host_popen(runner,script):
  args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
  return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
