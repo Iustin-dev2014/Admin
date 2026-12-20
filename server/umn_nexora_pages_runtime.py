@@ -13,6 +13,11 @@ _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 
 
+def _run(sp, runner, argv, timeout=180, check=True):
+    command = " ".join(shlex.quote(str(part)) for part in argv)
+    return sp.host(runner, command, timeout=timeout, check=check)
+
+
 def validate_command(value) -> list[str]:
     if isinstance(value, str):
         if len(value) > 512:
@@ -42,7 +47,7 @@ def start_page(username: str, slug: str, command_json: str):
             ).fetchone()
         if existing:
             runner = {"id": existing["runner_id"], "kind": existing["runner_kind"], "ip": existing["runner_ip"]}
-            state = sp.command(runner, ["docker", "inspect", "-f", "{{.State.Running}}", existing["container_id"]],
+            state = _run(sp, runner, runner, ["docker", "inspect", "-f", "{{.State.Running}}", existing["container_id"]],
                                timeout=15, check=False)
             if state.returncode == 0 and state.stdout.decode().strip().lower() == "true":
                 with connect() as db:
