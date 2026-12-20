@@ -10160,7 +10160,7 @@ def ensure_admin_tls_certificate():
     ])
     # Reserve the Shop and Checkout SANs on Admin now; DNS cutover waits until
     # the complete Shop/Checkout application and encrypted data migration land here.
-    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "identity.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "cloud.umn.internal", "legacy.cloud.umn.internal", "signup.api.umn.internal", "nexora.umn.internal", "pages.umn.internal", "*.pages.umn.internal", "share.cloud.umn.internal", "files.cloud.umn.internal", "umn.internal"]
+    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "identity.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "cloud.umn.internal", "legacy.cloud.umn.internal", "signup.api.umn.internal", "nexora.umn.internal", "pages.umn.internal", "*.pages.umn.internal", "pypi.api.umn.internal", "share.cloud.umn.internal", "files.cloud.umn.internal", "umn.internal"]
     leaf = (
         x509.CertificateBuilder()
         .subject_name(subject)
