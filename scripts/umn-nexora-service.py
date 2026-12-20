@@ -115,6 +115,14 @@ def install():
  timed("private NEXORA PyPI wheel/index",publish_private_pypi)
 
  def configure_private_pypi_service():
+  # systemd runs the HTTP server as www-data, but GitHub Actions' workspace
+  # lives below /home/runner, which is intentionally not traversable by
+  # unprivileged services. Install a root-owned, read-only copy in /usr/local.
+  server_dir=Path("/usr/local/lib/umn-nexora-pypi")
+  run(["sudo","install","-d","-o","root","-g","root","-m","0755",str(server_dir)])
+  run(["sudo","install","-o","root","-g","root","-m","0644",
+       str(ROOT/"scripts"/"umn-nexora-pypi-server.py"),
+       str(server_dir/"server.py")])
   unit=f"""[Unit]
 Description=UMN private NEXORA PEP 503 package index
 After=network-online.target tailscaled.service
@@ -123,7 +131,7 @@ Wants=network-online.target tailscaled.service
 Type=simple
 User=www-data
 Group=www-data
-ExecStart=/usr/bin/python3 {ROOT}/scripts/umn-nexora-pypi-server.py --bind {ADMIN_IP} --port {PYPI_PORT} --directory /var/lib/umn-pypi
+ExecStart=/usr/bin/python3 /usr/local/lib/umn-nexora-pypi/server.py --bind {ADMIN_IP} --port {PYPI_PORT} --directory /var/lib/umn-pypi
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
