@@ -10,7 +10,8 @@ class StandaloneSignupTests(AsyncHTTPTestCase):
     def test_signup_page_and_post_are_not_jupyterhub(self):
         response=self.fetch("/nexora/sign-up")
         self.assertEqual(response.code,200)
-        self.assertIn(b"Send verification code",response.body)
+        self.assertIn("Crează contul NEXORA.".encode("utf-8"),response.body)
+        self.assertIn("Trimite codul de verificare".encode("utf-8"),response.body)
         self.assertIn(b"name='_xsrf'",response.body)
         self.assertNotIn(b"JupyterHub",response.body)
         cookie=response.headers.get_list("Set-Cookie")
