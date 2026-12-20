@@ -569,6 +569,9 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("configurare firewall","Etapa 9/14 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
+  from server.umn_nexora_features import issue_pages_token
+  env["NEXORA_PAGES_TOKEN"]=issue_pages_token(user,self.container_ip)
+  env["NEXORA_PAGES_API_URL"]=PUBLIC_URL+"/hub/nexora/api/pages"
   env["UMN_NEXORA_ROOT_MODE"]="1" if self.root_mode else "0"
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
   memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
