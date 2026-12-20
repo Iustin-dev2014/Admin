@@ -405,7 +405,6 @@ def issue_pages_token(username, runner_host):
         # recreated on another runner; the route follows the current session.
         db.execute("UPDATE nexora_pages SET container_ip=?,active=0,updated_at=? WHERE username=? COLLATE NOCASE",
                    (str(ipaddress.ip_address(runner_host)),int(time.time()),username))
-        has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
     if has_pages:
         _write_pages_map()
     return token
@@ -417,8 +416,9 @@ def set_pages_endpoint(username, runner_host, host_port, subdomain=None):
     port=int(host_port)
     if not 1<=port<=65535:raise ValueError("Invalid NEXORA Pages host port.")
     with connect() as db:
-        db.execute("UPDATE nexora_page_tokens SET container_ip=?,host_port=?,updated_at=? WHERE username=? COLLATE NOCASE",
-                   (host,port,int(time.time()),username))
+        if not subdomain:
+            db.execute("UPDATE nexora_page_tokens SET container_ip=?,host_port=?,updated_at=? WHERE username=? COLLATE NOCASE",
+                       (host,port,int(time.time()),username))
         if subdomain:
             db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE AND subdomain=? COLLATE NOCASE",
                        (host,port,int(time.time()),username,subdomain))
