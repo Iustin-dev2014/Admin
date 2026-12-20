@@ -190,22 +190,32 @@ const plugin = {
       if (!token) throw new Error('NEXORA security token missing; reload JupyterLab.');
       return token;
     };
+    // Read each response once and validate status plus media shape. A login
+    // redirect or proxy HTML page must not surface as an opaque JSON SyntaxError.
+    const parseJsonResponse = async (response, context) => {
+      const raw = await response.text();
+      let data = null;
+      try { data = JSON.parse(raw); } catch {}
+      if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        const type = response.headers.get('content-type') || 'unknown content type';
+        const preview = raw.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')
+          .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 360);
+        throw new Error(context + ': expected JSON, received ' + type +
+          ' (HTTP ' + response.status + '). ' + (preview || 'Empty response.'));
+      }
+      if (!response.ok) {
+        throw new Error(data.error || data.message || data.detail ||
+          (context + ' failed (HTTP ' + response.status + ').'));
+      }
+      return data;
+    };
     const postControl = async payload => {
       const token = await getXsrf();
       const r = await fetch(CONTROL,{method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','X-XSRFToken':token},
         body:JSON.stringify(payload)});
-      const raw=await r.text(); let data=null;
-      try{data=JSON.parse(raw);}catch{}
-      if(!r.ok) {
-        const detail=data?.error||data?.message||data?.detail||
-          raw.replace(/<script[\s\S]*?<\/script>/gi,' ')
-             .replace(/<style[\s\S]*?<\/style>/gi,' ')
-             .replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,500);
-        throw new Error(detail||('HTTP '+r.status));
-      }
-      if(!data||typeof data!=='object') throw new Error('NEXORA API returned a non-JSON response (HTTP '+r.status+'). Check the Hub route and server logs.');
-      return data;
+      return parseJsonResponse(r,'NEXORA control API');
     };
     const INTERNET_COMMAND = 'umn-nexora:toggle-internet';
     app.commands.addCommand(INTERNET_COMMAND, {
@@ -239,7 +249,7 @@ const plugin = {
       if(refreshBusy)return; refreshBusy=true;
       try {
         const r=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
-        if(r.ok){controlState=await r.json();paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');const disk=activePanel.node.querySelector('#nx-live-disk');const pids=activePanel.node.querySelector('#nx-live-pids');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=(Number(st.memory_bytes||0)/1073741824).toFixed(2)+' / '+(Number(st.memory_limit_bytes||0)/1073741824).toFixed(2)+' GiB';if(runner)runner.textContent=st.runner||'—';if(disk)disk.textContent=(Number(st.workspace_bytes||0)/1048576).toFixed(1)+' MiB';if(pids)pids.textContent=String(st.pids||0);const ur=activePanel.node.querySelector('#nx-usage-ram');const uc=activePanel.node.querySelector('#nx-usage-cpu');if(ur)ur.textContent=(Number(controlState.usage?.peak_ram_24h||0)/1073741824).toFixed(2)+' GiB';if(uc)uc.textContent=Number(controlState.usage?.avg_cpu_24h||0).toFixed(1)+'%';}}
+        if(r.ok){controlState=await parseJsonResponse(r,'NEXORA Control Center');paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');const disk=activePanel.node.querySelector('#nx-live-disk');const pids=activePanel.node.querySelector('#nx-live-pids');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=(Number(st.memory_bytes||0)/1073741824).toFixed(2)+' / '+(Number(st.memory_limit_bytes||0)/1073741824).toFixed(2)+' GiB';if(runner)runner.textContent=st.runner||'—';if(disk)disk.textContent=(Number(st.workspace_bytes||0)/1048576).toFixed(1)+' MiB';if(pids)pids.textContent=String(st.pids||0);const ur=activePanel.node.querySelector('#nx-usage-ram');const uc=activePanel.node.querySelector('#nx-usage-cpu');if(ur)ur.textContent=(Number(controlState.usage?.peak_ram_24h||0)/1073741824).toFixed(2)+' GiB';if(uc)uc.textContent=Number(controlState.usage?.avg_cpu_24h||0).toFixed(1)+'%';}}
       } catch(e) { timerText.textContent='TIMER OFFLINE'; }
       finally {refreshBusy=false;}
     };
@@ -283,8 +293,7 @@ const plugin = {
       centerButton.disabled=true;
       try {
         const response=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
-        if(!response.ok)throw new Error('Control Center HTTP '+response.status);
-        const data=await response.json();controlState=data;paintTimer();
+        const data=await parseJsonResponse(response,'NEXORA Control Center');controlState=data;paintTimer();
         const panel=new Widget();
         panel.node.style.cssText='width:min(920px,78vw);max-height:70vh;overflow:auto;padding:8px;color:var(--jp-ui-font-color1);font:13px system-ui';
         const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -321,10 +330,47 @@ const plugin = {
           row.appendChild(btn);versions.appendChild(row);
         }
         if(!(data.versions||[]).length)versions.textContent='No saved versions yet; autosave will create the first checkpoint.';
-        const loadJobs=async()=>{const r=await fetch(JOBS,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;const d=await r.json();const box=panel.node.querySelector('#nx-jobs');box.innerHTML='';for(const j of (d.jobs||[])){const row=document.createElement('div');row.className='nx-item';row.textContent=j.id+' · '+j.state+' · '+(j.duration_ms||0)+' ms';if(['queued','running'].includes(j.state)){const cancel=document.createElement('button');cancel.className='nx-action';cancel.textContent='CANCEL';cancel.style.marginLeft='10px';cancel.addEventListener('click',async()=>{cancel.disabled=true;try{const token=await getXsrf();await fetch(JOBS,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-XSRFToken':token},body:JSON.stringify({action:'cancel',job_id:j.id})});await loadJobs();}catch(e){cancel.disabled=false;}});row.appendChild(cancel);}if(j.output){const pre=document.createElement('pre');pre.textContent=j.output;pre.style.cssText='white-space:pre-wrap;max-height:130px;overflow:auto';row.appendChild(pre);}box.appendChild(row);}};
+        const loadJobs=async()=>{
+          const box=panel.node.querySelector('#nx-jobs');
+          try {
+            const r=await fetch(JOBS,{credentials:'same-origin',cache:'no-store'});
+            const d=await parseJsonResponse(r,'Background jobs list');
+            box.innerHTML='';
+            for(const j of (d.jobs||[])){
+              const row=document.createElement('div');row.className='nx-item';
+              row.textContent=j.id+' · '+j.state+' · '+(j.duration_ms||0)+' ms';
+              if(['queued','running'].includes(j.state)){
+                const cancel=document.createElement('button');cancel.className='nx-action';
+                cancel.textContent='CANCEL';cancel.style.marginLeft='10px';
+                cancel.addEventListener('click',async()=>{
+                  cancel.disabled=true;
+                  try{
+                    const token=await getXsrf();
+                    const response=await fetch(JOBS,{method:'POST',credentials:'same-origin',
+                      headers:{'Content-Type':'application/json','X-XSRFToken':token},
+                      body:JSON.stringify({action:'cancel',job_id:j.id})});
+                    await parseJsonResponse(response,'Cancel background job');
+                    await loadJobs();
+                  }catch(e){
+                    cancel.disabled=false;
+                    await showDialog({title:'Could not cancel background job',body:String(e.message||e),buttons:[Dialog.okButton({label:'Close'})]});
+                  }
+                });
+                row.appendChild(cancel);
+              }
+              if(j.output){
+                const pre=document.createElement('pre');pre.textContent=j.output;
+                pre.style.cssText='white-space:pre-wrap;max-height:130px;overflow:auto';row.appendChild(pre);
+              }
+              box.appendChild(row);
+            }
+          } catch(error) {
+            box.textContent='Could not load background jobs: '+String(error.message||error);
+          }
+        };
         await loadJobs();
         const jobsRefresh=setInterval(loadJobs,5000);
-        panel.node.querySelector('#nx-run-job').addEventListener('click',async e=>{const btn=e.currentTarget,code=panel.node.querySelector('#nx-job-code').value;btn.disabled=true;try{const token=await getXsrf();const r=await fetch(JOBS,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-XSRFToken':token},body:JSON.stringify({code})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.detail||'Could not start job');await loadJobs();}catch(err){await showDialog({title:'Background job failed',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
+        panel.node.querySelector('#nx-run-job').addEventListener('click',async e=>{const btn=e.currentTarget,code=panel.node.querySelector('#nx-job-code').value;btn.disabled=true;try{const token=await getXsrf();const r=await fetch(JOBS,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-XSRFToken':token},body:JSON.stringify({code})});await parseJsonResponse(r,'Background job request');await loadJobs();}catch(err){await showDialog({title:'Background job failed',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
         panel.node.querySelector('#nx-share').addEventListener('click',async e=>{const btn=e.currentTarget;btn.disabled=true;try{const recipient=panel.node.querySelector('#nx-recipient').value;const permission=panel.node.querySelector('#nx-permission').value;const d=await postControl({action:'share',recipient,permission});await showDialog({title:'Share created',body:'Share ID: '+d.share_id+' · '+d.permission+' access granted to '+d.recipient+'.',buttons:[Dialog.okButton({label:'OK'})]});}catch(err){await showDialog({title:'Could not share project',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
         const shareBox=panel.node.querySelector('#nx-shares');for(const sh of (data.shares||[])){const row=document.createElement('div');row.className='nx-item';row.textContent=sh.owner+' → '+sh.recipient+' · '+sh.permission+' · ';const link=document.createElement('a');link.href='/hub/nexora/api/shares/'+encodeURIComponent(sh.id)+'/download';link.textContent='Download checkpoint';link.style.color='var(--jp-brand-color1)';row.appendChild(link);if(sh.owner===data.username){const revoke=document.createElement('button');revoke.className='nx-action';revoke.textContent='REVOKE';revoke.style.marginLeft='10px';revoke.addEventListener('click',async()=>{revoke.disabled=true;try{await postControl({action:'revoke',share_id:sh.id});row.remove();}catch(e){revoke.disabled=false;}});row.appendChild(revoke);}shareBox.appendChild(row);}if(!(data.shares||[]).length)shareBox.textContent='No active project shares.';
         activePanel=panel;
