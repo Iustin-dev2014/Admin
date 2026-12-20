@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress
+import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -380,6 +380,11 @@ class NexoraPagesHandler(BaseHandler):
         except (TypeError,ValueError):raise HTTPError(400,"Port must be an integer.")
         if port!=8080:raise HTTPError(400,"NEXORA Pages currently publishes the notebook service on container port 8080.")
         if data.get("public",True) is not True:raise HTTPError(400,"Only explicitly public NEXORA Pages are currently supported; pass --public.")
+        try:
+            probe=socket.create_connection((identity["container_ip"],int(identity["host_port"])),timeout=3)
+            probe.close()
+        except OSError as exc:
+            raise HTTPError(409,"Start your HTTP application on 0.0.0.0:8080 before publishing this page.") from exc
         now=int(time.time())
         with connect() as db:
             owner=db.execute("SELECT username FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
