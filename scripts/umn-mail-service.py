@@ -729,6 +729,41 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl;
+    server_name pypi.api.umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNNEXORAPYPI:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 64m;
+    location = /simple/nexora {{ return 301 /simple/nexora/; }}
+    location = /simple/nexora/ {{
+        alias /var/lib/umn-pypi/simple/nexora/index.html;
+        default_type text/html;
+        add_header Cache-Control "no-cache";
+    }}
+    location /packages/ {{
+        alias /var/lib/umn-pypi/packages/;
+        default_type application/octet-stream;
+        add_header Cache-Control "public, max-age=31536000, immutable";
+    }}
+    location /simple/ {{
+        proxy_pass https://pypi.org/simple/;
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name pypi.org;
+        proxy_set_header Host pypi.org;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_cache umn_pypi;
+        proxy_cache_lock on;
+        proxy_cache_valid 200 1h;
+        proxy_cache_valid 404 30s;
+        proxy_cache_revalidate on;
+    }}
+    location / {{ return 404; }}
+}}
+server {{
+    listen {admin_ip}:443 ssl;
     server_name signup.api.umn.internal;
     absolute_redirect off;
     ssl_certificate /etc/nginx/umn/admin.crt;
@@ -824,6 +859,15 @@ server {{
     )
     run(["sudo", "install", "-m", "0644", str(pages_map), "/etc/nginx/conf.d/umn-nexora-pages-map.conf"])
     pages_map.unlink(missing_ok=True)
+    pypi_cache = Path("/tmp/umn-nexora-pypi-cache.conf")
+    pypi_cache.write_text(
+        "proxy_cache_path /var/cache/nginx/umn-pypi levels=1:2 keys_zone=umn_pypi:20m "
+        "max_size=2g inactive=7d use_temp_path=off;\\n",
+        encoding="utf-8",
+    )
+    run(["sudo", "install", "-d", "-m", "0755", "/var/cache/nginx/umn-pypi"])
+    run(["sudo", "install", "-m", "0644", str(pypi_cache), "/etc/nginx/conf.d/umn-nexora-pypi-cache.conf"])
+    pypi_cache.unlink(missing_ok=True)
 
     temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
     temporary_nginx.write_text(nginx_config, encoding="utf-8")
