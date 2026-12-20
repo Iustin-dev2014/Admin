@@ -313,7 +313,7 @@ def snapshot(r,c,user):
  # A normal live session is checkpointed with docker exec. The container
  # poweroff shim asks JupyterHub to stop this user's server, so the Hub
  # snapshots the live workspace before Docker removes the container.
- pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -p 2); else (docker exec {container} tar -C /workspace -czf - .) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
+ pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -n -p 2); else (docker exec {container} tar -C /workspace -cf - . | gzip -1 -n) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024;archive_digest=hashlib.sha256()
  def save_part(payload,index):
