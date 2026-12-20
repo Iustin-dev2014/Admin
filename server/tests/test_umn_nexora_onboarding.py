@@ -121,6 +121,13 @@ class NexoraOnboardingTests(unittest.TestCase):
         self.assertEqual(row["email_version"], 4)
         self.assertEqual(row["attempts"], 2)
 
+    def test_welcome_email_documents_the_new_nexora_features_and_limits(self):
+        html = hub.render_onboarding_email_html("welcomeuser", "welcome@example.invalid")
+        for phrase in ("12 GB RAM", "Resource Monitor live", "Version History",
+                       "Background Jobs", "Usage Center", "Collaboration",
+                       "Timerul sesiunii", "maximum 30 de minute"):
+            self.assertIn(phrase, html)
+
     def test_unverified_or_missing_account_cannot_receive_welcome_email(self):
         result = hub.deliver_onboarding_email("does-not-exist")
         self.assertEqual(result["reason"], "account_not_verified")
