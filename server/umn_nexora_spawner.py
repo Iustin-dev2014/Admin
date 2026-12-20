@@ -464,6 +464,9 @@ def discard_workspace_checkpoint(user):
   entries=list(base.parent.iterdir())
  except FileNotFoundError:
   return 0
+ except OSError:
+  logging.getLogger("umn-nexora").exception("Could not inspect NEXORA checkpoint directory for %s",user)
+  return 0
  for path in entries:
   name=path.name
   if name!=base.name+".json" and not (name.startswith(prefix) and name.endswith((".json",".part",".tmp"))):
@@ -495,8 +498,16 @@ def restore_or_reset(r,c,user,root_mode=False):
  except Exception as exc:
   logger=logging.getLogger("umn-nexora")
   logger.exception("Workspace restore failed for NEXORA user %s; starting with a clean workspace.",user)
-  clean=reset_container_workspace(r,c)
-  removed=discard_workspace_checkpoint(user)
+  try:
+   clean=reset_container_workspace(r,c)
+  except Exception:
+   clean=False
+   logger.exception("Could not clear /workspace after failed restore for user %s.",user)
+  try:
+   removed=discard_workspace_checkpoint(user)
+  except Exception:
+   removed=0
+   logger.exception("Could not purge broken checkpoint files for user %s.",user)
   if clean:
    message=("AVERTISMENT IMPORTANT — RESTAURAREA WORKSPACE-ULUI A EȘUAT. "
             "Fișierele din sesiunea veche NU au putut fi restaurate și este posibil ca backupul să fi fost corupt. "
@@ -511,7 +522,11 @@ def restore_or_reset(r,c,user,root_mode=False):
    logger.critical("Could not verify clean /workspace after failed restore for user %s.",user)
   discard_count=removed
   warning_file=message
-  command(r,["docker","exec","-i",c,"sh","-lc","umask 022; cat > /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt; chmod 0644 /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt"],warning_file.encode("utf-8"),timeout=10,check=False)
+  try:
+   marker=command(r,["docker","exec","-i",c,"sh","-lc","umask 022; cat > /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt; chmod 0644 /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt"],warning_file.encode("utf-8"),timeout=10,check=False)
+   if marker.returncode:logger.error("Could not write the visible NEXORA restore warning marker for user %s.",user)
+  except Exception:
+   logger.exception("Could not write the visible NEXORA restore warning marker for user %s.",user)
   logger.warning("NEXORA restore recovery completed for %s: workspace_clean=%s, checkpoint_files_removed=%d",user,clean,discard_count)
   return message
 
