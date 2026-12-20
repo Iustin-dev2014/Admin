@@ -107,7 +107,10 @@ def publish(port: int = 8080, subdomain: str | None = None, public: bool = True,
     slug = subdomain.strip().lower()
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", slug):
         raise ValueError("subdomain must be a DNS label of 1–63 lowercase letters, digits or hyphens")
-    result = _request("POST", {"port": port, "subdomain": slug, "public": public,
+    # Keep the wire contract explicit too: a password always disables
+    # anonymous public access, even if public was left at its default True.
+    effective_public = bool(public and password is None)
+    result = _request("POST", {"port": port, "subdomain": slug, "public": effective_public,
                                "password": password, "wake_on_request": wake_on_request, "command": command})
     url = result.get("url")
     if not isinstance(url, str) or not url.startswith("https://"):
