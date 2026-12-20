@@ -16,6 +16,14 @@ except ImportError:
 
 @unittest.skipIf(UMNNexoraSpawner is None, "NEXORA spawner tests require JupyterHub dependencies")
 class NexoraSpawnerPortTests(unittest.TestCase):
+    @patch.object(spawner_module, "host")
+    def test_command_helper_preserves_argument_boundaries(self, host_mock):
+        runner = {"id": "test-runner", "kind": "admin"}
+        spawner_module.command(runner, ["echo", "two words"], timeout=7, check=False)
+        host_mock.assert_called_once_with(
+            runner, "echo 'two words'", input_data=None, timeout=7, check=False
+        )
+
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
         self.assertIsInstance(spawner.port, int)
