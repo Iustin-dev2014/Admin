@@ -62,6 +62,11 @@ def _ensure():
         if "start_command" not in page_columns: db.execute("ALTER TABLE nexora_pages ADD COLUMN start_command TEXT")
         for column,definition in (("access_mode","TEXT NOT NULL DEFAULT 'public'"),("password_salt","BLOB"),("password_hash","BLOB"),("wake_on_request","INTEGER NOT NULL DEFAULT 0")):
             if column not in page_columns:db.execute(f"ALTER TABLE nexora_pages ADD COLUMN {column} {definition}")
+        # Backfill the previous SDK behavior: it could store a password while
+        # leaving public=1/access_mode=public because public defaulted to True.
+        # Such rows must become protected immediately after this migration.
+        db.execute("UPDATE nexora_pages SET access_mode='password',public=0 WHERE password_hash IS NOT NULL AND length(password_hash)=32 AND access_mode='public'")
+        db.execute("UPDATE nexora_pages SET access_mode='login' WHERE public=0 AND password_hash IS NULL AND access_mode='public'")
 
 def _page_access_policy(public: bool, password: str | None) -> tuple[str, bool]:
     """Return the effective access mode and whether the page is truly public."""
@@ -375,11 +380,12 @@ class NexoraPagesAuthHandler(BaseHandler):
         if not page: raise HTTPError(404,"NEXORA Page does not exist.")
         # Authenticate before starting a runner so unauthenticated requests cannot consume compute.
         access_mode=str(page["access_mode"] or "public")
-        # Migrate legacy private rows whose access_mode was introduced with
-        # the default "public" value: public=0 means UMN login, or password
-        # protection when a password hash exists.
-        if access_mode=="public" and int(page["public"] or 0)!=1:
-            access_mode="password" if page["password_hash"] else "login"
+        # Fail closed for rows created by the earlier SDK, which stored a
+        # password hash but accidentally left the page marked public.
+        if page["password_hash"] and access_mode=="public":
+            access_mode="password"
+        elif access_mode=="public" and int(page["public"] or 0)!=1:
+            access_mode="login"
         if access_mode=="login":
             current=self.get_current_user()
             identity=await current if inspect.isawaitable(current) else current
