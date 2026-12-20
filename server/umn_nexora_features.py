@@ -45,6 +45,27 @@ def _workspace_base(username):
     from server.umn_nexora_spawner import workspace_path
     return workspace_path(username)
 
+class NexoraAPIHandler(BaseHandler):
+    """JSON-only error/auth contract for NEXORA Center fetch APIs."""
+    def write_error(self, status_code, **kwargs):
+        exc_info=kwargs.get("exc_info")
+        message="NEXORA API request failed."
+        if exc_info and exc_info[1] is not None:
+            exc=exc_info[1]
+            message=getattr(exc,"log_message",None) or getattr(exc,"reason",None) or str(exc) or message
+        self.set_status(status_code)
+        self.set_header("Content-Type","application/json; charset=utf-8")
+        self.set_header("Cache-Control","no-store")
+        if not self._finished:
+            self.finish(json_encode({"ok":False,"error":str(message)[:2000],"status":status_code}))
+
+    def require_user(self):
+        user=self.current_user
+        if not user:
+            raise HTTPError(401,"Sesiunea UMN a expirat. Autentifică-te din nou în NEXORA.")
+        return user
+
+
 def _versions(username):
     base=_workspace_base(username); items=[]
     for path in base.parent.glob(base.name+".*.json"):
@@ -65,10 +86,9 @@ def _versions(username):
         except Exception: pass
     return items[:100]
 
-class NexoraControlHandler(BaseHandler):
-    @authenticated
+class NexoraControlHandler(NexoraAPIHandler):
     async def get(self):
-        _ensure(); user=self.current_user.name; spawner=self.current_user.spawners.get("")
+        _ensure(); user=self.require_user().name; spawner=self.current_user.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
                "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0}
         if spawner and spawner.container_id and spawner.runner:
@@ -115,10 +135,12 @@ class NexoraControlHandler(BaseHandler):
             "usage":{"jobs_24h":day[0],"job_ms_24h":day[1],"jobs_30d":month[0],"job_ms_30d":month[1],"peak_ram_24h":session_day[0],"avg_cpu_24h":session_day[1],"samples_24h":session_day[2]}}
         self.set_header("Cache-Control","no-store");self.finish(json_encode(payload))
 
-    @authenticated
     async def post(self):
-        _ensure(); data=json_decode(self.request.body or b"{}"); action=str(data.get("action",""))
-        user=self.current_user.name; spawner=self.current_user.spawners.get("")
+        _ensure(); user=self.require_user().name
+        try:data=json_decode(self.request.body or b"{}")
+        except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
+        action=str(data.get("action","")); spawner=self.current_user.spawners.get("")
         if action=="extend":
             if not spawner or not spawner.container_id: raise HTTPError(409,"Nu există o sesiune activă.")
             with connect() as db:timer_row=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(user,)).fetchone()
@@ -185,22 +207,23 @@ class NexoraControlHandler(BaseHandler):
             self.finish(json_encode({"ok":True}));return
         raise HTTPError(400,"Acțiune necunoscută.")
 
-class NexoraJobsHandler(BaseHandler):
-    @authenticated
+class NexoraJobsHandler(NexoraAPIHandler):
     def get(self):
-        _ensure()
-        with connect() as db: rows=[dict(x) for x in db.execute("SELECT id,mode,state,exit_code,duration_ms,output,created_at FROM jobs WHERE username=? ORDER BY created_at DESC LIMIT 50",(self.current_user.name,))]
+        _ensure(); self.require_user()
+        with connect() as db: rows=[dict(x) for x in db.execute("SELECT id,mode,state,exit_code,duration_ms,output,created_at FROM jobs WHERE username=? ORDER BY created_at DESC LIMIT 50",(user.name,))]
         self.finish(json_encode({"jobs":rows}))
-    @authenticated
     async def post(self):
-        _ensure();data=json_decode(self.request.body or b"{}")
+        _ensure();user=self.require_user()
+        try:data=json_decode(self.request.body or b"{}")
+        except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
         if data.get("action")=="cancel":
             jid=str(data.get("job_id",""))
-            with connect() as db: row=db.execute("SELECT state FROM jobs WHERE id=? AND username=?",(jid,self.current_user.name)).fetchone()
+            with connect() as db: row=db.execute("SELECT state FROM jobs WHERE id=? AND username=?",(jid,user.name)).fetchone()
             if not row:raise HTTPError(404,"Job-ul nu există.")
             task=TASKS.get(jid)
             if task and not task.done():task.cancel()
-            with connect() as db:db.execute("UPDATE jobs SET state='cancelled' WHERE id=? AND username=? AND state IN ('queued','running')",(jid,self.current_user.name))
+            with connect() as db:db.execute("UPDATE jobs SET state='cancelled' WHERE id=? AND username=? AND state IN ('queued','running')",(jid,user.name))
             self.finish(json_encode({"ok":True,"job_id":jid,"state":"cancelled"}));return
         spawner=self.current_user.spawners.get("")
         if not spawner or not spawner.container_id or not spawner.session_deadline or time.time()>=spawner.session_deadline:raise HTTPError(409,"Background Jobs necesită o sesiune NEXORA activă, cu timer în curs.")
@@ -208,8 +231,8 @@ class NexoraJobsHandler(BaseHandler):
         if not code.strip() or len(code.encode("utf-8"))>1024*1024:raise HTTPError(400,"Codul trebuie să aibă între 1 byte și 1 MiB.")
         jid=secrets.token_hex(12);now=int(time.time())
         with connect() as db:
-            db.execute("INSERT INTO jobs(id,username,mode,runner_id,state,created_at) VALUES(?,?,?,?,?,?)",(jid,self.current_user.name,"background","pending","queued",now))
-        TASKS[jid]=asyncio.create_task(self._execute(jid,self.current_user.name,code))
+            db.execute("INSERT INTO jobs(id,username,mode,runner_id,state,created_at) VALUES(?,?,?,?,?,?)",(jid,user.name,"background","pending","queued",now))
+        TASKS[jid]=asyncio.create_task(self._execute(jid,user.name,code))
         self.finish(json_encode({"ok":True,"job_id":jid,"state":"queued"}))
     async def _execute(self,jid,user,code):
         from server.umn_nexora_spawner import run_oneshot
@@ -343,7 +366,7 @@ def deactivate_pages(username):
     return changed
 
 
-class NexoraPagesHandler(BaseHandler):
+class NexoraPagesHandler(NexoraAPIHandler):
     def check_xsrf_cookie(self):
         # The Pages SDK authenticates with a per-session bearer secret injected
         # only into the user's isolated notebook container. _identity() verifies
@@ -379,7 +402,9 @@ class NexoraPagesHandler(BaseHandler):
         try:port=int(data.get("port",0))
         except (TypeError,ValueError):raise HTTPError(400,"Port must be an integer.")
         if port!=8080:raise HTTPError(400,"NEXORA Pages currently publishes the notebook service on container port 8080.")
-        if data.get("public",True) is not True:raise HTTPError(400,"Only explicitly public NEXORA Pages are currently supported; pass --public.")
+        public=data.get("public",True)
+        if not isinstance(public,bool):raise HTTPError(400,"public must be true or false.")
+        if not public:raise HTTPError(400,"Private Pages authentication is not yet configured for this deployment.")
         try:
             probe=socket.create_connection((identity["container_ip"],int(identity["host_port"])),timeout=3)
             probe.close()
