@@ -658,7 +658,7 @@ async def run_oneshot(username,code):
  firewall(runner,job,bridge,subnet,ip,True)
  ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
  args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
-  "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",runner.get("memory_limit",DEFAULT_MEMORY),"--pids-limit","128","--cap-drop=ALL",
+  "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",runner.get("memory_limit",DEFAULT_MEMORY),"--memory-swap","22g","--pids-limit","128","--cap-drop=ALL",
   "--security-opt=no-new-privileges","--read-only","--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
   "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
   "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
