@@ -4,7 +4,7 @@ mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_DATA_DIR" "$JUPYTER_CONFIG_DIR"
 if [ -n "${UMN_ROOT_CA_B64:-}" ]; then
   printf "%s" "$UMN_ROOT_CA_B64" | base64 -d > /tmp/umn-root-ca.crt
   cat /etc/ssl/certs/ca-certificates.crt /tmp/umn-root-ca.crt > /tmp/umn-ca-bundle.crt
-  export SSL_CERT_FILE=/tmp/umn-ca-bundle.crt REQUESTS_CA_BUNDLE=/tmp/umn-ca-bundle.crt CURL_CA_BUNDLE=/tmp/umn-ca-bundle.crt
+  export SSL_CERT_FILE=/tmp/umn-ca-bundle.crt REQUESTS_CA_BUNDLE=/tmp/umn-ca-bundle.crt CURL_CA_BUNDLE=/tmp/umn-ca-bundle.crt PIP_CERT=/tmp/umn-ca-bundle.crt
 fi
 unset UMN_ROOT_CA_B64
 if [ "${UMN_NEXORA_ROOT_MODE:-0}" = "1" ]; then
