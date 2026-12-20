@@ -691,6 +691,18 @@ server {{
     ssl_session_cache shared:UMNNEXORAPAGES:10m;
     ssl_session_timeout 10m;
     client_max_body_size 32m;
+    # Every Pages request is authorized by the Hub session or per-page Basic password.
+    auth_request /_nexora_pages_auth;
+    location = /_nexora_pages_auth {{
+        internal;
+        proxy_pass http://127.0.0.1:8000/hub/nexora/api/pages-auth;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host nexora.umn.internal;
+        proxy_set_header X-Original-Host $host;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header Authorization $http_authorization;
+    }}
     location / {{
         if ($umn_nexora_page_backend = "") {{ return 404; }}
         proxy_pass http://$umn_nexora_page_backend;
