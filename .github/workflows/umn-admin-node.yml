@@ -3374,10 +3374,11 @@ jobs:
             --ignore=server/tests/test_umn_nexora_identity.py \
             --ignore=server/tests/test_umn_nexora_onboarding.py \
             --ignore=server/tests/test_umn_nexora_signup.py \
-            --ignore=server/tests/test_umn_nexora_spawner.py || test_status=$?
+            --ignore=server/tests/test_umn_nexora_spawner.py \
+            --ignore=server/tests/test_umn_nexora_pages.py || test_status=$?
           node --check .github/actions/umn-cloud-cache/index.js || test_status=$?
           node --test .github/actions/umn-cloud-cache/index.test.js || test_status=$?
-          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup -v || test_status=$?
+          PYTHONPATH="$GITHUB_WORKSPACE" "$UMN_NEXORA_VENV/bin/python" -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_cleanup -v || test_status=$?
           if [ "$test_status" -ne 0 ]; then
             echo "::error::One or more final regression suites failed (exit $test_status)."
             exit "$test_status"
