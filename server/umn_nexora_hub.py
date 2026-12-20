@@ -694,6 +694,7 @@ class NexoraRootRestartHandler(BaseHandler):
    if not (spawner.active or spawner.state or spawner.container_id):
     raise HTTPError(409,"Start your NEXORA server normally before changing container mode.")
    previous_mode=bool(spawner.root_mode)
+   previous_session=(spawner.session_started_at,spawner.session_deadline,spawner.session_budget_seconds)
    if target_mode==previous_mode:
     self.finish(json_encode({"ok":True,"mode":"root-container-uid-0" if target_mode else "normal-user-uid-1000",
      "redirect_url":"/hub/user-redirect/lab"}))
@@ -724,6 +725,7 @@ class NexoraRootRestartHandler(BaseHandler):
     self.log.info("NEXORA mode transition requested user=%s old_root=%s new_root=%s",user.name,previous_mode,target_mode)
     await self.stop_single_user(user,"")
     await wait_for_server(False)
+    spawner.session_started_at,spawner.session_deadline,spawner.session_budget_seconds=previous_session
     # A slow spawn may return a progress response before its future is done.
     # Do not tell the browser to reload until the new container is really ready.
     await self.spawn_single_user(user,"")
