@@ -266,7 +266,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":5242880,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("12 GiB required", runner["capacity_error"])
+        self.assertIn("12 GiB combined RAM/swap required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
     def test_five_gib_physical_free_plus_ten_gib_swap_can_back_twelve_gib_container(self, mocked_host):
