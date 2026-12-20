@@ -693,6 +693,14 @@ server {{
     client_max_body_size 32m;
     # Every Pages request is authorized by the Hub session or per-page Basic password.
     auth_request /_nexora_pages_auth;
+    auth_request_set $nexora_page_auth_mode $upstream_http_x_nexora_auth_mode;
+    error_page 401 = @nexora_pages_auth_failed;
+    location @nexora_pages_auth_failed {{
+        if ($nexora_page_auth_mode = "login") {{
+            return 302 https://nexora.umn.internal/hub/login?next=$scheme://$host$request_uri;
+        }}
+        return 401;
+    }}
     location = /_nexora_pages_auth {{
         internal;
         proxy_pass http://127.0.0.1:8000/hub/nexora/api/pages-auth;
