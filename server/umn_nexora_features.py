@@ -290,6 +290,35 @@ class NexoraShareDownloadHandler(BaseHandler):
         if total!=int(manifest.get("size",0)):raise HTTPError(500,"Checkpoint-ul partajat este incomplet.")
         self.finish()
 
+class NexoraPagesAuthHandler(BaseHandler):
+    """Nginx auth_request endpoint for private NEXORA Pages hostnames."""
+    def get(self):
+        host=str(self.request.headers.get("X-Original-Host","")).split(":",1)[0].strip().lower()
+        match=re.fullmatch(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.pages\\.umn\\.internal",host)
+        if not match:raise HTTPError(404,"Unknown NEXORA Pages hostname.")
+        _ensure()
+        with connect() as db:
+            page=db.execute("SELECT public,access_mode,password_salt,password_hash FROM nexora_pages WHERE subdomain=? COLLATE NOCASE AND active=1",(match.group(1),)).fetchone()
+        if not page:raise HTTPError(404,"NEXORA Page is not active.")
+        if int(page["public"] or 0)==1 or page["access_mode"]=="public":
+            self.set_status(204);self.finish();return
+        if page["access_mode"]=="login":
+            if self.current_user:
+                self.set_status(204);self.finish();return
+        elif page["access_mode"]=="password":
+            auth=str(self.request.headers.get("Authorization",""))
+            if auth.startswith("Basic "):
+                try:
+                    raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
+                    _,candidate=raw.split(":",1)
+                    actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),bytes(page["password_salt"]),310000)
+                    if secrets.compare_digest(actual,bytes(page["password_hash"])):
+                        self.set_status(204);self.finish();return
+                except Exception:pass
+            self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
+        raise HTTPError(401,"Autentificare necesară pentru această pagină.")
+
+
 def issue_pages_token(username, runner_host):
     """Issue a session-scoped bearer token for the user's in-container Pages SDK."""
     _ensure()
@@ -453,4 +482,5 @@ class NexoraPagesHandler(NexoraAPIHandler):
 def extra_handlers():
     return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),
             (r"/nexora/api/pages",NexoraPagesHandler),
+            (r"/nexora/api/pages-auth",NexoraPagesAuthHandler),
             (r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler)]
