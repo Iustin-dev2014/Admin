@@ -407,7 +407,6 @@ def set_pages_endpoint(username, runner_host, host_port, subdomain=None):
             db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=CASE WHEN wake_on_request=1 THEN 0 ELSE 1 END,updated_at=? WHERE username=? COLLATE NOCASE AND subdomain NOT IN (SELECT subdomain FROM nexora_page_runtime)",
                        (host,port,int(time.time()),username))
         has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
-    if has_pages:_write_pages_map()
 
 
 def _write_pages_map():
