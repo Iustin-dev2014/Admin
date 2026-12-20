@@ -256,8 +256,8 @@ docker network inspect -f '{{{{(index .IPAM.Config 0).Subnet}}}} {{{{index .Opti
  return name,bridge,subnet,ip
 def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  tag=hashlib.sha256(user.encode()).hexdigest()[:8].upper(); chain="NX"+tag
- proxy_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\\n" if internet_enabled else ""
- admin_proxy_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\\n" if internet_enabled else ""
+ proxy_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\n" if internet_enabled else ""
+ admin_proxy_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\n" if internet_enabled else ""
  if on:
   s=f"""set -e
 iptables -N {chain} 2>/dev/null || iptables -F {chain}
