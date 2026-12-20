@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex
+import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -27,6 +27,14 @@ def _ensure():
         CREATE TABLE IF NOT EXISTS nexora_version_pins(
           username TEXT NOT NULL, generation TEXT NOT NULL, expires_at INTEGER NOT NULL,
           PRIMARY KEY(username,generation));
+        CREATE TABLE IF NOT EXISTS nexora_page_tokens(
+          username TEXT PRIMARY KEY COLLATE NOCASE, token_hash TEXT NOT NULL,
+          container_ip TEXT NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS nexora_pages(
+          subdomain TEXT PRIMARY KEY COLLATE NOCASE, username TEXT NOT NULL,
+          container_ip TEXT NOT NULL, port INTEGER NOT NULL, public INTEGER NOT NULL DEFAULT 1,
+          updated_at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_nexora_pages_owner ON nexora_pages(username);
         """)
 
 def _workspace_base(username):
@@ -250,5 +258,108 @@ class NexoraShareDownloadHandler(BaseHandler):
         if total!=int(manifest.get("size",0)):raise HTTPError(500,"Checkpoint-ul partajat este incomplet.")
         self.finish()
 
+def issue_pages_token(username, container_ip):
+    """Issue a session-scoped bearer token for the user's in-container Pages SDK."""
+    _ensure()
+    token=secrets.token_urlsafe(32)
+    digest=hashlib.sha256(token.encode("utf-8")).hexdigest()
+    with connect() as db:
+        db.execute("INSERT INTO nexora_page_tokens(username,token_hash,container_ip,updated_at) VALUES(?,?,?,?) "
+                   "ON CONFLICT(username) DO UPDATE SET token_hash=excluded.token_hash,container_ip=excluded.container_ip,updated_at=excluded.updated_at",
+                   (username,digest,str(ipaddress.ip_address(container_ip)),int(time.time())))
+        # Keep published hostnames stable when a user's notebook container is
+        # recreated on another runner; the route follows the current session.
+        db.execute("UPDATE nexora_pages SET container_ip=?,updated_at=? WHERE username=? COLLATE NOCASE",
+                   (str(ipaddress.ip_address(container_ip)),int(time.time()),username))
+    return token
+
+
+def _write_pages_map():
+    _ensure()
+    with connect() as db:
+        rows=list(db.execute("SELECT subdomain,container_ip,port FROM nexora_pages WHERE public=1 ORDER BY subdomain"))
+    lines=["# Managed by UMN NEXORA. Do not edit by hand.",
+           "map $host $umn_nexora_page_backend {","    default \"\";"]
+    for row in rows:
+        slug=str(row["subdomain"])
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",slug):continue
+        ip=str(ipaddress.ip_address(row["container_ip"]))
+        port=int(row["port"])
+        if not 1024<=port<=65535:continue
+        lines.append(f'    "{slug}.pages.umn.internal" "{ip}:{port}";')
+    lines.append("}")
+    target=Path("/etc/nginx/conf.d/umn-nexora-pages-map.conf")
+    temporary=Path("/tmp/umn-nexora-pages-map.conf")
+    temporary.write_text("\n".join(lines)+"\n",encoding="utf-8")
+    install=subprocess.run(["sudo","install","-m","0644",str(temporary),str(target)],text=True,capture_output=True)
+    temporary.unlink(missing_ok=True)
+    if install.returncode:
+        raise RuntimeError("Could not install the NEXORA Pages Nginx map: "+(install.stderr or install.stdout)[-1200:])
+    check=subprocess.run(["sudo","nginx","-t"],text=True,capture_output=True)
+    if check.returncode:
+        raise RuntimeError("NEXORA Pages Nginx configuration validation failed: "+(check.stderr or check.stdout)[-1800:])
+    reload_result=subprocess.run(["sudo","systemctl","reload","nginx"],text=True,capture_output=True)
+    if reload_result.returncode:
+        raise RuntimeError("NEXORA Pages Nginx reload failed: "+(reload_result.stderr or reload_result.stdout)[-1200:])
+    return len(rows)
+
+
+class NexoraPagesHandler(BaseHandler):
+    def _identity(self):
+        token=str(self.request.headers.get("X-NEXORA-Pages-Token","")).strip()
+        if not token or len(token)>256:raise HTTPError(401,"NEXORA Pages session token is missing or invalid.")
+        digest=hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with connect() as db:
+            row=db.execute("SELECT username,container_ip FROM nexora_page_tokens WHERE token_hash=?",(digest,)).fetchone()
+        if not row:raise HTTPError(403,"NEXORA Pages token is not authorized.")
+        return row
+
+    def get(self):
+        identity=self._identity()
+        with connect() as db:
+            rows=[dict(x) for x in db.execute("SELECT subdomain,port,public,updated_at FROM nexora_pages WHERE username=? COLLATE NOCASE ORDER BY subdomain",(identity["username"],))]
+        self.set_header("Cache-Control","no-store")
+        self.finish(json_encode({"pages":rows}))
+
+    def post(self):
+        identity=self._identity()
+        try:data=json_decode(self.request.body or b"{}")
+        except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        slug=str(data.get("subdomain","")).strip().lower()
+        if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",slug):
+            raise HTTPError(400,"Subdomain must be a DNS label containing 1–63 lowercase letters, digits or hyphens.")
+        try:port=int(data.get("port",0))
+        except (TypeError,ValueError):raise HTTPError(400,"Port must be an integer.")
+        if not 1024<=port<=65535:raise HTTPError(400,"Port must be between 1024 and 65535.")
+        if data.get("public",True) is not True:raise HTTPError(400,"Only explicitly public NEXORA Pages are currently supported; pass --public.")
+        now=int(time.time())
+        with connect() as db:
+            owner=db.execute("SELECT username FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
+            if owner and owner["username"].casefold()!=identity["username"].casefold():
+                raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
+            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,updated_at) VALUES(?,?,?,?,1,?) "
+                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=1,updated_at=excluded.updated_at",
+                       (slug,identity["username"],identity["container_ip"],port,now))
+        try:_write_pages_map()
+        except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
+        url=f"https://{slug}.pages.umn.internal"
+        self.set_header("Cache-Control","no-store")
+        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":True}))
+
+    def delete(self):
+        identity=self._identity()
+        try:data=json_decode(self.request.body or b"{}")
+        except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        slug=str(data.get("subdomain","")).strip().lower()
+        with connect() as db:
+            cur=db.execute("DELETE FROM nexora_pages WHERE subdomain=? COLLATE NOCASE AND username=? COLLATE NOCASE",(slug,identity["username"]))
+        if not cur.rowcount:raise HTTPError(404,"Page not found for this NEXORA account.")
+        try:_write_pages_map()
+        except Exception as exc:raise HTTPError(503,"Page removed from the database, but the HTTPS router reload failed: "+str(exc)[:1200]) from exc
+        self.finish(json_encode({"ok":True,"unpublished":slug}))
+
+
 def extra_handlers():
-    return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler)]
+    return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),
+            (r"/nexora/api/pages",NexoraPagesHandler),
+            (r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler)]
