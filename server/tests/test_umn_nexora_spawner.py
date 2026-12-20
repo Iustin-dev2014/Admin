@@ -27,12 +27,12 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.host")
     def test_firewall_rules_are_separate_shell_commands(self, mocked_host):
         runner = {"id": "admin-node", "kind": "admin"}
-        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), \\
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), \
              patch.object(spawner_module, "PROXY_PORT", 3128):
             spawner_module.firewall(runner, "iustin", "brnxtest123", "172.29.0.0/24",
                                     "172.29.0.10", True, True)
         script = mocked_host.call_args.args[1]
-        self.assertNotIn("\\n", script)
+        self.assertNotIn("\n", script)
         lines = script.splitlines()
         self.assertIn("# The single-user process calls HubAuth with Tornado, which does not consume", lines)
         self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
