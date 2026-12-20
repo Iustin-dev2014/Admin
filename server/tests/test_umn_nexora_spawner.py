@@ -245,7 +245,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":10485760,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("12 GiB required", runner["capacity_error"])
+        self.assertIn("12 GiB combined RAM/swap required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
     def test_six_gib_available_is_not_overcommitted(self, mocked_host):
@@ -377,9 +377,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     @patch("server.umn_nexora_spawner.host_popen")
     def test_workspace_snapshot_retains_previous_generations(self, mocked_popen):
-        def fake_process():
-            return SimpleNamespace(stdout=io.BytesIO(b"workspace checkpoint"), wait=lambda timeout: 0, kill=lambda: None)
-        mocked_popen.side_effect = lambda *args, **kwargs: fake_process()
+        payloads = [b"workspace checkpoint v1", b"workspace checkpoint v2"]
+        def fake_process(*args, **kwargs):
+            payload = payloads.pop(0)
+            return SimpleNamespace(stdout=io.BytesIO(payload), wait=lambda timeout: 0, kill=lambda: None)
+        mocked_popen.side_effect = fake_process
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         with tempfile.TemporaryDirectory() as temp_dir:
             with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
