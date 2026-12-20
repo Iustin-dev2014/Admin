@@ -127,17 +127,26 @@ def select_runner(exclude_ids=None,_wait_started=None):
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
-  score=capacity(runner)
+  score=capacity(runner,provisional=True)
   if score>=0:ranked.append((score,runner))
   else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
- if not ranked:
-  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
-  if time.monotonic()-wait_started<900:
-   time.sleep(20)
-   return select_runner(exclude_ids=excluded,_wait_started=wait_started)
-  raise RuntimeError("NEXORA could not reserve 12 GiB RAM within 15 minutes while preserving the 2.5 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
- return ranked[0][1]
+ selected=None
+ for _,runner in ranked:
+  try:
+   ensure_workspace_swap(runner)
+   strict_score=capacity(runner)
+   if strict_score>=0:
+    selected=runner;break
+   failures.append(f"{runner['id']}: {runner.get('capacity_error','insufficient RAM/swap backing after provisioning')}")
+  except Exception as exc:
+   failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
+ if selected is not None:return selected
+ detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
+ if time.monotonic()-wait_started<900:
+  time.sleep(20)
+  return select_runner(exclude_ids=excluded,_wait_started=wait_started)
+ raise RuntimeError("NEXORA could not reserve 12 GiB combined RAM/swap within 15 minutes while preserving 2.5 GiB physical RAM for the host. "+detail)
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
