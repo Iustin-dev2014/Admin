@@ -920,6 +920,7 @@ async def run_oneshot(username,code):
    "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
    "-e","UMN_NEXORA_PYPI_URL=http://pypi.api.umn.internal:8083/simple",
    "-e","UMN_NEXORA_PUBLIC_PYPI_URL=https://pypi.org/simple",
+   "-e","NO_PROXY=pypi.api.umn.internal","-e","no_proxy=pypi.api.umn.internal",
    "-e",f"UMN_ROOT_CA_B64={ca}",IMAGE,"python","-c","import sys; exec(compile(sys.stdin.read(), '<nexora-oneshot>', 'exec'))"]
   result=await asyncio.to_thread(command,runner,args,code.encode(),660,False)
   return {"runner_id":runner["id"],"stdout":result.stdout.decode("utf-8","replace")[-200000:],
