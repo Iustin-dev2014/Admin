@@ -1569,9 +1569,9 @@ jobs:
           docker buildx build --load \
             --cache-from type=gha,scope=umn-nexora-image \
             --cache-to type=gha,scope=umn-nexora-image,mode=max \
-            -t umn-nexora:2026.12.20-r14 -f nexora/Dockerfile nexora
-          docker run --rm --runtime=runsc --network=none --entrypoint python umn-nexora:2026.12.20-r14 -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
-          docker image inspect umn-nexora:2026.12.20-r14 >/dev/null
+            -t umn-nexora:2026.12.20-r15 -f nexora/Dockerfile nexora
+          docker run --rm --runtime=runsc --network=none --entrypoint python umn-nexora:2026.12.20-r15 -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
+          docker image inspect umn-nexora:2026.12.20-r15 >/dev/null
           # Build the same NEXORA SDK wheel that the private PEP 503 index serves
           # to every runtime pip invocation. The index is installed atomically.
           sudo python scripts/build-nexora-pypi.py
