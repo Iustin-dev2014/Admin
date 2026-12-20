@@ -262,7 +262,7 @@ def seal(user,data):
 def unseal(user,data):
  if not data.startswith(b"UMNNEXORA1"):raise RuntimeError("Invalid encrypted NEXORA workspace.")
  return AESGCM(key(user)).decrypt(data[10:22],data[22:],user.encode())
-def _prune_versions(base,keep=50):
+def _prune_versions(base,keep=20,max_bytes=50*1024*1024*1024):
  """Keep the newest 50 encrypted workspace generations without touching the live pointer."""
  current=base.parent/(base.name+".json")
  current_generation=""
@@ -284,6 +284,12 @@ def _prune_versions(base,keep=50):
   with connect() as db:
    keep_generations.update(str(x[0]) for x in db.execute("SELECT generation FROM nexora_shares WHERE owner=? COLLATE NOCASE AND revoked_at=0",(base.name,)))
  except Exception:pass
+ pinned=set(keep_generations)
+ total_bytes=sum(int(x[3].get("size",0)) for x in archived if x[1] in keep_generations)
+ for _,generation,path,manifest in archived[keep:]:
+  if total_bytes<=max_bytes:break
+  if generation in pinned:continue
+  keep_generations.discard(generation);total_bytes-=int(manifest.get("size",0))
  for _,generation,path,manifest in archived:
   if generation in keep_generations:continue
   for part in manifest.get("parts",[]):
@@ -298,6 +304,10 @@ def _prune_versions(base,keep=50):
 
 def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
+ current_manifest=base.parent/(base.name+".json");previous_manifest=None
+ if current_manifest.is_file():
+  try:previous_manifest=json.loads(current_manifest.read_text())
+  except Exception as exc:raise RuntimeError("Existing NEXORA checkpoint manifest is unreadable; refusing to replace it.") from exc
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
  container=shlex.quote(c)
  # A normal live session is checkpointed with docker exec. The container
@@ -305,7 +315,7 @@ def snapshot(r,c,user):
  # snapshots the live workspace before Docker removes the container.
  pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -p 2); else (docker exec {container} tar -C /workspace -czf - .) || (docker cp {container}:/workspace/. - | gzip -1); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
- proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024
+ proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024;archive_digest=hashlib.sha256()
  def save_part(payload,index):
   nonce=secrets.token_bytes(12)
   encrypted=nonce+AESGCM(key(user)).encrypt(nonce,payload,user.encode())
@@ -337,8 +347,13 @@ def snapshot(r,c,user):
    try:(base.parent/name).unlink()
    except OSError:pass
   raise
- manifest={"version":2,"generation":generation,"parts":parts,"size":total}
- current_manifest=base.parent/(base.name+".json")
+ archive_hash=archive_digest.hexdigest()
+ if previous_manifest and previous_manifest.get("archive_sha256")==archive_hash:
+  for name in created:
+   try:(base.parent/name).unlink()
+   except OSError:pass
+  return True
+ manifest={"version":2,"generation":generation,"parts":parts,"size":total,"archive_sha256":archive_hash}
  if current_manifest.is_file():
   try:
    previous=json.loads(current_manifest.read_text())
@@ -355,7 +370,7 @@ def snapshot(r,c,user):
  archived_current=base.parent/(base.name+"."+generation+".json")
  at=base.parent/(archived_current.name+".tmp");at.write_text(json.dumps(manifest));os.chmod(at,0o600);at.replace(archived_current)
  mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(current_manifest)
- _prune_versions(base,keep=50)
+ _prune_versions(base,keep=20,max_bytes=50*1024*1024*1024)
  return True
 def restore(r,c,user,root_mode=False):
  base=workspace_path(user);mp=base.parent/(base.name+".json")
