@@ -736,15 +736,20 @@ class UMNNexoraSpawner(Spawner):
 async def run_oneshot(username,code):
  """Run a script in a fresh gVisor container and remove all of its state."""
  started=time.time()
- runner=await asyncio.to_thread(select_runner)
+ excluded=set()
+ runner=None
  job="oneshot-"+secrets.token_hex(6)
  container_name="umn-nexora-"+job
  net=bridge=subnet=ip=None
  firewall_attempted=False
  try:
-  await asyncio.to_thread(ensure_runtime,runner)
-  await asyncio.to_thread(ensure_workspace_swap,runner)
-  await asyncio.to_thread(ensure_image,runner)
+  while True:
+   runner=await asyncio.to_thread(select_runner,excluded)
+   await asyncio.to_thread(ensure_runtime,runner)
+   await asyncio.to_thread(ensure_workspace_swap,runner)
+   await asyncio.to_thread(ensure_image,runner)
+   if await asyncio.to_thread(capacity,runner)>=0:break
+   excluded.add(runner["id"])
   net,bridge,subnet,ip=await asyncio.to_thread(network,runner,job)
   firewall_attempted=True
   await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,True)
