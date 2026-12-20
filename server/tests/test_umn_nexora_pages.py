@@ -27,9 +27,18 @@ class NexoraPagesSdkTests(unittest.TestCase):
                 nexora.publish(port=port, subdomain="iustin")
 
     def test_publish_rejects_invalid_subdomain(self):
-        for slug in ("", "-bad", "bad-", "two.labels", "UPPER", "a" * 64):
+        for slug in ("", "-bad", "bad-", "two.labels", "a" * 64):
             with self.subTest(slug=slug), self.assertRaises(ValueError):
                 nexora.publish(port=8080, subdomain=slug)
+
+    @patch.object(nexora, "_request", return_value={
+        "ok": True, "url": "https://iustin.pages.umn.internal", "subdomain": "iustin"
+    })
+    def test_publish_normalizes_uppercase_subdomain(self, request):
+        nexora.publish(port=8080, subdomain="Iustin")
+        request.assert_called_once_with("POST", {
+            "port": 8080, "subdomain": "iustin", "public": True
+        })
 
     def test_publish_requires_public_access(self):
         with self.assertRaises(ValueError):
