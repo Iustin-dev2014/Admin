@@ -184,6 +184,8 @@ class NexoraJobsHandler(BaseHandler):
             if task and not task.done():task.cancel()
             with connect() as db:db.execute("UPDATE jobs SET state='cancelled' WHERE id=? AND username=? AND state IN ('queued','running')",(jid,self.current_user.name))
             self.finish(json_encode({"ok":True,"job_id":jid,"state":"cancelled"}));return
+        spawner=self.current_user.spawners.get("")
+        if not spawner or not spawner.container_id or not spawner.session_deadline or time.time()>=spawner.session_deadline:raise HTTPError(409,"Background Jobs necesită o sesiune NEXORA activă, cu timer în curs.")
         code=str(data.get("code",""))
         if not code.strip() or len(code.encode("utf-8"))>1024*1024:raise HTTPError(400,"Codul trebuie să aibă între 1 byte și 1 MiB.")
         jid=secrets.token_hex(12);now=int(time.time())
