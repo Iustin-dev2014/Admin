@@ -32,7 +32,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             spawner_module.firewall(runner, "iustin", "brnxtest123", "172.29.0.0/24",
                                     "172.29.0.10", True, True)
         script = mocked_host.call_args.args[1]
-        self.assertNotIn("\n", script)
+        self.assertNotIn("\\n", script)
         lines = script.splitlines()
         self.assertIn("# The single-user process calls HubAuth with Tornado, which does not consume", lines)
         self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
@@ -154,7 +154,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
         self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.20-r14", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.20-r15", script)
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
         runner = {"id": "admin-node", "kind": "admin"}
