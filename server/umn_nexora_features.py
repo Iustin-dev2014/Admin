@@ -326,7 +326,7 @@ def set_pages_endpoint(username, runner_host, host_port):
 def _write_pages_map():
     _ensure()
     with connect() as db:
-        rows=list(db.execute("SELECT subdomain,container_ip,port FROM nexora_pages WHERE public=1 AND active=1 ORDER BY subdomain"))
+        rows=list(db.execute("SELECT subdomain,container_ip,port FROM nexora_pages WHERE active=1 ORDER BY subdomain"))
     lines=["# Managed by UMN NEXORA. Do not edit by hand.",
            "map $host $umn_nexora_page_backend {","    default \"\";"]
     for row in rows:
@@ -392,7 +392,7 @@ class NexoraPagesHandler(NexoraAPIHandler):
     def get(self):
         identity=self._identity()
         with connect() as db:
-            rows=[dict(x) for x in db.execute("SELECT subdomain,port,public,updated_at FROM nexora_pages WHERE username=? COLLATE NOCASE ORDER BY subdomain",(identity["username"],))]
+            rows=[dict(x) for x in db.execute("SELECT subdomain,port,public,access_mode,wake_on_request,updated_at FROM nexora_pages WHERE username=? COLLATE NOCASE ORDER BY subdomain",(identity["username"],))]
         self.set_header("Cache-Control","no-store")
         self.finish(json_encode({"pages":rows}))
 
@@ -409,7 +409,14 @@ class NexoraPagesHandler(NexoraAPIHandler):
         if port!=8080:raise HTTPError(400,"NEXORA Pages currently publishes the notebook service on container port 8080.")
         public=data.get("public",True)
         if not isinstance(public,bool):raise HTTPError(400,"public must be true or false.")
-        if not public:raise HTTPError(400,"Private Pages authentication is not yet configured for this deployment.")
+        password=data.get("password")
+        if password is not None and (not isinstance(password,str) or len(password)<8 or len(password)>256):
+            raise HTTPError(400,"Page password must contain between 8 and 256 characters.")
+        access_mode="public" if public else ("password" if password else "login")
+        salt=secrets.token_bytes(16) if password else None
+        password_hash=hashlib.pbkdf2_hmac("sha256",password.encode("utf-8"),salt,310000) if password else None
+        wake_on_request=data.get("wake_on_request",False)
+        if not isinstance(wake_on_request,bool):raise HTTPError(400,"wake_on_request must be true or false.")
         try:
             probe=socket.create_connection((identity["container_ip"],int(identity["host_port"])),timeout=3)
             probe.close()
@@ -420,14 +427,14 @@ class NexoraPagesHandler(NexoraAPIHandler):
             owner=db.execute("SELECT username FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
             if owner and owner["username"].casefold()!=identity["username"].casefold():
                 raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
-            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at) VALUES(?,?,?,?,1,1,?) "
-                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=1,active=1,updated_at=excluded.updated_at",
-                       (slug,identity["username"],identity["container_ip"],identity["host_port"],now))
+            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at,access_mode,password_salt,password_hash,wake_on_request) VALUES(?,?,?,?,?,1,?,?,?,?,?) "
+                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=excluded.public,active=1,updated_at=excluded.updated_at,access_mode=excluded.access_mode,password_salt=excluded.password_salt,password_hash=excluded.password_hash,wake_on_request=excluded.wake_on_request",
+                       (slug,identity["username"],identity["container_ip"],identity["host_port"],1 if public else 0,now,access_mode,salt,password_hash,1 if wake_on_request else 0))
         try:_write_pages_map()
         except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
         url=f"https://{slug}.pages.umn.internal"
         self.set_header("Cache-Control","no-store")
-        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":True}))
+        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":public,"access_mode":access_mode,"wake_on_request":wake_on_request}))
 
     def delete(self):
         identity=self._identity()
