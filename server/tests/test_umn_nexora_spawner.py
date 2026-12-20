@@ -140,6 +140,39 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
         self.assertIn("docker build -t umn-nexora:2026.12.20-r14", script)
 
+    def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "restore", side_effect=RuntimeError("tar exit 2")), \
+             patch.object(spawner_module, "reset_container_workspace", return_value=True) as reset, \
+             patch.object(spawner_module, "discard_workspace_checkpoint", return_value=4) as discard, \
+             patch.object(spawner_module, "command", return_value=SimpleNamespace(returncode=0)):
+            warning = spawner_module.restore_or_reset(runner, "container-id", "iustin")
+        self.assertIn("AVERTISMENT IMPORTANT", warning)
+        self.assertIn("workspace nou, gol", warning)
+        reset.assert_called_once_with(runner, "container-id")
+        discard.assert_called_once_with("iustin")
+
+    def test_broken_checkpoint_cleanup_is_scoped_to_one_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspaces = root / "workspaces"
+            workspaces.mkdir()
+            for name in ("iustin.json", "iustin.1234-abcd.json", "iustin.1234-abcd.000.part",
+                         "iustin.json.tmp", "other.json", "other.1234-abcd.000.part", "notes.txt"):
+                (workspaces / name).write_text("test")
+            with patch.object(spawner_module, "NEXORA_ROOT", root):
+                removed = spawner_module.discard_workspace_checkpoint("iustin")
+            self.assertEqual(removed, 4)
+            self.assertFalse((workspaces / "iustin.json").exists())
+            self.assertTrue((workspaces / "other.json").exists())
+            self.assertTrue((workspaces / "other.1234-abcd.000.part").exists())
+            self.assertTrue((workspaces / "notes.txt").exists())
+
+    def test_restore_warning_marker_is_excluded_from_future_snapshots(self):
+        source = (Path(spawner_module.__file__).resolve().parents[1] / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("--exclude=./.nexora-restore-warning", source)
+        self.assertIn("restore_or_reset(r,self.container_id,user", source)
+
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
         spawner.runner = {"id": "runner-42", "kind": "minecraft"}
