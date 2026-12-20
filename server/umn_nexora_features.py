@@ -55,7 +55,7 @@ class NexoraControlHandler(BaseHandler):
     def get(self):
         _ensure(); user=self.current_user.name; spawner=self.current_user.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
-               "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0)}
+               "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0}
         if spawner and spawner.container_id and spawner.runner:
             from server.umn_nexora_spawner import command
             try:r=command(spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}"],timeout=12,check=False)
@@ -73,6 +73,10 @@ class NexoraControlHandler(BaseHandler):
                     stats["memory_bytes"]=size(used);stats["memory_limit_bytes"]=size(limit)
                 except Exception: pass
             stats["runner"]=getattr(spawner,"runner",{}).get("id")
+            try:
+                disk=command(spawner.runner,["docker","exec",spawner.container_id,"du","-sb","/workspace"],timeout=12,check=False)
+                if disk.returncode==0:stats["workspace_bytes"]=int(disk.stdout.decode().split()[0])
+            except Exception:pass
         now=int(time.time())
         started=int(getattr(spawner,"session_started_at",0) or 0) if spawner else 0
         deadline=int(getattr(spawner,"session_deadline",0) or 0) if spawner else 0
