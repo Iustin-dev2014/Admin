@@ -684,6 +684,31 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl;
+    server_name pages.umn.internal *.pages.umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNNEXORAPAGES:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 32m;
+    location / {{
+        if ($umn_nexora_page_backend = "") {{ return 404; }}
+        proxy_pass http://$umn_nexora_page_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }}
+}}
+server {{
+    listen {admin_ip}:443 ssl;
     server_name signup.api.umn.internal;
     absolute_redirect off;
     ssl_certificate /etc/nginx/umn/admin.crt;
@@ -769,6 +794,17 @@ server {{
     }}
 }}
 """
+    # NEXORA Pages uses a generated map from wildcard hostnames to the
+    # currently active user's isolated notebook container and published port.
+    pages_map = Path("/tmp/umn-nexora-pages-map.conf")
+    pages_map.write_text(
+        '# Managed by UMN NEXORA. Do not edit by hand.\\n'
+        'map $host $umn_nexora_page_backend {\\n    default "";\\n}\\n',
+        encoding="utf-8",
+    )
+    run(["sudo", "install", "-m", "0644", str(pages_map), "/etc/nginx/conf.d/umn-nexora-pages-map.conf"])
+    pages_map.unlink(missing_ok=True)
+
     temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
     temporary_nginx.write_text(nginx_config, encoding="utf-8")
     run(["sudo", "install", "-m", "0644", str(temporary_nginx), str(BULWARK_NGINX_SITE)])
