@@ -561,7 +561,7 @@ class UMNNexoraSpawner(Spawner):
     self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului…",47)
     break
    excluded.add(r["id"])
-   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 12 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
+   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 16 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded);r=self.runner
