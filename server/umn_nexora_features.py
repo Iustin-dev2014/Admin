@@ -329,8 +329,11 @@ def deactivate_pages(username):
     """Stop routing published hostnames when the notebook session ends."""
     _ensure()
     with connect() as db:
+        now=int(time.time())
         changed=db.execute("UPDATE nexora_pages SET active=0,updated_at=? WHERE username=? COLLATE NOCASE AND active=1",
-                           (int(time.time()),username)).rowcount
+                           (now,username)).rowcount
+        # A copied session token must stop working as soon as the notebook ends.
+        db.execute("UPDATE nexora_page_tokens SET host_port=0,updated_at=? WHERE username=? COLLATE NOCASE",(now,username))
     if changed:
         try:_write_pages_map()
         except Exception:
