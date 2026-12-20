@@ -223,7 +223,7 @@ docker network inspect -f '{{{{(index .IPAM.Config 0).Subnet}}}} {{{{index .Opti
  if len(a)!=2:raise RuntimeError("NEXORA isolated network could not be inspected.")
  subnet,bridge=a; ip=str(ipaddress.ip_network(subnet).network_address+10)
  return name,bridge,subnet,ip
-def firewall(r,user,bridge,subnet,ip,on=True):
+def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  tag=hashlib.sha256(user.encode()).hexdigest()[:8].upper(); chain="NX"+tag
  if on:
   s=f"""set -e
@@ -234,22 +234,24 @@ iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8080 -j A
 host_bridge_ip=$(python3 -c "import ipaddress; print(ipaddress.ip_network('{subnet}').network_address+1)")
 iptables -A {chain} -o {bridge} -s "$host_bridge_ip" -d {ip} -p tcp --dport 8080 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
-iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
+# Internet proxy access is appended only when the user-enabled egress toggle is on.
 # The single-user process calls HubAuth with Tornado, which does not consume
 # HTTP(S)_PROXY. Permit only the private Tailscale Hub API listener as well.
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain} -j DROP
 iptables -C DOCKER-USER -i {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -i {bridge} -j {chain}
 iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -o {bridge} -j {chain}"""
+  if internet_enabled:
+   s+=f"\niptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT"
   if r["kind"]=="admin":
    s+=f"""
 iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
 iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
-iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
-iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain}I -j DROP
 iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
+   if internet_enabled:
+    s+=f"\niptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT"
  else:
   s=f"""set +e
 iptables -D DOCKER-USER -i {bridge} -j {chain} 2>/dev/null
@@ -470,9 +472,9 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300;self.internet_enabled=True
  def get_state(self):
-  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress","session_started_at","session_deadline","session_budget_seconds")});return x
+  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress","session_started_at","session_deadline","session_budget_seconds","internet_enabled")});return x
  def load_state(self,x):
   state=dict(x or {})
   # Older NEXORA state snapshots stored port=None. Normalize those snapshots
@@ -482,7 +484,7 @@ class UMNNexoraSpawner(Spawner):
    except (TypeError,ValueError):port=0
    state["port"]=port if 0<=port<=65535 else 0
   super().load_state(state)
-  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode","session_started_at","session_deadline","session_budget_seconds"):
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode","session_started_at","session_deadline","session_budget_seconds","internet_enabled"):
    if k in state:setattr(self,k,state[k])
   if "port" in state:self.port=state["port"]
  def clear_state(self):
@@ -496,7 +498,7 @@ class UMNNexoraSpawner(Spawner):
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
   self.port=0
   self.last_snapshot=0
-  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300
+  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300;self.internet_enabled=True
  async def progress(self):
   last_status=None
   while True:
@@ -571,7 +573,7 @@ class UMNNexoraSpawner(Spawner):
   self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   self.container_name="umn-nexora-"+safe(user,28)
   self._publish_stage("creare rețea izolată","Etapa 8/14 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
-  self._publish_stage("configurare firewall","Etapa 9/14 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
+  self._publish_stage("configurare firewall","Etapa 9/14 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True,self.internet_enabled)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
   from server.umn_nexora_features import issue_pages_token
