@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket, threading
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
-from tornado.web import HTTPError, authenticated
+from tornado.web import HTTPError
+
+PAGE_REAPER_STARTED = False, authenticated
 from server.umn_nexora_hub import BaseHandler, connect, init_db
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -501,7 +503,9 @@ class NexoraPagesHandler(NexoraAPIHandler):
         if not isinstance(wake_on_request,bool):raise HTTPError(400,"wake_on_request must be true or false.")
         start_command=""
         if wake_on_request:
-            try:start_command=json.dumps(_validated_page_command(data.get("command")))
+            try:
+                from server.umn_nexora_pages_runtime import validate_command
+                start_command=json.dumps(validate_command(data.get("command")))
             except (TypeError,ValueError) as exc:raise HTTPError(400,"Wake-on-Request requires a valid command (for example: python app.py): "+str(exc)) from exc
         active=True
         try:
