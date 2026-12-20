@@ -305,7 +305,9 @@ class NexoraPagesAuthHandler(BaseHandler):
         if page["access_mode"]=="login":
             if self.current_user:
                 self.set_status(204);self.finish();return
+            self.set_header("X-NEXORA-Auth-Mode","login")
         elif page["access_mode"]=="password":
+            self.set_header("X-NEXORA-Auth-Mode","password")
             auth=str(self.request.headers.get("Authorization",""))
             if auth.startswith("Basic "):
                 try:
