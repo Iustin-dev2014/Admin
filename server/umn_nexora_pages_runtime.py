@@ -139,8 +139,9 @@ def start_page(username: str, slug: str, command_json: str):
 
 def stop_page(slug: str) -> bool:
     from server import umn_nexora_spawner as sp
-    from server.umn_nexora_features import connect, _write_pages_map
+    from server.umn_nexora_features import connect, _write_pages_map, _ensure
 
+    _ensure()
     with connect() as db:
         row = db.execute("SELECT * FROM nexora_page_runtime WHERE subdomain=? COLLATE NOCASE", (slug,)).fetchone()
     if not row:
@@ -172,8 +173,9 @@ def stop_page(slug: str) -> bool:
 
 async def reap_idle_pages():
     import asyncio
-    from server.umn_nexora_features import connect
+    from server.umn_nexora_features import connect, _ensure
 
+    _ensure()
     while True:
         try:
             cutoff = int(time.time()) - 1800
@@ -190,7 +192,8 @@ async def reap_idle_pages():
 
 def stop_user_pages(username: str) -> int:
     """Checkpoint and stop all dedicated Pages containers before a notebook resumes."""
-    from server.umn_nexora_features import connect
+    from server.umn_nexora_features import connect, _ensure
+    _ensure()
     with connect() as db:
         slugs = [row[0] for row in db.execute("SELECT subdomain FROM nexora_page_runtime WHERE username=? COLLATE NOCASE", (username,))]
     stopped = 0
