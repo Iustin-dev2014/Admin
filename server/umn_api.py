@@ -739,7 +739,7 @@ def active_finance_host(registry):
 def write_hosts(registry):
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
-        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} identity.{DOMAIN} mail.{DOMAIN} cloud.{DOMAIN} signup.api.{DOMAIN} nexora.{DOMAIN} pages.{DOMAIN} {DOMAIN}")
+        lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} identity.{DOMAIN} mail.{DOMAIN} cloud.{DOMAIN} signup.api.{DOMAIN} nexora.{DOMAIN} vgpu.{DOMAIN} pages.{DOMAIN} {DOMAIN}")
     instances = registry.get("instances", {})
     custom_domains = load_domains().get("domains", {})
     now = datetime.now(timezone.utc)
