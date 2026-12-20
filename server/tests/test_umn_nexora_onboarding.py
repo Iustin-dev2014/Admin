@@ -97,7 +97,7 @@ class NexoraOnboardingTests(unittest.TestCase):
         self.assertEqual(second["sent"], 0)
         send_again.assert_not_called()
 
-    def test_backfill_sends_edition_three_once_to_existing_edition_two_users(self):
+    def test_backfill_sends_edition_four_once_to_existing_edition_three_users(self):
         username, email = self.create_verified("legacywelcome", "legacy@example.invalid")
         with hub.connect() as db:
             db.execute(
