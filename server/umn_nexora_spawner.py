@@ -550,6 +550,12 @@ def singleuser_environment(spawner):
   "no_proxy":f"127.0.0.1,localhost,{ADMIN_IP},pypi.api.umn.internal",
   "UMN_NEXORA_PYPI_URL":"http://pypi.api.umn.internal:8083/simple",
   "UMN_NEXORA_PUBLIC_PYPI_URL":"https://pypi.org/simple",
+  # Route SDK control, jobs and Pages API calls directly over the private
+  # Tailscale Hub listener. This avoids public ingress/login HTML and keeps
+  # bearer-token API responses on the same JSON-only Hub handlers.
+  "NEXORA_CONTROL_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/control",
+  "NEXORA_JOBS_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/jobs",
+  "NEXORA_PAGES_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/pages",
   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
  return env
 
@@ -689,7 +695,7 @@ class UMNNexoraSpawner(Spawner):
   env=singleuser_environment(self)
   from server.umn_nexora_features import issue_pages_token
   env["NEXORA_PAGES_TOKEN"]=issue_pages_token(user,bind)
-  env["NEXORA_PAGES_API_URL"]=PUBLIC_URL+"/hub/nexora/api/pages"
+  env["NEXORA_PAGES_API_URL"]=f"http://{ADMIN_IP}:8091/hub/nexora/api/pages"
   env["UMN_NEXORA_ROOT_MODE"]="1" if self.root_mode else "0"
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
   memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
