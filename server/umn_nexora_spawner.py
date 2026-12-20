@@ -151,24 +151,37 @@ def select_runner(exclude_ids=None,_wait_started=None):
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
-if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
- ARCH="$(uname -m)"
- case "$ARCH" in x86_64|aarch64) ;; *) echo "Unsupported gVisor architecture: $ARCH"; exit 1 ;; esac
- GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/latest/$ARCH"
- curl -fsSL "$GVISOR_URL/runsc" -o /tmp/runsc
- curl -fsSL "$GVISOR_URL/runsc.sha512" -o /tmp/runsc.sha512
- (cd /tmp && sha512sum -c runsc.sha512)
- install -m 0755 /tmp/runsc /usr/local/bin/runsc
+GVISOR_VERSION="20261214.0"
+KEYRING="/usr/share/keyrings/gvisor-archive-keyring.gpg"
+REPO_FILE="/etc/apt/sources.list.d/gvisor.list"
+if ! command -v gpg >/dev/null 2>&1; then
+ apt-get update -qq
+ apt-get install -y --no-install-recommends gnupg
+fi
+mkdir -p /usr/share/keyrings
+if [ ! -s "$KEYRING" ]; then
+ curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor --yes -o "$KEYRING"
+ chmod 0644 "$KEYRING"
+fi
+echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRING] https://storage.googleapis.com/gvisor/releases release main" > "$REPO_FILE"
+INSTALLED_VERSION=""
+if command -v runsc >/dev/null 2>&1; then
+ INSTALLED_VERSION="$(runsc --version 2>/dev/null | head -n1 || true)"
+fi
+if ! printf '%s' "$INSTALLED_VERSION" | grep -Fq "$GVISOR_VERSION"; then
+ apt-get update -qq
+ apt-get install -y --no-install-recommends "runsc=$GVISOR_VERSION"
+fi
+runsc --version | head -n1 | grep -F "$GVISOR_VERSION" >/dev/null
+if ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
 fi
+docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
 # Keep runner preparation on the critical path minimal. Optional NUMA,
-# compression and scheduler utilities are not required to launch NEXORA;
-# installing them here used to trigger an avoidable apt update on fresh runners.
+# compression and scheduler utilities are not required to launch NEXORA.
 sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
 sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
-# Runtime presence is the fast-path readiness check. The sandbox smoke
-# test is performed by runner provisioning/CI, never on every user spawn.
 """
  host(r,s,timeout=600)
 def ensure_workspace_swap(r):
