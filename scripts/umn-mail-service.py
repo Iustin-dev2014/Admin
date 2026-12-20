@@ -694,6 +694,7 @@ server {{
     # Every Pages request is authorized by the Hub session or per-page Basic password.
     auth_request /_nexora_pages_auth;
     auth_request_set $nexora_page_auth_mode $upstream_http_x_nexora_auth_mode;
+    auth_request_set $nexora_page_backend_from_auth $upstream_http_x_nexora_page_backend;
     error_page 401 = @nexora_pages_auth_failed;
     location @nexora_pages_auth_failed {{
         if ($nexora_page_auth_mode = "login") {{
@@ -715,8 +716,8 @@ server {{
         proxy_send_timeout 180s;
     }}
     location / {{
-        # Run auth_request first: an inactive Wake-on-Request page fills the backend map during auth.
-        proxy_pass http://$umn_nexora_page_backend;
+        # Backend is returned by auth_request after Wake-on-Request startup; no Nginx reload race.
+        proxy_pass http://$nexora_page_backend_from_auth;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
