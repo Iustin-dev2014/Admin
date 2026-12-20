@@ -400,7 +400,7 @@ def deliver_onboarding_email(username):
   attempts=(int(existing["attempts"]) if existing else 0)+1
   if attempts>8:
    db.commit();return {"sent":False,"reason":"retry_limit"}
-  message_id=f"<nexora-welcome-v3-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
+  message_id=f"<nexora-welcome-v4-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
   db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
    VALUES(?,?,'sending',?,?,0,?,'',4)
    ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=4""",
