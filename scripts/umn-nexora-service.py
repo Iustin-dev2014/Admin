@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and manage the UMN NEXORA Hub and its restricted egress proxy."""
 from __future__ import annotations
-import base64, json, os, re, secrets, shlex, subprocess, sys, time, shutil, tempfile
+import base64, hashlib, json, os, re, secrets, shlex, subprocess, sys, time, shutil, tempfile
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -12,7 +12,7 @@ UNIT=Path("/etc/systemd/system/umn-nexora.service")
 SIGNUP_UNIT=Path("/etc/systemd/system/umn-nexora-signup.service")
 ONBOARDING_UNIT=Path("/etc/systemd/system/umn-nexora-onboarding.service")
 ONBOARDING_TIMER=Path("/etc/systemd/system/umn-nexora-onboarding.timer")
-PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
+PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))\nPYPI_PORT=int(os.environ.get("UMN_NEXORA_PYPI_PORT","8083"))\nPYPI_UNIT=Path("/etc/systemd/system/umn-nexora-pypi.service")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 
 def run(args,check=True,timeout=None):
@@ -99,14 +99,58 @@ def install():
   wheels=sorted(packages.glob("nexora-*.whl"),key=lambda p:p.stat().st_mtime,reverse=True)
   if not wheels:raise RuntimeError("Building the private NEXORA wheel produced no nexora-*.whl file.")
   wheel=wheels[0]
+  digest=hashlib.sha256(wheel.read_bytes()).hexdigest()
   page=build_dir/"index.html"
-  page.write_text('<!doctype html><html><body><a href="/packages/'+wheel.name+'">'+wheel.name+'</a></body></html>\n',encoding="utf-8")
-  run(["sudo","install","-d","-m","0755","/var/lib/umn-pypi/packages","/var/lib/umn-pypi/simple/nexora"])
+  page.write_text('<!doctype html><html><body><a href="/packages/'+wheel.name+'#sha256='+digest+'">'+wheel.name+'</a></body></html>\n',encoding="utf-8")
+  root_page=build_dir/"root-index.html"
+  root_page.write_text('<!doctype html><html><body><a href="/simple/nexora/">nexora</a></body></html>\n',encoding="utf-8")
+  run(["sudo","install","-d","-m","0755","/var/lib/umn-pypi/packages","/var/lib/umn-pypi/simple/nexora","/var/lib/umn-pypi/simple"])
   run(["sudo","install","-m","0644",str(wheel),"/var/lib/umn-pypi/packages/"+wheel.name])
   run(["sudo","install","-m","0644",str(page),"/var/lib/umn-pypi/simple/nexora/index.html"])
-  print("[NEXORA PyPI] Published "+wheel.name+" to https://pypi.api.umn.internal/simple/nexora/",flush=True)
+  run(["sudo","install","-m","0644",str(root_page),"/var/lib/umn-pypi/simple/index.html"])
+  print("[NEXORA PyPI] Published "+wheel.name+" to the private PEP 503 index.",flush=True)
 
  timed("private NEXORA PyPI wheel/index",publish_private_pypi)
+
+ def configure_private_pypi_service():
+  unit=f"""[Unit]
+Description=UMN private NEXORA PEP 503 package index
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 {ROOT}/scripts/umn-nexora-pypi-server.py --bind {ADMIN_IP} --port {PYPI_PORT} --directory /var/lib/umn-pypi
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/var/lib/umn-pypi
+[Install]
+WantedBy=multi-user.target
+"""
+  tmp=Path("/tmp/umn-nexora-pypi.service");tmp.write_text(unit)
+  run(["sudo","install","-m","0644",str(tmp),str(PYPI_UNIT)]);tmp.unlink(missing_ok=True)
+  # Only authenticated tailnet peers and this runner's own containers can
+  # reach the private index; no public-interface listener is created.
+  rule=["-i","tailscale0","-s","100.64.0.0/10","-d",ADMIN_IP,"-p","tcp","--dport",str(PYPI_PORT),"-j","ACCEPT"]
+  check=run(["sudo","iptables","-C","INPUT",*rule],check=False)
+  if check.returncode:run(["sudo","iptables","-I","INPUT","1",*rule])
+  run(["sudo","systemctl","daemon-reload"])
+  run(["sudo","systemctl","enable","--now","umn-nexora-pypi.service"])
+  ready=False
+  for attempt in range(20):
+   probe=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","2",f"http://{ADMIN_IP}:{PYPI_PORT}/health"],check=False)
+   if probe.returncode==0 and probe.stdout.strip()=="ok":ready=True;break
+   time.sleep(1)
+  if not ready:
+   journal=run(["sudo","journalctl","-u","umn-nexora-pypi.service","--no-pager","-n","80"],check=False)
+   raise RuntimeError("Private NEXORA PyPI HTTP readiness failed:\\n"+journal.stdout[-6000:])
+  index=run(["curl","--noproxy","*","--fail","--silent","--show-error","--max-time","5",f"http://{ADMIN_IP}:{PYPI_PORT}/simple/nexora/"])
+  if "nexora-" not in index.stdout:raise RuntimeError("Private NEXORA PEP 503 project page did not expose the built wheel.")
+  print(f"[NEXORA PyPI] Private Tailscale-only HTTP index passed health and project-page checks on port {PYPI_PORT}.",flush=True)
+ timed("private NEXORA PyPI HTTP service",configure_private_pypi_service)
  proxy=f"""http_port {ADMIN_IP}:{PROXY_PORT}
 acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
 acl local_domains dstdomain .umn.internal
