@@ -451,7 +451,7 @@ class UMNNexoraSpawner(Spawner):
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
-  self._publish_stage("selectare runner","Etapa 1/14 · Selectare runner UMN după disponibilitatea CPU/RAM și starea Tailscale…",5)
+  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 12 GiB RAM plus rezerva de 2,5 GiB pentru host…",5)
   previous=self.runner
   if previous:
    # Do not abandon a previous runner/container if its workspace checkpoint
