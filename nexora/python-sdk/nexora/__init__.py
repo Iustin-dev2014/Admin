@@ -80,8 +80,9 @@ def publish(port: int = 8080, subdomain: str | None = None, public: bool = True,
             command: str | list[str] | None = None) -> str:
     """Publish a page publicly or protect it with a password/UMN login.
 
-    If public=False and password is omitted, visitors must sign in to UMN NEXORA.
-    If public=False and password is supplied, visitors must enter that password.
+    Supplying password always protects the page with that password, even when
+    public is left at its default True. If public=False and password is omitted,
+    visitors must sign in to UMN NEXORA.
     """
     if not isinstance(public, bool):
         raise ValueError("public must be True or False")
