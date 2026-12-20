@@ -24,6 +24,9 @@ def _ensure():
           permission TEXT NOT NULL CHECK(permission IN ('view','edit')),
           generation TEXT NOT NULL, created_at INTEGER NOT NULL, revoked_at INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS idx_nexora_shares_recipient ON nexora_shares(recipient,revoked_at);
+        CREATE TABLE IF NOT EXISTS nexora_version_pins(
+          username TEXT NOT NULL, generation TEXT NOT NULL, expires_at INTEGER NOT NULL,
+          PRIMARY KEY(username,generation));
         """)
 
 def _workspace_base(username):
@@ -125,6 +128,8 @@ class NexoraControlHandler(BaseHandler):
             if manifest.get("generation")!=generation or not manifest.get("parts"):raise HTTPError(400,"Manifestul versiunii este invalid.")
             if not spawner or not spawner.container_id or not spawner.runner:raise HTTPError(409,"Pornește sesiunea înainte de restaurarea versiunii.")
             from server.umn_nexora_spawner import restore, snapshot
+            # Pin the selected generation while the current workspace is checkpointed.
+            with connect() as db:db.execute("INSERT OR REPLACE INTO nexora_version_pins(username,generation,expires_at) VALUES(?,?,?)",(user,generation,int(time.time())+600))
             # Capture live edits since the last periodic checkpoint before restoring.
             if not await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user):raise HTTPError(503,"Nu am putut salva starea curentă; restaurarea a fost anulată pentru a proteja datele.")
             current=base.parent/(base.name+".json");previous=current.read_bytes() if current.exists() else None
@@ -137,6 +142,7 @@ class NexoraControlHandler(BaseHandler):
                     try:await asyncio.to_thread(restore,spawner.runner,spawner.container_id,user,root_mode=bool(getattr(spawner,"root_mode",False)))
                     except Exception:self.log.exception("NEXORA could not recover the pre-restore workspace after a failed version restore.")
                 raise
+            with connect() as db:db.execute("DELETE FROM nexora_version_pins WHERE username=? AND generation=?",(user,generation))
             spawner.last_snapshot=time.time()
             self.finish(json_encode({"ok":True,"generation":generation}));return
         if action=="share":
