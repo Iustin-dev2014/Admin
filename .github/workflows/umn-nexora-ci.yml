@@ -5,12 +5,15 @@ name: UMN NEXORA CI
     branches: [main]
     paths:
       - 'server/umn_nexora_*.py'
+      - 'server/umn_api.py'
+      - 'coredns/Corefile'
       - 'server/templates/nexora_home.html'
       - 'server/tests/test_umn_nexora_onboarding.py'
       - 'server/tests/test_umn_nexora_signup.py'
       - 'server/tests/test_umn_nexora_identity.py'
       - 'server/tests/test_umn_nexora_spawner.py'
       - 'server/tests/test_umn_nexora_cleanup.py'
+      - 'server/tests/test_umn_nexora_pages.py'
       - 'scripts/umn-nexora-service.py'
       - 'nexora/**'
       - '.github/workflows/umn-nexora-ci.yml'
