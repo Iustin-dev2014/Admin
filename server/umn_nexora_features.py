@@ -416,6 +416,7 @@ def issue_pages_token(username, runner_host):
         # recreated on another runner; the route follows the current session.
         db.execute("UPDATE nexora_pages SET container_ip=?,active=0,updated_at=? WHERE username=? COLLATE NOCASE",
                    (str(ipaddress.ip_address(runner_host)),int(time.time()),username))
+        has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone() is not None
     if has_pages:
         _write_pages_map()
     return token
