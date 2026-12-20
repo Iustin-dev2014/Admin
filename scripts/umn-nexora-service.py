@@ -15,8 +15,8 @@ ONBOARDING_TIMER=Path("/etc/systemd/system/umn-nexora-onboarding.timer")
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 
-def run(args,check=True):
- r=subprocess.run(args,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+def run(args,check=True,timeout=None):
+ r=subprocess.run(args,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout)
  if check and r.returncode:raise RuntimeError(r.stdout[-5000:])
  return r
 
