@@ -816,15 +816,15 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  <div class="section-head reveal">
   <span class="eyebrow">06 · Planul Free</span>
   <h2>Începe gratuit. Știi exact ce resurse folosești.</h2>
-  <p>Planul Free include 3 vCPU, workspace de până la 10 GB și RAM adaptivă calculată după memoria liberă reală a runnerului.</p>
+  <p>Planul Free include 3 vCPU, 12 GiB RAM per sesiune și workspace de până la 10 GB. Pornirea așteaptă rezervarea sigură a celor 12 GiB și nu supra-alocă memoria hostului.</p>
  </div>
  <div class="limit-grid reveal">
   <div class="limit-card"><strong>3</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
-  <div class="limit-card"><strong>1–16 GB</strong><span>RAM ADAPTIV</span><small>Minimum 1 GB pentru container; maximum 16 GB numai după verificarea RAM-ului liber și păstrarea rezervei hostului.</small></div>
+  <div class="limit-card"><strong>12 GB</strong><span>RAM PER SESIUNE</span><small>Limită fixă de 12 GiB pentru fiecare container. Sesiunea așteaptă un runner cu capacitate sigură; nu există overcommit riscant.</small></div>
   <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
- <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul păstrează minimum 2,5 GB RAM pentru host. Containerul poate primi toată memoria disponibilă peste această rezervă, până la plafonul de 16 GB și în limita RAM-ului total sigur. Limita este recalculată înainte de pornire.</div>
+ <div class="plan-note reveal"><strong>RAM standardizată:</strong> fiecare container primește o limită de 12 GiB. Runnerul păstrează minimum 2,5 GiB pentru host; dacă nu poate rezerva 12 GiB în siguranță, NEXORA așteaptă sau selectează alt runner.</div>
  <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
 </section>
 <section class="shell section" id="siguranta">
@@ -1038,7 +1038,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Cunoaște alocarea dinamică</summary>
-   <p>Containerul primește 1–16 GB RAM din memoria liberă reală, minus rezerva de 2,5 GB pentru host.</p>
+   <p>Containerul primește 12 GiB RAM numai după verificarea capacității fizice și păstrarea rezervei de 2,5 GiB pentru host.</p>
   </details>
   <details>
    <summary>Așteaptă prima pornire</summary>
@@ -1122,7 +1122,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Înțelege limitele Free</summary>
-   <p>Planul Free include 3 vCPU, workspace de 10 GB și RAM adaptivă de 1–16 GB, alocată numai după verificarea RAM-ului liber. Nu include GPU/TPU.</p>
+   <p>Planul Free include 3 vCPU, workspace de 10 GB și 12 GiB RAM per sesiune, rezervată în siguranță înainte de pornire. Nu include GPU/TPU.</p>
   </details>
   <details>
    <summary>Închide sesiunea în siguranță</summary>
@@ -1524,7 +1524,7 @@ print("Suma:", sum(squared))</code></pre>
    <a class="button" href="/hub/login">SIGN IN <span aria-hidden="true">→</span></a>
    <a class="button secondary" href="https://signup.api.umn.internal/nexora/sign-up">CREATE ACCOUNT <span aria-hidden="true">↗</span></a>
   </div>
-  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 3 vCPU · 1–16 GB RAM adaptiv · 10 GB workspace · CPU-only</p>
+  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 3 vCPU · 12 GB RAM per sesiune · 10 GB workspace · CPU-only</p>
  </div>
 </section>
 </main>
