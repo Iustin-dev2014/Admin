@@ -1,6 +1,7 @@
 FROM python:3.12-slim-bookworm
 ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3 MKL_NUM_THREADS=3 NUMEXPR_NUM_THREADS=3 NUMEXPR_MAX_THREADS=3 VECLIB_MAXIMUM_THREADS=3 BLIS_NUM_THREADS=3 OMP_DYNAMIC=TRUE MALLOC_ARENA_MAX=2 container=oci
 RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git build-essential gcc g++ gfortran libopenblas-dev libffi-dev libssl-dev libgomp1 procps iproute2 tini && rm -rf /var/lib/apt/lists/*
+RUN printf '[global]\\nindex-url = https://pypi.api.umn.internal/simple\\ntimeout = 30\\n' > /etc/pip.conf
 RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs && rm -rf /var/lib/apt/lists/*
 RUN python -m pip install --no-cache-dir jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY python-sdk /opt/umn-nexora-python-sdk
