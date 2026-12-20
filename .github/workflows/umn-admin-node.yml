@@ -1539,9 +1539,9 @@ jobs:
           docker buildx build --load \
             --cache-from type=gha,scope=umn-nexora-image \
             --cache-to type=gha,scope=umn-nexora-image,mode=max \
-            -t umn-nexora:2026.12.20-r11 -f nexora/Dockerfile nexora
+            -t umn-nexora:2026.12.20-r13 -f nexora/Dockerfile nexora
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
-          docker image inspect umn-nexora:2026.12.20-r11 >/dev/null
+          docker image inspect umn-nexora:2026.12.20-r13 >/dev/null
           echo "[UMN NEXORA] Current source image and gVisor are prewarmed before JupyterHub starts."
 
       - name: Install and start UMN NEXORA notebook platform
