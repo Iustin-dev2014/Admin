@@ -405,6 +405,12 @@ class UMNNexoraSpawner(Spawner):
    if k in state:setattr(self,k,state[k])
   if "port" in state:self.port=state["port"]
  def clear_state(self):
+  try:
+   if getattr(self,"user",None):
+    from server.umn_nexora_hub import connect
+    with connect() as db:db.execute("DELETE FROM nexora_sessions WHERE username=? COLLATE NOCASE",(self.user.name,))
+  except Exception:
+   if getattr(self,"log",None):self.log.exception("Could not clear persisted NEXORA session timer.")
   super().clear_state()
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
   self.port=0
@@ -590,8 +596,18 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   if not self.session_started_at:
    self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
+  from server.umn_nexora_hub import connect
+  with connect() as db:
+   db.execute("INSERT INTO nexora_sessions(username,started_at,deadline,budget_seconds) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET started_at=excluded.started_at,deadline=excluded.deadline,budget_seconds=excluded.budget_seconds",
+    (user,self.session_started_at,self.session_deadline,self.session_budget_seconds))
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):
+  try:
+   from server.umn_nexora_hub import connect
+   with connect() as db:timer=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(self.user.name,)).fetchone()
+   if timer:
+    self.session_started_at=int(timer["started_at"]);self.session_deadline=int(timer["deadline"]);self.session_budget_seconds=int(timer["budget_seconds"])
+  except Exception:self.log.exception("Could not refresh persisted NEXORA session timer.")
   if self.session_deadline and time.time()>=self.session_deadline:
    # Expiry closes the whole NEXORA session, including any independently
    # executing background jobs owned by this user.
