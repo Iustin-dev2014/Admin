@@ -9,7 +9,7 @@ import socket
 import threading
 import time
 
-_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS: dict[str, threading.RLock] = {}
 _LOCKS_GUARD = threading.Lock()
 
 
@@ -39,7 +39,7 @@ def start_page(username: str, slug: str, command_json: str):
 
     _ensure()
     with _LOCKS_GUARD:
-        lock = _LOCKS.setdefault(slug.casefold(), threading.Lock())
+        lock = _LOCKS.setdefault(slug.casefold(), threading.RLock())
     with lock:
         with connect() as db:
             existing = db.execute(
@@ -148,6 +148,13 @@ def start_page(username: str, slug: str, command_json: str):
 
 
 def stop_page(slug: str) -> bool:
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(slug.casefold(), threading.RLock())
+    with lock:
+        return _stop_page_locked(slug)
+
+
+def _stop_page_locked(slug: str) -> bool:
     from server import umn_nexora_spawner as sp
     from server.umn_nexora_features import connect, _ensure
 
