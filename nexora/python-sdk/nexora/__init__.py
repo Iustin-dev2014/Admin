@@ -76,7 +76,8 @@ def _request(method: str, payload: dict | None = None, endpoint: str | None = No
 
 
 def publish(port: int = 8080, subdomain: str | None = None, public: bool = True,
-            password: str | None = None, wake_on_request: bool = False) -> str:
+            password: str | None = None, wake_on_request: bool = False,
+            command: str | list[str] | None = None) -> str:
     """Publish a page publicly or protect it with a password/UMN login.
 
     If public=False and password is omitted, visitors must sign in to UMN NEXORA.
@@ -88,6 +89,12 @@ def publish(port: int = 8080, subdomain: str | None = None, public: bool = True,
         raise ValueError("password must contain 8–256 characters")
     if not isinstance(wake_on_request, bool):
         raise ValueError("wake_on_request must be True or False")
+    if wake_on_request and (not isinstance(command, (str, list)) or not command):
+        raise ValueError("command is required when wake_on_request=True, for example command='python app.py'")
+    if isinstance(command, str) and len(command) > 512:
+        raise ValueError("command must be at most 512 characters")
+    if isinstance(command, list) and (not 1 <= len(command) <= 32 or any(not isinstance(x, str) or not x or len(x) > 256 for x in command)):
+        raise ValueError("command must contain 1–32 non-empty strings of at most 256 characters")
     try:
         port = int(port)
     except (TypeError, ValueError) as exc:
@@ -100,7 +107,7 @@ def publish(port: int = 8080, subdomain: str | None = None, public: bool = True,
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", slug):
         raise ValueError("subdomain must be a DNS label of 1–63 lowercase letters, digits or hyphens")
     result = _request("POST", {"port": port, "subdomain": slug, "public": public,
-                               "password": password, "wake_on_request": wake_on_request})
+                               "password": password, "wake_on_request": wake_on_request, "command": command})
     url = result.get("url")
     if not isinstance(url, str) or not url.startswith("https://"):
         raise RuntimeError("NEXORA Pages returned an invalid deployment URL.")
