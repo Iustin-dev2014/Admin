@@ -1331,7 +1331,7 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal nexora.umn.internal share.cloud.umn.internal files.cloud.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal nexora.umn.internal share.cloud.umn.internal files.cloud.umn.internal vgpu.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
@@ -1386,7 +1386,7 @@ jobs:
             exit 1
           fi
           echo "Private Owner Auth hostname verified: auth.api.umn.internal -> $ADMIN_IP"
-          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal identity.umn.internal nexora.umn.internal; do
+          for CLOUD_NAME in cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal share.cloud.umn.internal files.cloud.umn.internal identity.umn.internal nexora.umn.internal vgpu.umn.internal; do
             for DNS_MODE in udp tcp; do
               if [ "$DNS_MODE" = "tcp" ]; then
                 CLOUD_DNS_RESULT="$(dig +tcp +time=3 +tries=1 +short @"$ADMIN_IP" "$CLOUD_NAME" A)"
@@ -1615,7 +1615,7 @@ jobs:
           UMN_NEXORA_APT_CACHE_DIR: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py server/umn_vgpu.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
           python scripts/umn-nexora-service.py install
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; full regression suites run in the final post-start test stage."
 
