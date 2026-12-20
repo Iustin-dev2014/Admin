@@ -357,7 +357,7 @@ def snapshot(r,c,user):
  # A normal live session is checkpointed with docker exec. The container
  # poweroff shim asks JupyterHub to stop this user's server, so the Hub
  # snapshots the live workspace before Docker removes the container.
- pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace --exclude=./.nexora-restore-warning -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -n -p 2); else (docker exec {container} tar -C /workspace --exclude=./.nexora-restore-warning -cf - . | gzip -1 -n) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
+ pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace --exclude=./NEXORA_WORKSPACE_RESTORE_WARNING.txt -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -n -p 2); else (docker exec {container} tar -C /workspace --exclude=./NEXORA_WORKSPACE_RESTORE_WARNING.txt -cf - . | gzip -1 -n) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024;archive_digest=hashlib.sha256()
  def save_part(payload,index):
@@ -488,9 +488,9 @@ def reset_container_workspace(r,c):
 def restore_or_reset(r,c,user,root_mode=False):
  """A broken checkpoint is a warning, never a reason to block a fresh server."""
  try:
-  command(r,["docker","exec",c,"rm","-f","/workspace/.nexora-restore-warning"],timeout=10,check=False)
+  command(r,["docker","exec",c,"rm","-f","/workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt"],timeout=10,check=False)
   restore(r,c,user,root_mode=root_mode)
-  command(r,["docker","exec",c,"rm","-f","/workspace/.nexora-restore-warning"],timeout=10,check=False)
+  command(r,["docker","exec",c,"rm","-f","/workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt"],timeout=10,check=False)
   return None
  except Exception as exc:
   logger=logging.getLogger("umn-nexora")
@@ -511,7 +511,7 @@ def restore_or_reset(r,c,user,root_mode=False):
    logger.critical("Could not verify clean /workspace after failed restore for user %s.",user)
   discard_count=removed
   warning_file=message
-  command(r,["docker","exec","-i",c,"sh","-lc","umask 022; cat > /workspace/.nexora-restore-warning; chmod 0644 /workspace/.nexora-restore-warning"],warning_file.encode("utf-8"),timeout=10,check=False)
+  command(r,["docker","exec","-i",c,"sh","-lc","umask 022; cat > /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt; chmod 0644 /workspace/NEXORA_WORKSPACE_RESTORE_WARNING.txt"],warning_file.encode("utf-8"),timeout=10,check=False)
   logger.warning("NEXORA restore recovery completed for %s: workspace_clean=%s, checkpoint_files_removed=%d",user,clean,discard_count)
   return message
 
