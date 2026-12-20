@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nexora"
-version = "1.1.0"
-description = "UMN NEXORA SDK, Pages publishing and notebook automation APIs"
+version = "1.2.0"
+description = "UMN NEXORA SDK with improved Pages API diagnostics and developer utilities"
 requires-python = ">=3.10"
 
 [project.scripts]
