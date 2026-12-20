@@ -496,9 +496,10 @@ class UMNIdentityAuthenticator(Authenticator):
   return row["username"]
 
 class NexoraHomeHandler(BaseHandler):
- def get(self):
+ async def get(self):
   self.set_header("Cache-Control","no-store, max-age=0")
-  if self.current_user is not None:
+  identity=await self.get_current_user()
+  if identity is not None:
    self.redirect("/hub/")
    return
   page=ROOT/"server"/"templates"/"nexora_home.html"
@@ -793,8 +794,9 @@ class NexoraOneShotHandler(BaseHandler):
   result["job_id"]=job_id;self.finish(json_encode(result))
 
 class NexoraAdminHandler(BaseHandler):
- def get(self):
-  if not getattr(self.current_user,"admin",False):raise HTTPError(403)
+ async def get(self):
+  identity=await self.get_current_user()
+  if not getattr(identity,"admin",False):raise HTTPError(403)
   init_db()
   with connect() as db:
    jobs=[dict(x) for x in db.execute("SELECT id,username,mode,runner_id,state,exit_code,duration_ms,created_at FROM jobs ORDER BY created_at DESC LIMIT 100")]
