@@ -372,6 +372,7 @@ class NexoraPagesHandler(BaseHandler):
         identity=self._identity()
         try:data=json_decode(self.request.body or b"{}")
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
         slug=str(data.get("subdomain","")).strip().lower()
         if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?",slug):
             raise HTTPError(400,"Subdomain must be a DNS label containing 1–63 lowercase letters, digits or hyphens.")
@@ -397,6 +398,7 @@ class NexoraPagesHandler(BaseHandler):
         identity=self._identity()
         try:data=json_decode(self.request.body or b"{}")
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
+        if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
         slug=str(data.get("subdomain","")).strip().lower()
         with connect() as db:
             cur=db.execute("DELETE FROM nexora_pages WHERE subdomain=? COLLATE NOCASE AND username=? COLLATE NOCASE",(slug,identity["username"]))
