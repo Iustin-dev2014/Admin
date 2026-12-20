@@ -120,9 +120,9 @@ def render_onboarding_email_html(username,email):
 <div class="panel"><h3>16 · Înțelege checkpoint-urile</h3><p>Workspace-ul notebook-ului este arhivat periodic și protejat criptografic.</p><p>Fișierele temporare din afara workspace-ului nu sunt garantate după oprirea containerului.</p></div>
 <div class="panel"><h3>17 · One‑Shot pentru sarcini scurte</h3><p>Folosește One‑Shot pentru un script punctual care nu are nevoie de stare între execuții.</p><p>Rezultatul include ieșirea standard, erorile, codul de ieșire și durata execuției.</p></div>
 <div class="panel"><h3>18 · Notebook pentru explorare</h3><p>Alege notebook-ul când ai nevoie de iterații, rezultate intermediare și explicații lângă cod.</p><p>Separă experimentele de codul final și curăță output-urile inutile.</p></div>
-<div class="panel"><h3>19 · RAM standardizată de 12 GB</h3><p>Fiecare sesiune interactivă primește o limită Docker de 12 GiB RAM. NEXORA rezervă această capacitate înainte de pornire și păstrează minimum 2,5 GiB pentru host.</p><p>Dacă niciun runner nu are capacitate sigură, sesiunea așteaptă până la 15 minute și apoi raportează clar lipsa resurselor; memoria nu este supra-alocată.</p></div>
+<div class="panel"><h3>19 · RAM standardizată de 12 GB</h3><p>Fiecare sesiune interactivă primește o limită Docker de 12 GiB RAM, cu până la 10 GiB swap ca backing suplimentar. NEXORA păstrează minimum 2,5 GiB RAM fizică pentru host și admite sesiunea doar când există 12 GiB de capacitate combinată RAM/swap.</p><p>Dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil până la 15 minute; nu supra-alocăm memoria peste backing-ul verificat.</p></div>
 <div class="panel"><h3>20 · Alegerea runnerului</h3><p>NEXORA compară runner-ele UMN online și autorizate, apoi selectează unul potrivit pentru încărcarea curentă.</p><p>Dacă niciun runner nu poate garanta pragul minim de memorie, pornirea este refuzată în loc să creeze un container subdimensionat.</p></div>
-<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include 3 vCPU, workspace de 10 GB și 12 GB RAM per sesiune, acordați după rezervarea sigură a capacității runnerului.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
+<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include 3 vCPU, workspace de 10 GB și o limită de 12 GiB RAM per sesiune, susținută de backing RAM/swap și rezerva hostului.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
 <div class="panel"><h3>22 · Izolarea gVisor</h3><p>Fiecare sesiune rulează într-un container separat cu runtime gVisor, rețea controlată și capabilități Linux restrânse.</p><p>Nu încerca să ocolești izolarea sau să accesezi resursele hostului ori ale altor utilizatori.</p></div>
 <div class="panel"><h3>23 · Protejează-ți contul</h3><p>Folosește o parolă unică și nu o introduce în notebook-uri, output-uri sau fișiere partajate.</p><p>Nu publica tokenuri, chei private, cookie-uri sau date personale în proiecte.</p></div>
 <div class="panel"><h3>24 · Cere ajutor eficient</h3><p>Descrie pagina, acțiunea, ora aproximativă și mesajul de eroare. Atașează un exemplu minim care reproduce problema.</p><p>Elimină parolele, adresele private, tokenurile și datele altor persoane înainte să trimiți un raport.</p></div>
@@ -205,8 +205,8 @@ def render_onboarding_email_html(username,email):
 </div>
 <div class="panel">
 <h3>39 · Înțelege limita standard de 12 GB</h3>
-<p>Fiecare container are o limită de 12 GiB; pornirea așteaptă rezervarea sigură a memoriei și nu supra-alocă RAM-ul hostului.</p>
-<p>Memoria reală alocată depinde de runnerul ales și de disponibilitatea măsurată la pornire.</p>
+<p>Fiecare container are o limită de 12 GiB, susținută de RAM și până la 10 GiB swap; hostul păstrează 2,5 GiB RAM fizică.</p>
+<p>Dacă memoria este ocupată, NEXORA folosește backing swap verificat sau așteaptă un runner cu capacitate combinată suficientă.</p>
 </div>
 <div class="panel">
 <h3>40 · Înțelege rezerva hostului</h3>
