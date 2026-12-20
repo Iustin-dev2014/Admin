@@ -24,6 +24,14 @@ function installStyles() {
     .umn-root-button svg { width:21px; height:21px; flex:none; }
     .umn-root-label { display:flex; flex-direction:column; gap:2px; text-align:left; }
     .umn-root-label small { font-size:var(--jp-ui-font-size0); font-weight:600; opacity:.8; }
+    .umn-restore-warning { display:flex; align-items:flex-start; gap:12px; width:100%; box-sizing:border-box;
+      padding:14px 18px; border:2px solid #b45309; border-radius:8px;
+      background:#fff7ed; color:#7c2d12; font:600 var(--jp-ui-font-size1) var(--jp-ui-font-family);
+      white-space:pre-wrap; line-height:1.5; box-shadow:0 3px 14px rgba(0,0,0,.16); }
+    .umn-restore-warning strong { display:block; font-size:1.12em; margin-bottom:5px; }
+    .umn-restore-warning button { margin-left:auto; flex:none; border:1px solid #9a3412; border-radius:5px;
+      padding:5px 10px; background:#fff; color:#7c2d12; cursor:pointer; font:inherit; }
+    .umn-restore-warning-widget { width:100%; padding:8px 12px; box-sizing:border-box; }
   `;
   document.head.appendChild(style);
 }
@@ -116,7 +124,42 @@ const plugin = {
     widget.node.appendChild(button);
     app.shell.add(widget, 'top');
 
-    // Session clock: starts at five minutes; each click adds exactly five,
+    // A failed workspace restore must never be silent: show a prominent,
+    // dismissible warning from the marker written by the Hub during spawn.
+    const restoreWarningWidget = new Widget();
+    restoreWarningWidget.id = 'umn-nexora-restore-warning';
+    restoreWarningWidget.addClass('umn-restore-warning-widget');
+    restoreWarningWidget.node.hidden = true;
+    const showRestoreWarning = async () => {
+      try {
+        const model = await app.serviceManager.contents.get('.nexora-restore-warning');
+        const message = typeof model.content === 'string' ? model.content.trim() : '';
+        if (!message) return;
+        const banner = document.createElement('section');
+        banner.className = 'umn-restore-warning';
+        banner.setAttribute('role', 'alert');
+        banner.setAttribute('aria-live', 'assertive');
+        const copy = document.createElement('div');
+        const heading = document.createElement('strong');
+        heading.textContent = '⚠️ AVERTISMENT IMPORTANT — WORKSPACE NERESTAURAT';
+        const detail = document.createElement('div');
+        detail.textContent = message;
+        copy.append(heading, detail);
+        const dismiss = document.createElement('button');
+        dismiss.type = 'button';
+        dismiss.textContent = 'Am înțeles';
+        dismiss.addEventListener('click', () => { restoreWarningWidget.node.hidden = true; });
+        banner.append(copy, dismiss);
+        restoreWarningWidget.node.replaceChildren(banner);
+        restoreWarningWidget.node.hidden = false;
+      } catch (error) {
+        console.warn('NEXORA restore warning marker could not be read:', error);
+      }
+    };
+    app.shell.add(restoreWarningWidget, 'top');
+    void showRestoreWarning();
+
+    // Session clock: starts at five minutes; each click adds exactly five; each click adds exactly five,
     // with the server enforcing the hard thirty-minute ceiling.
     const timerWidget = new Widget();
     timerWidget.id = 'umn-nexora-session-clock';
