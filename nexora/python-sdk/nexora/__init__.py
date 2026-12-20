@@ -156,6 +156,350 @@ def revoke_share(share_id: str) -> dict:
     return _request("POST", {"action": "revoke", "share_id": str(share_id)}, endpoint=_api_url("control"))
 
 
+
+
+# Workspace and notebook utilities. Paths are confined to /workspace by default.
+def _workspace_path(path: str = "."):
+    from pathlib import Path
+    root = Path(os.environ.get("NEXORA_WORKSPACE", "/workspace")).resolve()
+    target = (root / str(path)).resolve()
+    if target != root and root not in target.parents:
+        raise ValueError("Workspace paths cannot escape /workspace")
+    return target
+
+
+def read_text(path: str, encoding: str = "utf-8") -> str:
+    """Read a UTF-8 text file from the persistent notebook workspace."""
+    return _workspace_path(path).read_text(encoding=encoding)
+
+
+def write_text(path: str, content: str, encoding: str = "utf-8") -> str:
+    """Atomically write a text file inside the persistent notebook workspace."""
+    from pathlib import Path
+    target = _workspace_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + ".nexora-tmp")
+    temporary.write_text(str(content), encoding=encoding)
+    temporary.replace(target)
+    return str(target)
+
+
+def list_files(path: str = ".", pattern: str = "**/*") -> list[str]:
+    """List workspace files using a pathlib glob pattern."""
+    root = _workspace_path(path)
+    if not root.is_dir():
+        return []
+    return sorted(str(p.relative_to(_workspace_path("."))) for p in root.glob(pattern) if p.is_file())
+
+
+def make_directory(path: str) -> str:
+    """Create a directory inside the workspace."""
+    target = _workspace_path(path)
+    target.mkdir(parents=True, exist_ok=True)
+    return str(target)
+
+
+def remove_path(path: str) -> bool:
+    """Remove a workspace file or directory; refuses to remove the workspace root."""
+    import shutil
+    target = _workspace_path(path)
+    if target == _workspace_path("."):
+        raise ValueError("The workspace root cannot be removed")
+    if target.is_dir() and not target.is_symlink():
+        shutil.rmtree(target)
+    elif target.exists() or target.is_symlink():
+        target.unlink()
+    return True
+
+
+def run_command(args: list[str], timeout: int = 60, cwd: str = ".") -> dict:
+    """Run an executable without a shell, inside the workspace, with a timeout."""
+    import subprocess
+    if not isinstance(args, (list, tuple)) or not args or not all(isinstance(x, str) for x in args):
+        raise ValueError("args must be a non-empty list of strings")
+    if not 1 <= int(timeout) <= 600:
+        raise ValueError("timeout must be between 1 and 600 seconds")
+    result = subprocess.run(list(args), cwd=_workspace_path(cwd), capture_output=True,
+                            text=True, timeout=int(timeout), check=False)
+    return {"exit_code": result.returncode, "stdout": result.stdout[-200000:],
+            "stderr": result.stderr[-200000:], "duration_seconds": None}
+
+
+def http_request(url: str, method: str = "GET", data=None, headers: dict | None = None,
+                 timeout: int = 20, max_bytes: int = 5 * 1024 * 1024) -> dict:
+    """Make an HTTPS/HTTP request and return status, headers and decoded body."""
+    if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+        raise ValueError("url must be an http:// or https:// URL")
+    if not 1 <= int(timeout) <= 120 or not 1 <= int(max_bytes) <= 20 * 1024 * 1024:
+        raise ValueError("timeout or max_bytes is outside the supported range")
+    body = data
+    request_headers = {"User-Agent": "UMN-NEXORA-SDK/1.2"}
+    if headers:
+        request_headers.update({str(k): str(v) for k, v in headers.items()})
+    if isinstance(data, (dict, list)):
+        body = json.dumps(data).encode("utf-8")
+        request_headers.setdefault("Content-Type", "application/json")
+    elif isinstance(data, str):
+        body = data.encode("utf-8")
+    request = Request(url, data=body, headers=request_headers, method=method.upper())
+    try:
+        with urlopen(request, context=_context(), timeout=int(timeout)) as response:
+            raw = response.read(int(max_bytes) + 1)
+            if len(raw) > int(max_bytes):
+                raise RuntimeError("HTTP response exceeded max_bytes")
+            text_body = raw.decode("utf-8", "replace")
+            content_type = response.headers.get("Content-Type", "")
+            parsed = None
+            if "json" in content_type.lower():
+                try: parsed = json.loads(text_body)
+                except ValueError: pass
+            return {"status": response.status, "ok": 200 <= response.status < 300,
+                    "headers": dict(response.headers.items()), "text": text_body, "json": parsed}
+    except HTTPError as exc:
+        raw = exc.read(int(max_bytes))
+        text_body = raw.decode("utf-8", "replace")
+        try: parsed = json.loads(text_body)
+        except ValueError: parsed = None
+        return {"status": exc.code, "ok": False, "headers": dict(exc.headers.items()),
+                "text": text_body, "json": parsed}
+
+
+def http_get(url: str, **kwargs) -> dict:
+    return http_request(url, "GET", **kwargs)
+
+
+def http_post(url: str, data=None, **kwargs) -> dict:
+    return http_request(url, "POST", data=data, **kwargs)
+
+
+def http_put(url: str, data=None, **kwargs) -> dict:
+    return http_request(url, "PUT", data=data, **kwargs)
+
+
+def http_delete(url: str, **kwargs) -> dict:
+    return http_request(url, "DELETE", **kwargs)
+
+
+def get_json(url: str, **kwargs):
+    result = http_get(url, **kwargs)
+    if not result["ok"]:
+        raise RuntimeError(f"HTTP {result['status']}: {result['text'][:2000]}")
+    if result["json"] is None:
+        raise RuntimeError("The server did not return valid JSON.")
+    return result["json"]
+
+
+def post_json(url: str, payload: dict, **kwargs):
+    result = http_post(url, data=payload, **kwargs)
+    if not result["ok"]:
+        raise RuntimeError(f"HTTP {result['status']}: {result['text'][:2000]}")
+    if result["json"] is None:
+        raise RuntimeError("The server did not return valid JSON.")
+    return result["json"]
+
+
+def download(url: str, destination: str, timeout: int = 60) -> str:
+    """Download a URL into a workspace file, with TLS verification enabled."""
+    result = http_get(url, timeout=timeout, max_bytes=20 * 1024 * 1024)
+    if not result["ok"]:
+        raise RuntimeError(f"Download failed with HTTP {result['status']}")
+    return write_text(destination, result["text"])
+
+
+def environment(name: str | None = None):
+    """Read one environment variable or return a copy of the current environment."""
+    if name is not None:
+        return os.environ.get(str(name))
+    return dict(os.environ)
+
+
+def python_info() -> dict:
+    import platform, sys
+    return {"version": sys.version, "executable": sys.executable,
+            "implementation": platform.python_implementation(), "platform": platform.platform()}
+
+
+def system_info() -> dict:
+    import os, platform, shutil
+    usage = shutil.disk_usage(_workspace_path("."))
+    return {"hostname": platform.node(), "platform": platform.platform(),
+            "cpu_count": os.cpu_count(), "workspace_total_bytes": usage.total,
+            "workspace_used_bytes": usage.used, "workspace_free_bytes": usage.free}
+
+
+def list_processes() -> list[dict]:
+    import subprocess
+    result = subprocess.run(["ps", "-eo", "pid,ppid,%cpu,%mem,stat,comm"],
+                            capture_output=True, text=True, check=False)
+    return [{"line": line} for line in result.stdout.splitlines()[1:]] if result.returncode == 0 else []
+
+
+def memory_info() -> dict:
+    values = {}
+    try:
+        for line in open("/proc/meminfo", encoding="ascii"):
+            key, raw = line.split(":", 1)
+            parts = raw.split()
+            if parts and parts[0].isdigit():
+                values[key] = int(parts[0]) * (1024 if len(parts) > 1 and parts[1] == "kB" else 1)
+    except OSError:
+        pass
+    return values
+
+
+def cpu_count() -> int:
+    import os
+    return int(os.cpu_count() or 1)
+
+
+def sleep(seconds: float = 1.0) -> None:
+    import time
+    value = float(seconds)
+    if not 0 <= value <= 3600:
+        raise ValueError("seconds must be between 0 and 3600")
+    time.sleep(value)
+
+
+def now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
+def notify(message: str) -> dict:
+    """Create a local notebook notification payload for display in a cell."""
+    from IPython.display import display, HTML
+    safe = (str(message).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    display(HTML(f'<div style="padding:12px 16px;border-radius:10px;background:#e6fbf7;color:#123b3a">{safe}</div>'))
+    return {"ok": True, "message": str(message)}
+
+
+def table(rows, columns=None):
+    """Display structured rows as a notebook table and return the input rows."""
+    from IPython.display import display
+    try:
+        import pandas as pd
+        frame = pd.DataFrame(rows, columns=columns)
+        display(frame)
+    except ImportError:
+        display(rows)
+    return rows
+
+
+def progress(iterable, description: str = ""):
+    """Wrap an iterable in a notebook progress bar when tqdm is installed."""
+    try:
+        from tqdm.auto import tqdm
+        return tqdm(iterable, desc=description)
+    except ImportError:
+        return iterable
+
+
+def json_pretty(value, indent: int = 2) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=indent, default=str)
+
+
+def load_json(path: str):
+    return json.loads(read_text(path))
+
+
+def save_json(path: str, value, indent: int = 2) -> str:
+    return write_text(path, json_pretty(value, indent=indent))
+
+
+def copy_file(source: str, destination: str) -> str:
+    import shutil
+    src = _workspace_path(source)
+    dst = _workspace_path(destination)
+    if not src.is_file():
+        raise FileNotFoundError(source)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return str(dst)
+
+
+def move_file(source: str, destination: str) -> str:
+    import shutil
+    src = _workspace_path(source)
+    dst = _workspace_path(destination)
+    if not src.exists():
+        raise FileNotFoundError(source)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(src), str(dst))
+    return str(dst)
+
+
+def file_exists(path: str) -> bool:
+    return _workspace_path(path).exists()
+
+
+def file_size(path: str) -> int:
+    return _workspace_path(path).stat().st_size
+
+
+def append_text(path: str, content: str, encoding: str = "utf-8") -> str:
+    target = _workspace_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("a", encoding=encoding) as stream:
+        stream.write(str(content))
+    return str(target)
+
+
+def current_directory() -> str:
+    return os.getcwd()
+
+
+def set_current_directory(path: str) -> str:
+    target = _workspace_path(path)
+    if not target.is_dir():
+        raise NotADirectoryError(path)
+    os.chdir(target)
+    return str(target)
+
+
+def list_environment_keys() -> list[str]:
+    return sorted(os.environ.keys())
+
+
+def is_installed(package: str) -> bool:
+    from importlib.util import find_spec
+    return find_spec(str(package)) is not None
+
+
+def package_version(package: str) -> str | None:
+    from importlib.metadata import version, PackageNotFoundError
+    try: return version(str(package))
+    except PackageNotFoundError: return None
+
+
+def install(package: str, upgrade: bool = False) -> dict:
+    """Install a package using the UMN-managed PyPI mirror configured in this session."""
+    import subprocess, sys
+    args = [sys.executable, "-m", "pip", "install"]
+    if upgrade: args.append("--upgrade")
+    args.append(str(package))
+    result = subprocess.run(args, capture_output=True, text=True, check=False, timeout=600)
+    return {"exit_code": result.returncode, "stdout": result.stdout[-200000:],
+            "stderr": result.stderr[-200000:]}
+
+
+def upgrade_nexora() -> dict:
+    return install("nexora", upgrade=True)
+
+
+def page_url(subdomain: str) -> str:
+    slug = str(subdomain).strip().lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", slug):
+        raise ValueError("Invalid Pages subdomain")
+    return f"https://{slug}.pages.umn.internal"
+
 __all__ = ["publish", "unpublish", "list_pages", "status", "list_jobs", "submit_job",
            "cancel_job", "extend_session", "list_versions", "restore_version",
-           "share_workspace", "revoke_share"]
+           "share_workspace", "revoke_share", "read_text", "write_text", "list_files",
+           "make_directory", "remove_path", "run_command", "http_request", "http_get",
+           "http_post", "http_put", "http_delete", "get_json", "post_json", "download",
+           "environment", "python_info", "system_info", "list_processes", "memory_info",
+           "cpu_count", "sleep", "now", "notify", "table", "progress", "json_pretty",
+           "load_json", "save_json", "copy_file", "move_file", "file_exists", "file_size",
+           "append_text", "current_directory", "set_current_directory",
+           "list_environment_keys", "is_installed", "package_version", "install",
+           "upgrade_nexora", "page_url"]
