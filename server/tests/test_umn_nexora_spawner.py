@@ -152,6 +152,18 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         reset.assert_called_once_with(runner, "container-id")
         discard.assert_called_once_with("iustin")
 
+    def test_restore_failure_still_returns_warning_if_cleanup_also_fails(self):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "restore", side_effect=RuntimeError("tar exit 2")), \
+             patch.object(spawner_module, "reset_container_workspace", side_effect=OSError("docker exec unavailable")), \
+             patch.object(spawner_module, "discard_workspace_checkpoint", side_effect=OSError("disk unavailable")), \
+             patch.object(spawner_module, "command", side_effect=[
+                 SimpleNamespace(returncode=0), RuntimeError("warning marker unavailable")
+             ]):
+            warning = spawner_module.restore_or_reset(runner, "container-id", "iustin")
+        self.assertIn("AVERTISMENT CRITIC", warning)
+        self.assertIn("Serverul va porni totuși", warning)
+
     def test_broken_checkpoint_cleanup_is_scoped_to_one_user(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
