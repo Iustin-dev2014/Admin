@@ -190,6 +190,16 @@ class NexoraPagesSdkTests(unittest.TestCase):
                 asyncio.run(NexoraAPIHandler.require_user(FakeHandler()))
         self.assertEqual(raised.exception.status_code, 401)
 
+    def test_nexora_api_success_responses_are_labeled_json(self):
+        class FakeHandler:
+            headers = {}
+            def set_header(self, name, value): self.headers[name] = value
+        fake = FakeHandler()
+        NexoraAPIHandler.set_default_headers(fake)
+        self.assertIn("application/json", fake.headers["Content-Type"])
+        self.assertEqual(fake.headers["Cache-Control"], "no-store")
+        self.assertEqual(fake.headers["X-Content-Type-Options"], "nosniff")
+
     def test_nexora_api_errors_are_json_not_html(self):
         import json
         class FakeHandler:
