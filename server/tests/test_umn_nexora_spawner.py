@@ -39,6 +39,28 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         state = spawner.get_state()
         self.assertIsInstance(state["port"], int)
 
+    def test_session_timer_is_persisted_in_spawner_state(self):
+        spawner = UMNNexoraSpawner()
+        spawner.session_started_at = 100
+        spawner.session_deadline = 400
+        spawner.session_budget_seconds = 300
+        restored = UMNNexoraSpawner()
+        restored.load_state(spawner.get_state())
+        self.assertEqual(restored.session_started_at, 100)
+        self.assertEqual(restored.session_deadline, 400)
+        self.assertEqual(restored.session_budget_seconds, 300)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_expired_session_is_reported_as_stopped(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        self.assertEqual(spawner._poll(), 1)
+
     def test_root_mode_is_persisted_across_hub_state_reload_and_stop(self):
         spawner = UMNNexoraSpawner()
         self.assertFalse(spawner.root_mode)
@@ -105,7 +127,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.20-r11", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.20-r12", script)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
@@ -197,41 +219,39 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("requires 3 vCPU", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_four_gib_available_allocates_one_and_preserves_three(self, mocked_host):
+    def test_four_gib_available_is_queued_until_full_twelve_gib_reservation(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "1g")
-        self.assertGreaterEqual(runner["available_memory_mib"] - 1024, 2560)
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("12 GiB required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_ten_gib_available_allocates_seven_and_preserves_three(self, mocked_host):
+    def test_ten_gib_available_is_not_misreported_as_twelve_gib(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":10485760,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "7g")
-        self.assertGreaterEqual(runner["available_memory_mib"] - 7 * 1024, 2560)
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("12 GiB required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_six_gib_available_allocates_three_not_sixteen(self, mocked_host):
+    def test_six_gib_available_is_not_overcommitted(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":6291456,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "3g")
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("12 GiB required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_sixteen_gib_is_only_allocated_when_free_ram_supports_it(self, mocked_host):
+    def test_twelve_gib_is_allocated_only_when_free_ram_supports_it(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":24,"total_kib":25165824,"available_kib":20971520,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "16g")
+        self.assertEqual(runner["memory_limit"], "12g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_total_memory_also_caps_allocation_and_keeps_two_and_a_half_gib_host_reserve(self, mocked_host):
+    def test_total_memory_below_twelve_gib_plus_host_reserve_is_rejected(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":5242880,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
-        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "2g")
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("12 GiB required", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.command")
     def test_transient_runner_or_docker_probe_error_does_not_stop_live_server(self, mocked_command):
