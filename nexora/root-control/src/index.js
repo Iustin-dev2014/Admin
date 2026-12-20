@@ -162,7 +162,7 @@ const plugin = {
     };
     const paintTimer = () => {
       const t=controlState?.timer;
-      if(!t?.deadline){timerText.textContent='SESSION 05:00';return;}
+      if(!t?.deadline){timerText.textContent='SESSION 05:00';extendButton.disabled=true;return;}
       const remaining=Math.max(0,Number(t.remaining_seconds)||0);
       const mm=String(Math.floor(remaining/60)).padStart(2,'0');
       const ss=String(remaining%60).padStart(2,'0');
