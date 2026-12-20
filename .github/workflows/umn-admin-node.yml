@@ -3043,6 +3043,8 @@ jobs:
           events=[]
           allocated_ram=[]
           available_ram=[]
+          swap_free_ram=[]
+          combined_ram=[]
           for line in open("/tmp/umn-nexora-spawn-progress.sse",encoding="utf-8"):
               if not line.startswith("data: "):
                   continue
@@ -3060,19 +3062,26 @@ jobs:
               free_match=re.search(r"RAM disponibilă înainte de lansare:\s*([0-9]+)\s*MiB",message)
               if free_match:
                   available_ram.append(int(free_match.group(1)))
+              swap_match=re.search(r"swap liber înainte de lansare:\s*([0-9]+)\s*MiB",message)
+              if swap_match:
+                  swap_free_ram.append(int(swap_match.group(1)))
+              combined_match=re.search(r"capacitate combinată după rezerva hostului:\s*([0-9]+)\s*MiB",message)
+              if combined_match:
+                  combined_ram.append(int(combined_match.group(1)))
           ready=any(event.get("ready") is True for event in events)
           failed=any(event.get("failed") is True for event in events)
           if ready:
-              if not allocated_ram or not available_ram:
-                  print(f"NEXORA RAM REGRESSION: allocation/free-RAM evidence missing; allocated={allocated_ram}, available={available_ram}.",file=sys.stderr)
+              if not allocated_ram or not available_ram or not swap_free_ram or not combined_ram:
+                  print(f"NEXORA RAM REGRESSION: allocation/physical-RAM/swap evidence missing; allocated={allocated_ram}, physical={available_ram}, swap={swap_free_ram}, combined={combined_ram}.",file=sys.stderr)
                   sys.exit(1)
               allocated=allocated_ram[-1]
               available_mib=available_ram[-1]
-              maximum_safe_gib=(available_mib-2560)//1024
-              if available_mib < 14848 or allocated < 11.99 or allocated > 12.01 or allocated > maximum_safe_gib or available_mib-int(allocated*1024) < 2560:
-                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB from {available_mib} MiB free; expected a fixed 12 GiB container reservation, >=14.5 GiB free before launch and >=2.5 GiB left afterward.",file=sys.stderr)
+              swap_mib=swap_free_ram[-1]
+              combined_mib=combined_ram[-1]
+              if available_mib < 2560 or allocated < 11.99 or allocated > 12.01 or combined_mib < 12288:
+                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB; physical free={available_mib} MiB, swap free={swap_mib} MiB, combined after host reserve={combined_mib} MiB. Expected a 12 GiB container limit, at least 2.5 GiB physical host reserve and at least 12 GiB combined backing.",file=sys.stderr)
                   sys.exit(1)
-              print(f"PASS: NEXORA allocated {allocated:.1f} GiB from {available_mib} MiB available and preserved at least 2.5 GiB for the host.")
+              print(f"PASS: NEXORA allocated a fixed {allocated:.1f} GiB cgroup memory limit; physical free={available_mib} MiB, swap free={swap_mib} MiB, combined after host reserve={combined_mib} MiB.")
               sys.exit(0)
           if failed:
               print("NEXORA SPAWN FAILURE: JupyterHub progress API returned a failed event.",file=sys.stderr)
