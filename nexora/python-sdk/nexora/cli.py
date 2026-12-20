@@ -16,7 +16,13 @@ def main() -> None:
     deploy = actions.add_parser("deploy", help="Publish the current session's HTTP service")
     deploy.add_argument("--port", type=int, default=8080)
     deploy.add_argument("--subdomain", required=True)
-    deploy.add_argument("--public", action="store_true", help="Make the page accessible without a NEXORA login")
+    access = deploy.add_mutually_exclusive_group()
+    access.add_argument("--public", action="store_true", help="Allow unauthenticated public access")
+    access.add_argument("--private", action="store_true", help="Require a UMN NEXORA login")
+    deploy.add_argument("--password-env", default="NEXORA_PAGES_PASSWORD",
+                        help="Environment variable containing a page password (minimum 8 characters)")
+    deploy.add_argument("--wake-on-request", action="store_true",
+                        help="Request automatic wake-up when the notebook is stopped")
 
     remove = actions.add_parser("unpublish", help="Remove a published page")
     remove.add_argument("--subdomain", required=True)
@@ -25,9 +31,13 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.command == "pages" and args.pages_action == "deploy":
-        if not args.public:
-            parser.error("pages deploy requires --public")
-        publish(port=args.port, subdomain=args.subdomain, public=True)
+        import os
+        password = os.environ.get(args.password_env) or None
+        public = not args.private and password is None
+        if args.private and password is not None:
+            parser.error("Use either --private (UMN login) or a password environment variable, not both.")
+        publish(port=args.port, subdomain=args.subdomain, public=public,
+                password=password, wake_on_request=args.wake_on_request)
     elif args.command == "pages" and args.pages_action == "unpublish":
         if unpublish(args.subdomain):
             print(f"Unpublished {args.subdomain}.pages.umn.internal")
