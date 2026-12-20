@@ -230,6 +230,8 @@ iptables -N {chain} 2>/dev/null || iptables -F {chain}
 iptables -A {chain} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8888 -j ACCEPT
 iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8080 -j ACCEPT
+host_bridge_ip=$(python3 -c "import ipaddress; print(ipaddress.ip_network('{subnet}').network_address+1)")
+iptables -A {chain} -i {bridge} -s "$host_bridge_ip" -d {ip} -p tcp --dport 8080 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT
 # The single-user process calls HubAuth with Tornado, which does not consume
