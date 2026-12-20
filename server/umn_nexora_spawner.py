@@ -246,6 +246,35 @@ def seal(user,data):
 def unseal(user,data):
  if not data.startswith(b"UMNNEXORA1"):raise RuntimeError("Invalid encrypted NEXORA workspace.")
  return AESGCM(key(user)).decrypt(data[10:22],data[22:],user.encode())
+def _prune_versions(base,keep=50):
+ """Keep the newest 50 encrypted workspace generations without touching the live pointer."""
+ current=base.parent/(base.name+".json")
+ current_generation=""
+ if current.is_file() and not current.is_symlink():
+  try:current_generation=str(json.loads(current.read_text()).get("generation") or "")
+  except Exception:pass
+ archived=[]
+ for path in base.parent.glob(base.name+".*.json"):
+  if path==current or path.is_symlink():continue
+  try:
+   manifest=json.loads(path.read_text());generation=str(manifest.get("generation") or "")
+   if re.fullmatch(r"[0-9]+-[a-f0-9]+",generation):archived.append((int(generation.split("-",1)[0]),generation,path,manifest))
+  except Exception:continue
+ archived.sort(key=lambda x:x[0],reverse=True)
+ keep_generations={x[1] for x in archived[:keep]}
+ if current_generation:keep_generations.add(current_generation)
+ for _,generation,path,manifest in archived:
+  if generation in keep_generations:continue
+  for part in manifest.get("parts",[]):
+   name=str(part.get("name") or "")
+   if Path(name).name!=name or not name.startswith(base.name+"."+generation+".") or not name.endswith(".part"):continue
+   target=base.parent/name
+   try:
+    if target.is_file() and not target.is_symlink():target.unlink()
+   except OSError:pass
+  try:path.unlink()
+  except OSError:pass
+
 def snapshot(r,c,user):
  base=workspace_path(user);base.parent.mkdir(parents=True,exist_ok=True)
  generation=str(int(time.time()))+"-"+secrets.token_hex(4);parts=[];created=[]
@@ -305,6 +334,7 @@ def snapshot(r,c,user):
  archived_current=base.parent/(base.name+"."+generation+".json")
  at=base.parent/(archived_current.name+".tmp");at.write_text(json.dumps(manifest));os.chmod(at,0o600);at.replace(archived_current)
  mt=base.parent/(base.name+".json.tmp");mt.write_text(json.dumps(manifest));os.chmod(mt,0o600);mt.replace(current_manifest)
+ _prune_versions(base,keep=50)
  return True
 def restore(r,c,user,root_mode=False):
  base=workspace_path(user);mp=base.parent/(base.name+".json")
