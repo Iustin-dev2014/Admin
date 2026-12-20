@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket, threading
+import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket, threading, inspect
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -82,15 +82,19 @@ class NexoraAPIHandler(BaseHandler):
             self.finish(json_encode({"ok":False,"error":str(message)[:2000],"status":status_code}))
 
     def check_xsrf_cookie(self):
-        # A session-scoped, high-entropy token is the CSRF boundary for SDK
-        # calls originating inside the isolated notebook container.
+        # The bearer token is validated asynchronously by require_user() in
+        # the handler. XSRF validation itself is synchronous in Tornado and
+        # must never touch JupyterHub's async current_user property.
         if self.request.headers.get("X-NEXORA-Pages-Token"):
-            self.require_user()
             return
         super().check_xsrf_cookie()
 
-    def require_user(self):
-        user=self.current_user
+    async def require_user(self):
+        # JupyterHub 5 resolves current_user asynchronously. Accessing the
+        # property before get_current_user() completes raises:
+        # "Must call async get_current_user first!".
+        current=self.get_current_user()
+        user=await current if inspect.isawaitable(current) else current
         if user:return user
         # Notebook SDK requests use the session-scoped bearer token injected
         # into that user's isolated container; it cannot select another user.
@@ -129,7 +133,7 @@ def _versions(username):
 
 class NexoraControlHandler(NexoraAPIHandler):
     async def get(self):
-        _ensure(); identity=self.require_user(); user=identity.name; spawner=identity.spawners.get("")
+        _ensure(); identity=await self.require_user(); user=identity.name; spawner=identity.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
                "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0,
                "internet_enabled":bool(getattr(spawner,"internet_enabled",True))}
@@ -178,7 +182,7 @@ class NexoraControlHandler(NexoraAPIHandler):
         self.set_header("Cache-Control","no-store");self.finish(json_encode(payload))
 
     async def post(self):
-        _ensure(); identity=self.require_user(); user=identity.name
+        _ensure(); identity=await self.require_user(); user=identity.name
         try:data=json_decode(self.request.body or b"{}")
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
         if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
@@ -263,12 +267,12 @@ class NexoraControlHandler(NexoraAPIHandler):
         raise HTTPError(400,"Acțiune necunoscută.")
 
 class NexoraJobsHandler(NexoraAPIHandler):
-    def get(self):
-        _ensure(); user=self.require_user()
+    async def get(self):
+        _ensure(); user=await self.require_user()
         with connect() as db: rows=[dict(x) for x in db.execute("SELECT id,mode,state,exit_code,duration_ms,output,created_at FROM jobs WHERE username=? ORDER BY created_at DESC LIMIT 50",(user.name,))]
         self.finish(json_encode({"jobs":rows}))
     async def post(self):
-        _ensure();user=self.require_user()
+        _ensure();user=await self.require_user()
         try:data=json_decode(self.request.body or b"{}")
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
         if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
@@ -352,25 +356,37 @@ class NexoraPagesAuthHandler(BaseHandler):
             page=db.execute("SELECT username,public,access_mode,password_salt,password_hash,wake_on_request,start_command,active,container_ip,port FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
         if not page: raise HTTPError(404,"NEXORA Page does not exist.")
         # Authenticate before starting a runner so unauthenticated requests cannot consume compute.
-        if int(page["public"] or 0)!=1 and page["access_mode"]!="public":
-            if page["access_mode"]=="login":
-                if not self.current_user:
-                    self.set_header("X-NEXORA-Auth-Mode","login")
-                    raise HTTPError(401,"UMN NEXORA sign-in required.")
-            elif page["access_mode"]=="password":
-                self.set_header("X-NEXORA-Auth-Mode","password")
-                auth=str(self.request.headers.get("Authorization",""))
-                valid=False
-                if auth.startswith("Basic "):
-                    try:
-                        raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
-                        _,candidate=raw.split(":",1)
-                        actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),bytes(page["password_salt"]),310000)
-                        valid=secrets.compare_digest(actual,bytes(page["password_hash"]))
-                    except Exception: pass
-                if not valid:
-                    self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
-                    raise HTTPError(401,"Page password required.")
+        access_mode=str(page["access_mode"] or "public")
+        # Migrate legacy private rows whose access_mode was introduced with
+        # the default "public" value: public=0 means UMN login, or password
+        # protection when a password hash exists.
+        if access_mode=="public" and int(page["public"] or 0)!=1:
+            access_mode="password" if page["password_hash"] else "login"
+        if access_mode=="login":
+            current=self.get_current_user()
+            identity=await current if inspect.isawaitable(current) else current
+            if not identity:
+                self.set_header("X-NEXORA-Auth-Mode","login")
+                raise HTTPError(401,"UMN NEXORA sign-in required.")
+        elif access_mode=="password":
+            self.set_header("X-NEXORA-Auth-Mode","password")
+            auth=str(self.request.headers.get("Authorization",""))
+            valid=False
+            if auth.startswith("Basic "):
+                try:
+                    raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
+                    _,candidate=raw.split(":",1)
+                    salt=bytes(page["password_salt"] or b"")
+                    stored=bytes(page["password_hash"] or b"")
+                    if len(salt)==16 and len(stored)==32:
+                        actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),salt,310000,dklen=32)
+                        valid=secrets.compare_digest(actual,stored)
+                except Exception: pass
+            if not valid:
+                self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
+                raise HTTPError(401,"Page password required.")
+        elif access_mode!="public":
+            raise HTTPError(403,"NEXORA Page has an unsupported access policy.")
         if not int(page["active"] or 0):
             if not int(page["wake_on_request"] or 0) or not page["start_command"]:
                 raise HTTPError(404,"NEXORA Page is not active.")
@@ -529,9 +545,12 @@ class NexoraPagesHandler(NexoraAPIHandler):
         password=data.get("password")
         if password is not None and (not isinstance(password,str) or len(password)<8 or len(password)>256):
             raise HTTPError(400,"Page password must contain between 8 and 256 characters.")
-        access_mode="public" if public else ("password" if password else "login")
+        # An explicit password always means password-protected access,
+        # even when callers omit public=False (whose SDK default is True).
+        access_mode="password" if password else ("public" if public else "login")
+        is_public=bool(public and password is None)
         salt=secrets.token_bytes(16) if password else None
-        password_hash=hashlib.pbkdf2_hmac("sha256",password.encode("utf-8"),salt,310000) if password else None
+        password_hash=hashlib.pbkdf2_hmac("sha256",password.encode("utf-8"),salt,310000,dklen=32) if password else None
         wake_on_request=data.get("wake_on_request",False)
         if not isinstance(wake_on_request,bool):raise HTTPError(400,"wake_on_request must be true or false.")
         start_command=""
@@ -555,12 +574,12 @@ class NexoraPagesHandler(NexoraAPIHandler):
                 raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
             db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at,access_mode,password_salt,password_hash,wake_on_request,start_command) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
                        "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=excluded.public,active=excluded.active,updated_at=excluded.updated_at,access_mode=excluded.access_mode,password_salt=excluded.password_salt,password_hash=excluded.password_hash,wake_on_request=excluded.wake_on_request,start_command=excluded.start_command",
-                       (slug,identity["username"],identity["container_ip"],identity["host_port"],1 if public else 0,1 if active else 0,now,access_mode,salt,password_hash,1 if wake_on_request else 0,start_command))
+                       (slug,identity["username"],identity["container_ip"],identity["host_port"],1 if is_public else 0,1 if active else 0,now,access_mode,salt,password_hash,1 if wake_on_request else 0,start_command))
         try:_write_pages_map()
         except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
         url=f"https://{slug}.pages.umn.internal"
         self.set_header("Cache-Control","no-store")
-        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":public,"access_mode":access_mode,"wake_on_request":wake_on_request,"active":active}))
+        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":is_public,"access_mode":access_mode,"wake_on_request":wake_on_request,"active":active}))
 
     def delete(self):
         identity=self._identity()
