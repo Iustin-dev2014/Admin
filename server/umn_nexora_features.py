@@ -63,6 +63,24 @@ def _ensure():
         for column,definition in (("access_mode","TEXT NOT NULL DEFAULT 'public'"),("password_salt","BLOB"),("password_hash","BLOB"),("wake_on_request","INTEGER NOT NULL DEFAULT 0")):
             if column not in page_columns:db.execute(f"ALTER TABLE nexora_pages ADD COLUMN {column} {definition}")
 
+def _page_access_policy(public: bool, password: str | None) -> tuple[str, bool]:
+    """Return the effective access mode and whether the page is truly public."""
+    if password is not None:
+        return "password", False
+    return ("public", True) if public else ("login", False)
+
+
+def _verify_page_password(candidate: str, salt, stored_hash) -> bool:
+    """Verify a Pages password using the same PBKDF2 parameters used at publish time."""
+    if not isinstance(candidate, str) or not candidate or len(candidate) > 256:
+        return False
+    salt=bytes(salt or b""); stored=bytes(stored_hash or b"")
+    if len(salt)!=16 or len(stored)!=32:
+        return False
+    digest=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),salt,310000,dklen=32)
+    return secrets.compare_digest(digest,stored)
+
+
 def _workspace_base(username):
     from server.umn_nexora_spawner import workspace_path
     return workspace_path(username)
@@ -376,11 +394,7 @@ class NexoraPagesAuthHandler(BaseHandler):
                 try:
                     raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
                     _,candidate=raw.split(":",1)
-                    salt=bytes(page["password_salt"] or b"")
-                    stored=bytes(page["password_hash"] or b"")
-                    if len(salt)==16 and len(stored)==32:
-                        actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),salt,310000,dklen=32)
-                        valid=secrets.compare_digest(actual,stored)
+                    valid=_verify_page_password(candidate,page["password_salt"],page["password_hash"])
                 except Exception: pass
             if not valid:
                 self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
@@ -547,8 +561,7 @@ class NexoraPagesHandler(NexoraAPIHandler):
             raise HTTPError(400,"Page password must contain between 8 and 256 characters.")
         # An explicit password always means password-protected access,
         # even when callers omit public=False (whose SDK default is True).
-        access_mode="password" if password else ("public" if public else "login")
-        is_public=bool(public and password is None)
+        access_mode,is_public=_page_access_policy(public,password)
         salt=secrets.token_bytes(16) if password else None
         password_hash=hashlib.pbkdf2_hmac("sha256",password.encode("utf-8"),salt,310000,dklen=32) if password else None
         wake_on_request=data.get("wake_on_request",False)
