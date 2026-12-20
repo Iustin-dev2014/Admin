@@ -1551,11 +1551,17 @@ jobs:
             FREE_KIB="$(df -Pk /var/lib | awk 'NR==2 {print $4}')"
             if [ "$FREE_KIB" -ge $((10*1024*1024)) ]; then
               if [ ! -f "$SWAP" ] || [ "$(sudo stat -c %s "$SWAP")" -lt $((10*1024*1024*1024)) ]; then
-                sudo fallocate -l 10G "$SWAP"
-                sudo chmod 600 "$SWAP"
-                sudo mkswap "$SWAP" >/dev/null
+                if grep -Fq "$SWAP" /proc/swaps; then
+                  echo "[NEXORA prewarm] Existing undersized swap is active; refusing to truncate it."
+                else
+                  sudo fallocate -l 10G "$SWAP" || sudo dd if=/dev/zero of="$SWAP" bs=1M count=10240 status=none
+                  sudo chmod 600 "$SWAP"
+                  sudo mkswap "$SWAP" >/dev/null
+                fi
               fi
-              sudo swapon "$SWAP" 2>/dev/null || true
+              if [ -f "$SWAP" ] && [ "$(sudo stat -c %s "$SWAP")" -ge $((10*1024*1024*1024)) ]; then
+                sudo swapon "$SWAP" 2>/dev/null || true
+              fi
             else
               echo "[NEXORA prewarm] Not enough free disk for optional early swap provisioning; runner admission will report the exact constraint."
             fi
