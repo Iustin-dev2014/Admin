@@ -18,7 +18,10 @@ def db_connect():
     DB.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     try: os.chmod(DB.parent,0o700)
     except OSError: pass
-    d=sqlite3.connect(DB,timeout=20); d.row_factory=sqlite3.Row
+    d=sqlite3.connect(DB,timeout=20)
+    try: os.chmod(DB,0o600)
+    except OSError: pass
+    d.row_factory=sqlite3.Row
     d.execute("PRAGMA journal_mode=WAL"); d.execute("PRAGMA foreign_keys=ON"); d.execute("PRAGMA busy_timeout=20000")
     return d
 
@@ -186,6 +189,7 @@ mem=int(result["machine"]["memory_bytes"]); mem_budget=int(mem*0.80) if mem else
 os.environ["OMP_NUM_THREADS"]=str(threads); os.environ["MKL_NUM_THREADS"]=str(threads)
 os.environ["OPENBLAS_NUM_THREADS"]=str(threads); os.environ["NUMEXPR_NUM_THREADS"]=str(threads)
 os.environ["UMN_VGPU_PROFILE"]=runtime["profile"]; os.environ["UMN_VGPU_MEMORY_BUDGET_BYTES"]=str(mem_budget)
+os.environ["UMN_VGPU_PRECISION_POLICY"]=runtime["precision"]; os.environ["UMN_VGPU_PRIORITY"]=runtime["priority"]
 try:
     import threadpoolctl
     _umn_vgpu_thread_limit=threadpoolctl.threadpool_limits(limits=threads)
@@ -194,10 +198,15 @@ try:
     import torch
     torch.set_num_threads(threads)
 except Exception: pass
-if runtime["priority"]=="low":
+effective_priority=runtime["priority"]
+if effective_priority=="low":
     try: os.nice(5)
     except (AttributeError,OSError): pass
-print("CPU threads configured:",threads,"| memory budget GiB:",round(mem_budget/1024**3,2))
+elif effective_priority=="high":
+    try: os.nice(-1)
+    except (AttributeError,OSError): effective_priority="normal (unprivileged fallback)"
+os.environ["UMN_VGPU_EFFECTIVE_PRIORITY"]=effective_priority
+print("CPU threads configured:",threads,"| memory budget GiB:",round(mem_budget/1024**3,2),"| priority:",effective_priority)
 print("Configuration saved:",target)
 print("Phase 1 registers and configures the software runtime; AI/graphics kernel engines follow in later phases.")
 '''
