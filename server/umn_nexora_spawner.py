@@ -615,7 +615,7 @@ class UMNNexoraSpawner(Spawner):
   if self.session_deadline and now>=self.session_deadline:
    self.log.info("NEXORA session timer expired; requesting complete container stop user=%s runner=%s",self.user.name,self.runner.get("id"))
    return 1
-  if now-self.last_snapshot>=SNAPSHOT_SECONDS
+  if now-self.last_snapshot>=SNAPSHOT_SECONDS:
    try:
     if snapshot(self.runner,self.container_id,self.user.name):self.last_snapshot=now
    except Exception:self.log.exception("NEXORA autosave checkpoint failed; the running container remains active.")
