@@ -798,8 +798,8 @@ server {{
     # currently active user's isolated notebook container and published port.
     pages_map = Path("/tmp/umn-nexora-pages-map.conf")
     pages_map.write_text(
-        '# Managed by UMN NEXORA. Do not edit by hand.\\n'
-        'map $host $umn_nexora_page_backend {\\n    default "";\\n}\\n',
+        '# Managed by UMN NEXORA. Do not edit by hand.\n'
+        'map $host $umn_nexora_page_backend {\n    default "";\n}\n',
         encoding="utf-8",
     )
     run(["sudo", "install", "-m", "0644", str(pages_map), "/etc/nginx/conf.d/umn-nexora-pages-map.conf"])
