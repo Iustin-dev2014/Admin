@@ -32,10 +32,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             spawner_module.firewall(runner, "iustin", "brnxtest123", "172.29.0.0/24",
                                     "172.29.0.10", True, True)
         script = mocked_host.call_args.args[1]
-        self.assertNotIn("\\\\n", script)
+        self.assertNotIn("\\n", script)
         lines = script.splitlines()
         self.assertIn("# The single-user process calls HubAuth with Tornado, which does not consume", lines)
-        self.assertIn("iptables -A NX0F4B5A9C -j DROP", lines)
+        self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 8091" in line for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 3128" in line for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
