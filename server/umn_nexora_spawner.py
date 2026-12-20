@@ -684,23 +684,36 @@ class UMNNexoraSpawner(Spawner):
 
 async def run_oneshot(username,code):
  """Run a script in a fresh gVisor container and remove all of its state."""
- started=time.time();runner=await asyncio.to_thread(select_runner)
- await asyncio.to_thread(ensure_runtime,runner);await asyncio.to_thread(ensure_workspace_swap,runner);await asyncio.to_thread(ensure_image,runner)
- job="oneshot-"+secrets.token_hex(6);container_name="umn-nexora-"+job;net,bridge,subnet,ip=await asyncio.to_thread(network,runner,job)
- await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,True)
- ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
- args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
-  "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",runner.get("memory_limit",DEFAULT_MEMORY),"--memory-swap","22g","--pids-limit","128","--cap-drop=ALL",
-  "--security-opt=no-new-privileges","--read-only","--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
-  "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
-  "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
-  "-e",f"UMN_ROOT_CA_B64={ca}",IMAGE,"python","-c","import sys; exec(compile(sys.stdin.read(), '<nexora-oneshot>', 'exec'))"]
+ started=time.time()
+ runner=await asyncio.to_thread(select_runner)
+ job="oneshot-"+secrets.token_hex(6)
+ container_name="umn-nexora-"+job
+ net=bridge=subnet=ip=None
+ firewall_attempted=False
  try:
+  await asyncio.to_thread(ensure_runtime,runner)
+  await asyncio.to_thread(ensure_workspace_swap,runner)
+  await asyncio.to_thread(ensure_image,runner)
+  net,bridge,subnet,ip=await asyncio.to_thread(network,runner,job)
+  firewall_attempted=True
+  await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,True)
+  ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
+  memory_limit=runner.get("memory_limit",DEFAULT_MEMORY)
+  memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
+  args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
+   "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,
+   "--pids-limit","128","--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
+   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
+   "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
+   "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
+   "-e",f"UMN_ROOT_CA_B64={ca}",IMAGE,"python","-c","import sys; exec(compile(sys.stdin.read(), '<nexora-oneshot>', 'exec'))"]
   result=await asyncio.to_thread(command,runner,args,code.encode(),660,False)
   return {"runner_id":runner["id"],"stdout":result.stdout.decode("utf-8","replace")[-200000:],
    "stderr":result.stderr.decode("utf-8","replace")[-200000:],"exit_code":result.returncode,
    "duration_ms":int((time.time()-started)*1000)}
  finally:
   await asyncio.to_thread(command,runner,["docker","rm","-f",container_name],timeout=30,check=False)
-  await asyncio.to_thread(command,runner,["docker","network","rm",net],timeout=30,check=False)
-  await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,False)
+  if net:
+   await asyncio.to_thread(command,runner,["docker","network","rm",net],timeout=30,check=False)
+  if firewall_attempted:
+   await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,False)
