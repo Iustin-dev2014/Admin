@@ -100,6 +100,7 @@ def install():
 acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
 acl local_domains dstdomain .umn.internal
 acl nexora_domain dstdomain nexora.umn.internal
+acl pypi_domain dstdomain pypi.api.umn.internal
 acl private_dst dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.168.0.0/16 224.0.0.0/4 240.0.0.0/4 ::/128 ::1/128 fc00::/7 fe80::/10
 acl Safe_ports port 80 443
 acl SSL_ports port 443
@@ -108,6 +109,7 @@ http_access deny !allowed_clients
 http_access deny !Safe_ports
 http_access deny CONNECT !SSL_ports
 http_access allow nexora_domain
+http_access allow pypi_domain
 http_access deny local_domains
 http_access deny private_dst
 http_access allow all
