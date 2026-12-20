@@ -52,14 +52,11 @@ def peers():
   d=json.loads(run(["tailscale","status","--json"],timeout=10).stdout)
   return {x.get("TailscaleIPs",[""])[0]:x for x in d.get("Peer",{}).values() if x.get("TailscaleIPs")}
  except Exception: return {}
-def capacity(r):
- # Parse /proc/meminfo using Python. This avoids brittle nested shell/awk
- # quoting that previously made the only Admin runner appear unavailable.
- # Respect both host RAM and any cgroup memory ceiling. /proc/meminfo alone
- # can overstate memory available to a runner running inside a constrained VM.
+def capacity(r,provisional=False):
+ """Require a 12 GiB cgroup memory ceiling, backed by RAM plus 10 GiB swap."""
  probe=("import json,os; m={}; "
         "[m.__setitem__(p[0].rstrip(':'),int(p[1])) for p in "
-        "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:')]; "
+        "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:','SwapFree:','SwapTotal:')]; "
         "read=lambda p: open(p).read().strip() if os.path.isfile(p) else ''; "
         "lim=read('/sys/fs/cgroup/memory.max'); cur=read('/sys/fs/cgroup/memory.current'); "
         "lim1=read('/sys/fs/cgroup/memory/memory.limit_in_bytes'); cur1=read('/sys/fs/cgroup/memory/memory.usage_in_bytes'); "
@@ -68,37 +65,47 @@ def capacity(r):
         "total=m.get('MemTotal',0); avail=m.get('MemAvailable',0); "
         "total=min(total,limit//1024) if limit else total; "
         "avail=min(avail,max(0,limit-used)//1024) if limit else avail; "
+        "slim=read('/sys/fs/cgroup/memory.swap.max'); scur=read('/sys/fs/cgroup/memory.swap.current'); "
+        "slim=int(slim) if slim.isdigit() else 0; scur=int(scur) if scur.isdigit() else 0; "
+        "swapfree=m.get('SwapFree',0); swaptotal=m.get('SwapTotal',0); "
+        "swapfree=min(swapfree,max(0,slim-scur)//1024) if slim else swapfree; "
         "cpu=read('/sys/fs/cgroup/cpu.max').split(); "
         "quota=(int(cpu[0])//int(cpu[1])) if len(cpu)==2 and cpu[0]!='max' and cpu[1].isdigit() and int(cpu[1])>0 else 0; "
         "q1=read('/sys/fs/cgroup/cpu/cpu.cfs_quota_us'); p1=read('/sys/fs/cgroup/cpu/cpu.cfs_period_us'); "
         "quota=quota or ((int(q1)//int(p1)) if q1.isdigit() and p1.isdigit() and int(p1)>0 else 0); "
         "cores=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else (os.cpu_count() or 1); cores=min(cores,quota) if quota else cores; "
-        "print(json.dumps({'cores':cores,'total_kib':total,"
-        "'available_kib':avail,'load1':float(open('/proc/loadavg').read().split()[0])}))")
+        "print(json.dumps({'cores':cores,'total_kib':total,'available_kib':avail,'swap_free_kib':swapfree,'swap_total_kib':swaptotal,'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
   raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
+  swap_free=int(stats.get("swap_free_kib",0))//1024
+  swap_total=int(stats.get("swap_total_kib",0))//1024
   if cores<DEFAULT_CPUS:
    r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
    return -1
-  r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
-  # Every admitted session receives a fixed 12 GiB cgroup memory limit.
-  # Admission waits for 12 GiB safely available beyond the 2.5 GiB host reserve.
-  safe_free_gib=(available-HOST_RESERVE_MIB)//1024
-  safe_total_gib=(total-HOST_RESERVE_MIB)//1024
-  memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_free_gib,safe_total_gib)
-  if memory_gib<MIN_CONTAINER_MEMORY_GIB:
-   r["capacity_error"]=f"12 GiB required; only {available} MiB is safely allocatable after the 2.5 GiB host reserve"
+  if available<HOST_RESERVE_MIB or total<HOST_RESERVE_MIB:
+   r["capacity_error"]=f"runner cannot preserve the 2.5 GiB physical host reserve; MemAvailable={available} MiB"
    return -1
+  # A first-time candidate may provision the standard 10 GiB swapfile before
+  # the strict check. Afterwards, admission uses actual free swap, not estimates.
+  backing_mib=10*1024 if provisional else swap_free
+  safe_available_mib=(available-HOST_RESERVE_MIB)+backing_mib
+  safe_total_mib=(total-HOST_RESERVE_MIB)+(10*1024 if provisional else swap_total)
+  memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_available_mib//1024,safe_total_mib//1024)
+  if memory_gib<MIN_CONTAINER_MEMORY_GIB:
+   r["capacity_error"]=f"12 GiB combined RAM/swap required; physical free={available} MiB, swap free={swap_free} MiB, host reserve={HOST_RESERVE_MIB} MiB"
+   return -1
+  r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
   r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
-  r["available_memory_mib"]=available
-  r["total_memory_mib"]=total
+  r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free
+  r["combined_available_mib"]=safe_available_mib;r["total_memory_mib"]=total
   cpu_free=max(0.0,cores-float(stats["load1"]))/cores
-  return min(cpu_free,available/max(1,total))
+  return min(cpu_free,safe_available_mib/max(1,total+swap_total))
  except Exception as exc:
   r["capacity_error"]=f"capacity probe failed: {type(exc).__name__}: {exc}"
   return -1
+
 def select_runner(exclude_ids=None,_wait_started=None):
  excluded=set(exclude_ids or ())
  wait_started=_wait_started if _wait_started is not None else time.monotonic()
