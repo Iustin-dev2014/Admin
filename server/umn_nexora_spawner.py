@@ -225,6 +225,8 @@ docker network inspect -f '{{{{(index .IPAM.Config 0).Subnet}}}} {{{{index .Opti
  return name,bridge,subnet,ip
 def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  tag=hashlib.sha256(user.encode()).hexdigest()[:8].upper(); chain="NX"+tag
+ proxy_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\\n" if internet_enabled else ""
+ admin_proxy_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\\n" if internet_enabled else ""
  if on:
   s=f"""set -e
 iptables -N {chain} 2>/dev/null || iptables -F {chain}
@@ -234,24 +236,19 @@ iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8080 -j A
 host_bridge_ip=$(python3 -c "import ipaddress; print(ipaddress.ip_network('{subnet}').network_address+1)")
 iptables -A {chain} -o {bridge} -s "$host_bridge_ip" -d {ip} -p tcp --dport 8080 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
-# Internet proxy access is appended only when the user-enabled egress toggle is on.
-# The single-user process calls HubAuth with Tornado, which does not consume
+{proxy_rule}# The single-user process calls HubAuth with Tornado, which does not consume
 # HTTP(S)_PROXY. Permit only the private Tailscale Hub API listener as well.
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain} -j DROP
 iptables -C DOCKER-USER -i {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -i {bridge} -j {chain}
 iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER-USER 1 -o {bridge} -j {chain}"""
-  if internet_enabled:
-   s+=f"\niptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT"
   if r["kind"]=="admin":
    s+=f"""
 iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
 iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
-iptables -A {chain}I -j DROP
+{admin_proxy_rule}iptables -A {chain}I -j DROP
 iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
-   if internet_enabled:
-    s+=f"\niptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT"
  else:
   s=f"""set +e
 iptables -D DOCKER-USER -i {bridge} -j {chain} 2>/dev/null
