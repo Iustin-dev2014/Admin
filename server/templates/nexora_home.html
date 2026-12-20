@@ -1214,7 +1214,7 @@ print("Suma:", sum(squared))</code></pre>
    <details>
     <summary>15 · RAM alocată la pornire</summary>
     <p>Selectorul verifică memoria disponibilă reală; dacă runnerul nu poate păstra 2,5 GB pentru host și cel puțin 1 GB pentru container, îl respinge și caută alt runner.</p>
-    <p>Pe runner-ele foarte libere, limita poate urca până la 16 GB. Alocarea nu depășește plafonul.</p>
+    <p>Toate sesiunile primesc 12 GiB RAM. Dacă memoria este ocupată, NEXORA așteaptă un runner eligibil în loc să supra-alocheze memoria.</p>
    </details>
    <details>
     <summary>16 · Rezerva sistemului gazdă</summary>
