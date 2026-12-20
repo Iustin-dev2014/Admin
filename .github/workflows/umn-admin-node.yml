@@ -3112,8 +3112,8 @@ jobs:
               available_mib=available_ram[-1]
               swap_mib=swap_free_ram[-1]
               combined_mib=combined_ram[-1]
-              if available_mib < 2560 or allocated < 11.99 or allocated > 12.01 or combined_mib < 12288:
-                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB; physical free={available_mib} MiB, swap free={swap_mib} MiB, combined after host reserve={combined_mib} MiB. Expected a 12 GiB container limit, at least 2.5 GiB physical host reserve and at least 12 GiB combined backing.",file=sys.stderr)
+              if available_mib < 2560 or allocated < 15.99 or allocated > 16.01 or combined_mib < 16384:
+                  print(f"NEXORA RAM REGRESSION: unsafe allocation {allocated:.1f} GiB; physical free={available_mib} MiB, swap free={swap_mib} MiB, combined after host reserve={combined_mib} MiB. Expected a 16 GiB container limit, at least 2.5 GiB physical host reserve and at least 12 GiB combined backing.",file=sys.stderr)
                   sys.exit(1)
               print(f"PASS: NEXORA allocated a fixed {allocated:.1f} GiB cgroup memory limit; physical free={available_mib} MiB, swap free={swap_mib} MiB, combined after host reserve={combined_mib} MiB.")
               sys.exit(0)
