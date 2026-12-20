@@ -823,8 +823,8 @@ server {{
     location = /hub {{ return 302 /nexora/sign-up; }}
     location = /hub/ {{ return 302 /nexora/sign-up; }}
     location ^~ /hub/ {{ return 404; }}
-    location ^~ /vgpu/ {{
-        proxy_pass http://127.0.0.1:8002/vgpu/;
+    location ^~ /vgpu/api/ {{
+        proxy_pass http://127.0.0.1:8002/vgpu/api/;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -834,6 +834,11 @@ server {{
         proxy_buffering off;
         proxy_read_timeout 30s;
         proxy_send_timeout 30s;
+    }}
+    # Keep browser sessions host-only on vgpu.umn.internal; the required signup.api
+    # entry point redirects to the portal, while the machine enrollment API stays private here.
+    location ^~ /vgpu/ {{
+        return 302 https://vgpu.umn.internal$request_uri;
     }}
     location ^~ /nexora/ {{
         proxy_pass http://127.0.0.1:8002/nexora/;
