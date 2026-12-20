@@ -110,6 +110,14 @@ def capacity(r,provisional=False):
   r["capacity_error"]=f"capacity probe failed: {type(exc).__name__}: {exc}"
   return -1
 
+def spawn_capacity_evidence(r,allocated_gib):
+ """Stable, parseable memory evidence carried by the long-lived spawn event."""
+ return (f"RAM alocată efectiv: {allocated_gib:.1f} GiB | "
+         f"RAM disponibilă înainte de lansare: {int(r.get('available_memory_mib',0))} MiB | "
+         f"swap liber înainte de lansare: {int(r.get('swap_free_mib',0))} MiB | "
+         f"capacitate combinată după rezerva hostului: {int(r.get('combined_available_mib',0))} MiB")
+
+
 def select_runner(exclude_ids=None,_wait_started=None):
  excluded=set(exclude_ids or ())
  wait_started=_wait_started if _wait_started is not None else time.monotonic()
@@ -767,14 +775,15 @@ class UMNNexoraSpawner(Spawner):
   if not workspace_size or workspace_size.group(1) not in {WORKSPACE_LIMIT.lower(),str(expected_workspace_bytes)}:raise RuntimeError("NEXORA workspace tmpfs does not have the configured storage ceiling.")
   allocated_gib=self.allocated_memory_bytes/(1024**3)
   runner_label="Admin" if r["kind"]=="admin" else "Minecraft Hosting"
-  self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB."
+  capacity_evidence=spawn_capacity_evidence(r,allocated_gib)
+  self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | {capacity_evidence}."
   self.log.info("NEXORA SPAWN allocation confirmed user=%s runner=%s runner_kind=%s allocated_ram_bytes=%s allocated_ram_gib=%.2f available_before_launch_mib=%s",user,r["id"],r["kind"],self.allocated_memory_bytes,allocated_gib,r.get("available_memory_mib","unknown"))
   self._publish_stage("detectare port container","Etapa 12/14 · Container securizat. Detectare port 8888 și verificare PID 1…",82);p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
   self.port=int(p.rsplit(":",1)[1]);self.host="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   # Do not hand an unresponsive container to JupyterHub. Wait until the
   # single-user HTTP listener is actually accepting connections, and capture
   # Docker's original exit state/logs before cleanup can remove the container.
-  self._publish_stage("așteptare pornire JupyterLab","Etapa 13/14 · Pornire JupyterLab și verificare TCP/HTTP reală pe portul 8888…",88)
+  self._publish_stage("așteptare pornire JupyterLab",f"Etapa 13/14 · Pornire JupyterLab și verificare TCP/HTTP reală pe portul 8888… | {capacity_evidence}",88)
   deadline=time.monotonic()+150
   last_probe=""
   while time.monotonic()<deadline:
@@ -817,7 +826,7 @@ class UMNNexoraSpawner(Spawner):
   with connect() as db:
    db.execute("INSERT INTO nexora_sessions(username,started_at,deadline,budget_seconds) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET started_at=excluded.started_at,deadline=excluded.deadline,budget_seconds=excluded.budget_seconds",
     (user,self.session_started_at,self.session_deadline,self.session_budget_seconds))
-  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB." + ((" | "+restore_warning) if restore_warning else " Workspace-ul a fost restaurat cu succes sau nu exista un checkpoint.");self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB; workspace_restore_warning=%s.",user,r["id"],allocated_gib,bool(restore_warning));return self.host,self.port
+  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate. {capacity_evidence}." + ((" | "+restore_warning) if restore_warning else " Workspace-ul a fost restaurat cu succes sau nu exista un checkpoint.");self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB; workspace_restore_warning=%s.",user,r["id"],allocated_gib,bool(restore_warning));return self.host,self.port
  async def poll(self):
   try:
    from server.umn_nexora_hub import connect
