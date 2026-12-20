@@ -64,6 +64,14 @@ class NexoraAPIHandler(BaseHandler):
         if not self._finished:
             self.finish(json_encode({"ok":False,"error":str(message)[:2000],"status":status_code}))
 
+    def check_xsrf_cookie(self):
+        # A session-scoped, high-entropy token is the CSRF boundary for SDK
+        # calls originating inside the isolated notebook container.
+        if self.request.headers.get("X-NEXORA-Pages-Token"):
+            self.require_user()
+            return
+        super().check_xsrf_cookie()
+
     def require_user(self):
         user=self.current_user
         if user:return user
