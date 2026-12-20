@@ -355,8 +355,8 @@ class NexoraPagesHandler(BaseHandler):
             owner=db.execute("SELECT username FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
             if owner and owner["username"].casefold()!=identity["username"].casefold():
                 raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
-            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,updated_at) VALUES(?,?,?,?,1,?) "
-                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=1,updated_at=excluded.updated_at",
+            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at) VALUES(?,?,?,?,1,1,?) "
+                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=1,active=1,updated_at=excluded.updated_at",
                        (slug,identity["username"],identity["container_ip"],port,now))
         try:_write_pages_map()
         except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
