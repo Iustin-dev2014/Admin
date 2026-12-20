@@ -66,8 +66,8 @@ def publish(port: int = 8080, subdomain: str | None = None, public: bool = True)
         port = int(port)
     except (TypeError, ValueError) as exc:
         raise ValueError("port must be an integer between 1024 and 65535") from exc
-    if not 1024 <= port <= 65535:
-        raise ValueError("port must be between 1024 and 65535")
+    if port != 8080:
+        raise ValueError("NEXORA Pages currently publishes the notebook HTTP service on port 8080")
     if not isinstance(subdomain, str):
         raise ValueError("subdomain is required, for example subdomain='iustin'")
     slug = subdomain.strip().lower()
