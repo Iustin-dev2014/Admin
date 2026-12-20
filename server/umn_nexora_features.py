@@ -341,6 +341,13 @@ def deactivate_pages(username):
 
 
 class NexoraPagesHandler(BaseHandler):
+    def check_xsrf_cookie(self):
+        # The Pages SDK authenticates with a per-session bearer secret injected
+        # only into the user's isolated notebook container. _identity() verifies
+        # its SHA-256 digest before any state-changing operation.
+        if not self.request.headers.get("X-NEXORA-Pages-Token"):
+            raise HTTPError(403,"NEXORA Pages session token is required.")
+
     def _identity(self):
         token=str(self.request.headers.get("X-NEXORA-Pages-Token","")).strip()
         if not token or len(token)>256:raise HTTPError(401,"NEXORA Pages session token is missing or invalid.")
