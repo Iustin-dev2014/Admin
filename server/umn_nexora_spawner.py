@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.20-r12")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.20-r13")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -505,10 +505,8 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_stage=stage
   self.spawn_status=message
   self.spawn_progress=progress
-  # Each message follows a real provisioning/check operation. A short display
-  # window keeps all stages readable; slow operations are never delayed.
-  elapsed=time.monotonic()-self.spawn_started_at
-  if elapsed<12:time.sleep(min(0.9,12-elapsed))
+  # Progress is event-driven. Never sleep to make a stage look longer: the
+  # UI should advance immediately when the underlying operation completes.
  async def start(self):
   self.spawn_complete=False
   self.spawn_started_at=time.monotonic()
