@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 from tornado.ioloop import IOLoop
 from tornado.web import Application, RequestHandler
 from server import umn_nexora_hub as identity
+from server import umn_vgpu
 
 COOKIE = "umn_nexora_signup_session"
 MESSAGE = b"umn-nexora-signup-xsrf-v2"
@@ -85,7 +86,8 @@ class Resend(Base):
 
 def make_app():
     return Application([(r"/health",Health),(r"/nexora/?",Signup),(r"/nexora/sign-up",Signup),
-                        (r"/nexora/verify-email",Verify),(r"/nexora/resend-code",Resend)],
+                        (r"/nexora/verify-email",Verify),(r"/nexora/resend-code",Resend),
+                        *umn_vgpu.routes()],
                        xsrf_cookies=False, cookie_secret=secrets.token_urlsafe(32),
                        max_body_size=65536, debug=False)
 
