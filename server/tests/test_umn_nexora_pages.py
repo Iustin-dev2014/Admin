@@ -13,6 +13,8 @@ sys.path.insert(0, str(SDK))
 
 import nexora
 from server.umn_nexora_features import NexoraAPIHandler, _effective_page_access_mode, _page_access_policy, _verify_page_password
+from server.umn_nexora_hub import NexoraAdminHandler, NexoraHomeHandler
+from tornado.web import HTTPError
 
 
 class NexoraPagesSdkTests(unittest.TestCase):
@@ -104,6 +106,36 @@ class NexoraPagesSdkTests(unittest.TestCase):
                 return user
         resolved = asyncio.run(NexoraAPIHandler.require_user(FakeHandler()))
         self.assertIs(resolved, user)
+
+    def test_public_home_handler_awaits_current_user(self):
+        class FakeHandler:
+            def __init__(self):
+                self.headers = {}
+                self.body = None
+                self.redirected = None
+            async def get_current_user(self):
+                await asyncio.sleep(0)
+                return None
+            def set_header(self, name, value):
+                self.headers[name] = value
+            def redirect(self, url):
+                self.redirected = url
+            def finish(self, body):
+                self.body = body
+        fake = FakeHandler()
+        asyncio.run(NexoraHomeHandler.get(fake))
+        self.assertIsNone(fake.redirected)
+        self.assertIn("NEXORA", fake.body)
+        self.assertEqual(fake.headers["Cache-Control"], "no-store, max-age=0")
+
+    def test_nexora_admin_handler_awaits_current_user_before_authorization(self):
+        class FakeHandler:
+            async def get_current_user(self):
+                await asyncio.sleep(0)
+                return SimpleNamespace(admin=False)
+        with self.assertRaises(HTTPError) as raised:
+            asyncio.run(NexoraAdminHandler.get(FakeHandler()))
+        self.assertEqual(raised.exception.status_code, 403)
 
     def test_bearer_xsrf_hook_does_not_access_async_current_user_synchronously(self):
         class FakeHandler:
