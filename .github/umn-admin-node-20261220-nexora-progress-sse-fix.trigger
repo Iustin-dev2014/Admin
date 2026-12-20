@@ -1,0 +1,1 @@
+NEXORA public HTTPS smoke test still fails after the spawn completes. Regression suite passes. Capturing the completed job log to correct the remaining progress/SSE evidence contract without weakening the RAM or readiness checks.
