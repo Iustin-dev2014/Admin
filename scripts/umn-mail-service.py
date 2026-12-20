@@ -789,6 +789,28 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl;
+    server_name vgpu.umn.internal;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNVGPU:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 2m;
+    location / {{
+        proxy_pass http://127.0.0.1:8002;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 30s;
+    }}
+}}
+server {{
+    listen {admin_ip}:443 ssl;
     server_name signup.api.umn.internal;
     absolute_redirect off;
     ssl_certificate /etc/nginx/umn/admin.crt;
@@ -801,6 +823,18 @@ server {{
     location = /hub {{ return 302 /nexora/sign-up; }}
     location = /hub/ {{ return 302 /nexora/sign-up; }}
     location ^~ /hub/ {{ return 404; }}
+    location ^~ /vgpu/ {{
+        proxy_pass http://127.0.0.1:8002/vgpu/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+        proxy_send_timeout 30s;
+    }}
     location ^~ /nexora/ {{
         proxy_pass http://127.0.0.1:8002/nexora/;
         proxy_http_version 1.1;
@@ -1085,6 +1119,7 @@ def verify_admin_https_routes(admin_ip):
     checks = [
         ("admin.umn.internal", "/health", {200}),
         ("api.umn.internal", "/health", {200}),
+        ("vgpu.umn.internal", "/", {200}),
         ("auth.api.umn.internal", "/health", {200}),
         # A deliberately invalid token must reach UMN Cloud's public-share
         # handler and return its normal 404, not an ingress/default-vhost error.
