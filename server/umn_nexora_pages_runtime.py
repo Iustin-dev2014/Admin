@@ -92,8 +92,7 @@ def start_page(username: str, slug: str, command_json: str):
             cid = sp.command(runner, args, timeout=180).stdout.decode().strip()[:64]
             if not re.fullmatch(r"[a-f0-9]{12,64}", cid):
                 raise RuntimeError("Docker returned an invalid published-page container ID.")
-            if not sp.restore(runner, cid, username, root_mode=False):
-                raise RuntimeError("Could not restore the encrypted NEXORA workspace checkpoint.")
+            sp.restore(runner, cid, username, root_mode=False)
             sp.command(runner, ["docker", "exec", "-d", "--workdir", "/workspace", cid, *argv], timeout=30)
             mapping = sp.command(runner, ["docker", "port", cid, "8080/tcp"], timeout=20).stdout.decode().strip().splitlines()
             if not mapping or ":" not in mapping[0]:
@@ -118,7 +117,7 @@ def start_page(username: str, slug: str, command_json: str):
                     (slug, username, runner["id"], runner["kind"], runner["ip"], cid,
                      network_name, bridge, subnet, container_ip, port, int(time.time())),
                 )
-            set_pages_endpoint(username, bind, port)
+            set_pages_endpoint(username, bind, port, subdomain=slug)
             return bind, port
         except Exception:
             try:
