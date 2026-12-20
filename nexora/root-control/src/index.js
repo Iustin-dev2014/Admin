@@ -150,8 +150,16 @@ const plugin = {
       const r = await fetch(CONTROL,{method:'POST',credentials:'same-origin',
         headers:{'Content-Type':'application/json','X-XSRFToken':token},
         body:JSON.stringify(payload)});
-      const raw=await r.text(); let data={}; try{data=JSON.parse(raw);}catch{}
-      if(!r.ok)throw new Error(data.message||data.detail||raw.slice(0,400)||('HTTP '+r.status));
+      const raw=await r.text(); let data=null;
+      try{data=JSON.parse(raw);}catch{}
+      if(!r.ok) {
+        const detail=data?.error||data?.message||data?.detail||
+          raw.replace(/<script[\\s\\S]*?<\\/script>/gi,' ')
+             .replace(/<style[\\s\\S]*?<\\/style>/gi,' ')
+             .replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim().slice(0,500);
+        throw new Error(detail||('HTTP '+r.status));
+      }
+      if(!data||typeof data!=='object') throw new Error('NEXORA API returned a non-JSON response (HTTP '+r.status+'). Check the Hub route and server logs.');
       return data;
     };
     const refreshControl = async () => {
