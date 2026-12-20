@@ -82,7 +82,7 @@ def start_page(username: str, slug: str, command_json: str):
                 "--tmpfs", "/workspace:rw,nosuid,nodev,size=10g,uid=1000,gid=1000",
                 "--tmpfs", "/home/nexora:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
                 "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
-                "-e", "HOME=/home/nexora", "-e", "NEXORA_WORKSPACE=/workspace",
+                "-e", "HOME=/home/nexora", "-e", "NEXORA_WORKSPACE=/workspace", "-e", "PORT=8080", "-e", "HOST=0.0.0.0",
                 "-e", "HTTP_PROXY=http://" + sp.ADMIN_IP + ":" + str(sp.PROXY_PORT),
                 "-e", "HTTPS_PROXY=http://" + sp.ADMIN_IP + ":" + str(sp.PROXY_PORT),
                 "-e", "PIP_INDEX_URL=https://pypi.api.umn.internal/simple",
