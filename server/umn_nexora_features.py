@@ -131,7 +131,11 @@ class NexoraControlHandler(BaseHandler):
             if permission not in ("view","edit"):raise HTTPError(400,"Permisiune invalidă.")
             from server.umn_nexora_hub import account
             if not account(recipient):raise HTTPError(404,"Contul destinatar nu există.")
-            base=_workspace_base(user);current=base.parent/(base.name+".json")
+            base=_workspace_base(user)
+            if spawner and spawner.container_id and spawner.runner:
+                from server.umn_nexora_spawner import snapshot
+                await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user)
+            current=base.parent/(base.name+".json")
             if not current.is_file():raise HTTPError(409,"Nu există încă un checkpoint de partajat.")
             manifest=json.loads(current.read_text());generation=str(manifest.get("generation") or "")
             if not generation:raise HTTPError(409,"Checkpoint-ul nu are o versiune validă.")
