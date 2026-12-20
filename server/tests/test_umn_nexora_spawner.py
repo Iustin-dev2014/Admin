@@ -148,6 +148,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         patterns = [pattern for pattern, _ in extra_handlers()]
         self.assertIn(r"/nexora/api/control", patterns)
         self.assertIn(r"/nexora/api/jobs", patterns)
+        self.assertIn(r"/nexora/api/pages", patterns)
         self.assertIn(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download", patterns)
 
     def test_root_toolbar_includes_five_minute_timer_and_control_center(self):
@@ -155,8 +156,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = extension.read_text(encoding="utf-8")
         self.assertIn("SESSION 05:00", source)
         self.assertIn("+5 MIN", source)
-        self.assertIn("NEXORA CENTER", source)
+        self.assertIn("NEXORA Center", source)
+        self.assertIn("jp-Button jp-mod-styled", source)
         self.assertIn("budget_seconds)>=1800", source)
+        self.assertIn("app.shell.add(timerWidget, 'top')", source)
 
     def test_root_toolbar_is_available_in_notebook_and_terminal_and_is_a_green_toggle(self):
         extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
