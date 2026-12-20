@@ -147,11 +147,13 @@ def ensure_runtime(r):
  s=r"""
 set -euo pipefail
 if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
- apt-get update -qq
- apt-get install -y -qq apt-transport-https ca-certificates curl gnupg
- curl -fsSL https://gvisor.dev/archive.key | gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
- printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" >/etc/apt/sources.list.d/gvisor.list
- apt-get update -qq && apt-get install -y -qq runsc
+ ARCH="$(uname -m)"
+ case "$ARCH" in x86_64|aarch64) ;; *) echo "Unsupported gVisor architecture: $ARCH"; exit 1 ;; esac
+ GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/latest/$ARCH"
+ curl -fsSL "$GVISOR_URL/runsc" -o /tmp/runsc
+ curl -fsSL "$GVISOR_URL/runsc.sha512" -o /tmp/runsc.sha512
+ (cd /tmp && sha512sum -c runsc.sha512)
+ install -m 0755 /tmp/runsc /usr/local/bin/runsc
  runsc install
  systemctl reload docker
 fi
