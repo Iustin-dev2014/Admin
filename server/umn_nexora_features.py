@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, json, os, re, secrets, sqlite3, time, shlex
+import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -58,11 +58,12 @@ class NexoraControlHandler(BaseHandler):
                "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0)}
         if spawner and spawner.container_id and spawner.runner:
             from server.umn_nexora_spawner import command
-            r=command(spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}"],timeout=12,check=False)
-            if r.returncode==0:
+            try:r=command(spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}"],timeout=12,check=False)
+            except Exception:r=None
+            if r is not None and r.returncode==0:
                 try:
-                    cpu,mem=r.stdout.decode().strip().split("|",1)
-                    stats["cpu_percent"]=float(cpu.strip().rstrip("%"))
+                    cpu,mem,pids=r.stdout.decode().strip().split("|",2)
+                    stats["cpu_percent"]=float(cpu.strip().rstrip("%"));stats["pids"]=int(pids.strip())
                     used,limit=mem.split("/",1)
                     def size(v):
                         v=v.strip().split()[0]; m=re.fullmatch(r"([0-9.]+)([KMGT]?i?B)",v,re.I)
@@ -84,10 +85,11 @@ class NexoraControlHandler(BaseHandler):
             shares=[dict(x) for x in db.execute("SELECT id,owner,recipient,permission,created_at FROM nexora_shares WHERE revoked_at=0 AND (owner=? OR recipient=?) ORDER BY created_at DESC LIMIT 50",(user,user))]
             day=db.execute("SELECT COUNT(*),COALESCE(SUM(duration_ms),0) FROM jobs WHERE username=? AND created_at>=?",(user,now-86400)).fetchone()
             month=db.execute("SELECT COUNT(*),COALESCE(SUM(duration_ms),0) FROM jobs WHERE username=? AND created_at>=?",(user,now-30*86400)).fetchone()
-        payload={"stats":stats,"timer":{"started_at":started,"deadline":deadline,"budget_seconds":budget,
+            session_day=db.execute("SELECT COALESCE(MAX(memory_bytes),0),COALESCE(AVG(cpu_percent),0),COUNT(*) FROM nexora_usage WHERE username=? AND sampled_at>=?",(user,now-86400)).fetchone()
+        payload={"username":user,"stats":stats,"timer":{"started_at":started,"deadline":deadline,"budget_seconds":budget,
             "remaining_seconds":max(0,deadline-now) if deadline else 0,"max_seconds":1800},
             "versions":_versions(user),"jobs":jobs,"shares":shares,
-            "usage":{"jobs_24h":day[0],"job_ms_24h":day[1],"jobs_30d":month[0],"job_ms_30d":month[1]}}
+            "usage":{"jobs_24h":day[0],"job_ms_24h":day[1],"jobs_30d":month[0],"job_ms_30d":month[1],"peak_ram_24h":session_day[0],"avg_cpu_24h":session_day[1],"samples_24h":session_day[2]}}
         self.set_header("Cache-Control","no-store");self.finish(json_encode(payload))
 
     @authenticated
@@ -110,11 +112,17 @@ class NexoraControlHandler(BaseHandler):
             manifest=json.loads(path.read_text())
             if manifest.get("generation")!=generation or not manifest.get("parts"):raise HTTPError(400,"Manifestul versiunii este invalid.")
             if not spawner or not spawner.container_id or not spawner.runner:raise HTTPError(409,"Pornește sesiunea înainte de restaurarea versiunii.")
-            current=base.parent/(base.name+".json")
-            # Preserve the current generation before changing the active pointer.
+            from server.umn_nexora_spawner import restore, snapshot
+            # Capture live edits since the last periodic checkpoint before restoring.
+            await asyncio.to_thread(snapshot,spawner.runner,spawner.container_id,user)
+            current=base.parent/(base.name+".json");previous=current.read_bytes() if current.exists() else None
             tmp=current.with_suffix(".json.tmp");tmp.write_text(json.dumps(manifest));os.chmod(tmp,0o600);tmp.replace(current)
-            from server.umn_nexora_spawner import restore
-            await asyncio.to_thread(restore,spawner.runner,spawner.container_id,user,root_mode=bool(getattr(spawner,"root_mode",False)))
+            try:
+                await asyncio.to_thread(restore,spawner.runner,spawner.container_id,user,root_mode=bool(getattr(spawner,"root_mode",False)))
+            except Exception:
+                if previous is not None:
+                    rollback=current.with_suffix(".json.rollback");rollback.write_bytes(previous);os.chmod(rollback,0o600);rollback.replace(current)
+                raise
             spawner.last_snapshot=time.time()
             self.finish(json_encode({"ok":True,"generation":generation}));return
         if action=="share":
@@ -148,7 +156,16 @@ class NexoraJobsHandler(BaseHandler):
         self.finish(json_encode({"jobs":rows}))
     @authenticated
     async def post(self):
-        _ensure();data=json_decode(self.request.body or b"{}");code=str(data.get("code",""))
+        _ensure();data=json_decode(self.request.body or b"{}")
+        if data.get("action")=="cancel":
+            jid=str(data.get("job_id",""))
+            with connect() as db: row=db.execute("SELECT state FROM jobs WHERE id=? AND username=?",(jid,self.current_user.name)).fetchone()
+            if not row:raise HTTPError(404,"Job-ul nu există.")
+            task=TASKS.get(jid)
+            if task and not task.done():task.cancel()
+            with connect() as db:db.execute("UPDATE jobs SET state='cancelled' WHERE id=? AND username=? AND state IN ('queued','running')",(jid,self.current_user.name))
+            self.finish(json_encode({"ok":True,"job_id":jid,"state":"cancelled"}));return
+        code=str(data.get("code",""))
         if not code.strip() or len(code.encode("utf-8"))>1024*1024:raise HTTPError(400,"Codul trebuie să aibă între 1 byte și 1 MiB.")
         jid=secrets.token_hex(12);now=int(time.time())
         with connect() as db:
@@ -158,6 +175,7 @@ class NexoraJobsHandler(BaseHandler):
     async def _execute(self,jid,user,code):
         from server.umn_nexora_spawner import run_oneshot
         started=time.time()
+        with connect() as db:db.execute("UPDATE jobs SET state='running' WHERE id=? AND username=? AND state='queued'",(jid,user))
         try:
             result=await run_oneshot(user,code)
             state="completed" if result["exit_code"]==0 else "failed"
@@ -168,5 +186,38 @@ class NexoraJobsHandler(BaseHandler):
             with connect() as db:db.execute("UPDATE jobs SET state='failed',exit_code=1,duration_ms=?,output=? WHERE id=? AND username=?",(int((time.time()-started)*1000),str(exc)[-200000:],jid,user))
         finally:TASKS.pop(jid,None)
 
+
+class NexoraShareDownloadHandler(BaseHandler):
+    @authenticated
+    async def get(self, share_id):
+        _ensure();user=self.current_user.name
+        with connect() as db:
+            share=db.execute("SELECT * FROM nexora_shares WHERE id=? AND revoked_at=0",(share_id,)).fetchone()
+        if not share:raise HTTPError(404,"Partajarea nu există sau a fost revocată.")
+        if user.casefold() not in (share["owner"].casefold(),share["recipient"].casefold()):
+            raise HTTPError(403,"Nu ai acces la acest proiect.")
+        owner=share["owner"];base=_workspace_base(owner);generation=share["generation"]
+        archived=base.parent/(base.name+"."+generation+".json")
+        current=base.parent/(base.name+".json")
+        path=archived if archived.is_file() else current
+        if not path.is_file():raise HTTPError(404,"Checkpoint-ul partajat nu mai există.")
+        manifest=json.loads(path.read_text())
+        if manifest.get("generation")!=generation:raise HTTPError(409,"Versiunea partajată nu mai este disponibilă.")
+        from server.umn_nexora_spawner import key
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        self.set_header("Content-Type","application/gzip")
+        self.set_header("Content-Disposition",f'attachment; filename="nexora-{owner}-{generation}.tar.gz"')
+        self.set_header("Cache-Control","no-store")
+        self.set_header("X-NEXORA-Share-Permission",share["permission"])
+        aes=AESGCM(key(owner));total=0
+        for part in manifest.get("parts",[]):
+            encrypted=(base.parent/part["name"]).read_bytes()
+            if hashlib.sha256(encrypted).hexdigest()!=part["sha256"]:raise HTTPError(500,"Integritatea checkpoint-ului partajat nu a putut fi verificată.")
+            plain=aes.decrypt(encrypted[:12],encrypted[12:],owner.encode())
+            if len(plain)!=int(part["size"]):raise HTTPError(500,"Dimensiunea checkpoint-ului partajat este invalidă.")
+            total+=len(plain);self.write(plain);await self.flush()
+        if total!=int(manifest.get("size",0)):raise HTTPError(500,"Checkpoint-ul partajat este incomplet.")
+        self.finish()
+
 def extra_handlers():
-    return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler)]
+    return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler)]
