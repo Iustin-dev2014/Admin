@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket
+import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket, threading
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -37,12 +37,14 @@ def _ensure():
           access_mode TEXT NOT NULL DEFAULT 'public', password_salt BLOB, password_hash BLOB,
           wake_on_request INTEGER NOT NULL DEFAULT 0);
         CREATE INDEX IF NOT EXISTS idx_nexora_pages_owner ON nexora_pages(username);
+        CREATE TABLE IF NOT EXISTS nexora_page_runtime(subdomain TEXT PRIMARY KEY COLLATE NOCASE,username TEXT NOT NULL,runner_id TEXT NOT NULL,runner_kind TEXT NOT NULL,runner_ip TEXT NOT NULL,container_id TEXT NOT NULL,network_name TEXT NOT NULL,bridge TEXT NOT NULL,subnet TEXT NOT NULL,container_ip TEXT NOT NULL,host_port INTEGER NOT NULL,last_accessed INTEGER NOT NULL);
         """)
         if "active" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}:
             db.execute("ALTER TABLE nexora_pages ADD COLUMN active INTEGER NOT NULL DEFAULT 0")
         if "host_port" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_page_tokens)")}:
             db.execute("ALTER TABLE nexora_page_tokens ADD COLUMN host_port INTEGER NOT NULL DEFAULT 0")
         page_columns={r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}
+        if "start_command" not in page_columns: db.execute("ALTER TABLE nexora_pages ADD COLUMN start_command TEXT")
         for column,definition in (("access_mode","TEXT NOT NULL DEFAULT 'public'"),("password_salt","BLOB"),("password_hash","BLOB"),("wake_on_request","INTEGER NOT NULL DEFAULT 0")):
             if column not in page_columns:db.execute(f"ALTER TABLE nexora_pages ADD COLUMN {column} {definition}")
 
