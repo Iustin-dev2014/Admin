@@ -105,7 +105,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.19-r10", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.20-r11", script)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
@@ -202,7 +202,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
         self.assertEqual(runner["memory_limit"], "1g")
-        self.assertEqual(runner["available_memory_mib"] - 1024, 3 * 1024)
+        self.assertGreaterEqual(runner["available_memory_mib"] - 1024, 2560)
 
     @patch("server.umn_nexora_spawner.host")
     def test_ten_gib_available_allocates_seven_and_preserves_three(self, mocked_host):
@@ -210,7 +210,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
         self.assertEqual(runner["memory_limit"], "7g")
-        self.assertEqual(runner["available_memory_mib"] - 7 * 1024, 3 * 1024)
+        self.assertGreaterEqual(runner["available_memory_mib"] - 7 * 1024, 2560)
 
     @patch("server.umn_nexora_spawner.host")
     def test_six_gib_available_allocates_three_not_twelve(self, mocked_host):
@@ -220,18 +220,56 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(runner["memory_limit"], "3g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_twelve_gib_is_only_allocated_when_free_ram_supports_it(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":16,"total_kib":16777216,"available_kib":15728640,"load1":0.1}')
+    def test_sixteen_gib_is_only_allocated_when_free_ram_supports_it(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":24,"total_kib":25165824,"available_kib":20971520,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["memory_limit"], "16g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_total_memory_also_caps_allocation_and_keeps_three_gib_host_reserve(self, mocked_host):
+    def test_total_memory_also_caps_allocation_and_keeps_two_and_a_half_gib_host_reserve(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":5242880,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
         self.assertEqual(runner["memory_limit"], "2g")
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_transient_runner_or_docker_probe_error_does_not_stop_live_server(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.container_id = "abcdef123456"
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=255, stdout=b"", stderr=b"tailscale ssh: temporary network timeout")
+        self.assertIsNone(spawner._poll())
+        self.assertEqual(mocked_command.call_count, 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_confirmed_stopped_container_is_reported_to_jupyterhub(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"false", stderr=b"")
+        self.assertEqual(spawner._poll(), 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_sustained_cpu_usage_does_not_auto_stop_an_active_session_by_default(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.last_snapshot = 10**12
+        spawner.cpu_hot_since = 1
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        with patch.object(spawner_module, "CPU_STOP_SECONDS", 0):
+            self.assertIsNone(spawner._poll())
+        self.assertIsNone(spawner.cpu_hot_since)
+        self.assertEqual(mocked_command.call_count, 1)
+
+    def test_nexora_service_defaults_to_three_vcpu_ten_gib_workspace_and_no_cpu_autokill(self):
+        service = Path(__file__).resolve().parents[2] / "scripts" / "umn-nexora-service.py"
+        source = service.read_text(encoding="utf-8")
+        self.assertIn('UMN_NEXORA_DEFAULT_CPUS","3"', source)
+        self.assertIn('UMN_NEXORA_WORKSPACE_LIMIT","10g"', source)
+        self.assertIn('UMN_NEXORA_CPU_STOP_SECONDS","0"', source)
 
     @patch("server.umn_nexora_spawner.host_popen")
     def test_streamed_checkpoint_restore_authenticates_chunks_and_uses_root_ownership(self, mocked_popen):
