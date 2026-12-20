@@ -1001,6 +1001,8 @@ def verify_admin_https_routes(admin_ip):
         # handler and return its normal 404, not an ingress/default-vhost error.
         ("share.cloud.umn.internal", "/share/health-check/invalid-token", {404}),
         ("signup.api.umn.internal", "/cloud/sign-up", {200}),
+        # Wildcard Pages SNI must validate even before any page is deployed.
+        ("nexora-smoke.pages.umn.internal", "/", {404}),
     ]
     for hostname, path, accepted in checks:
         raw = socket.create_connection((admin_ip, 443), timeout=10)
@@ -1022,7 +1024,7 @@ def verify_admin_https_routes(admin_ip):
                 f"Shared HTTPS ingress routed {hostname} incorrectly: {status_line}; "
                 "expected the Admin/API/Cloud application behind port 8443."
             )
-    print("[UMN Ingress] Admin, API, auth, public-share and signup SNI routes verified on port 443.", flush=True)
+    print("[UMN Ingress] Admin, API, auth, public-share, signup and wildcard NEXORA Pages SNI routes verified on port 443.", flush=True)
 
 
 def verify_cloud_https_routes(admin_ip):
