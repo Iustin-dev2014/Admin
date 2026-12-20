@@ -7,6 +7,16 @@ from tornado.web import HTTPError, authenticated
 
 PAGE_REAPER_STARTED = False
 
+def _start_page_reaper():
+    global PAGE_REAPER_STARTED
+    if PAGE_REAPER_STARTED: return
+    try:
+        from tornado.ioloop import IOLoop
+        from server.umn_nexora_pages_runtime import reap_idle_pages
+        IOLoop.current().spawn_callback(reap_idle_pages)
+        PAGE_REAPER_STARTED=True
+    except Exception: pass
+
 def _page_probe(host,port):
     with socket.create_connection((str(host),int(port)),timeout=2): return True
 from server.umn_nexora_hub import BaseHandler, connect, init_db
@@ -333,6 +343,7 @@ class NexoraShareDownloadHandler(BaseHandler):
 class NexoraPagesAuthHandler(BaseHandler):
     """Nginx auth_request endpoint; wakes configured isolated Pages containers."""
     async def get(self):
+        _start_page_reaper()
         host=str(self.request.headers.get("X-Original-Host","")).split(":",1)[0].strip().lower()
         match=re.fullmatch(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.pages\.umn\.internal",host)
         if not match: raise HTTPError(404,"Unknown NEXORA Pages hostname.")
@@ -570,14 +581,7 @@ class NexoraPagesHandler(NexoraAPIHandler):
 
 
 def extra_handlers():
-    global PAGE_REAPER_STARTED
-    if not PAGE_REAPER_STARTED:
-        try:
-            from tornado.ioloop import IOLoop
-            from server.umn_nexora_pages_runtime import reap_idle_pages
-            IOLoop.current().spawn_callback(reap_idle_pages)
-            PAGE_REAPER_STARTED=True
-        except Exception: pass
+    _start_page_reaper()
     return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),
             (r"/nexora/api/pages",NexoraPagesHandler),
             (r"/nexora/api/pages-auth",NexoraPagesAuthHandler),
