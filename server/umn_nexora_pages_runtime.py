@@ -182,3 +182,15 @@ async def reap_idle_pages():
         except Exception:
             pass
         await asyncio.sleep(60)
+
+
+def stop_user_pages(username: str) -> int:
+    """Checkpoint and stop all dedicated Pages containers before a notebook resumes."""
+    from server.umn_nexora_features import connect
+    with connect() as db:
+        slugs = [row[0] for row in db.execute("SELECT subdomain FROM nexora_page_runtime WHERE username=? COLLATE NOCASE", (username,))]
+    stopped = 0
+    for slug in slugs:
+        if stop_page(slug):
+            stopped += 1
+    return stopped
