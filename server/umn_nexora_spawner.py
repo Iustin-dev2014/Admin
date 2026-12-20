@@ -357,7 +357,7 @@ def snapshot(r,c,user):
  # A normal live session is checkpointed with docker exec. The container
  # poweroff shim asks JupyterHub to stop this user's server, so the Hub
  # snapshots the live workspace before Docker removes the container.
- pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -n -p 2); else (docker exec {container} tar -C /workspace -cf - . | gzip -1 -n) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
+ pipeline=f"set -o pipefail; if command -v pigz >/dev/null 2>&1; then (docker exec {container} tar -C /workspace --exclude=./.nexora-restore-warning -cf - . | pigz -1 -n -p 2) || (docker cp {container}:/workspace/. - | pigz -1 -n -p 2); else (docker exec {container} tar -C /workspace --exclude=./.nexora-restore-warning -cf - . | gzip -1 -n) || (docker cp {container}:/workspace/. - | gzip -1 -n); fi"
  script=f"timeout 300s bash -lc {shlex.quote(pipeline)}"
  proc=host_popen(r,script);total=0;buffer=bytearray();part_bytes=40*1024*1024;archive_digest=hashlib.sha256()
  def save_part(payload,index):
@@ -455,6 +455,66 @@ def restore(r,c,user,root_mode=False):
  else:tar_args=["tar","-C","/workspace","-xzf","-"]
  if r["kind"]=="admin":run(["docker","exec","-i",c,*tar_args],data,240)
  else:host(r,"docker exec -i "+shlex.quote(c)+" "+" ".join(shlex.quote(x) for x in tar_args),data,240)
+def discard_workspace_checkpoint(user):
+ """Delete only this user's broken NEXORA checkpoint files; never follow symlinks."""
+ base=workspace_path(user)
+ prefix=base.name+"."
+ removed=0
+ try:
+  entries=list(base.parent.iterdir())
+ except FileNotFoundError:
+  return 0
+ for path in entries:
+  name=path.name
+  if name!=base.name+".json" and not (name.startswith(prefix) and name.endswith((".json",".part",".tmp"))):
+   continue
+  try:
+   if path.is_file() or path.is_symlink():
+    path.unlink()
+    removed+=1
+  except FileNotFoundError:
+   pass
+  except OSError:
+   logging.getLogger("umn-nexora").exception("Could not remove broken workspace checkpoint file %s",path)
+ return removed
+
+def reset_container_workspace(r,c):
+ """Empty the new isolated container's /workspace without touching any host path."""
+ result=command(r,["docker","exec",c,"sh","-lc","find /workspace -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +"],timeout=60,check=False)
+ if result.returncode:
+  result=command(r,["docker","exec",c,"sh","-lc","rm -rf /workspace/* /workspace/.[!.]* /workspace/..?*; mkdir -p /workspace"],timeout=60,check=False)
+ return result.returncode==0
+
+def restore_or_reset(r,c,user,root_mode=False):
+ """A broken checkpoint is a warning, never a reason to block a fresh server."""
+ try:
+  command(r,["docker","exec",c,"rm","-f","/workspace/.nexora-restore-warning"],timeout=10,check=False)
+  restore(r,c,user,root_mode=root_mode)
+  command(r,["docker","exec",c,"rm","-f","/workspace/.nexora-restore-warning"],timeout=10,check=False)
+  return None
+ except Exception as exc:
+  logger=logging.getLogger("umn-nexora")
+  logger.exception("Workspace restore failed for NEXORA user %s; starting with a clean workspace.",user)
+  clean=reset_container_workspace(r,c)
+  removed=discard_workspace_checkpoint(user)
+  if clean:
+   message=("AVERTISMENT IMPORTANT — RESTAURAREA WORKSPACE-ULUI A EȘUAT. "
+            "Fișierele din sesiunea veche NU au putut fi restaurate și este posibil ca backupul să fi fost corupt. "
+            "Pentru a permite pornirea, workspace-ul acestei sesiuni a fost golit, iar checkpoint-urile vechi ale contului au fost eliminate. "
+            "Serverul pornește cu un workspace nou, gol. Nu încărca și nu salva peste copii de rezervă externe până nu verifici situația. "
+            f"Detaliu tehnic: {type(exc).__name__}: {str(exc)[:700]}")
+  else:
+   message=("AVERTISMENT CRITIC — RESTAURAREA WORKSPACE-ULUI A EȘUAT, iar curățarea automată a workspace-ului nu a putut fi confirmată. "
+            "Serverul va porni totuși, dar fișierele prezente pot fi incomplete sau corupte. "
+            "Nu suprascrie copii de rezervă externe; verifică manual workspace-ul. "
+            f"Detaliu tehnic: {type(exc).__name__}: {str(exc)[:700]}")
+   logger.critical("Could not verify clean /workspace after failed restore for user %s.",user)
+  discard_count=removed
+  warning_file=message
+  command(r,["docker","exec","-i",c,"sh","-lc","umask 022; cat > /workspace/.nexora-restore-warning; chmod 0644 /workspace/.nexora-restore-warning"],warning_file.encode("utf-8"),timeout=10,check=False)
+  logger.warning("NEXORA restore recovery completed for %s: workspace_clean=%s, checkpoint_files_removed=%d",user,clean,discard_count)
+  return message
+
 def command(r,args,input_data=None,timeout=120,check=True):
  return host(r," ".join(shlex.quote(str(x)) for x in args),input_data,timeout,check)
 
@@ -714,14 +774,14 @@ class UMNNexoraSpawner(Spawner):
     ],timeout=30,check=False)
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
-  self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
+  self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore_warning=restore_or_reset(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   if not self.session_started_at:
    self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
   from server.umn_nexora_hub import connect
   with connect() as db:
    db.execute("INSERT INTO nexora_sessions(username,started_at,deadline,budget_seconds) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET started_at=excluded.started_at,deadline=excluded.deadline,budget_seconds=excluded.budget_seconds",
     (user,self.session_started_at,self.session_deadline,self.session_budget_seconds))
-  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
+  self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB." + ((" | "+restore_warning) if restore_warning else " Workspace-ul a fost restaurat cu succes sau nu exista un checkpoint.");self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB; workspace_restore_warning=%s.",user,r["id"],allocated_gib,bool(restore_warning));return self.host,self.port
  async def poll(self):
   try:
    from server.umn_nexora_hub import connect
