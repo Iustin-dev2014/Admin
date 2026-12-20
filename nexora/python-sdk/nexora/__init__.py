@@ -47,13 +47,28 @@ def _request(method: str, payload: dict | None = None, endpoint: str | None = No
     )
     try:
         with urlopen(request, context=_context(), timeout=20) as response:
-            result = json.loads(response.read(1024 * 1024).decode("utf-8"))
+            raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise RuntimeError("NEXORA Pages response exceeded 1 MiB.")
+            text = raw.decode("utf-8", "replace")
+            try:
+                result = json.loads(text)
+            except ValueError as exc:
+                content_type = response.headers.get("Content-Type", "unknown")
+                preview = re.sub(r"<[^>]+>", " ", text)[:500].strip()
+                raise RuntimeError(
+                    f"NEXORA Pages returned non-JSON HTTP {response.status} "
+                    f"(Content-Type: {content_type}): {preview or text[:300]}"
+                ) from exc
+        if not isinstance(result, dict):
+            raise RuntimeError("NEXORA Pages returned JSON that was not an object.")
     except HTTPError as exc:
-        detail = exc.read(4096).decode("utf-8", "replace")
+        raw = exc.read(4096).decode("utf-8", "replace")
         try:
-            detail = json.loads(detail).get("message", detail)
+            payload = json.loads(raw)
+            detail = payload.get("error") or payload.get("message") or payload.get("detail") or raw
         except Exception:
-            pass
+            detail = re.sub(r"<[^>]+>", " ", raw).strip()[:1200] or raw[:1200]
         raise RuntimeError(f"NEXORA Pages API returned HTTP {exc.code}: {detail}") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise RuntimeError(f"Could not reach the NEXORA Pages service: {exc}") from exc
