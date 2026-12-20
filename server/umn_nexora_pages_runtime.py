@@ -69,6 +69,8 @@ def start_page(username: str, slug: str, command_json: str):
         network_name = bridge = subnet = container_ip = None
         firewall_enabled = False
         try:
+            # Recover cleanly if a previous interrupted start left an orphan with the deterministic name.
+            _run(sp, runner, ["docker", "rm", "-f", container_name], timeout=30, check=False)
             network_name, bridge, subnet, container_ip = sp.network(runner, job)
             sp.firewall(runner, job, bridge, subnet, container_ip, True, True)
             firewall_enabled = True
