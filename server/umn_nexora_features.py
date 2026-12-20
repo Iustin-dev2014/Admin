@@ -326,35 +326,47 @@ class NexoraShareDownloadHandler(BaseHandler):
         self.finish()
 
 class NexoraPagesAuthHandler(BaseHandler):
-    """Nginx auth_request endpoint for private NEXORA Pages hostnames."""
-    def get(self):
+    """Nginx auth_request endpoint; wakes configured isolated Pages containers."""
+    async def get(self):
         host=str(self.request.headers.get("X-Original-Host","")).split(":",1)[0].strip().lower()
         match=re.fullmatch(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.pages\.umn\.internal",host)
-        if not match:raise HTTPError(404,"Unknown NEXORA Pages hostname.")
-        _ensure()
+        if not match: raise HTTPError(404,"Unknown NEXORA Pages hostname.")
+        slug=match.group(1); _ensure()
         with connect() as db:
-            page=db.execute("SELECT public,access_mode,password_salt,password_hash FROM nexora_pages WHERE subdomain=? COLLATE NOCASE AND active=1",(match.group(1),)).fetchone()
-        if not page:raise HTTPError(404,"NEXORA Page is not active.")
-        if int(page["public"] or 0)==1 or page["access_mode"]=="public":
-            self.set_status(204);self.finish();return
-        if page["access_mode"]=="login":
-            if self.current_user:
-                self.set_status(204);self.finish();return
-            self.set_header("X-NEXORA-Auth-Mode","login")
-        elif page["access_mode"]=="password":
-            self.set_header("X-NEXORA-Auth-Mode","password")
-            auth=str(self.request.headers.get("Authorization",""))
-            if auth.startswith("Basic "):
-                try:
-                    raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
-                    _,candidate=raw.split(":",1)
-                    actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),bytes(page["password_salt"]),310000)
-                    if secrets.compare_digest(actual,bytes(page["password_hash"])):
-                        self.set_status(204);self.finish();return
-                except Exception:pass
-            self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
-        raise HTTPError(401,"Autentificare necesară pentru această pagină.")
-
+            page=db.execute("SELECT username,public,access_mode,password_salt,password_hash,wake_on_request,start_command,active FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
+        if not page: raise HTTPError(404,"NEXORA Page does not exist.")
+        # Authenticate before starting a runner so unauthenticated requests cannot consume compute.
+        if int(page["public"] or 0)!=1 and page["access_mode"]!="public":
+            if page["access_mode"]=="login":
+                if not self.current_user:
+                    self.set_header("X-NEXORA-Auth-Mode","login")
+                    raise HTTPError(401,"UMN NEXORA sign-in required.")
+            elif page["access_mode"]=="password":
+                self.set_header("X-NEXORA-Auth-Mode","password")
+                auth=str(self.request.headers.get("Authorization",""))
+                valid=False
+                if auth.startswith("Basic "):
+                    try:
+                        raw=base64.b64decode(auth[6:],validate=True).decode("utf-8")
+                        _,candidate=raw.split(":",1)
+                        actual=hashlib.pbkdf2_hmac("sha256",candidate.encode("utf-8"),bytes(page["password_salt"]),310000)
+                        valid=secrets.compare_digest(actual,bytes(page["password_hash"]))
+                    except Exception: pass
+                if not valid:
+                    self.set_header("WWW-Authenticate",'Basic realm="UMN NEXORA Page", charset="UTF-8"')
+                    raise HTTPError(401,"Page password required.")
+        if not int(page["active"] or 0):
+            if not int(page["wake_on_request"] or 0) or not page["start_command"]:
+                raise HTTPError(404,"NEXORA Page is not active.")
+            try:
+                from server.umn_nexora_pages_runtime import start_page
+                await asyncio.to_thread(start_page,page["username"],slug,page["start_command"])
+            except Exception as exc:
+                raise HTTPError(503,"NEXORA Wake-on-Request could not start this page: "+str(exc)[:1000]) from exc
+        else:
+            with connect() as db:
+                db.execute("UPDATE nexora_page_runtime SET last_accessed=? WHERE subdomain=? COLLATE NOCASE",(int(time.time()),slug))
+        self.set_status(204); self.finish()
 
 def issue_pages_token(username, runner_host):
     """Issue a session-scoped bearer token for the user's in-container Pages SDK."""
