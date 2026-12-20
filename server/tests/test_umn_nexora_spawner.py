@@ -24,6 +24,22 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             runner, "echo 'two words'", None, 7, False
         )
 
+    @patch("server.umn_nexora_spawner.host")
+    def test_firewall_rules_are_separate_shell_commands(self, mocked_host):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), \\
+             patch.object(spawner_module, "PROXY_PORT", 3128):
+            spawner_module.firewall(runner, "iustin", "brnxtest123", "172.29.0.0/24",
+                                    "172.29.0.10", True, True)
+        script = mocked_host.call_args.args[1]
+        self.assertNotIn("\\\\n", script)
+        lines = script.splitlines()
+        self.assertIn("# The single-user process calls HubAuth with Tornado, which does not consume", lines)
+        self.assertIn("iptables -A NX0F4B5A9C -j DROP", lines)
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 8091" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 3128" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
+
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
         self.assertIsInstance(spawner.port, int)
