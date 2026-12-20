@@ -514,8 +514,8 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare rezervă de 12 GiB pentru container și 2,5 GiB pentru host…",19)
-  self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă: {r.get('available_memory_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
-  self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s available_before_build_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"))
+  self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
+  self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   excluded=set()
   while True:
    self._publish_stage("verificare runtime gVisor","Etapa 4/14 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
@@ -539,8 +539,8 @@ class UMNNexoraSpawner(Spawner):
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded);r=self.runner
    cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self.spawn_status=f"Runner activ: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă la lansare: {r.get('available_memory_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
-  self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s available_before_launch_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"))
+  self.spawn_status=f"Runner activ: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB; swap liber înainte de lansare: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
+  self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   self.container_name="umn-nexora-"+safe(user,28)
   self._publish_stage("creare rețea izolată","Etapa 8/14 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
   self._publish_stage("configurare firewall","Etapa 9/14 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True)
