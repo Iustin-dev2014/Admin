@@ -710,9 +710,12 @@ server {{
         proxy_set_header X-Original-Host $host;
         proxy_set_header Cookie $http_cookie;
         proxy_set_header Authorization $http_authorization;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 180s;
+        proxy_send_timeout 180s;
     }}
     location / {{
-        if ($umn_nexora_page_backend = "") {{ return 404; }}
+        # Run auth_request first: an inactive Wake-on-Request page fills the backend map during auth.
         proxy_pass http://$umn_nexora_page_backend;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
