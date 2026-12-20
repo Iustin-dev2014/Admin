@@ -149,7 +149,7 @@ def start_page(username: str, slug: str, command_json: str):
 
 def stop_page(slug: str) -> bool:
     from server import umn_nexora_spawner as sp
-    from server.umn_nexora_features import connect, _write_pages_map, _ensure
+    from server.umn_nexora_features import connect, _ensure
 
     _ensure()
     with connect() as db:
@@ -174,10 +174,6 @@ def stop_page(slug: str) -> bool:
         db.execute("DELETE FROM nexora_page_runtime WHERE subdomain=? COLLATE NOCASE", (slug,))
         db.execute("UPDATE nexora_pages SET active=0,port=0,updated_at=? WHERE subdomain=? COLLATE NOCASE",
                    (int(time.time()), slug))
-    try:
-        _write_pages_map()
-    except Exception:
-        pass
     return True
 
 
