@@ -182,7 +182,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     def test_restore_warning_marker_is_excluded_from_future_snapshots(self):
         source = (Path(spawner_module.__file__).resolve().parents[1] / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
-        self.assertIn("--exclude=./.nexora-restore-warning", source)
+        self.assertIn("--exclude=./NEXORA_WORKSPACE_RESTORE_WARNING.txt", source)
         self.assertIn("restore_or_reset(r,self.container_id,user", source)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
