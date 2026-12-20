@@ -16,6 +16,7 @@ name: UMN NEXORA CI
       - 'server/tests/test_umn_nexora_pages.py'
       - 'scripts/umn-nexora-service.py'
       - 'scripts/umn-nexora-pypi-server.py'
+      - 'scripts/build-nexora-pypi.py'
       - 'nexora/**'
       - '.github/workflows/umn-nexora-ci.yml'
   workflow_dispatch:
@@ -47,7 +48,7 @@ jobs:
       - name: Install NEXORA runtime dependencies
         run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography
       - name: Compile NEXORA service and runtime modules
-        run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/umn-mail-service.py
+        run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/build-nexora-pypi.py scripts/umn-mail-service.py
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: docker build --pull -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
