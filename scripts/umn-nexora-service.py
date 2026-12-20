@@ -121,6 +121,8 @@ After=network-online.target tailscaled.service
 Wants=network-online.target tailscaled.service
 [Service]
 Type=simple
+User=www-data
+Group=www-data
 ExecStart=/usr/bin/python3 {ROOT}/scripts/umn-nexora-pypi-server.py --bind {ADMIN_IP} --port {PYPI_PORT} --directory /var/lib/umn-pypi
 Restart=on-failure
 RestartSec=2
@@ -197,6 +199,39 @@ access_log stdio:/var/log/squid/access.log
   else:print("[NEXORA startup] Existing Squid configuration and service reused.",flush=True)
   run(["sudo","systemctl","enable","squid"])
  timed("Squid proxy configuration/start",configure_squid)
+
+ def verify_pip_sources():
+  # Mandatory: prove the private NEXORA wheel is downloadable. Public fallback
+  # is tested separately and never makes Hub startup depend on public PyPI uptime.
+  test_dir=Path(tempfile.mkdtemp(prefix="umn-nexora-pip-smoke-"))
+  private_url=f"http://{ADMIN_IP}:{PYPI_PORT}/simple"
+  private_env=os.environ.copy()
+  private_env.update({
+   "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
+   "HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
+   "NO_PROXY":f"{ADMIN_IP},127.0.0.1,localhost",
+   "no_proxy":f"{ADMIN_IP},127.0.0.1,localhost",
+  })
+  private=subprocess.run(
+   [str(VENV/"bin"/"python"),"-m","pip","download","--disable-pip-version-check",
+    "--no-cache-dir","--retries","1","--timeout","12","--no-deps",
+    "--index-url",private_url,"--trusted-host",ADMIN_IP,"nexora==1.3.0","--dest",str(test_dir)],
+   text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=private_env,timeout=90)
+  if private.returncode or not list(test_dir.glob("nexora-1.3.0-*.whl")):
+   raise RuntimeError("Private NEXORA PyPI wheel download smoke test failed:\\n"+private.stdout[-5000:])
+  print("[NEXORA PyPI] Private index delivered nexora==1.3.0 successfully.",flush=True)
+  public=subprocess.run(
+   [str(VENV/"bin"/"python"),"-m","pip","download","--disable-pip-version-check",
+    "--no-cache-dir","--retries","1","--timeout","12","--no-deps",
+    "--index-url",private_url,"--extra-index-url","https://pypi.org/simple",
+    "--trusted-host",ADMIN_IP,"certifi","--dest",str(test_dir)],
+   text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=private_env,timeout=90)
+  if public.returncode or not list(test_dir.glob("certifi-*.whl")):
+   print("[NEXORA PyPI] WARNING: public PyPI fallback smoke test did not complete; the public fallback remains configured. "+public.stdout[-1800:],flush=True)
+  else:
+   print("[NEXORA PyPI] Public PyPI fallback delivered certifi successfully.",flush=True)
+  shutil.rmtree(test_dir,ignore_errors=True)
+ timed("private and public pip source smoke tests",verify_pip_sources)
 
  def configure_private_hub_api_firewall():
   # Single-user containers reach only the Hub API over Tailscale. Keep port
