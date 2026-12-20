@@ -99,9 +99,9 @@ def capacity(r):
  except Exception as exc:
   r["capacity_error"]=f"capacity probe failed: {type(exc).__name__}: {exc}"
   return -1
-def select_runner(exclude_ids=None):
+def select_runner(exclude_ids=None,_wait_started=None):
  excluded=set(exclude_ids or ())
- wait_started=time.monotonic()
+ wait_started=_wait_started if _wait_started is not None else time.monotonic()
  candidates=[]
  if ADMIN_IP:candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
  p=peers()
@@ -127,7 +127,7 @@ def select_runner(exclude_ids=None):
   detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
   if time.monotonic()-wait_started<900:
    time.sleep(20)
-   return select_runner(exclude_ids=excluded)
+   return select_runner(exclude_ids=excluded,_wait_started=wait_started)
   raise RuntimeError("NEXORA could not reserve 12 GiB RAM within 15 minutes while preserving the 2.5 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
  return ranked[0][1]
