@@ -113,6 +113,139 @@ const plugin = {
     button.addEventListener('click', () => setMode(!rootMode));
     widget.node.appendChild(button);
     app.shell.add(widget, 'top');
+
+    // Session clock: starts at five minutes; each click adds exactly five,
+    // with the server enforcing the hard thirty-minute ceiling.
+    const timerWidget = new Widget();
+    timerWidget.id = 'umn-nexora-session-clock';
+    timerWidget.addClass('umn-root-control');
+    const timerBox = document.createElement('div');
+    timerBox.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;color:var(--jp-ui-font-color1);font:700 12px system-ui';
+    const timerText = document.createElement('span');
+    timerText.textContent = 'SESSION 05:00';
+    timerText.style.cssText = 'font-variant-numeric:tabular-nums;min-width:94px';
+    const extendButton = document.createElement('button');
+    extendButton.type = 'button'; extendButton.textContent = '+5 MIN';
+    extendButton.style.cssText = 'border:1px solid #0d9488;border-radius:9px;padding:8px 11px;background:#0f766e;color:white;font-weight:800;cursor:pointer';
+    timerBox.append(timerText, extendButton); timerWidget.node.appendChild(timerBox);
+    app.shell.add(timerWidget, 'top');
+
+    const CONTROL = '/hub/nexora/api/control';
+    const JOBS = '/hub/nexora/api/jobs';
+    let controlState = null;
+    let refreshBusy = false;
+    const getXsrf = async () => {
+      const r = await fetch(ENDPOINT, {credentials:'same-origin',cache:'no-store'});
+      if (!r.ok) throw new Error('Hub security token unavailable (HTTP '+r.status+').');
+      const d = new DOMParser().parseFromString(await r.text(),'text/html');
+      const token = d.querySelector('input[name="_xsrf"]')?.value;
+      if (!token) throw new Error('NEXORA security token missing; reload JupyterLab.');
+      return token;
+    };
+    const postControl = async payload => {
+      const token = await getXsrf();
+      const r = await fetch(CONTROL,{method:'POST',credentials:'same-origin',
+        headers:{'Content-Type':'application/json','X-XSRFToken':token},
+        body:JSON.stringify(payload)});
+      const raw=await r.text(); let data={}; try{data=JSON.parse(raw);}catch{}
+      if(!r.ok)throw new Error(data.message||data.detail||raw.slice(0,400)||('HTTP '+r.status));
+      return data;
+    };
+    const refreshControl = async () => {
+      if(refreshBusy)return; refreshBusy=true;
+      try {
+        const r=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
+        if(r.ok){controlState=await r.json();paintTimer();}
+      } catch(e) { timerText.textContent='TIMER OFFLINE'; }
+      finally {refreshBusy=false;}
+    };
+    const paintTimer = () => {
+      const t=controlState?.timer;
+      if(!t?.deadline){timerText.textContent='SESSION 05:00';return;}
+      const remaining=Math.max(0,Number(t.remaining_seconds)||0);
+      const mm=String(Math.floor(remaining/60)).padStart(2,'0');
+      const ss=String(remaining%60).padStart(2,'0');
+      timerText.textContent='SESSION '+mm+':'+ss;
+      extendButton.disabled=remaining<=0 || Number(t.budget_seconds)>=1800;
+      extendButton.style.opacity=extendButton.disabled?'.45':'1';
+      extendButton.title=extendButton.disabled?'Session expired or 30-minute maximum reached':'Extend session by five minutes';
+    };
+    extendButton.addEventListener('click',async()=>{
+      extendButton.disabled=true;
+      try{await postControl({action:'extend'});await refreshControl();}
+      catch(e){await showDialog({title:'Could not extend session',body:String(e.message||e),buttons:[Dialog.okButton({label:'Close'})]});}
+      finally{paintTimer();}
+    });
+    setInterval(()=>{
+      if(controlState?.timer?.deadline){
+        controlState.timer.remaining_seconds=Math.max(0,Number(controlState.timer.remaining_seconds||0)-1);
+        paintTimer();
+      }
+    },1000);
+    setInterval(refreshControl,15000);
+    refreshControl();
+
+    // Unified control center for live resources, usage, versions, jobs and sharing.
+    const centerWidget = new Widget();
+    centerWidget.id='umn-nexora-control-center';
+    centerWidget.addClass('umn-root-control');
+    const centerButton=document.createElement('button');
+    centerButton.type='button';centerButton.textContent='NEXORA CENTER';
+    centerButton.style.cssText='border:1px solid #0d9488;border-radius:10px;padding:10px 13px;background:linear-gradient(135deg,#0f766e,#155e75);color:white;font:800 11px system-ui;letter-spacing:.04em;cursor:pointer';
+    centerWidget.node.appendChild(centerButton);app.shell.add(centerWidget,'top');
+
+    centerButton.addEventListener('click',async()=>{
+      centerButton.disabled=true;
+      try {
+        const response=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
+        if(!response.ok)throw new Error('Control Center HTTP '+response.status);
+        const data=await response.json();controlState=data;paintTimer();
+        const panel=new Widget();
+        panel.node.style.cssText='width:min(920px,78vw);max-height:70vh;overflow:auto;padding:8px;color:var(--jp-ui-font-color1);font:13px system-ui';
+        const esc=v=>String(v??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        const fmtBytes=n=>{let v=Number(n)||0;for(const u of ['B','KiB','MiB','GiB']){if(v<1024||u==='GiB')return v.toFixed(1)+' '+u;v/=1024;}return v.toFixed(1)+' GiB';};
+        const stat=data.stats||{},usage=data.usage||{};
+        panel.node.innerHTML=`
+          <style>
+          .nx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+          .nx-card{background:var(--jp-layout-color1);border:1px solid var(--jp-border-color2);border-radius:12px;padding:13px;margin:8px 0}
+          .nx-card h3{margin:0 0 9px;color:var(--jp-ui-font-color1)}.nx-muted{opacity:.7;font-size:12px}
+          .nx-action{border:0;border-radius:8px;padding:8px 11px;background:#0f766e;color:white;font-weight:800;cursor:pointer}
+          .nx-field{padding:8px;border:1px solid var(--jp-border-color2);border-radius:8px;background:var(--jp-input-background);color:var(--jp-ui-font-color1);max-width:100%}
+          .nx-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:7px 0}
+          .nx-item{padding:8px 0;border-bottom:1px solid var(--jp-border-color2)}
+          </style>
+          <h2>UMN NEXORA · Control Center</h2>
+          <div class="nx-grid">
+            <div class="nx-card"><div class="nx-muted">RUNNER</div><h3>${esc(stat.runner||'—')}</h3><div class="nx-muted">${stat.active?'Session active':'No active session'}</div></div>
+            <div class="nx-card"><div class="nx-muted">CPU</div><h3>${stat.cpu_percent==null?'—':Number(stat.cpu_percent).toFixed(1)+'%'}</h3></div>
+            <div class="nx-card"><div class="nx-muted">RAM</div><h3>${fmtBytes(stat.memory_bytes)}</h3><div class="nx-muted">of ${fmtBytes(stat.memory_limit_bytes)}</div></div>
+            <div class="nx-card"><div class="nx-muted">BACKGROUND JOBS</div><h3>${esc(usage.jobs_24h||0)} / 24h</h3><div class="nx-muted">${esc(usage.jobs_30d||0)} / 30 days</div></div>
+          </div>
+          <section class="nx-card"><h3>Autosave · Version History</h3><p class="nx-muted">Encrypted workspace checkpoints are created automatically. Restore replaces the active workspace with the selected checkpoint.</p><div id="nx-versions"></div></section>
+          <section class="nx-card"><h3>Background Jobs</h3><textarea id="nx-job-code" class="nx-field" style="width:100%;height:100px;box-sizing:border-box;font-family:monospace" placeholder="Python code to execute in a separate gVisor job"></textarea><div class="nx-row"><button id="nx-run-job" class="nx-action">START BACKGROUND JOB</button><span class="nx-muted">Jobs run independently from the notebook container.</span></div><div id="nx-jobs"></div></section>
+          <section class="nx-card"><h3>Usage Center</h3><div class="nx-grid"><div>Jobs in 24h: <b>${esc(usage.jobs_24h||0)}</b></div><div>Execution time 24h: <b>${(Number(usage.job_ms_24h||0)/1000/60).toFixed(1)} min</b></div><div>Jobs in 30d: <b>${esc(usage.jobs_30d||0)}</b></div><div>Execution time 30d: <b>${(Number(usage.job_ms_30d||0)/1000/60).toFixed(1)} min</b></div></div></section>
+          <section class="nx-card"><h3>Collaboration · Share project checkpoint</h3><p class="nx-muted">Share the latest saved workspace snapshot with another NEXORA account. Permissions are recorded as view or edit.</p><div class="nx-row"><input id="nx-recipient" class="nx-field" placeholder="NEXORA username"><select id="nx-permission" class="nx-field"><option value="view">View</option><option value="edit">Edit</option></select><button id="nx-share" class="nx-action">SHARE</button></div><div id="nx-shares"></div></section>`;
+        const versions=panel.node.querySelector('#nx-versions');
+        for(const v of (data.versions||[])){
+          const row=document.createElement('div');row.className='nx-item';
+          const date=new Date(Number(v.created_at)*1000).toLocaleString();
+          row.innerHTML='<b>'+esc(date)+'</b> · '+esc(fmtBytes(v.size))+' · '+esc(v.generation);
+          const btn=document.createElement('button');btn.className='nx-action';btn.textContent='RESTORE';btn.style.marginLeft='10px';
+          btn.addEventListener('click',async()=>{if(!confirm('Restore this checkpoint? The current workspace will first be preserved by autosave.'))return;btn.disabled=true;try{await postControl({action:'restore',generation:v.generation});await showDialog({title:'Version restored',body:'The selected checkpoint is now active. Reload JupyterLab to refresh the file browser.',buttons:[Dialog.okButton({label:'Reload'})]});window.location.reload();}catch(e){btn.disabled=false;await showDialog({title:'Restore failed',body:String(e.message||e),buttons:[Dialog.okButton({label:'Close'})]});}});
+          row.appendChild(btn);versions.appendChild(row);
+        }
+        if(!(data.versions||[]).length)versions.textContent='No saved versions yet; autosave will create the first checkpoint.';
+        const loadJobs=async()=>{const r=await fetch(JOBS,{credentials:'same-origin',cache:'no-store'});if(!r.ok)return;const d=await r.json();const box=panel.node.querySelector('#nx-jobs');box.innerHTML='';for(const j of (d.jobs||[])){const row=document.createElement('div');row.className='nx-item';row.textContent=j.id+' · '+j.state+' · '+(j.duration_ms||0)+' ms';if(j.output){const pre=document.createElement('pre');pre.textContent=j.output;pre.style.cssText='white-space:pre-wrap;max-height:130px;overflow:auto';row.appendChild(pre);}box.appendChild(row);}};
+        await loadJobs();
+        panel.node.querySelector('#nx-run-job').addEventListener('click',async e=>{const btn=e.currentTarget,code=panel.node.querySelector('#nx-job-code').value;btn.disabled=true;try{const token=await getXsrf();const r=await fetch(JOBS,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-XSRFToken':token},body:JSON.stringify({code})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.detail||'Could not start job');await loadJobs();}catch(err){await showDialog({title:'Background job failed',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
+        panel.node.querySelector('#nx-share').addEventListener('click',async e=>{const btn=e.currentTarget;btn.disabled=true;try{const recipient=panel.node.querySelector('#nx-recipient').value;const permission=panel.node.querySelector('#nx-permission').value;const d=await postControl({action:'share',recipient,permission});await showDialog({title:'Share created',body:'Share ID: '+d.share_id+' · '+d.permission+' access granted to '+d.recipient+'.',buttons:[Dialog.okButton({label:'OK'})]});}catch(err){await showDialog({title:'Could not share project',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
+        const shareBox=panel.node.querySelector('#nx-shares');for(const sh of (data.shares||[])){const row=document.createElement('div');row.className='nx-item';row.textContent=(sh.owner===undefined?'':sh.owner+' → ')+sh.recipient+' · '+sh.permission+' · '+sh.id;shareBox.appendChild(row);}if(!(data.shares||[]).length)shareBox.textContent='No active project shares.';
+        await showDialog({title:'UMN NEXORA Control Center',body:panel,buttons:[Dialog.okButton({label:'Close'})]});
+      } catch(error) {
+        await showDialog({title:'Control Center unavailable',body:String(error.message||error),buttons:[Dialog.okButton({label:'Close'})]});
+      } finally {centerButton.disabled=false;}
+    });
     button.disabled = true;
     label.innerHTML = 'CHECKING MODE…<small>READING CONTAINER STATE</small>';
     getXsrfAndState().then(state => {
