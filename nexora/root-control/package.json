@@ -15,6 +15,7 @@
     "@jupyterlab/application": "^4.7.0",
     "@jupyterlab/apputils": "^4.6.0",
     "@jupyterlab/notebook": "^4.7.0",
+    "@jupyterlab/mainmenu": "^4.7.0",
     "@lumino/widgets": "^2.6.0"
   },
   "devDependencies": {
