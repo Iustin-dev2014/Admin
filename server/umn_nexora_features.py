@@ -131,6 +131,8 @@ class NexoraControlHandler(BaseHandler):
             except Exception:
                 if previous is not None:
                     rollback=current.with_suffix(".json.rollback");rollback.write_bytes(previous);os.chmod(rollback,0o600);rollback.replace(current)
+                    try:await asyncio.to_thread(restore,spawner.runner,spawner.container_id,user,root_mode=bool(getattr(spawner,"root_mode",False)))
+                    except Exception:self.log.exception("NEXORA could not recover the pre-restore workspace after a failed version restore.")
                 raise
             spawner.last_snapshot=time.time()
             self.finish(json_encode({"ok":True,"generation":generation}));return
