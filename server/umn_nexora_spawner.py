@@ -502,7 +502,7 @@ class UMNNexoraSpawner(Spawner):
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
-  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 12 GiB RAM plus rezerva de 2,5 GiB pentru host…",5)
+  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 12 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
   previous=self.runner
   if previous:
    # Do not abandon a previous runner/container if its workspace checkpoint
@@ -513,7 +513,7 @@ class UMNNexoraSpawner(Spawner):
   self.runner=select_runner();r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare rezervă de 12 GiB pentru container și 2,5 GiB pentru host…",19)
+  self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 12 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   excluded=set()
@@ -531,10 +531,10 @@ class UMNNexoraSpawner(Spawner):
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
-    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" RAM, cu 2,5 GiB rezervate hostului…",47)
+    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului…",47)
     break
    excluded.add(r["id"])
-   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra rezervarea de 12 GiB și rezerva de 2,5 GiB pentru host după pregătire; se caută alt runner UMN…"
+   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 12 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded);r=self.runner
