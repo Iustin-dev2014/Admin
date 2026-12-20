@@ -1,0 +1,85 @@
+from __future__ import annotations
+import hashlib, json
+import pytest
+from server import umn_vgpu as vgpu
+
+@pytest.fixture
+def service(tmp_path, monkeypatch):
+    monkeypatch.setattr(vgpu, "DB", tmp_path / "vgpu.sqlite3")
+    sent = {}
+    monkeypatch.setattr(vgpu, "send_code", lambda email, code: sent.update(email=email, code=code))
+    vgpu.init_db()
+    return sent
+
+def verified_user(service):
+    vgpu.create_pending("phase1_user", "phase1@example.net", "correct-horse-battery")
+    vgpu.verify_signup(service["email"], service["code"])
+    return "phase1_user"
+
+def test_signup_verification_and_password_hashing(service):
+    verified_user(service)
+    assert vgpu.authenticate("phase1_user", "correct-horse-battery") == "phase1_user"
+    assert vgpu.authenticate("phase1@example.net", "wrong-password") is None
+    with vgpu.db_connect() as db:
+        row = db.execute("SELECT salt,pwhash FROM accounts WHERE username=?", ("phase1_user",)).fetchone()
+    assert len(row["salt"]) == 16 and len(row["pwhash"]) == 32
+    assert b"correct-horse-battery" not in bytes(row["pwhash"])
+
+def test_verification_attempt_limit_is_persistent(service):
+    vgpu.create_pending("phase1_user", "phase1@example.net", "correct-horse-battery")
+    for _ in range(5):
+        with pytest.raises(ValueError):
+            vgpu.verify_signup(service["email"], "wrong-code")
+    with pytest.raises(ValueError, match="invalid|expirat|nouă"):
+        vgpu.verify_signup(service["email"], service["code"])
+
+def test_configuration_is_validated_and_providerless():
+    config = vgpu.clean_config({
+        "profile": "ai", "purposes": ["ai", "python"],
+        "precision": "int8", "priority": "high", "threads": "8"
+    })
+    assert config["profile"] == "ai"
+    assert config["threads"] == 8
+    assert config["external_gpu_providers"] is False
+    with pytest.raises(ValueError):
+        vgpu.clean_config({"profile": "cuda-provider", "purposes": ["ai"]})
+    with pytest.raises(ValueError):
+        vgpu.clean_config({"profile": "ai", "purposes": ["unknown"]})
+
+def test_instance_enrollment_is_single_use(service):
+    user = verified_user(service)
+    instance_id, token, config = vgpu.create_instance(user, {
+        "profile": "graphics", "purposes": ["graphics", "image"],
+        "precision": "fp32", "priority": "normal", "threads": "4"
+    })
+    result = vgpu.enroll(token, {
+        "python": "3.12", "platform": "Linux", "architecture": "x86_64",
+        "cpu": "test-cpu", "logical_cpus": 8, "memory_bytes": 8 * 1024**3,
+        "simd": "avx2 fma", "container": "nexora-notebook"
+    })
+    assert result["instance_id"] == instance_id
+    assert result["state"] == "online"
+    assert result["config"] == config
+    assert result["machine"]["logical_cpus"] == 8
+    with pytest.raises(ValueError, match="invalid|expirat|utilizat"):
+        vgpu.enroll(token, {"logical_cpus": 2})
+    with vgpu.db_connect() as db:
+        row = db.execute("SELECT state,last_seen FROM instances WHERE id=?", (instance_id,)).fetchone()
+    assert row["state"] == "online" and row["last_seen"] > 0
+
+def test_sessions_store_only_token_digest_and_csrf_digest(service):
+    user = verified_user(service)
+    token, csrf = vgpu.create_session(user)
+    assert vgpu.session_data(token)[0] == user
+    with vgpu.db_connect() as db:
+        row = db.execute("SELECT tokenhash,csrfhash FROM sessions").fetchone()
+    assert row["tokenhash"] == hashlib.sha256(token.encode()).hexdigest()
+    assert row["csrfhash"] == hashlib.sha256(csrf.encode()).hexdigest()
+    assert token not in row["tokenhash"] and csrf not in row["csrfhash"]
+
+def test_generated_notebook_script_is_valid_python():
+    script = vgpu.enrollment_script("single-use-placeholder")
+    compile(script, "umn_vgpu_enrollment.py", "exec")
+    assert "https://signup.api.umn.internal/vgpu/api/enroll" in script
+    assert "UMN_VGPU_MEMORY_BUDGET_BYTES" in script
+    assert "TOKEN=None" in script
