@@ -18,7 +18,8 @@ class NexoraPagesSdkTests(unittest.TestCase):
         result = nexora.publish(port=8080, subdomain="iustin")
         self.assertEqual(result, "https://iustin.pages.umn.internal")
         request.assert_called_once_with("POST", {
-            "port": 8080, "subdomain": "iustin", "public": True
+            "port": 8080, "subdomain": "iustin", "public": True,
+            "password": None, "wake_on_request": False
         })
 
     def test_publish_rejects_invalid_port(self):
@@ -40,9 +41,26 @@ class NexoraPagesSdkTests(unittest.TestCase):
             "port": 8080, "subdomain": "iustin", "public": True
         })
 
-    def test_publish_requires_public_access(self):
+    @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
+    def test_publish_supports_umn_login_only_private_mode(self, request):
+        nexora.publish(port=8080, subdomain="iustin", public=False)
+        request.assert_called_once_with("POST", {
+            "port": 8080, "subdomain": "iustin", "public": False,
+            "password": None, "wake_on_request": False
+        })
+
+    @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
+    def test_publish_supports_password_and_wake_on_request(self, request):
+        nexora.publish(port=8080, subdomain="iustin", public=False,
+                       password="correct-horse-battery", wake_on_request=True)
+        request.assert_called_once_with("POST", {
+            "port": 8080, "subdomain": "iustin", "public": False,
+            "password": "correct-horse-battery", "wake_on_request": True
+        })
+
+    def test_publish_rejects_weak_password(self):
         with self.assertRaises(ValueError):
-            nexora.publish(port=8080, subdomain="iustin", public=False)
+            nexora.publish(port=8080, subdomain="iustin", public=False, password="short")
 
     @patch.object(nexora, "_request", return_value={"ok": True})
     def test_unpublish_targets_the_requested_subdomain(self, request):
