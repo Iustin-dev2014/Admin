@@ -12,7 +12,9 @@ UNIT=Path("/etc/systemd/system/umn-nexora.service")
 SIGNUP_UNIT=Path("/etc/systemd/system/umn-nexora-signup.service")
 ONBOARDING_UNIT=Path("/etc/systemd/system/umn-nexora-onboarding.service")
 ONBOARDING_TIMER=Path("/etc/systemd/system/umn-nexora-onboarding.timer")
-PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))\nPYPI_PORT=int(os.environ.get("UMN_NEXORA_PYPI_PORT","8083"))\nPYPI_UNIT=Path("/etc/systemd/system/umn-nexora-pypi.service")
+PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
+PYPI_PORT=int(os.environ.get("UMN_NEXORA_PYPI_PORT","8083"))
+PYPI_UNIT=Path("/etc/systemd/system/umn-nexora-pypi.service")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 
 def run(args,check=True,timeout=None):
