@@ -328,7 +328,7 @@ def snapshot(r,c,user):
   while True:
    chunk=proc.stdout.read(1024*1024)
    if not chunk:break
-   total+=len(chunk)
+   total+=len(chunk);archive_digest.update(chunk)
    if total>MAX_ARCHIVE_BYTES:raise RuntimeError("Workspace checkpoint exceeds the 11 GiB encrypted archive safety limit.")
    buffer.extend(chunk)
    while len(buffer)>=part_bytes:
