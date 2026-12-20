@@ -361,6 +361,7 @@ def snapshot(r,c,user):
   for name in created:
    try:(base.parent/name).unlink()
    except OSError:pass
+  _prune_versions(base,keep=20,max_bytes=50*1024*1024*1024)
   return True
  manifest={"version":2,"generation":generation,"parts":parts,"size":total,"archive_sha256":archive_hash}
  if current_manifest.is_file():
