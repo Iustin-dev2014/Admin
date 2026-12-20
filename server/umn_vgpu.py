@@ -145,9 +145,14 @@ def enroll(token,machine):
     return {"instance_id":r["instance_id"],"state":"online","config":json.loads(row["config"]),"machine":safe}
 
 def enrollment_script(token):
+    ca_path=Path(os.environ.get("UMN_VGPU_ROOT_CA_FILE",ROOT/"runtime"/"umn-root-ca.crt"))
+    if not ca_path.is_file():
+        raise RuntimeError("UMN Root CA is unavailable; refusing to generate an enrollment script without verified TLS.")
+    root_ca_pem=ca_path.read_text(encoding="ascii")
     return f'''# UMN VGPU Phase 1 — rulează într-o celulă Python NEXORA
 import os,sys,json,platform,pathlib,urllib.request,ssl
 TOKEN={token!r}
+UMN_ROOT_CA_PEM={root_ca_pem!r}
 ENDPOINT="https://{SIGNUP_HOST}/vgpu/api/enroll"
 def memory_limit():
     for name in ("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory/memory.limit_in_bytes"):
@@ -164,8 +169,7 @@ try:
 except Exception: pass
 machine={{"python":sys.version.split()[0],"platform":platform.platform(),"architecture":platform.machine(),"cpu":platform.processor() or platform.machine(),"logical_cpus":os.cpu_count() or 1,"memory_bytes":memory_limit(),"simd":" ".join(x for x in ("avx2","avx512f","fma","neon","sse4_2") if x in flags.split()),"container":"nexora-notebook"}}
 request=urllib.request.Request(ENDPOINT,data=json.dumps({{"token":TOKEN,"machine":machine}}).encode(),headers={{"Content-Type":"application/json"}},method="POST")
-ca=os.environ.get("UMN_ROOT_CA_FILE")
-context=ssl.create_default_context(cafile=ca) if ca else ssl.create_default_context()
+context=ssl.create_default_context(cadata=UMN_ROOT_CA_PEM)
 try:
     with urllib.request.urlopen(request,context=context,timeout=20) as response: result=json.loads(response.read().decode())
 except Exception as exc: raise RuntimeError("VGPU enrollment failed. Confirm UMN Root CA trust in NEXORA. "+str(exc)) from exc
