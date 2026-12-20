@@ -370,10 +370,10 @@ def send_onboarding_email(username,email):
  credentials=_system_mail_credentials();sender_email=credentials[0]
  digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
  msg=EmailMessage()
- msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 3)"
+ msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 4)"
  msg["From"]=f"UMN NEXORA <{sender_email}>"
  msg["To"]=email
- msg["Message-ID"]=f"<nexora-welcome-v3-{digest}@umn.internal>"
+ msg["Message-ID"]=f"<nexora-welcome-v4-{digest}@umn.internal>"
  msg.set_content(
   f"Bine ai venit în UMN NEXORA, {username}!\n"
   "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
@@ -393,7 +393,7 @@ def deliver_onboarding_email(username):
   if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
    db.rollback();return {"sent":False,"reason":"account_not_verified"}
   existing=db.execute("SELECT status,attempts,attempted_at,email_version FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
-  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=3:
+  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=4:
    db.commit();return {"sent":False,"reason":"already_sent"}
   if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
    db.commit();return {"sent":False,"reason":"delivery_in_progress"}
@@ -402,8 +402,8 @@ def deliver_onboarding_email(username):
    db.commit();return {"sent":False,"reason":"retry_limit"}
   message_id=f"<nexora-welcome-v3-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
   db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
-   VALUES(?,?,'sending',?,?,0,?,'',3)
-   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=3""",
+   VALUES(?,?,'sending',?,?,0,?,'',4)
+   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=4""",
    (row["username"],row["email"],attempts,now,message_id))
   db.commit()
  try:
@@ -421,7 +421,7 @@ def deliver_pending_onboarding_emails(limit=250):
  with connect() as db:
   users=[r["username"] for r in db.execute("""SELECT a.username FROM accounts a
    LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
-   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<3 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
+   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<4 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
    ORDER BY a.created_at LIMIT ?""",(int(time.time())-900,max(1,min(int(limit),1000)))).fetchall()]
  results={"sent":0,"already_sent":0,"failed":0,"skipped":0}
  for name in users:
