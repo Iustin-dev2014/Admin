@@ -114,7 +114,8 @@ class NexoraControlHandler(NexoraAPIHandler):
     async def get(self):
         _ensure(); identity=self.require_user(); user=identity.name; spawner=identity.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
-               "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0}
+               "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0,
+               "internet_enabled":bool(getattr(spawner,"internet_enabled",True))}
         if spawner and spawner.container_id and spawner.runner:
             from server.umn_nexora_spawner import command
             try:r=await asyncio.to_thread(command,spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}"],timeout=12,check=False)
@@ -165,6 +166,19 @@ class NexoraControlHandler(NexoraAPIHandler):
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
         if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
         action=str(data.get("action","")); spawner=identity.spawners.get("")
+        if action=="internet":
+            enabled=data.get("enabled")
+            if not isinstance(enabled,bool):raise HTTPError(400,"enabled must be true or false.")
+            if not spawner or not spawner.container_id or not spawner.runner or not all((spawner.bridge,spawner.subnet,spawner.container_ip)):
+                raise HTTPError(409,"Pornește o sesiune NEXORA înainte de a modifica accesul la internet.")
+            from server.umn_nexora_spawner import firewall
+            try:
+                await asyncio.to_thread(firewall,spawner.runner,user,spawner.bridge,spawner.subnet,spawner.container_ip,True,enabled)
+            except Exception as exc:
+                raise HTTPError(503,"Nu am putut aplica politica de rețea la nivelul firewall-ului runnerului; starea anterioară a fost păstrată.") from exc
+            spawner.internet_enabled=enabled
+            self.finish(json_encode({"ok":True,"internet_enabled":enabled}))
+            return
         if action=="extend":
             if not spawner or not spawner.container_id: raise HTTPError(409,"Nu există o sesiune activă.")
             with connect() as db:timer_row=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(user,)).fetchone()
