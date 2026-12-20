@@ -132,7 +132,7 @@ const plugin = {
     restoreWarningWidget.node.hidden = true;
     const showRestoreWarning = async () => {
       try {
-        const model = await app.serviceManager.contents.get('.nexora-restore-warning');
+        const model = await app.serviceManager.contents.get('NEXORA_WORKSPACE_RESTORE_WARNING.txt');
         const message = typeof model.content === 'string' ? model.content.trim() : '';
         if (!message) return;
         const banner = document.createElement('section');
