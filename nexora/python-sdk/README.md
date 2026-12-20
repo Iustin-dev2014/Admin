@@ -6,7 +6,7 @@ Install or update from the private UMN package index:
 python -m pip install --upgrade nexora
 ```
 
-The NEXORA runtime configures pypi.api.umn.internal as its primary package index. The index serves the UMN NEXORA wheel locally and caches public PyPI project pages and package artifacts.
+The NEXORA runtime configures pypi.api.umn.internal as its primary package index and keeps https://pypi.org/simple as an additional index. The private index serves the UMN NEXORA wheel; ordinary public packages remain installable from public PyPI.
 
 ## Publish an application
 
@@ -22,9 +22,9 @@ private_url = nexora.publish(port=8080, subdomain="private-demo", public=False)
 
 # Password protected
 password_url = nexora.publish(
-    port=8080, subdomain="password-demo", public=False,
+    port=8080, subdomain="password-demo",
     password="use-a-long-random-password",
-)
+)  # Supplying a password automatically makes the page private.
 
 # Wake-on-Request: starts an isolated gVisor container on the first authorized request.
 wake_url = nexora.publish(
