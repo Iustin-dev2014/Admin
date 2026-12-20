@@ -170,14 +170,22 @@ if command -v runsc >/dev/null 2>&1; then
 fi
 RUNSC_DIR=""
 if command -v runsc >/dev/null 2>&1; then RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"; fi
+GVISOR_RECONFIGURE=0
 if ! printf '%s' "$INSTALLED_VERSION" | grep -Fq "$GVISOR_VERSION" || [ ! -d "$RUNSC_DIR/gvisor-bin" ]; then
+ OLD_RUNSC="$(command -v runsc || true)"
+ if [ "$OLD_RUNSC" = "/usr/local/bin/runsc" ]; then rm -f "$OLD_RUNSC"; fi
  apt-get update -qq
- apt-get install -y --no-install-recommends --reinstall "runsc=$GVISOR_VERSION"
+ if dpkg-query -W -f='${Status}' runsc 2>/dev/null | grep -q 'install ok installed'; then
+  apt-get install -y --no-install-recommends --reinstall "runsc=$GVISOR_VERSION"
+ else
+  apt-get install -y --no-install-recommends "runsc=$GVISOR_VERSION"
+ fi
+ GVISOR_RECONFIGURE=1
 fi
 RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"
 [ -d "$RUNSC_DIR/gvisor-bin" ] || { echo "Pinned gVisor sidecar bundle is missing."; exit 1; }
 runsc --version | head -n1 | grep -F "$GVISOR_VERSION" >/dev/null
-if ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
+if [ "$GVISOR_RECONFIGURE" = "1" ] || ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
 fi
