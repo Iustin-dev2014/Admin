@@ -66,9 +66,20 @@ class NexoraAPIHandler(BaseHandler):
 
     def require_user(self):
         user=self.current_user
-        if not user:
-            raise HTTPError(401,"Sesiunea UMN a expirat. Autentifică-te din nou în NEXORA.")
-        return user
+        if user:return user
+        # Notebook SDK requests use the session-scoped bearer token injected
+        # into that user's isolated container; it cannot select another user.
+        token=str(self.request.headers.get("X-NEXORA-Pages-Token","")).strip()
+        if token and len(token)<=256:
+            digest=hashlib.sha256(token.encode("utf-8")).hexdigest()
+            with connect() as db:
+                row=db.execute("SELECT username,host_port FROM nexora_page_tokens WHERE token_hash=?",(digest,)).fetchone()
+            if row and int(row["host_port"] or 0)>0:
+                hub=self.settings.get("hub")
+                users=getattr(hub,"users",{}) if hub else {}
+                user=users.get(row["username"]) if hasattr(users,"get") else None
+                if user:return user
+        raise HTTPError(401,"Sesiunea UMN a expirat sau tokenul NEXORA nu mai este activ.")
 
 
 def _versions(username):
