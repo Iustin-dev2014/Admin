@@ -1542,7 +1542,25 @@ jobs:
             -t umn-nexora:2026.12.20-r13 -f nexora/Dockerfile nexora
           docker run --rm --runtime=runsc --network=none hello-world >/dev/null
           docker image inspect umn-nexora:2026.12.20-r13 >/dev/null
-          echo "[UMN NEXORA] Current source image and gVisor are prewarmed before JupyterHub starts."
+          # Provision the runner's shared 10 GiB swap backing before a user
+          # presses Start. fallocate is sparse/fast; swapon is verified before
+          # NEXORA admission. If disk space is insufficient, normal runner
+          # selection will reject this host and choose another eligible one.
+          if ! awk 'NR>1 {s+=$3} END {exit !(s>=10*1024*1024)}' /proc/swaps; then
+            SWAP=/var/lib/umn-nexora-workspace.swap
+            FREE_KIB="$(df -Pk /var/lib | awk 'NR==2 {print $4}')"
+            if [ "$FREE_KIB" -ge $((10*1024*1024)) ]; then
+              if [ ! -f "$SWAP" ] || [ "$(sudo stat -c %s "$SWAP")" -lt $((10*1024*1024*1024)) ]; then
+                sudo fallocate -l 10G "$SWAP"
+                sudo chmod 600 "$SWAP"
+                sudo mkswap "$SWAP" >/dev/null
+              fi
+              sudo swapon "$SWAP" 2>/dev/null || true
+            else
+              echo "[NEXORA prewarm] Not enough free disk for optional early swap provisioning; runner admission will report the exact constraint."
+            fi
+          fi
+          echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
