@@ -529,6 +529,9 @@ class UMNNexoraSpawner(Spawner):
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
+  # Stop and checkpoint any published One-Shot page before restoring the notebook workspace.
+  from server.umn_nexora_pages_runtime import stop_user_pages
+  stop_user_pages(user)
   self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 16 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
   previous=self.runner
   if previous:
