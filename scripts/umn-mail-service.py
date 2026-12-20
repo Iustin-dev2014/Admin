@@ -883,7 +883,7 @@ server {{
     pypi_cache = Path("/tmp/umn-nexora-pypi-cache.conf")
     pypi_cache.write_text(
         "proxy_cache_path /var/cache/nginx/umn-pypi levels=1:2 keys_zone=umn_pypi:20m "
-        "max_size=2g inactive=7d use_temp_path=off;\\n",
+        "max_size=2g inactive=7d use_temp_path=off;\n",
         encoding="utf-8",
     )
     run(["sudo", "install", "-d", "-m", "0755", "/var/cache/nginx/umn-pypi"])
