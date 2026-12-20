@@ -2,9 +2,9 @@
 
 Install or update from the private UMN package index:
 
-\`\`\`bash
+```bash
 python -m pip install --upgrade nexora
-\`\`\`
+```
 
 The NEXORA runtime configures pypi.api.umn.internal as its primary package index. The index serves the UMN NEXORA wheel locally and caches public PyPI project pages and package artifacts.
 
@@ -12,7 +12,7 @@ The NEXORA runtime configures pypi.api.umn.internal as its primary package index
 
 Applications must listen on 0.0.0.0:8080.
 
-\`\`\`python
+```python
 import nexora
 
 url = nexora.publish(port=8080, subdomain="demo")
@@ -31,7 +31,7 @@ wake_url = nexora.publish(
     port=8080, subdomain="wake-demo", public=False,
     wake_on_request=True, command="python app.py",
 )
-\`\`\`
+```
 
 The Wake-on-Request command is parsed into an argument vector and executed directly inside a dedicated gVisor container, not through a host shell. The container restores the user's encrypted workspace checkpoint, waits for port 8080, and is stopped after 30 minutes without requests. Workspace changes are checkpointed before removal. Starting a notebook session first checkpoints and stops active Pages containers for the same account to prevent concurrent workspace writers.
 
@@ -48,7 +48,7 @@ The nexora namespace exports the original account, job, sharing, and Pages APIs 
 
 All workspace_* paths are resolved under the NEXORA workspace. Traversal and symlink escapes are rejected. system_run accepts an argument list and does not invoke a shell.
 
-\`\`\`python
+```python
 from nexora import (
     workspace_write_text, workspace_read_text,
     data_write_json, data_read_json,
@@ -63,4 +63,4 @@ print(list(util_chunks(range(10), 3)))
 
 result = system_run(["python", "-c", "print('safe argv execution')"])
 print(result.stdout)
-\`\`\`
+```
