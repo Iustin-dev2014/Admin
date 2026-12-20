@@ -695,11 +695,13 @@ server {{
     auth_request /_nexora_pages_auth;
     auth_request_set $nexora_page_auth_mode $upstream_http_x_nexora_auth_mode;
     auth_request_set $nexora_page_backend_from_auth $upstream_http_x_nexora_page_backend;
+    auth_request_set $nexora_page_www_authenticate $upstream_http_www_authenticate;
     error_page 401 = @nexora_pages_auth_failed;
     location @nexora_pages_auth_failed {{
         if ($nexora_page_auth_mode = "login") {{
             return 302 https://nexora.umn.internal/hub/login?next=$scheme://$host$request_uri;
         }}
+        add_header WWW-Authenticate $nexora_page_www_authenticate always;
         return 401;
     }}
     location = /_nexora_pages_auth {{
