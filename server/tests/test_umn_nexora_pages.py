@@ -107,6 +107,52 @@ class NexoraPagesSdkTests(unittest.TestCase):
         resolved = asyncio.run(NexoraAPIHandler.require_user(FakeHandler()))
         self.assertIs(resolved, user)
 
+    def test_bearer_token_resolves_hub_user_through_find_user(self):
+        token = "nexora-session-token"
+        user = SimpleNamespace(name="iustin")
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                return self
+            def fetchone(self):
+                return {"username": "iustin", "host_port": 32768}
+        class FakeHandler:
+            request = SimpleNamespace(headers={"X-NEXORA-Pages-Token": token})
+            settings = {}
+            def __init__(self): self.looked_up = None
+            async def get_current_user(self): return None
+            def find_user(self, username):
+                self.looked_up = username
+                return user
+        fake = FakeHandler()
+        with patch("server.umn_nexora_features.connect", return_value=FakeDB()):
+            resolved = asyncio.run(NexoraAPIHandler.require_user(fake))
+        self.assertIs(resolved, user)
+        self.assertEqual(fake.looked_up, "iustin")
+
+    def test_nexora_api_errors_are_json_not_html(self):
+        import json
+        class FakeHandler:
+            _finished = False
+            status = None
+            headers = {}
+            body = None
+            def set_status(self, status): self.status = status
+            def set_header(self, name, value): self.headers[name] = value
+            def finish(self, body): self.body = body
+        fake = FakeHandler()
+        error = HTTPError(401, "Session expired")
+        NexoraAPIHandler.write_error(fake, 401, exc_info=(None, error, None))
+        self.assertEqual(fake.status, 401)
+        self.assertIn("application/json", fake.headers["Content-Type"])
+        self.assertEqual(json.loads(fake.body)["error"], "Session expired")
+
+    def test_pages_nginx_forwards_basic_auth_and_always_emits_challenge(self):
+        config = (Path(__file__).resolve().parents[2] / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
+        self.assertIn("proxy_set_header Authorization $http_authorization;", config)
+        self.assertIn("add_header WWW-Authenticate 'Basic realm=\\"UMN NEXORA Page\\", charset=\\"UTF-8\\"' always;", config)
+
     def test_public_home_handler_awaits_current_user(self):
         class FakeHandler:
             def __init__(self):
