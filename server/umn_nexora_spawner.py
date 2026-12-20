@@ -591,7 +591,22 @@ class UMNNexoraSpawner(Spawner):
   if not self.session_started_at:
    self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
- async def poll(self):return await asyncio.to_thread(self._poll)
+ async def poll(self):
+  if self.session_deadline and time.time()>=self.session_deadline:
+   # Expiry closes the whole NEXORA session, including any independently
+   # executing background jobs owned by this user.
+   try:
+    from server.umn_nexora_features import TASKS
+    from server.umn_nexora_hub import connect
+    with connect() as db:
+     ids=[x[0] for x in db.execute("SELECT id FROM jobs WHERE username=? AND state IN ('queued','running') AND mode='background'",(self.user.name,))]
+     db.execute("UPDATE jobs SET state='cancelled' WHERE username=? AND state IN ('queued','running') AND mode='background'",(self.user.name,))
+    for jid in ids:
+     task=TASKS.get(jid)
+     if task and not task.done():task.cancel()
+   except Exception:self.log.exception("NEXORA could not cancel background jobs during session expiry.")
+   return 1
+  return await asyncio.to_thread(self._poll)
  def _poll(self):
   if not self.runner or not self.container_id:return 1
   if self.session_deadline and time.time()>=self.session_deadline:
@@ -653,7 +668,7 @@ class UMNNexoraSpawner(Spawner):
 
 async def run_oneshot(username,code):
  """Run a script in a fresh gVisor container and remove all of its state."""
- started=time.time();runner=select_runner();ensure_runtime(runner);ensure_image(runner)
+ started=time.time();runner=select_runner();ensure_runtime(runner);ensure_workspace_swap(runner);ensure_image(runner)
  job="oneshot-"+secrets.token_hex(6);container_name="umn-nexora-"+job;net,bridge,subnet,ip=network(runner,job)
  firewall(runner,job,bridge,subnet,ip,True)
  ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
