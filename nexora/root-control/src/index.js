@@ -133,6 +133,7 @@ const plugin = {
     const CONTROL = '/hub/nexora/api/control';
     const JOBS = '/hub/nexora/api/jobs';
     let controlState = null;
+    let activePanel = null;
     let refreshBusy = false;
     const getXsrf = async () => {
       const r = await fetch(ENDPOINT, {credentials:'same-origin',cache:'no-store'});
@@ -155,7 +156,7 @@ const plugin = {
       if(refreshBusy)return; refreshBusy=true;
       try {
         const r=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
-        if(r.ok){controlState=await r.json();paintTimer();}
+        if(r.ok){controlState=await r.json();paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=fmtBytes(st.memory_bytes)+' / '+fmtBytes(st.memory_limit_bytes);if(runner)runner.textContent=st.runner||'—';}}
       } catch(e) { timerText.textContent='TIMER OFFLINE'; }
       finally {refreshBusy=false;}
     };
@@ -217,9 +218,9 @@ const plugin = {
           </style>
           <h2>UMN NEXORA · Control Center</h2>
           <div class="nx-grid">
-            <div class="nx-card"><div class="nx-muted">RUNNER</div><h3>${esc(stat.runner||'—')}</h3><div class="nx-muted">${stat.active?'Session active':'No active session'}</div></div>
-            <div class="nx-card"><div class="nx-muted">CPU</div><h3>${stat.cpu_percent==null?'—':Number(stat.cpu_percent).toFixed(1)+'%'}</h3></div>
-            <div class="nx-card"><div class="nx-muted">RAM</div><h3>${fmtBytes(stat.memory_bytes)}</h3><div class="nx-muted">of ${fmtBytes(stat.memory_limit_bytes)}</div></div>
+            <div class="nx-card"><div class="nx-muted">RUNNER</div><h3 id='nx-live-runner'>${esc(stat.runner||'—')}</h3><div class="nx-muted">${stat.active?'Session active':'No active session'}</div></div>
+            <div class="nx-card"><div class="nx-muted">CPU</div><h3 id='nx-live-cpu'>${stat.cpu_percent==null?'—':Number(stat.cpu_percent).toFixed(1)+'%'}</h3></div>
+            <div class="nx-card"><div class="nx-muted">RAM</div><h3 id='nx-live-ram'>${fmtBytes(stat.memory_bytes)}</h3><div class="nx-muted">of ${fmtBytes(stat.memory_limit_bytes)}</div></div>
             <div class="nx-card"><div class="nx-muted">BACKGROUND JOBS</div><h3>${esc(usage.jobs_24h||0)} / 24h</h3><div class="nx-muted">${esc(usage.jobs_30d||0)} / 30 days</div></div>
           </div>
           <section class="nx-card"><h3>Autosave · Version History</h3><p class="nx-muted">Encrypted workspace checkpoints are created automatically. Restore replaces the active workspace with the selected checkpoint.</p><div id="nx-versions"></div></section>
@@ -241,7 +242,9 @@ const plugin = {
         panel.node.querySelector('#nx-run-job').addEventListener('click',async e=>{const btn=e.currentTarget,code=panel.node.querySelector('#nx-job-code').value;btn.disabled=true;try{const token=await getXsrf();const r=await fetch(JOBS,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-XSRFToken':token},body:JSON.stringify({code})});const d=await r.json();if(!r.ok)throw new Error(d.message||d.detail||'Could not start job');await loadJobs();}catch(err){await showDialog({title:'Background job failed',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
         panel.node.querySelector('#nx-share').addEventListener('click',async e=>{const btn=e.currentTarget;btn.disabled=true;try{const recipient=panel.node.querySelector('#nx-recipient').value;const permission=panel.node.querySelector('#nx-permission').value;const d=await postControl({action:'share',recipient,permission});await showDialog({title:'Share created',body:'Share ID: '+d.share_id+' · '+d.permission+' access granted to '+d.recipient+'.',buttons:[Dialog.okButton({label:'OK'})]});}catch(err){await showDialog({title:'Could not share project',body:String(err.message||err),buttons:[Dialog.okButton({label:'Close'})]});}finally{btn.disabled=false;}});
         const shareBox=panel.node.querySelector('#nx-shares');for(const sh of (data.shares||[])){const row=document.createElement('div');row.className='nx-item';row.textContent=(sh.owner===undefined?'':sh.owner+' → ')+sh.recipient+' · '+sh.permission+' · '+sh.id;shareBox.appendChild(row);}if(!(data.shares||[]).length)shareBox.textContent='No active project shares.';
+        activePanel=panel;
         await showDialog({title:'UMN NEXORA Control Center',body:panel,buttons:[Dialog.okButton({label:'Close'})]});
+        activePanel=null;
       } catch(error) {
         await showDialog({title:'Control Center unavailable',body:String(error.message||error),buttons:[Dialog.okButton({label:'Close'})]});
       } finally {centerButton.disabled=false;}
