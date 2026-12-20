@@ -6,6 +6,9 @@ from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
 
 PAGE_REAPER_STARTED = False
+
+def _page_probe(host,port):
+    with socket.create_connection((str(host),int(port)),timeout=2): return True
 from server.umn_nexora_hub import BaseHandler, connect, init_db
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -371,7 +374,7 @@ class NexoraPagesAuthHandler(BaseHandler):
                 runtime=db.execute("SELECT 1 FROM nexora_page_runtime WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
             if runtime:
                 try:
-                    with socket.create_connection((str(page["container_ip"]),int(page["port"])),timeout=2): pass
+                    await asyncio.to_thread(_page_probe,page["container_ip"],page["port"])
                 except OSError:
                     try:
                         from server.umn_nexora_pages_runtime import stop_page,start_page
