@@ -1,6 +1,6 @@
 """Authenticated NEXORA control APIs: session timer, live metrics, versions, jobs and project sharing."""
 from __future__ import annotations
-import asyncio, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket
+import asyncio, base64, hashlib, json, os, re, secrets, sqlite3, time, shlex, subprocess, ipaddress, socket
 from pathlib import Path
 from tornado.escape import json_decode, json_encode
 from tornado.web import HTTPError, authenticated
@@ -294,7 +294,7 @@ class NexoraPagesAuthHandler(BaseHandler):
     """Nginx auth_request endpoint for private NEXORA Pages hostnames."""
     def get(self):
         host=str(self.request.headers.get("X-Original-Host","")).split(":",1)[0].strip().lower()
-        match=re.fullmatch(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\\.pages\\.umn\\.internal",host)
+        match=re.fullmatch(r"([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.pages\.umn\.internal",host)
         if not match:raise HTTPError(404,"Unknown NEXORA Pages hostname.")
         _ensure()
         with connect() as db:
