@@ -81,7 +81,7 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
     monkeypatch.setattr(vgpu, "ROOT", tmp_path)
     ca = tmp_path / "runtime" / "umn-root-ca.crt"
     ca.parent.mkdir()
-    ca.write_text("-----BEGIN CERTIFICATE-----\\nTEST-ROOT\\n-----END CERTIFICATE-----\\n")
+    ca.write_text("-----BEGIN CERTIFICATE-----"+chr(10)+"TEST-ROOT"+chr(10)+"-----END CERTIFICATE-----"+chr(10))
     script = vgpu.enrollment_script("single-use-placeholder")
     compile(script, "umn_vgpu_enrollment.py", "exec")
     assert "https://signup.api.umn.internal/vgpu/api/enroll" in script
