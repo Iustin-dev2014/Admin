@@ -12,7 +12,7 @@ SDK = Path(__file__).resolve().parents[2] / "nexora" / "python-sdk"
 sys.path.insert(0, str(SDK))
 
 import nexora
-from server.umn_nexora_features import NexoraAPIHandler, _page_access_policy, _verify_page_password
+from server.umn_nexora_features import NexoraAPIHandler, _effective_page_access_mode, _page_access_policy, _verify_page_password
 
 
 class NexoraPagesSdkTests(unittest.TestCase):
@@ -78,6 +78,13 @@ class NexoraPagesSdkTests(unittest.TestCase):
         self.assertEqual(_page_access_policy(False, "correct-horse-battery"), ("password", False))
         self.assertEqual(_page_access_policy(False, None), ("login", False))
         self.assertEqual(_page_access_policy(True, None), ("public", True))
+
+    def test_existing_legacy_password_page_fails_closed(self):
+        legacy_row = {"public": 1, "access_mode": "public", "password_salt": b"salt",
+                      "password_hash": b"x" * 32}
+        self.assertEqual(_effective_page_access_mode(legacy_row), "password")
+        private_login = {"public": 0, "access_mode": "public", "password_hash": None}
+        self.assertEqual(_effective_page_access_mode(private_login), "login")
 
     def test_page_password_hash_verification(self):
         salt = secrets.token_bytes(16)
