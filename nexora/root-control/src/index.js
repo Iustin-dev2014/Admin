@@ -198,9 +198,9 @@ const plugin = {
       try { data = JSON.parse(raw); } catch {}
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
         const type = response.headers.get('content-type') || 'unknown content type';
-        const preview = raw.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')
-          .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')
-          .replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 360);
+        const preview = raw.replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 360);
         throw new Error(context + ': expected JSON, received ' + type +
           ' (HTTP ' + response.status + '). ' + (preview || 'Empty response.'));
       }
@@ -249,7 +249,7 @@ const plugin = {
       if(refreshBusy)return; refreshBusy=true;
       try {
         const r=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
-        if(r.ok){controlState=await parseJsonResponse(r,'NEXORA Control Center');paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');const disk=activePanel.node.querySelector('#nx-live-disk');const pids=activePanel.node.querySelector('#nx-live-pids');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=(Number(st.memory_bytes||0)/1073741824).toFixed(2)+' / '+(Number(st.memory_limit_bytes||0)/1073741824).toFixed(2)+' GiB';if(runner)runner.textContent=st.runner||'—';if(disk)disk.textContent=(Number(st.workspace_bytes||0)/1048576).toFixed(1)+' MiB';if(pids)pids.textContent=String(st.pids||0);const ur=activePanel.node.querySelector('#nx-usage-ram');const uc=activePanel.node.querySelector('#nx-usage-cpu');if(ur)ur.textContent=(Number(controlState.usage?.peak_ram_24h||0)/1073741824).toFixed(2)+' GiB';if(uc)uc.textContent=Number(controlState.usage?.avg_cpu_24h||0).toFixed(1)+'%';}}
+        if(r.ok){controlState=await parseJsonResponse(r,'NEXORA Control Center');paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');const disk=activePanel.node.querySelector('#nx-live-disk');const pids=activePanel.node.querySelector('#nx-live-pids');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=(Number(st.memory_bytes||0)/1073741824).toFixed(2)+' / '+(Number(st.memory_limit_bytes||0)/1073741824).toFixed(2)+' GiB';if(runner)runner.textContent=st.runner||'—';if(disk)disk.textContent=(Number(st.workspace_bytes||0)/1048576).toFixed(1)+' MiB';if(pids)pids.textContent=String(st.pids||0);const ur=activePanel.node.querySelector('#nx-usage-ram');const uc=activePanel.node.querySelector('#nx-usage-cpu');if(ur)ur.textContent=(Number(controlState.usage?.peak_ram_24h||0)/1073741824).toFixed(2)+' GiB';if(uc)uc.textContent=Number(controlState.usage?.avg_cpu_24h||0).toFixed(1)+'%';}}else{await parseJsonResponse(r,'NEXORA Control Center');}
       } catch(e) { timerText.textContent='TIMER OFFLINE'; }
       finally {refreshBusy=false;}
     };
