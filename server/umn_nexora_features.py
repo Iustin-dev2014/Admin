@@ -90,6 +90,10 @@ class NexoraControlHandler(BaseHandler):
             day=db.execute("SELECT COUNT(*),COALESCE(SUM(duration_ms),0) FROM jobs WHERE username=? AND created_at>=?",(user,now-86400)).fetchone()
             month=db.execute("SELECT COUNT(*),COALESCE(SUM(duration_ms),0) FROM jobs WHERE username=? AND created_at>=?",(user,now-30*86400)).fetchone()
             session_day=db.execute("SELECT COALESCE(MAX(memory_bytes),0),COALESCE(AVG(cpu_percent),0),COUNT(*) FROM nexora_usage WHERE username=? AND sampled_at>=?",(user,now-86400)).fetchone()
+        with connect() as db:
+            timer_row=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(user,)).fetchone()
+        if timer_row:
+            started=int(timer_row["started_at"]);deadline=int(timer_row["deadline"]);budget=int(timer_row["budget_seconds"])
         payload={"username":user,"stats":stats,"timer":{"started_at":started,"deadline":deadline,"budget_seconds":budget,
             "remaining_seconds":max(0,deadline-now) if deadline else 0,"max_seconds":1800},
             "versions":_versions(user),"jobs":jobs,"shares":shares,
@@ -107,6 +111,7 @@ class NexoraControlHandler(BaseHandler):
             if not deadline or now>=deadline: raise HTTPError(409,"Sesiunea a expirat; pornește una nouă.")
             if budget>=1800: raise HTTPError(409,"Ai atins limita maximă de 30 de minute.")
             add=min(300,1800-budget);spawner.session_budget_seconds=budget+add;spawner.session_deadline=deadline+add
+            with connect() as db:db.execute("UPDATE nexora_sessions SET deadline=?,budget_seconds=? WHERE username=? COLLATE NOCASE",(spawner.session_deadline,spawner.session_budget_seconds,user))
             self.finish(json_encode({"ok":True,"added_seconds":add,"budget_seconds":spawner.session_budget_seconds,"deadline":spawner.session_deadline}));return
         if action=="restore":
             generation=str(data.get("generation",""))
