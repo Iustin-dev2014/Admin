@@ -209,7 +209,7 @@ class NexoraControlHandler(NexoraAPIHandler):
 
 class NexoraJobsHandler(NexoraAPIHandler):
     def get(self):
-        _ensure(); self.require_user()
+        _ensure(); user=self.require_user()
         with connect() as db: rows=[dict(x) for x in db.execute("SELECT id,mode,state,exit_code,duration_ms,output,created_at FROM jobs WHERE username=? ORDER BY created_at DESC LIMIT 50",(user.name,))]
         self.finish(json_encode({"jobs":rows}))
     async def post(self):
