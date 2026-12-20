@@ -203,13 +203,13 @@ def render_onboarding_email_html(username,email):
 <p>Raportează comportamentele neașteptate fără să încerci să ocolești controalele.</p>
 </div>
 <div class="panel">
-<h3>39 · Înțelege limita de 16 GB</h3>
+<h3>39 · Înțelege limita standard de 12 GB</h3>
 <p>Fiecare container are o limită de 12 GiB; pornirea așteaptă rezervarea sigură a memoriei și nu supra-alocă RAM-ul hostului.</p>
 <p>Memoria reală alocată depinde de runnerul ales și de disponibilitatea măsurată la pornire.</p>
 </div>
 <div class="panel">
 <h3>40 · Înțelege rezerva hostului</h3>
-<p>Runnerul păstrează minimum 2,5 GB RAM pentru host; containerul primește memoria disponibilă peste această rezervă, în limita plafonului de 16 GB.</p>
+<p>Fiecare container are o limită de 12 GiB RAM. Pornirea așteaptă rezervarea celor 12 GiB peste rezerva de 2,5 GiB a hostului.</p>
 <p>Dacă runnerul nu poate păstra și rezerva hostului, NEXORA trebuie să aleagă alt runner eligibil.</p>
 </div>
 <div class="panel">
@@ -316,7 +316,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <ul class="list">
 <li>Nu încerca să accesezi hostul, secretele, bazele de date sau fișierele altor utilizatori.</li>
 <li>Nu executa malware, atacuri, scanări abuzive, crypto-mining sau cod destinat ocolirii izolării.</li>
-<li>Utilizarea CPU susținută la 99–100% timp de aproximativ 10 minute poate opri sesiunea și poate declanșa măsuri asupra contului.</li>
+<li>Containerul are o limită CPU de 3 vCPU; procesele sunt izolate și nu trebuie să încerce să afecteze runnerul sau alți utilizatori.</li>
 <li>Nu partaja parola și nu introduce secrete personale în notebook-uri publice sau în cod pe care îl distribui.</li>
 </ul>
 <div class="panel"><h3>Un exemplu pentru primul tău notebook</h3>
@@ -324,7 +324,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
 <p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
 <p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
-<div class="panel"><h3>Resurse dinamice: de la 1 la 16 GB RAM</h3>
+<div class="panel"><h3>Resurse standard: 12 GB RAM pentru fiecare sesiune</h3>
 <p>Fiecare sesiune Free primește o limită de 12 GiB RAM. NEXORA rezervă capacitatea fizică înainte de pornire și păstrează minimum 2,5 GiB pentru host; dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil în loc să supra-alocheze memoria.</p>
 </div>
 <h2>Ghid extins: cum lucrezi eficient</h2>
@@ -340,7 +340,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <li><strong>RAM:</strong> 12 GiB RAM per sesiune; pornirea este admisă numai când există 12 GiB disponibili peste rezerva de 2,5 GiB a hostului.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
 <li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
-<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu minimum 2,5 GB RAM rezervați pentru host și spațiu suficient pentru backing-ul workspace-ului de 10 GB.</li>
+<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu 12 GiB RAM disponibili peste rezerva de 2,5 GiB a hostului și spațiu suficient pentru backing-ul workspace-ului de 10 GB.</li>
 <li><strong>Utilizare responsabilă:</strong> limita CPU este aplicată la nivel de container; activitatea susținută nu oprește automat o sesiune activă.</li>
 </ul>
 <h2>Depanare rapidă</h2>
@@ -348,7 +348,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <div class="step"><b>Notebook-ul nu răspunde?</b><span>Reîncarcă pagina după câteva secunde. Dacă problema persistă, oprește sesiunea din controlul JupyterHub și pornește-o din nou; workspace-ul persistent este separat de containerul temporar.</span></div>
 <div class="step"><b>Ai o eroare Python?</b><span>Citește traceback-ul de la ultima celulă, verifică numele variabilelor și versiunile pachetelor. O eroare de cod nu înseamnă automat că runnerul sau contul este defect.</span></div>
 <div class="step"><b>Nu găsești un fișier?</b><span>Verifică folderul curent al notebook-ului și browserul de fișiere JupyterLab. Folosește căi relative pentru proiectele păstrate în workspace.</span></div>
-<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN; containerul primește minimum 1 GB RAM, iar runnerul păstrează minimum 2,5 GB pentru host.</p>
+<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN; containerul primește 12 GiB RAM numai după rezervarea sigură a capacității, iar runnerul păstrează minimum 2,5 GiB pentru host.</p>
 </td></tr>
 <tr><td class="footer"><strong>UMN · NEXORA</strong><br>Mesaj automat de bun venit. Nu răspunde cu parola sau cu date de autentificare.<br>Contul NEXORA este independent de UMN Cloud / Nextcloud.<br>Dacă nu ai creat acest cont, contactează administratorul UMN.</td></tr>
 </table></td></tr></table></body></html>"""
