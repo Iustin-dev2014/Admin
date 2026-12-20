@@ -593,7 +593,7 @@ class UMNNexoraSpawner(Spawner):
   if x.returncode:
    # Tailscale SSH / Docker transport failures do not prove the container stopped.
    # JupyterHub treats any non-None poll result as a dead server.
-   if re.search(r"no such (?:object|container)|container[^\\n]*not found",probe_error,re.I):
+   if re.search(r"no such (?:object|container)|container.*not found",probe_error,re.I):
     self.log.warning("NEXORA container is confirmed missing on runner=%s user=%s: %s",self.runner.get("id"),self.user.name,probe_error[-1200:])
     return 1
    self.log.warning("NEXORA health probe inconclusive; preserving server user=%s runner=%s: %s",self.user.name,self.runner.get("id"),probe_error[-1200:])
