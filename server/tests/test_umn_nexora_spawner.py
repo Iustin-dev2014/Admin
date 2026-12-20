@@ -251,21 +251,21 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":10485760,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["memory_limit"], "16g")
 
     @patch("server.umn_nexora_spawner.host")
     def test_six_gib_available_still_gets_fixed_sixteen_gib_ceiling(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":6291456,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["memory_limit"], "16g")
 
     @patch("server.umn_nexora_spawner.host")
-    def test_twelve_gib_is_allocated_when_ram_plus_swap_supports_it(self, mocked_host):
+    def test_sixteen_gib_is_allocated_when_ram_plus_swap_supports_it(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":24,"total_kib":25165824,"available_kib":20971520,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["memory_limit"], "16g")
 
     @patch("server.umn_nexora_spawner.host")
     def test_runner_below_physical_host_reserve_is_rejected(self, mocked_host):
@@ -275,11 +275,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("2.5 GiB physical host reserve", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
-    def test_five_gib_physical_free_plus_ten_gib_swap_can_back_twelve_gib_container(self, mocked_host):
+    def test_five_gib_physical_free_plus_ten_gib_swap_can_back_sixteen_gib_container(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":5242880,"swap_free_kib":10485760,"swap_total_kib":10485760,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-        self.assertEqual(runner["memory_limit"], "12g")
+        self.assertEqual(runner["memory_limit"], "16g")
         self.assertEqual(runner["combined_available_mib"], 12800)
 
     @patch("server.umn_nexora_spawner.command")
