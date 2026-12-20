@@ -263,7 +263,7 @@ def unseal(user,data):
  if not data.startswith(b"UMNNEXORA1"):raise RuntimeError("Invalid encrypted NEXORA workspace.")
  return AESGCM(key(user)).decrypt(data[10:22],data[22:],user.encode())
 def _prune_versions(base,keep=20,max_bytes=50*1024*1024*1024):
- """Keep the newest 50 encrypted workspace generations without touching the live pointer."""
+ """Keep 20 recent encrypted versions and cap unpinned history at 50 GiB."""
  current=base.parent/(base.name+".json")
  current_generation=""
  if current.is_file() and not current.is_symlink():
