@@ -32,7 +32,7 @@ c.JupyterHub.allow_named_servers=False
 c.Spawner.server_token_scopes=["access:servers!server","delete:servers!server","users:activity!user"]
 c.Spawner.start_timeout=1800
 c.Spawner.http_timeout=180
-c.Spawner.poll_interval=30
+c.Spawner.poll_interval=5
 c.Spawner.default_url="/lab"
 c.Authenticator.allow_all=True
 configure(c)
