@@ -137,9 +137,11 @@ class NexoraAPIHandler(BaseHandler):
             with connect() as db:
                 row=db.execute("SELECT username,host_port FROM nexora_page_tokens WHERE token_hash=?",(digest,)).fetchone()
             if row and int(row["host_port"] or 0)>0:
-                hub=self.settings.get("hub")
-                users=getattr(hub,"users",{}) if hub else {}
-                user=users.get(row["username"]) if hasattr(users,"get") else None
+                # JupyterHub BaseHandler.find_user() resolves the ORM user
+                # into the Hub User wrapper. settings["hub"].users is not a
+                # username-keyed mapping, so indexing it by name rejects valid
+                # notebook bearer tokens and breaks SDK control/jobs calls.
+                user=self.find_user(row["username"])
                 if user:return user
         raise HTTPError(401,"Sesiunea UMN a expirat sau tokenul NEXORA nu mai este activ.")
 
