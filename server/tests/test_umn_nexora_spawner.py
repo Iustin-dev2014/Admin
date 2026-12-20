@@ -143,6 +143,21 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("8.0 GiB", messages[0]["message"])
         self.assertEqual(messages[0]["progress"], 90)
 
+    def test_nexora_control_center_registers_all_new_api_routes(self):
+        from server.umn_nexora_features import extra_handlers
+        patterns = [pattern for pattern, _ in extra_handlers()]
+        self.assertIn(r"/nexora/api/control", patterns)
+        self.assertIn(r"/nexora/api/jobs", patterns)
+        self.assertIn(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download", patterns)
+
+    def test_root_toolbar_includes_five_minute_timer_and_control_center(self):
+        extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
+        source = extension.read_text(encoding="utf-8")
+        self.assertIn("SESSION 05:00", source)
+        self.assertIn("+5 MIN", source)
+        self.assertIn("NEXORA CENTER", source)
+        self.assertIn("budget_seconds)>=1800", source)
+
     def test_root_toolbar_is_available_in_notebook_and_terminal_and_is_a_green_toggle(self):
         extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
         source = extension.read_text(encoding="utf-8")
