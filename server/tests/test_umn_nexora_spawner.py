@@ -155,7 +155,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
         source = extension.read_text(encoding="utf-8")
         self.assertIn("SESSION 05:00", source)
-        self.assertIn("+5 MIN", source)
+        self.assertIn("+5 min", source)
         self.assertIn("NEXORA Center", source)
         self.assertIn("jp-Button jp-mod-styled", source)
         self.assertIn("budget_seconds)>=1800", source)
