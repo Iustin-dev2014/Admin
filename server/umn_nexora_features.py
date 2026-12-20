@@ -104,7 +104,7 @@ def _versions(username):
 
 class NexoraControlHandler(NexoraAPIHandler):
     async def get(self):
-        _ensure(); user=self.require_user().name; spawner=self.current_user.spawners.get("")
+        _ensure(); identity=self.require_user(); user=identity.name; spawner=identity.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
                "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0}
         if spawner and spawner.container_id and spawner.runner:
@@ -152,11 +152,11 @@ class NexoraControlHandler(NexoraAPIHandler):
         self.set_header("Cache-Control","no-store");self.finish(json_encode(payload))
 
     async def post(self):
-        _ensure(); user=self.require_user().name
+        _ensure(); identity=self.require_user(); user=identity.name
         try:data=json_decode(self.request.body or b"{}")
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
         if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
-        action=str(data.get("action","")); spawner=self.current_user.spawners.get("")
+        action=str(data.get("action","")); spawner=identity.spawners.get("")
         if action=="extend":
             if not spawner or not spawner.container_id: raise HTTPError(409,"Nu există o sesiune activă.")
             with connect() as db:timer_row=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(user,)).fetchone()
@@ -241,7 +241,7 @@ class NexoraJobsHandler(NexoraAPIHandler):
             if task and not task.done():task.cancel()
             with connect() as db:db.execute("UPDATE jobs SET state='cancelled' WHERE id=? AND username=? AND state IN ('queued','running')",(jid,user.name))
             self.finish(json_encode({"ok":True,"job_id":jid,"state":"cancelled"}));return
-        spawner=self.current_user.spawners.get("")
+        spawner=user.spawners.get("")
         if not spawner or not spawner.container_id or not spawner.session_deadline or time.time()>=spawner.session_deadline:raise HTTPError(409,"Background Jobs necesită o sesiune NEXORA activă, cu timer în curs.")
         code=str(data.get("code",""))
         if not code.strip() or len(code.encode("utf-8"))>1024*1024:raise HTTPError(400,"Codul trebuie să aibă între 1 byte și 1 MiB.")
