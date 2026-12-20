@@ -156,7 +156,7 @@ const plugin = {
       if(refreshBusy)return; refreshBusy=true;
       try {
         const r=await fetch(CONTROL,{credentials:'same-origin',cache:'no-store'});
-        if(r.ok){controlState=await r.json();paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=fmtBytes(st.memory_bytes)+' / '+fmtBytes(st.memory_limit_bytes);if(runner)runner.textContent=st.runner||'—';}}
+        if(r.ok){controlState=await r.json();paintTimer();if(activePanel){const st=controlState.stats||{};const cpu=activePanel.node.querySelector('#nx-live-cpu');const ram=activePanel.node.querySelector('#nx-live-ram');const runner=activePanel.node.querySelector('#nx-live-runner');if(cpu)cpu.textContent=st.cpu_percent==null?'—':Number(st.cpu_percent).toFixed(1)+'%';if(ram)ram.textContent=(Number(st.memory_bytes||0)/1073741824).toFixed(2)+' / '+(Number(st.memory_limit_bytes||0)/1073741824).toFixed(2)+' GiB';if(runner)runner.textContent=st.runner||'—';}}
       } catch(e) { timerText.textContent='TIMER OFFLINE'; }
       finally {refreshBusy=false;}
     };
