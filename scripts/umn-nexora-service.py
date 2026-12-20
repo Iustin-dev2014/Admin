@@ -223,11 +223,11 @@ access_log stdio:/var/log/squid/access.log
   private=subprocess.run(
    [str(VENV/"bin"/"python"),"-m","pip","download","--disable-pip-version-check",
     "--no-cache-dir","--retries","1","--timeout","12","--no-deps",
-    "--index-url",private_url,"--trusted-host",ADMIN_IP,"nexora==1.3.0","--dest",str(test_dir)],
+    "--index-url",private_url,"--trusted-host",ADMIN_IP,"nexora==1.4.0","--dest",str(test_dir)],
    text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=private_env,timeout=90)
   if private.returncode or not list(test_dir.glob("nexora-1.3.0-*.whl")):
    raise RuntimeError("Private NEXORA PyPI wheel download smoke test failed:\\n"+private.stdout[-5000:])
-  print("[NEXORA PyPI] Private index delivered nexora==1.3.0 successfully.",flush=True)
+  print("[NEXORA PyPI] Private index delivered nexora==1.4.0 successfully.",flush=True)
   public=subprocess.run(
    [str(VENV/"bin"/"python"),"-m","pip","download","--disable-pip-version-check",
     "--no-cache-dir","--retries","1","--timeout","12","--no-deps",
