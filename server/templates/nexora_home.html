@@ -588,6 +588,31 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  }
  .reveal { opacity: 1; transform: none; }
 }
+
+/* NEXORA deep-dive: lightweight transform/opacity motion and viewport-aware rendering. */
+.depth-section { position:relative; isolation:isolate; overflow:hidden; }
+.depth-heading { max-width:760px; margin:0 auto 34px; text-align:center; }
+.depth-heading p { color:var(--muted); font-size:15px; }
+.depth-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.depth-card { position:relative; min-height:230px; padding:24px; overflow:hidden; border:1px solid var(--line); border-radius:22px; background:linear-gradient(145deg,rgba(17,39,61,.86),rgba(9,24,41,.78)); box-shadow:0 16px 42px rgba(0,0,0,.14); content-visibility:auto; contain-intrinsic-size:auto 250px; transition:border-color .22s ease,transform .22s ease; }
+.depth-card:hover { border-color:rgba(114,240,208,.42); transform:translateY(-3px); }
+.depth-card::before { position:absolute; inset:0 0 auto; height:2px; content:""; background:linear-gradient(90deg,transparent,var(--mint),var(--cyan),transparent); opacity:.72; }
+.depth-card h3 { margin:0 0 12px; font-size:17px; letter-spacing:-.025em; }
+.depth-card p { margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.8; }
+.depth-index { color:var(--mint); font:11px "DM Mono",monospace; letter-spacing:.14em; }
+.depth-visual { display:flex; align-items:center; gap:9px; height:38px; margin:14px 0 8px; }
+.depth-visual span { display:block; height:5px; flex:1; border-radius:9px; background:rgba(114,240,208,.16); }
+.depth-visual span:nth-child(2) { background:rgba(102,207,255,.3); }
+.depth-visual span:nth-child(3) { background:rgba(173,139,255,.36); }
+.depth-orbit { width:24px; height:24px; flex:0 0 24px; border:1px solid rgba(114,240,208,.55); border-radius:50%; position:relative; animation:depthOrbit 8s linear infinite; }
+.depth-orbit::after { position:absolute; top:-3px; left:9px; width:6px; height:6px; border-radius:50%; background:var(--mint); box-shadow:0 0 12px rgba(114,240,208,.7); content:""; }
+.depth-meter { height:6px; flex:1; overflow:hidden; border-radius:8px; background:rgba(255,255,255,.08); }
+.depth-meter::after { display:block; width:68%; height:100%; border-radius:8px; background:linear-gradient(90deg,var(--mint),var(--cyan)); content:""; transform-origin:left; animation:depthMeter 5s ease-in-out infinite alternate; }
+.depth-scan { position:absolute; top:0; right:22px; width:1px; height:100%; background:linear-gradient(transparent,rgba(114,240,208,.3),transparent); opacity:.5; }
+@keyframes depthOrbit { to { transform:rotate(360deg); } }
+@keyframes depthMeter { from { transform:scaleX(.58); } to { transform:scaleX(1); } }
+@media (max-width:760px) { .depth-grid { grid-template-columns:1fr; gap:12px; } .depth-card { min-height:0; padding:20px; } .depth-card:hover { transform:none; } .depth-orbit,.depth-meter::after { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .depth-card,.depth-orbit,.depth-meter::after { transition:none; animation:none!important; } .depth-card:hover { transform:none; } }
 </style>
 </head>
 <body>
@@ -793,11 +818,11 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  </div>
  <div class="limit-grid reveal">
   <div class="limit-card"><strong>3</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
-  <div class="limit-card"><strong>1–12 GB</strong><span>RAM ADAPTIV</span><small>Minimum 1 GB pentru container; maximum 12 GB numai după verificarea RAM-ului liber și păstrarea rezervei hostului.</small></div>
+  <div class="limit-card"><strong>1–16 GB</strong><span>RAM ADAPTIV</span><small>Minimum 1 GB pentru container; maximum 16 GB numai după verificarea RAM-ului liber și păstrarea rezervei hostului.</small></div>
   <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
- <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul păstrează minimum 3 GB RAM pentru host. Containerul poate primi toată memoria disponibilă peste această rezervă, până la plafonul de 12 GB și în limita RAM-ului total sigur. Limita este recalculată înainte de pornire.</div>
+ <div class="plan-note reveal"><strong>RAM adaptiv:</strong> runnerul păstrează minimum 2,5 GB RAM pentru host. Containerul poate primi toată memoria disponibilă peste această rezervă, până la plafonul de 16 GB și în limita RAM-ului total sigur. Limita este recalculată înainte de pornire.</div>
  <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
 </section>
 <section class="shell section" id="siguranta">
@@ -1011,7 +1036,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Cunoaște alocarea dinamică</summary>
-   <p>Containerul primește 1–12 GB RAM din memoria liberă reală, minus rezerva de 3 GB pentru host.</p>
+   <p>Containerul primește 1–16 GB RAM din memoria liberă reală, minus rezerva de 2,5 GB pentru host.</p>
   </details>
   <details>
    <summary>Așteaptă prima pornire</summary>
@@ -1095,7 +1120,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Înțelege limitele Free</summary>
-   <p>Planul Free include 3 vCPU, workspace de 10 GB și RAM adaptivă de 1–12 GB, alocată numai după verificarea RAM-ului liber. Nu include GPU/TPU.</p>
+   <p>Planul Free include 3 vCPU, workspace de 10 GB și RAM adaptivă de 1–16 GB, alocată numai după verificarea RAM-ului liber. Nu include GPU/TPU.</p>
   </details>
   <details>
    <summary>Închide sesiunea în siguranță</summary>
@@ -1186,8 +1211,8 @@ print("Suma:", sum(squared))</code></pre>
    </details>
    <details>
     <summary>15 · RAM alocată la pornire</summary>
-    <p>Selectorul verifică memoria disponibilă reală; dacă runnerul nu poate păstra 3 GB pentru host și cel puțin 1 GB pentru container, îl respinge și caută alt runner.</p>
-    <p>Pe runner-ele foarte libere, limita poate urca până la 12 GB. Alocarea nu depășește plafonul.</p>
+    <p>Selectorul verifică memoria disponibilă reală; dacă runnerul nu poate păstra 2,5 GB pentru host și cel puțin 1 GB pentru container, îl respinge și caută alt runner.</p>
+    <p>Pe runner-ele foarte libere, limita poate urca până la 16 GB. Alocarea nu depășește plafonul.</p>
    </details>
    <details>
     <summary>16 · Rezerva sistemului gazdă</summary>
@@ -1316,6 +1341,178 @@ print("Suma:", sum(squared))</code></pre>
    </details>
   </div>
  </section>
+<section class="shell section depth-section" id="atelier-extins">
+ <div class="depth-heading reveal">
+  <span class="eyebrow">NEXORA · DEEP WORKSPACE</span>
+  <h2>Un spațiu construit pentru <span class="gradient-text">idei care cresc.</span></h2>
+  <p>Un tur editorial extins despre instrumente, resurse, organizare și practici care fac un proiect Python mai clar, mai rapid și mai ușor de reluat.</p>
+  <div class="depth-visual" aria-hidden="true" style="max-width:360px;margin:20px auto">
+   <i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i>
+  </div>
+ </div>
+ <div class="depth-grid">
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 01</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Un laborator, nu doar o pagină</h3>
+   <p>NEXORA reunește editorul, kernelul, terminalul și fișierele proiectului într-un singur spațiu de lucru. Interfața rămâne familiară, iar fiecare instrument are un rol clar în fluxul de lucru.</p>
+   <p>Poți trece de la o idee la o celulă Python, apoi la un fișier de date și la un rezultat vizual fără să schimbi mediul de execuție.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 02</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Kernelul păstrează contextul</h3>
+   <p>Kernelul activ păstrează variabilele și obiectele între celule, astfel încât analiza poate evolua incremental. O repornire a kernelului resetează contextul din memorie, nu fișierele salvate în workspace.</p>
+   <p>Separă inițializarea, transformarea datelor și prezentarea rezultatelor în celule ușor de reluat.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 03</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Fluxuri de date clare</h3>
+   <p>Un proiect robust începe cu intrări documentate, validări explicite și rezultate verificabile. Păstrează datele brute separat de fișierele transformate și de exporturile finale.</p>
+   <p>Pentru volume mari, citește doar coloanele necesare și procesează în loturi pentru a evita consumul inutil de memorie.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 04</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Reproductibilitate de la început</h3>
+   <p>Notează versiunile bibliotecilor, parametrii și sursele folosite în experimente importante. Un notebook reproductibil poate fi rulat din nou și comparat fără să depindă de presupuneri ascunse.</p>
+   <p>Fixează seed-urile pentru operațiile aleatoare și păstrează un mic rezumat al mediului lângă proiect.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 05</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Buget de resurse transparent</h3>
+   <p>CPU, RAM și spațiul workspace-ului sunt limite separate. NEXORA măsoară capacitatea runnerului înainte de lansare și aplică limite la nivel de container.</p>
+   <p>Alocarea RAM poate varia de la 1 la 16 GB; limita efectivă este confirmată prin configurația Docker, nu estimată din interfață.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 06</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Memorie folosită cu intenție</h3>
+   <p>Încarcă dataseturile în forma necesară, elimină copiile redundante și eliberează referințele la obiectele mari după utilizare. Operațiile vectorizate pot reduce timpul și presiunea asupra memoriei.</p>
+   <p>O limită de RAM bine înțeleasă ajută la alegerea dimensiunii loturilor și a algoritmilor potriviți.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 07</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Workspace-ul este spațiul proiectului</h3>
+   <p>Directorul /workspace este locul recomandat pentru notebook-uri, scripturi, date și rezultate. Limita Free este de 10 GB, independentă de RAM-ul alocat containerului.</p>
+   <p>Fișierele temporare din /tmp și datele din afara workspace-ului nu au aceeași promisiune de persistență.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 08</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Checkpoint-uri criptate</h3>
+   <p>NEXORA creează periodic copii criptate ale workspace-ului și verifică integritatea fiecărei părți înainte de restaurare. Snapshot-urile sunt suplimentare față de salvarea notebook-ului.</p>
+   <p>Apasă Save după schimbări importante și păstrează în workspace fișierele de care depinde proiectul.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 09</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Restaurare verificată</h3>
+   <p>La pornire, containerul este pregătit înainte ca workspace-ul să fie restaurat. Verificarea integrității previne folosirea unui snapshot incomplet sau alterat.</p>
+   <p>Dacă un checkpoint nu poate fi confirmat, sistemul preferă să păstreze datele existente în loc să le suprascrie în tăcere.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 10</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Izolare gVisor</h3>
+   <p>Fiecare sesiune rulează într-un sandbox gVisor separat, cu capabilități Linux limitate și fără montări ale directoarelor hostului.</p>
+   <p>ROOT oferă UID 0 numai în containerul propriu. Nu transformă sesiunea într-un administrator al runnerului fizic.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 11</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Rețea controlată</h3>
+   <p>Containerul primește o rețea izolată, iar regulile firewall permit doar traficul necesar către serviciile UMN și endpoint-urile autorizate.</p>
+   <p>Accesul la alte containere, socketul Docker și serviciile administrative ale hostului nu este expus notebook-ului.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 12</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Dependențe gestionate</h3>
+   <p>Bibliotecile standard pentru analiză și vizualizare sunt pregătite în imaginea NEXORA. Pentru proiecte speciale, instalează numai pachete din surse de încredere.</p>
+   <p>Păstrează o listă de dependențe și evită instalările duplicate care încetinesc pornirea și consumă spațiu.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 13</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Vizualizări care explică datele</h3>
+   <p>Graficele sunt mai utile când au titluri, unități, legende și un context scurt. Alege reprezentarea în funcție de distribuție, evoluție sau comparația pe care vrei să o faci.</p>
+   <p>Folosește figuri compacte și închide graficele intermediare care nu mai sunt necesare.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 14</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Paralelism echilibrat</h3>
+   <p>Sesiunea are un buget CPU limitat. Procesele paralele pot accelera calculele, dar prea multe thread-uri concurează pentru aceleași resurse.</p>
+   <p>Setează explicit numărul de worker-e și măsoară timpul total, nu doar viteza unei singure etape.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 15</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Performanță măsurată</h3>
+   <p>Măsoară timpii cu un ceas monotonic și compară aceleași date în condiții similare. Optimizează întâi etapa care consumă cel mai mult timp.</p>
+   <p>Cache-urile locale și citirea incrementală pot ajuta, dar trebuie să păstreze rezultatele corecte și reproductibile.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 16</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Depanare fără presupuneri</h3>
+   <p>Păstrează traceback-ul complet, identifică prima linie relevantă din codul propriu și redu problema la un exemplu minim.</p>
+   <p>Separă erorile de Python de problemele de rețea, kernel sau disponibilitate a runnerului; fiecare are un diagnostic diferit.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 17</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Fișiere organizate</h3>
+   <p>Folosește directoare pentru surse, date, rezultate și documentație. Denumirile descriptive fac proiectul ușor de reluat și de predat.</p>
+   <p>Un README scurt poate explica scopul, structura directoarelor, pașii de execuție și formatul rezultatelor.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 18</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Istoric și versiuni</h3>
+   <p>Salvează variante importante ale scripturilor și notează schimbările de parametri între experimente. Nu suprascrie singura copie a unui rezultat valoros.</p>
+   <p>Pentru proiecte mai mari, folosește un sistem de versionare și exclude fișierele temporare sau secretele.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 19</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Sesiuni care rămân active</h3>
+   <p>O sesiune activă nu trebuie confundată cu un proces inactiv. Limitele CPU și RAM protejează runnerul, iar o verificare de sănătate temporar indisponibilă nu trebuie să închidă un container viu.</p>
+   <p>Închide manual sesiunea când ai terminat; în rest, păstrează proiectul salvat în workspace.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 20</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Rezultate gata de distribuit</h3>
+   <p>Înainte de export, rulează notebook-ul de la început, curăță output-urile inutile și verifică fișierele generate. Un rezultat clar este mai ușor de citit și de verificat.</p>
+   <p>Elimină datele private, tokenurile și informațiile de autentificare înainte de a partaja proiectul.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+ </div>
+</section>
 <section class="shell section">
  <div class="final-cta reveal" id="incepe">
   <span class="eyebrow">UMN NEXORA · READY WHEN YOU ARE</span>
@@ -1325,7 +1522,7 @@ print("Suma:", sum(squared))</code></pre>
    <a class="button" href="/hub/login">SIGN IN <span aria-hidden="true">→</span></a>
    <a class="button secondary" href="https://signup.api.umn.internal/nexora/sign-up">CREATE ACCOUNT <span aria-hidden="true">↗</span></a>
   </div>
-  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 3 vCPU · 1–12 GB RAM adaptiv · 10 GB workspace · CPU-only</p>
+  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 3 vCPU · 1–16 GB RAM adaptiv · 10 GB workspace · CPU-only</p>
  </div>
 </section>
 </main>
