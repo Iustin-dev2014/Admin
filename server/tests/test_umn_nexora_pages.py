@@ -38,7 +38,8 @@ class NexoraPagesSdkTests(unittest.TestCase):
     def test_publish_normalizes_uppercase_subdomain(self, request):
         nexora.publish(port=8080, subdomain="Iustin")
         request.assert_called_once_with("POST", {
-            "port": 8080, "subdomain": "iustin", "public": True
+            "port": 8080, "subdomain": "iustin", "public": True,
+            "password": None, "wake_on_request": False
         })
 
     @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
