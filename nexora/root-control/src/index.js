@@ -156,9 +156,9 @@ const plugin = {
       try{data=JSON.parse(raw);}catch{}
       if(!r.ok) {
         const detail=data?.error||data?.message||data?.detail||
-          raw.replace(/<script[\\s\\S]*?<\\/script>/gi,' ')
-             .replace(/<style[\\s\\S]*?<\\/style>/gi,' ')
-             .replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ').trim().slice(0,500);
+          raw.replace(/<script[\s\S]*?<\/script>/gi,' ')
+             .replace(/<style[\s\S]*?<\/style>/gi,' ')
+             .replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,500);
         throw new Error(detail||('HTTP '+r.status));
       }
       if(!data||typeof data!=='object') throw new Error('NEXORA API returned a non-JSON response (HTTP '+r.status+'). Check the Hub route and server logs.');
