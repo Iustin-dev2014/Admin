@@ -387,7 +387,7 @@ def issue_pages_token(username, runner_host):
     return token
 
 
-def set_pages_endpoint(username, runner_host, host_port):
+def set_pages_endpoint(username, runner_host, host_port, subdomain=None):
     _ensure()
     host=str(ipaddress.ip_address(runner_host))
     port=int(host_port)
@@ -395,8 +395,12 @@ def set_pages_endpoint(username, runner_host, host_port):
     with connect() as db:
         db.execute("UPDATE nexora_page_tokens SET container_ip=?,host_port=?,updated_at=? WHERE username=? COLLATE NOCASE",
                    (host,port,int(time.time()),username))
-        db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE",
-                   (host,port,int(time.time()),username))
+        if subdomain:
+            db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE AND subdomain=? COLLATE NOCASE",
+                       (host,port,int(time.time()),username,subdomain))
+        else:
+            db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE",
+                       (host,port,int(time.time()),username))
         has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
     if has_pages:_write_pages_map()
 
@@ -436,7 +440,7 @@ def deactivate_pages(username):
     _ensure()
     with connect() as db:
         now=int(time.time())
-        changed=db.execute("UPDATE nexora_pages SET active=0,updated_at=? WHERE username=? COLLATE NOCASE AND active=1",
+        changed=db.execute("UPDATE nexora_pages SET active=0,updated_at=? WHERE username=? COLLATE NOCASE AND active=1 AND subdomain NOT IN (SELECT subdomain FROM nexora_page_runtime)",
                            (now,username)).rowcount
         # A copied session token must stop working as soon as the notebook ends.
         db.execute("UPDATE nexora_page_tokens SET host_port=0,updated_at=? WHERE username=? COLLATE NOCASE",(now,username))
@@ -495,24 +499,31 @@ class NexoraPagesHandler(NexoraAPIHandler):
         password_hash=hashlib.pbkdf2_hmac("sha256",password.encode("utf-8"),salt,310000) if password else None
         wake_on_request=data.get("wake_on_request",False)
         if not isinstance(wake_on_request,bool):raise HTTPError(400,"wake_on_request must be true or false.")
+        start_command=""
+        if wake_on_request:
+            try:start_command=json.dumps(_validated_page_command(data.get("command")))
+            except (TypeError,ValueError) as exc:raise HTTPError(400,"Wake-on-Request requires a valid command (for example: python app.py): "+str(exc)) from exc
+        active=True
         try:
             probe=socket.create_connection((identity["container_ip"],int(identity["host_port"])),timeout=3)
             probe.close()
         except OSError as exc:
-            raise HTTPError(409,"Start your HTTP application on 0.0.0.0:8080 before publishing this page.") from exc
+            active=False
+            if not wake_on_request:
+                raise HTTPError(409,"Start your HTTP application on 0.0.0.0:8080, or enable Wake-on-Request and configure its start command.") from exc
         now=int(time.time())
         with connect() as db:
             owner=db.execute("SELECT username FROM nexora_pages WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
             if owner and owner["username"].casefold()!=identity["username"].casefold():
                 raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
-            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at,access_mode,password_salt,password_hash,wake_on_request) VALUES(?,?,?,?,?,1,?,?,?,?,?) "
-                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=excluded.public,active=1,updated_at=excluded.updated_at,access_mode=excluded.access_mode,password_salt=excluded.password_salt,password_hash=excluded.password_hash,wake_on_request=excluded.wake_on_request",
-                       (slug,identity["username"],identity["container_ip"],identity["host_port"],1 if public else 0,now,access_mode,salt,password_hash,1 if wake_on_request else 0))
+            db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at,access_mode,password_salt,password_hash,wake_on_request,start_command) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) "
+                       "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=excluded.public,active=excluded.active,updated_at=excluded.updated_at,access_mode=excluded.access_mode,password_salt=excluded.password_salt,password_hash=excluded.password_hash,wake_on_request=excluded.wake_on_request,start_command=excluded.start_command",
+                       (slug,identity["username"],identity["container_ip"],identity["host_port"],1 if public else 0,1 if active else 0,now,access_mode,salt,password_hash,1 if wake_on_request else 0,start_command))
         try:_write_pages_map()
         except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
         url=f"https://{slug}.pages.umn.internal"
         self.set_header("Cache-Control","no-store")
-        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":public,"access_mode":access_mode,"wake_on_request":wake_on_request}))
+        self.finish(json_encode({"ok":True,"subdomain":slug,"url":url,"port":port,"public":public,"access_mode":access_mode,"wake_on_request":wake_on_request,"active":active}))
 
     def delete(self):
         identity=self._identity()
@@ -520,6 +531,11 @@ class NexoraPagesHandler(NexoraAPIHandler):
         except Exception:raise HTTPError(400,"Request body must be valid JSON.")
         if not isinstance(data,dict):raise HTTPError(400,"Request body must be a JSON object.")
         slug=str(data.get("subdomain","")).strip().lower()
+        try:
+            from server.umn_nexora_pages_runtime import stop_page
+            stop_page(slug)
+        except Exception as exc:
+            raise HTTPError(503,"Could not stop the published page container safely: "+str(exc)[:800]) from exc
         with connect() as db:
             cur=db.execute("DELETE FROM nexora_pages WHERE subdomain=? COLLATE NOCASE AND username=? COLLATE NOCASE",(slug,identity["username"]))
         if not cur.rowcount:raise HTTPError(404,"Page not found for this NEXORA account.")
@@ -529,6 +545,14 @@ class NexoraPagesHandler(NexoraAPIHandler):
 
 
 def extra_handlers():
+    global PAGE_REAPER_STARTED
+    if not PAGE_REAPER_STARTED:
+        try:
+            from tornado.ioloop import IOLoop
+            from server.umn_nexora_pages_runtime import reap_idle_pages
+            IOLoop.current().spawn_callback(reap_idle_pages)
+            PAGE_REAPER_STARTED=True
+        except Exception: pass
     return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),
             (r"/nexora/api/pages",NexoraPagesHandler),
             (r"/nexora/api/pages-auth",NexoraPagesAuthHandler),
