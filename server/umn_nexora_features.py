@@ -36,6 +36,8 @@ def _ensure():
           active INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_nexora_pages_owner ON nexora_pages(username);
         """)
+        if "active" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}:
+            db.execute("ALTER TABLE nexora_pages ADD COLUMN active INTEGER NOT NULL DEFAULT 0")
 
 def _workspace_base(username):
     from server.umn_nexora_spawner import workspace_path
