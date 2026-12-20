@@ -1526,10 +1526,15 @@ jobs:
           set -euo pipefail
           docker info >/dev/null
           if ! docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'; then
-            curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
-            printf 'deb [arch=%s signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\n' "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends runsc
+            # Install the official standalone gVisor runtime directly instead
+            # of refreshing the full apt index on every ephemeral Admin runner.
+            ARCH="$(uname -m)"
+            case "$ARCH" in x86_64|aarch64) ;; *) echo "::error::Unsupported gVisor architecture: $ARCH"; exit 1 ;; esac
+            GVISOR_URL="https://storage.googleapis.com/gvisor/releases/release/latest/$ARCH"
+            curl -fsSL "$GVISOR_URL/runsc" -o /tmp/runsc
+            curl -fsSL "$GVISOR_URL/runsc.sha512" -o /tmp/runsc.sha512
+            (cd /tmp && sha512sum -c runsc.sha512)
+            sudo install -m 0755 /tmp/runsc /usr/local/bin/runsc
             sudo runsc install
             sudo systemctl reload docker
           fi
