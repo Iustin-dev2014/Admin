@@ -53,7 +53,7 @@ def peers():
   return {x.get("TailscaleIPs",[""])[0]:x for x in d.get("Peer",{}).values() if x.get("TailscaleIPs")}
  except Exception: return {}
 def capacity(r,provisional=False):
- """Require a 12 GiB cgroup memory ceiling, backed by RAM plus 10 GiB swap."""
+ """Allocate a fixed 12 GiB cgroup ceiling and rank runners by real memory pressure."""
  probe=("import json,os; m={}; "
         "[m.__setitem__(p[0].rstrip(':'),int(p[1])) for p in "
         "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:','SwapFree:','SwapTotal:')]; "
@@ -92,10 +92,9 @@ def capacity(r,provisional=False):
   backing_mib=10*1024 if provisional else swap_free
   safe_available_mib=(available-HOST_RESERVE_MIB)+backing_mib
   safe_total_mib=(total-HOST_RESERVE_MIB)+(10*1024 if provisional else swap_total)
-  memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_available_mib//1024,safe_total_mib//1024)
-  if memory_gib<MIN_CONTAINER_MEMORY_GIB:
-   r["capacity_error"]=f"12 GiB combined RAM/swap required; physical free={available} MiB, swap free={swap_free} MiB, host reserve={HOST_RESERVE_MIB} MiB"
-   return -1
+  # Docker's 12 GiB limit is a ceiling, not a reservation. Allow sessions to
+  # share/overcommit that ceiling; rank the least pressured runner using actual
+  # available RAM, swap and CPU. The physical host reserve remains mandatory.
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
   r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
   r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free
@@ -143,10 +142,7 @@ def select_runner(exclude_ids=None,_wait_started=None):
    failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
  if selected is not None:return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
- if time.monotonic()-wait_started<900:
-  time.sleep(20)
-  return select_runner(exclude_ids=excluded,_wait_started=wait_started)
- raise RuntimeError("NEXORA could not reserve 12 GiB combined RAM/swap within 15 minutes while preserving 2.5 GiB physical RAM for the host. "+detail)
+ raise RuntimeError("No online UMN runner can preserve the 2.5 GiB physical host reserve and provide the NEXORA runtime. "+detail)
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
