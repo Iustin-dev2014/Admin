@@ -9,20 +9,20 @@ function installStyles() {
   const style = document.createElement('style');
   style.id = 'umn-nexora-root-control-style';
   style.textContent = `
-    .umn-root-control { display:flex; align-items:center; padding:5px 12px; }
-    .umn-root-button { display:inline-flex; align-items:center; gap:11px; min-height:46px;
-      padding:7px 17px; border:1px solid #d97706; border-radius:12px;
-      color:#fff; background:linear-gradient(135deg,#9a3412,#c2410c 55%,#ea580c);
-      box-shadow:0 3px 12px #9a341244; font:800 13px/1.1 system-ui,sans-serif;
-      letter-spacing:.045em; cursor:pointer; transition:transform .15s,filter .15s,background .2s; }
-    .umn-root-button:hover { filter:brightness(1.12); transform:translateY(-1px); }
-    .umn-root-button:disabled { opacity:.58; cursor:wait; transform:none; }
-    .umn-root-button.umn-root-active { border-color:#16a34a;
-      background:linear-gradient(135deg,#166534,#15803d 55%,#22c55e);
-      box-shadow:0 3px 14px #16a34a55; }
-    .umn-root-button svg { width:29px; height:29px; flex:none; }
-    .umn-root-label { display:flex; flex-direction:column; gap:3px; text-align:left; }
-    .umn-root-label small { font-size:9px; font-weight:650; letter-spacing:.13em; opacity:.86; }
+    .umn-root-control { display:flex; align-items:center; padding:0 4px; }
+    .umn-root-button { display:inline-flex; align-items:center; gap:8px; min-height:32px;
+      padding:4px 10px; border:1px solid var(--jp-border-color1);
+      border-radius:var(--jp-border-radius); color:var(--jp-ui-font-color1);
+      background:var(--jp-layout-color1); box-shadow:none;
+      font:var(--jp-ui-font-size1) var(--jp-ui-font-family); cursor:pointer;
+      transition:background .12s,border-color .12s; }
+    .umn-root-button:hover { background:var(--jp-layout-color2); border-color:var(--jp-brand-color1); }
+    .umn-root-button:disabled { opacity:.58; cursor:wait; }
+    .umn-root-button.umn-root-active { border-color:var(--jp-success-color1);
+      background:var(--jp-success-color1); color:white; }
+    .umn-root-button svg { width:21px; height:21px; flex:none; }
+    .umn-root-label { display:flex; flex-direction:column; gap:2px; text-align:left; }
+    .umn-root-label small { font-size:var(--jp-ui-font-size0); font-weight:600; opacity:.8; }
   `;
   document.head.appendChild(style);
 }
@@ -120,13 +120,15 @@ const plugin = {
     timerWidget.id = 'umn-nexora-session-clock';
     timerWidget.addClass('umn-root-control');
     const timerBox = document.createElement('div');
-    timerBox.style.cssText = 'display:flex;align-items:center;gap:8px;padding:5px 8px;color:var(--jp-ui-font-color1);font:700 12px system-ui';
+    timerBox.className = 'jp-Toolbar-item';
+    timerBox.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 4px;color:var(--jp-ui-font-color1);font:var(--jp-ui-font-size1) var(--jp-ui-font-family)';
     const timerText = document.createElement('span');
     timerText.textContent = 'SESSION 05:00';
-    timerText.style.cssText = 'font-variant-numeric:tabular-nums;min-width:94px';
+    timerText.style.cssText = 'font-variant-numeric:tabular-nums;min-width:76px;color:var(--jp-ui-font-color1)';
     const extendButton = document.createElement('button');
-    extendButton.type = 'button'; extendButton.textContent = '+5 MIN';
-    extendButton.style.cssText = 'border:1px solid #0d9488;border-radius:9px;padding:8px 11px;background:#0f766e;color:white;font-weight:800;cursor:pointer';
+    extendButton.type = 'button'; extendButton.textContent = '+5 min';
+    extendButton.className = 'jp-Button jp-mod-styled';
+    extendButton.title = 'Extend session by five minutes';
     timerBox.append(timerText, extendButton); timerWidget.node.appendChild(timerBox);
     app.shell.add(timerWidget, 'top');
 
@@ -191,8 +193,9 @@ const plugin = {
     centerWidget.id='umn-nexora-control-center';
     centerWidget.addClass('umn-root-control');
     const centerButton=document.createElement('button');
-    centerButton.type='button';centerButton.textContent='NEXORA CENTER';
-    centerButton.style.cssText='border:1px solid #0d9488;border-radius:10px;padding:10px 13px;background:linear-gradient(135deg,#0f766e,#155e75);color:white;font:800 11px system-ui;letter-spacing:.04em;cursor:pointer';
+    centerButton.type='button';centerButton.textContent='NEXORA Center';
+    centerButton.className='jp-Button jp-mod-styled';
+    centerButton.title='Open the NEXORA control center';
     centerWidget.node.appendChild(centerButton);app.shell.add(centerWidget,'top');
 
     centerButton.addEventListener('click',async()=>{
@@ -209,10 +212,10 @@ const plugin = {
         panel.node.innerHTML=`
           <style>
           .nx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
-          .nx-card{background:var(--jp-layout-color1);border:1px solid var(--jp-border-color2);border-radius:12px;padding:13px;margin:8px 0}
+          .nx-card{background:var(--jp-layout-color1);border:1px solid var(--jp-border-color2);border-radius:var(--jp-border-radius);padding:13px;margin:8px 0}
           .nx-card h3{margin:0 0 9px;color:var(--jp-ui-font-color1)}.nx-muted{opacity:.7;font-size:12px}
-          .nx-action{border:0;border-radius:8px;padding:8px 11px;background:#0f766e;color:white;font-weight:800;cursor:pointer}
-          .nx-field{padding:8px;border:1px solid var(--jp-border-color2);border-radius:8px;background:var(--jp-input-background);color:var(--jp-ui-font-color1);max-width:100%}
+          .nx-action{border:1px solid var(--jp-border-color1);border-radius:var(--jp-border-radius);padding:6px 10px;background:var(--jp-layout-color2);color:var(--jp-ui-font-color1);font:var(--jp-ui-font-size1) var(--jp-ui-font-family);cursor:pointer}
+          .nx-field{padding:6px 8px;border:1px solid var(--jp-border-color1);border-radius:var(--jp-border-radius);background:var(--jp-input-background);color:var(--jp-ui-font-color1);font:var(--jp-ui-font-size1) var(--jp-ui-font-family);max-width:100%}
           .nx-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:7px 0}
           .nx-item{padding:8px 0;border-bottom:1px solid var(--jp-border-color2)}
           </style>
