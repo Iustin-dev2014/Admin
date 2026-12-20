@@ -47,7 +47,7 @@ def start_page(username: str, slug: str, command_json: str):
             ).fetchone()
         if existing:
             runner = {"id": existing["runner_id"], "kind": existing["runner_kind"], "ip": existing["runner_ip"]}
-            state = _run(sp, runner, runner, ["docker", "inspect", "-f", "{{.State.Running}}", existing["container_id"]],
+            state = _run(sp, runner, ["docker", "inspect", "-f", "{{.State.Running}}", existing["container_id"]],
                                timeout=15, check=False)
             if state.returncode == 0 and state.stdout.decode().strip().lower() == "true":
                 with connect() as db:
@@ -97,12 +97,12 @@ def start_page(username: str, slug: str, command_json: str):
                 "-e", "UMN_ROOT_CA_B64=" + ca,
                 "--entrypoint", "/usr/local/bin/nexora-entrypoint", sp.IMAGE, "/bin/sleep", "infinity",
             ]
-            cid = sp.command(runner, args, timeout=180).stdout.decode().strip()[:64]
+            cid = _run(sp, runner, args, timeout=180).stdout.decode().strip()[:64]
             if not re.fullmatch(r"[a-f0-9]{12,64}", cid):
                 raise RuntimeError("Docker returned an invalid published-page container ID.")
             sp.restore(runner, cid, username, root_mode=False)
-            sp.command(runner, ["docker", "exec", "-d", "--workdir", "/workspace", cid, *argv], timeout=30)
-            mapping = sp.command(runner, ["docker", "port", cid, "8080/tcp"], timeout=20).stdout.decode().strip().splitlines()
+            _run(sp, runner, ["docker", "exec", "-d", "--workdir", "/workspace", cid, *argv], timeout=30)
+            mapping = _run(sp, runner, ["docker", "port", cid, "8080/tcp"], timeout=20).stdout.decode().strip().splitlines()
             if not mapping or ":" not in mapping[0]:
                 raise RuntimeError("Docker did not publish the page HTTP port.")
             _, port_text = mapping[0].rsplit(":", 1)
@@ -129,12 +129,12 @@ def start_page(username: str, slug: str, command_json: str):
             return bind, port
         except Exception:
             try:
-                sp.command(runner, ["docker", "rm", "-f", container_name], timeout=30, check=False)
+                _run(sp, runner, ["docker", "rm", "-f", container_name], timeout=30, check=False)
             except Exception:
                 pass
             if network_name:
                 try:
-                    sp.command(runner, ["docker", "network", "rm", network_name], timeout=30, check=False)
+                    _run(sp, runner, ["docker", "network", "rm", network_name], timeout=30, check=False)
                 except Exception:
                     pass
             if firewall_enabled:
@@ -156,13 +156,13 @@ def stop_page(slug: str) -> bool:
         return False
     runner = {"id": row["runner_id"], "kind": row["runner_kind"], "ip": row["runner_ip"]}
     # Persist changes from the isolated page container before removing its tmpfs workspace.
-    state = sp.command(runner, ["docker", "inspect", "-f", "{{.State.Running}}", row["container_id"]], timeout=15, check=False)
+    state = _run(sp, runner, ["docker", "inspect", "-f", "{{.State.Running}}", row["container_id"]], timeout=15, check=False)
     if state.returncode == 0 and state.stdout.decode().strip().lower() == "true":
         sp.snapshot(runner, row["container_id"], row["username"])
     elif state.returncode != 0 and "no such" not in state.stderr.decode(errors="replace").lower():
         raise RuntimeError("Cannot reach the published-page runner; preserving its runtime record and workspace.")
-    sp.command(runner, ["docker", "rm", "-f", row["container_id"]], timeout=45, check=False)
-    sp.command(runner, ["docker", "network", "rm", row["network_name"]], timeout=30, check=False)
+    _run(sp, runner, ["docker", "rm", "-f", row["container_id"]], timeout=45, check=False)
+    _run(sp, runner, ["docker", "network", "rm", row["network_name"]], timeout=30, check=False)
     try:
         job = sp.safe("page-" + row["username"] + "-" + slug, 48)
         sp.firewall(runner, job, row["bridge"], row["subnet"], row["container_ip"], False)
