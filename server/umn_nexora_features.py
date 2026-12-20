@@ -144,7 +144,8 @@ class NexoraControlHandler(BaseHandler):
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}",recipient) or recipient.casefold()==user.casefold():raise HTTPError(400,"Destinatar invalid.")
             if permission not in ("view","edit"):raise HTTPError(400,"Permisiune invalidă.")
             from server.umn_nexora_hub import account
-            if not account(recipient):raise HTTPError(404,"Contul destinatar nu există.")
+            recipient_account=account(recipient)
+            if not recipient_account or recipient_account["status"]!="active" or int(recipient_account["email_verified_at"] or 0)<=0:raise HTTPError(404,"Contul destinatar nu există sau nu este verificat.")
             base=_workspace_base(user)
             if spawner and spawner.container_id and spawner.runner:
                 from server.umn_nexora_spawner import snapshot
