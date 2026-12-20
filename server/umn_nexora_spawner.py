@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.19-r10")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.20-r11")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -16,10 +16,10 @@ DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
 DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","2g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
-CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","600"))
+CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","0"))
 MAX_ARCHIVE_BYTES=11*1024*1024*1024  # 10 GiB workspace plus tar/gzip overhead; streamed without full-memory buffering
-HOST_RESERVE_MIB=3*1024
-MAX_CONTAINER_MEMORY_GIB=12
+HOST_RESERVE_MIB=2560
+MAX_CONTAINER_MEMORY_GIB=16
 GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
@@ -82,14 +82,14 @@ def capacity(r):
    r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
    return -1
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
-  # Allocate every whole GiB above the hard 3 GiB host reserve.
+  # Allocate every whole GiB above the hard 2.5 GiB host reserve.
   # Respect both current free RAM and the total/cgroup ceiling. The container
   # receives at least 1 GiB and at most the existing 12 GiB plan ceiling.
   safe_free_gib=(available-HOST_RESERVE_MIB)//1024
   safe_total_gib=(total-HOST_RESERVE_MIB)//1024
   memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_free_gib,safe_total_gib)
   if memory_gib<1:
-   r["capacity_error"]=f"only {available} MiB is available; no 1 GiB allocation fits while preserving the 3 GiB host reserve"
+   r["capacity_error"]=f"only {available} MiB is available; no 1 GiB allocation fits while preserving the 2.5 GiB host reserve"
    return -1
   r["memory_limit"]=f"{memory_gib}g"
   r["available_memory_mib"]=available
@@ -124,7 +124,7 @@ def select_runner(exclude_ids=None):
   else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
  if not ranked:
   detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
-  raise RuntimeError("No eligible UMN runner can provide 1 GiB while preserving the 3 GiB host reserve. "+detail)
+  raise RuntimeError("No eligible UMN runner can provide 1 GiB while preserving the 2.5 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
  return ranked[0][1]
 def ensure_runtime(r):
@@ -452,7 +452,7 @@ class UMNNexoraSpawner(Spawner):
   self.runner=select_runner();r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self._publish_stage("verificare capacitate","Etapa 3/14 · Recalculare memorie disponibilă și rezervă fizică de 3 GiB…",19)
+  self._publish_stage("verificare capacitate","Etapa 3/14 · Recalculare memorie disponibilă și rezervă fizică de 2,5 GiB…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă: {r.get('available_memory_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s available_before_build_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"))
   excluded=set()
@@ -470,10 +470,10 @@ class UMNNexoraSpawner(Spawner):
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
-    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" RAM, cu minimum 3 GiB rezervate hostului…",47)
+    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" RAM, cu minimum 2,5 GiB rezervate hostului…",47)
     break
    excluded.add(r["id"])
-   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra rezerva de 3 GiB și 1 GiB pentru container după pregătire; se caută alt runner UMN…"
+   self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra rezerva de 2,5 GiB și 1 GiB pentru container după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded);r=self.runner
@@ -589,20 +589,39 @@ class UMNNexoraSpawner(Spawner):
  def _poll(self):
   if not self.runner or not self.container_id:return 1
   x=command(self.runner,["docker","inspect","-f","{{.State.Running}}",self.container_id],timeout=15,check=False)
-  if x.returncode or x.stdout.decode().strip()!="true":return 1
+  probe_error=(x.stderr or x.stdout).decode("utf-8","replace").strip()
+  if x.returncode:
+   # Tailscale SSH / Docker transport failures do not prove the container stopped.
+   # JupyterHub treats any non-None poll result as a dead server.
+   if re.search(r"no such (?:object|container)|container[^\\n]*not found",probe_error,re.I):
+    self.log.warning("NEXORA container is confirmed missing on runner=%s user=%s: %s",self.runner.get("id"),self.user.name,probe_error[-1200:])
+    return 1
+   self.log.warning("NEXORA health probe inconclusive; preserving server user=%s runner=%s: %s",self.user.name,self.runner.get("id"),probe_error[-1200:])
+   return None
+  state=x.stdout.decode("utf-8","replace").strip().lower()
+  if state=="false":
+   self.log.warning("Docker positively reports NEXORA container stopped user=%s runner=%s container=%s",self.user.name,self.runner.get("id"),self.container_id)
+   return 1
+  if state!="true":
+   self.log.warning("NEXORA health probe returned unknown state; preserving server user=%s runner=%s state=%r",self.user.name,self.runner.get("id"),state)
+   return None
   now=time.time()
   if now-self.last_snapshot>=SNAPSHOT_SECONDS:
    try:
     if snapshot(self.runner,self.container_id,self.user.name):self.last_snapshot=now
-   except Exception:self.log.exception("NEXORA autosave checkpoint failed.")
-  x=command(self.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}",self.container_id],timeout=15,check=False)
-  try:cpu=float(x.stdout.decode().strip().replace("%",""))
-  except Exception:cpu=0
-  if cpu>=99:
-   self.cpu_hot_since=self.cpu_hot_since or now
-   if now-self.cpu_hot_since>=CPU_STOP_SECONDS:
-    self.log.error("Stopped NEXORA session for sustained container-attributed 99%%+ CPU.")
-    self._stop();return 1
+   except Exception:self.log.exception("NEXORA autosave checkpoint failed; the running container remains active.")
+  # Docker's --cpus cgroup is the CPU guard; useful active work must not be killed.
+  # An explicit positive CPU_STOP_SECONDS value can opt back into the legacy guard.
+  if CPU_STOP_SECONDS>0:
+   x=command(self.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}",self.container_id],timeout=15,check=False)
+   try:cpu=float(x.stdout.decode().strip().replace("%","")) if x.returncode==0 else 0
+   except Exception:cpu=0
+   if cpu>=99:
+    self.cpu_hot_since=self.cpu_hot_since or now
+    if now-self.cpu_hot_since>=CPU_STOP_SECONDS:
+     self.log.error("Stopped NEXORA session for configured sustained CPU threshold.")
+     self._stop();return 1
+   else:self.cpu_hot_since=None
   else:self.cpu_hot_since=None
   return None
  async def stop(self,now=False):await asyncio.to_thread(self._stop)
