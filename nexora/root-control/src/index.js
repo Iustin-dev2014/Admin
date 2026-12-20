@@ -1,5 +1,6 @@
 import { Dialog, showDialog } from '@jupyterlab/apputils';
 import { Widget } from '@lumino/widgets';
+import { IMainMenu } from '@jupyterlab/mainmenu';
 
 const PLUGIN_ID = '@umn/nexora-root-control:plugin';
 const ENDPOINT = '/hub/nexora/api/root-restart';
@@ -30,7 +31,8 @@ function installStyles() {
 const plugin = {
   id: PLUGIN_ID,
   autoStart: true,
-  activate: app => {
+  requires: [IMainMenu],
+  activate: (app, mainMenu) => {
     installStyles();
     const widget = new Widget();
     widget.id = 'umn-nexora-root-control';
@@ -162,6 +164,34 @@ const plugin = {
       if(!data||typeof data!=='object') throw new Error('NEXORA API returned a non-JSON response (HTTP '+r.status+'). Check the Hub route and server logs.');
       return data;
     };
+    const INTERNET_COMMAND = 'umn-nexora:toggle-internet';
+    app.commands.addCommand(INTERNET_COMMAND, {
+      label: () => controlState?.stats?.internet_enabled === false ? 'Enable Internet' : 'Disable Internet',
+      isEnabled: () => Boolean(controlState?.stats?.active),
+      execute: async () => {
+        if (!controlState?.stats?.active) {
+          await showDialog({title:'NEXORA session inactive',body:'Start your notebook before changing internet access.',buttons:[Dialog.okButton({label:'Close'})]});
+          return;
+        }
+        const enabled = controlState.stats.internet_enabled === false;
+        try {
+          const result = await postControl({action:'internet',enabled});
+          if (controlState?.stats) controlState.stats.internet_enabled = result.internet_enabled;
+          await refreshControl();
+          await showDialog({
+            title: enabled ? 'Internet enabled' : 'Internet disabled',
+            body: enabled
+              ? 'Outbound internet access is now allowed through the UMN proxy. The policy was changed at the runner firewall, not just in environment variables.'
+              : 'Outbound internet access is blocked at the runner firewall. Private NEXORA Hub connectivity remains available.',
+            buttons:[Dialog.okButton({label:'OK'})]
+          });
+        } catch (error) {
+          await showDialog({title:'Could not change internet access',body:String(error.message||error),buttons:[Dialog.okButton({label:'Close'})]});
+        }
+      }
+    });
+    mainMenu.settingsMenu.addGroup([{command:INTERNET_COMMAND}], 50);
+
     const refreshControl = async () => {
       if(refreshBusy)return; refreshBusy=true;
       try {
