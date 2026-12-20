@@ -236,6 +236,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.command")
     def test_transient_runner_or_docker_probe_error_does_not_stop_live_server(self, mocked_command):
         spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
         spawner.runner = {"id": "runner-42", "kind": "minecraft"}
         spawner.container_id = "abcdef123456"
         spawner.last_snapshot = 10**12
@@ -246,6 +247,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.command")
     def test_confirmed_stopped_container_is_reported_to_jupyterhub(self, mocked_command):
         spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
         spawner.runner = {"id": "admin-node", "kind": "admin"}
         spawner.container_id = "abcdef123456"
         mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"false", stderr=b"")
@@ -254,6 +256,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.command")
     def test_confirmed_missing_docker_container_is_reported_as_stopped(self, mocked_command):
         spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
         spawner.runner = {"id": "admin-node", "kind": "admin"}
         spawner.container_id = "abcdef123456"
         mocked_command.return_value = SimpleNamespace(returncode=1, stdout=b"", stderr=b"Error: No such container: abcdef123456")
@@ -262,6 +265,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.command")
     def test_sustained_cpu_usage_does_not_auto_stop_an_active_session_by_default(self, mocked_command):
         spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
         spawner.runner = {"id": "admin-node", "kind": "admin"}
         spawner.container_id = "abcdef123456"
         spawner.last_snapshot = 10**12
