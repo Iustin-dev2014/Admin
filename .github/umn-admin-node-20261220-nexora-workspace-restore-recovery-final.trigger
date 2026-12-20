@@ -1,0 +1,1 @@
+Final restart after hardening NEXORA workspace recovery: even if clearing /workspace, purging corrupt per-user checkpoints, or writing the warning marker fails, workspace restore errors remain non-fatal and JupyterHub continues startup with a critical warning.
