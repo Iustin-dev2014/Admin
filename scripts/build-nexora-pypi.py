@@ -29,12 +29,29 @@ def main() -> int:
     PACKAGES.mkdir(parents=True, exist_ok=True)
     INDEX.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="umn-nexora-wheel-") as tmp:
+        temp_root = Path(tmp)
+        source = temp_root / "source"
+        wheel_dir = temp_root / "dist"
+        wheel_dir.mkdir()
+        shutil.copytree(
+            PROJECT,
+            source,
+            ignore=shutil.ignore_patterns("*.egg-info", "build", "dist", "__pycache__", ".pytest_cache"),
+        )
+        # Cached checkouts can contain stale or read-only egg-info metadata.
+        # Build from a clean writable copy so setuptools never mutates the checkout.
+        for current, dirs, files in os.walk(source):
+            os.chmod(current, 0o755)
+            for filename in files:
+                target_file = Path(current) / filename
+                if not target_file.is_symlink():
+                    os.chmod(target_file, 0o644)
         subprocess.run(
             [sys.executable, "-m", "pip", "wheel", "--disable-pip-version-check",
-             "--no-deps", "--wheel-dir", tmp, str(PROJECT)],
+             "--no-deps", "--wheel-dir", str(wheel_dir), str(source)],
             check=True,
         )
-        wheels = sorted(Path(tmp).glob("nexora-*.whl"))
+        wheels = sorted(wheel_dir.glob("nexora-*.whl"))
         if len(wheels) != 1:
             raise RuntimeError(f"Expected exactly one NEXORA wheel, found {len(wheels)}.")
         wheel = wheels[0]
@@ -51,7 +68,7 @@ def main() -> int:
         if wheel.is_symlink() or not wheel.is_file():
             continue
         digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
-        href = "https://pypi.api.umn.internal/packages/" + quote(wheel.name)
+        href = "/packages/" + quote(wheel.name)
         entries.append(f'<a href="{html.escape(href, quote=True)}#sha256={digest}">{html.escape(wheel.name)}</a>')
     if not entries:
         raise RuntimeError("The NEXORA wheel index would be empty.")
@@ -60,6 +77,14 @@ def main() -> int:
     temporary.write_text(page, encoding="utf-8")
     os.chmod(temporary, 0o644)
     os.replace(temporary, INDEX)
+    root_index = DEST / "simple" / "index.html"
+    root_temporary = root_index.with_suffix(".html.tmp")
+    root_temporary.write_text(
+        '<!doctype html><html><body><a href="/simple/nexora/">nexora</a></body></html>\\n',
+        encoding="utf-8",
+    )
+    os.chmod(root_temporary, 0o644)
+    os.replace(root_temporary, root_index)
     print(f"[UMN PyPI] Published {wheel.name}; index contains {len(entries)} immutable wheel(s).")
     return 0
 
