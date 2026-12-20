@@ -213,7 +213,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertGreaterEqual(runner["available_memory_mib"] - 7 * 1024, 2560)
 
     @patch("server.umn_nexora_spawner.host")
-    def test_six_gib_available_allocates_three_not_twelve(self, mocked_host):
+    def test_six_gib_available_allocates_three_not_sixteen(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":6291456,"load1":0.1}')
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
@@ -249,6 +249,14 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         spawner.runner = {"id": "admin-node", "kind": "admin"}
         spawner.container_id = "abcdef123456"
         mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"false", stderr=b"")
+        self.assertEqual(spawner._poll(), 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_confirmed_missing_docker_container_is_reported_as_stopped(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.return_value = SimpleNamespace(returncode=1, stdout=b"", stderr=b"Error: No such container: abcdef123456")
         self.assertEqual(spawner._poll(), 1)
 
     @patch("server.umn_nexora_spawner.command")
