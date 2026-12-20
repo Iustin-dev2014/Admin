@@ -217,6 +217,30 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("runner-42", messages[0]["message"])
         self.assertIn("8.0 GiB", messages[0]["message"])
         self.assertEqual(messages[0]["progress"], 90)
+        self.assertFalse(messages[0]["ready"])
+        self.assertFalse(messages[0]["failed"])
+
+    def test_spawn_progress_marks_success_and_failure_explicitly(self):
+        async def collect(spawner):
+            return [item async for item in spawner.progress()]
+        ready = UMNNexoraSpawner()
+        ready.spawn_stage = "gata"
+        ready.spawn_progress = 100
+        ready.spawn_status = "NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate."
+        ready.spawn_complete = True
+        ready_event = asyncio.run(collect(ready))[0]
+        self.assertTrue(ready_event["ready"])
+        self.assertFalse(ready_event["failed"])
+        self.assertEqual(ready_event["stage"], "gata")
+
+        failed = UMNNexoraSpawner()
+        failed.spawn_stage = "creare container"
+        failed.spawn_progress = 100
+        failed.spawn_status = "Pornirea NEXORA a eșuat în etapa «creare container»: RuntimeError"
+        failed.spawn_complete = True
+        failed_event = asyncio.run(collect(failed))[0]
+        self.assertFalse(failed_event["ready"])
+        self.assertTrue(failed_event["failed"])
 
     def test_nexora_control_center_registers_all_new_api_routes(self):
         from server.umn_nexora_features import extra_handlers
