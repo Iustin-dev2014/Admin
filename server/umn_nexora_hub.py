@@ -204,7 +204,7 @@ def render_onboarding_email_html(username,email):
 </div>
 <div class="panel">
 <h3>39 · Înțelege limita de 16 GB</h3>
-<p>Plafonul de 16 GB este o limită superioară a containerului, nu o rezervă garantată pentru fiecare utilizator.</p>
+<p>Fiecare container are o limită de 12 GiB; pornirea așteaptă rezervarea sigură a memoriei și nu supra-alocă RAM-ul hostului.</p>
 <p>Memoria reală alocată depinde de runnerul ales și de disponibilitatea măsurată la pornire.</p>
 </div>
 <div class="panel">
