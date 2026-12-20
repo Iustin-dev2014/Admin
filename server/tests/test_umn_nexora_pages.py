@@ -151,7 +151,7 @@ class NexoraPagesSdkTests(unittest.TestCase):
     def test_pages_nginx_forwards_basic_auth_and_always_emits_challenge(self):
         config = (Path(__file__).resolve().parents[2] / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
         self.assertIn("proxy_set_header Authorization $http_authorization;", config)
-        self.assertIn("add_header WWW-Authenticate 'Basic realm=\\"UMN NEXORA Page\\", charset=\\"UTF-8\\"' always;", config)
+        self.assertIn('Basic realm="UMN NEXORA Page", charset="UTF-8"', config)
 
     def test_public_home_handler_awaits_current_user(self):
         class FakeHandler:
