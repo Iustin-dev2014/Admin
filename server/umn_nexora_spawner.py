@@ -278,17 +278,26 @@ def _prune_versions(base,keep=20,max_bytes=50*1024*1024*1024):
   except Exception:continue
  archived.sort(key=lambda x:x[0],reverse=True)
  keep_generations={x[1] for x in archived[:keep]}
- if current_generation:keep_generations.add(current_generation)
+ pinned=set()
+ if current_generation:
+  keep_generations.add(current_generation);pinned.add(current_generation)
  try:
   from server.umn_nexora_hub import connect
   with connect() as db:
-   keep_generations.update(str(x[0]) for x in db.execute("SELECT generation FROM nexora_shares WHERE owner=? COLLATE NOCASE AND revoked_at=0",(base.name,)))
+   try:shared={str(x[0]) for x in db.execute("SELECT generation FROM nexora_shares WHERE owner=? COLLATE NOCASE AND revoked_at=0",(base.name,))}
+   except Exception:shared=set()
+   try:
+    now=int(time.time())
+    active_pins={str(x[0]) for x in db.execute("SELECT generation FROM nexora_version_pins WHERE username=? COLLATE NOCASE AND expires_at>?",(base.name,now))}
+    db.execute("DELETE FROM nexora_version_pins WHERE username=? COLLATE NOCASE AND expires_at<=?",(base.name,now))
+   except Exception:active_pins=set()
+   keep_generations.update(shared);pinned.update(shared)
+   keep_generations.update(active_pins);pinned.update(active_pins)
  except Exception:pass
- pinned=set(keep_generations)
  total_bytes=sum(int(x[3].get("size",0)) for x in archived if x[1] in keep_generations)
- for _,generation,path,manifest in archived[keep:]:
+ for _,generation,path,manifest in reversed(archived):
   if total_bytes<=max_bytes:break
-  if generation in pinned:continue
+  if generation in pinned or generation not in keep_generations:continue
   keep_generations.discard(generation);total_bytes-=int(manifest.get("size",0))
  for _,generation,path,manifest in archived:
   if generation in keep_generations:continue
