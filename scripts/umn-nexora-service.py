@@ -75,6 +75,27 @@ def install():
         "jupyterhub==5.3.0","cryptography"])
   else:print("[NEXORA startup] Cached JupyterHub 5.3.0 environment is valid; skipping pip.",flush=True)
  timed("Python virtual environment",install_python_runtime)
+
+ def publish_private_pypi():
+  package_source=ROOT/"nexora"/"python-sdk"
+  if not (package_source/"pyproject.toml").is_file():
+   raise RuntimeError("The NEXORA SDK package source is missing from the Admin checkout.")
+  build_dir=Path("/tmp/umn-nexora-pypi-build")
+  packages=build_dir/"packages"
+  packages.mkdir(parents=True,exist_ok=True)
+  run([str(VENV/"bin"/"python"),"-m","pip","wheel","--disable-pip-version-check",
+       "--no-deps","--wheel-dir",str(packages),str(package_source)],timeout=240)
+  wheels=sorted(packages.glob("nexora-*.whl"),key=lambda p:p.stat().st_mtime,reverse=True)
+  if not wheels:raise RuntimeError("Building the private NEXORA wheel produced no nexora-*.whl file.")
+  wheel=wheels[0]
+  page=build_dir/"index.html"
+  page.write_text("<!doctype html><html><body><a href=\\"/packages/"+wheel.name+"\\">"+wheel.name+"</a></body></html>\\n",encoding="utf-8")
+  run(["sudo","install","-d","-m","0755","/var/lib/umn-pypi/packages","/var/lib/umn-pypi/simple/nexora"])
+  run(["sudo","install","-m","0644",str(wheel),"/var/lib/umn-pypi/packages/"+wheel.name])
+  run(["sudo","install","-m","0644",str(page),"/var/lib/umn-pypi/simple/nexora/index.html"])
+  print("[NEXORA PyPI] Published "+wheel.name+" to https://pypi.api.umn.internal/simple/nexora/",flush=True)
+
+ timed("private NEXORA PyPI wheel/index",publish_private_pypi)
  proxy=f"""http_port {ADMIN_IP}:{PROXY_PORT}
 acl allowed_clients src 100.64.0.0/10 172.16.0.0/12 127.0.0.1/32
 acl local_domains dstdomain .umn.internal
