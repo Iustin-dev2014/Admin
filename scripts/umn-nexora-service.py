@@ -89,7 +89,7 @@ def install():
   if not wheels:raise RuntimeError("Building the private NEXORA wheel produced no nexora-*.whl file.")
   wheel=wheels[0]
   page=build_dir/"index.html"
-  page.write_text("<!doctype html><html><body><a href=\\"/packages/"+wheel.name+"\\">"+wheel.name+"</a></body></html>\\n",encoding="utf-8")
+  page.write_text('<!doctype html><html><body><a href="/packages/'+wheel.name+'">'+wheel.name+'</a></body></html>\n',encoding="utf-8")
   run(["sudo","install","-d","-m","0755","/var/lib/umn-pypi/packages","/var/lib/umn-pypi/simple/nexora"])
   run(["sudo","install","-m","0644",str(wheel),"/var/lib/umn-pypi/packages/"+wheel.name])
   run(["sudo","install","-m","0644",str(page),"/var/lib/umn-pypi/simple/nexora/index.html"])
