@@ -127,6 +127,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
+        self.assertIn("nexora/python-sdk/pyproject.toml", script)
+        self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
+        self.assertIn("nexora/python-sdk/nexora/cli.py", script)
         self.assertIn("docker build -t umn-nexora:2026.12.20-r13", script)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
