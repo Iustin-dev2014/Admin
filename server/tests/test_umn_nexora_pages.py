@@ -39,7 +39,7 @@ class NexoraPagesSdkTests(unittest.TestCase):
         nexora.publish(port=8080, subdomain="Iustin")
         request.assert_called_once_with("POST", {
             "port": 8080, "subdomain": "iustin", "public": True,
-            "password": None, "wake_on_request": False
+            "password": None, "wake_on_request": False, "command": None
         })
 
     @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
@@ -47,7 +47,7 @@ class NexoraPagesSdkTests(unittest.TestCase):
         nexora.publish(port=8080, subdomain="iustin", public=False)
         request.assert_called_once_with("POST", {
             "port": 8080, "subdomain": "iustin", "public": False,
-            "password": None, "wake_on_request": False
+            "password": None, "wake_on_request": False, "command": None
         })
 
     @patch.object(nexora, "_request", return_value={"ok": True, "url": "https://iustin.pages.umn.internal"})
@@ -58,6 +58,11 @@ class NexoraPagesSdkTests(unittest.TestCase):
             "port": 8080, "subdomain": "iustin", "public": False,
             "password": "correct-horse-battery", "wake_on_request": True, "command": "python app.py"
         })
+
+    def test_publish_requires_command_for_wake_on_request(self):
+        with self.assertRaises(ValueError):
+            nexora.publish(port=8080, subdomain="iustin", wake_on_request=True)
+
 
     def test_publish_rejects_weak_password(self):
         with self.assertRaises(ValueError):
