@@ -101,7 +101,7 @@ def render_onboarding_email_html(username,email):
  workspace_raw=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g").strip()
  workspace=html.escape(re.sub(r"(?i)g$"," GB",workspace_raw))
  extra_guide = """
-<h2>Ghid practic extins · 24 idei pentru proiecte mai bune</h2>
+<h2>Ghid practic extins · 54 de idei pentru proiecte mai bune</h2>
 <div class="panel"><h3>01 · Înțelege notebook-ul</h3><p>Un notebook este alcătuit din celule independente. Poți combina cod, explicații și rezultate într-un singur document.</p><p>Rulează celulele în ordinea potrivită și verifică variabilele create de celulele anterioare.</p></div>
 <div class="panel"><h3>02 · Folosește kernelul corect</h3><p>Kernelul Python execută codul și păstrează variabilele în memorie pe durata sesiunii.</p><p>Dacă schimbi mediul sau repornești kernelul, rulează din nou celulele necesare.</p></div>
 <div class="panel"><h3>03 · Citește traceback-ul</h3><p>Mesajul de eroare indică tipul problemei și linia relevantă. Începe cu ultima linie și urmărește apoi contextul.</p><p>Izolează problema într-un exemplu mic înainte să modifici întregul proiect.</p></div>
