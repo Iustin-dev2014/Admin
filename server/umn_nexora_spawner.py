@@ -618,7 +618,16 @@ class UMNNexoraSpawner(Spawner):
   while True:
    status=self.spawn_status
    if status and status!=last_status:
-    yield {"progress":max(1,min(100,int(self.spawn_progress or 1))),"message":status}
+    yield {
+     "progress":max(1,min(100,int(self.spawn_progress or 1))),
+     "message":status,
+     "stage":str(self.spawn_stage or "unknown"),
+     # The JupyterHub progress protocol does not add ready/failed fields
+     # automatically. Expose them explicitly so clients can distinguish a
+     # completed spawn from a progress stream that merely ended.
+     "ready":bool(self.spawn_stage=="gata" and int(self.spawn_progress or 0)>=100),
+     "failed":status.startswith("Pornirea NEXORA a eșuat în etapa"),
+    }
     last_status=status
    if self.spawn_complete:return
    await asyncio.sleep(0.2)
