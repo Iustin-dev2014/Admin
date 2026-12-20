@@ -106,6 +106,9 @@ class NexoraControlHandler(BaseHandler):
         user=self.current_user.name; spawner=self.current_user.spawners.get("")
         if action=="extend":
             if not spawner or not spawner.container_id: raise HTTPError(409,"Nu există o sesiune activă.")
+            with connect() as db:timer_row=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(user,)).fetchone()
+            if timer_row:
+                spawner.session_started_at=int(timer_row["started_at"]);spawner.session_deadline=int(timer_row["deadline"]);spawner.session_budget_seconds=int(timer_row["budget_seconds"])
             now=int(time.time()); deadline=int(getattr(spawner,"session_deadline",0) or 0)
             budget=int(getattr(spawner,"session_budget_seconds",300) or 300)
             if not deadline or now>=deadline: raise HTTPError(409,"Sesiunea a expirat; pornește una nouă.")
