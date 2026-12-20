@@ -368,8 +368,24 @@ class NexoraPagesAuthHandler(BaseHandler):
                 raise HTTPError(503,"NEXORA Wake-on-Request could not start this page: "+str(exc)[:1000]) from exc
         else:
             with connect() as db:
-                db.execute("UPDATE nexora_page_runtime SET last_accessed=? WHERE subdomain=? COLLATE NOCASE",(int(time.time()),slug))
-            page_backend=str(page["container_ip"])+":"+str(int(page["port"]))
+                runtime=db.execute("SELECT 1 FROM nexora_page_runtime WHERE subdomain=? COLLATE NOCASE",(slug,)).fetchone()
+            if runtime:
+                try:
+                    with socket.create_connection((str(page["container_ip"]),int(page["port"])),timeout=2): pass
+                except OSError:
+                    try:
+                        from server.umn_nexora_pages_runtime import stop_page,start_page
+                        await asyncio.to_thread(stop_page,slug)
+                        backend_host,backend_port=await asyncio.to_thread(start_page,page["username"],slug,page["start_command"])
+                        page_backend=str(backend_host)+":"+str(backend_port)
+                    except Exception as exc:
+                        raise HTTPError(503,"NEXORA Page process stopped and could not be restarted: "+str(exc)[:800]) from exc
+                else:
+                    with connect() as db:
+                        db.execute("UPDATE nexora_page_runtime SET last_accessed=? WHERE subdomain=? COLLATE NOCASE",(int(time.time()),slug))
+                    page_backend=str(page["container_ip"])+":"+str(int(page["port"]))
+            else:
+                page_backend=str(page["container_ip"])+":"+str(int(page["port"]))
         self.set_header("X-NEXORA-Page-Backend",page_backend)
         self.set_status(204); self.finish()
 
