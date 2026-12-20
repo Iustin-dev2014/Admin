@@ -784,8 +784,9 @@ async def run_oneshot(username,code):
    "stderr":result.stderr.decode("utf-8","replace")[-200000:],"exit_code":result.returncode,
    "duration_ms":int((time.time()-started)*1000)}
  finally:
-  await asyncio.to_thread(command,runner,["docker","rm","-f",container_name],timeout=30,check=False)
-  if net:
-   await asyncio.to_thread(command,runner,["docker","network","rm",net],timeout=30,check=False)
-  if firewall_attempted:
-   await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,False)
+  if runner is not None:
+   await asyncio.to_thread(command,runner,["docker","rm","-f",container_name],timeout=30,check=False)
+   if net:
+    await asyncio.to_thread(command,runner,["docker","network","rm",net],timeout=30,check=False)
+   if firewall_attempted:
+    await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,False)
