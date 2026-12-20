@@ -74,8 +74,8 @@ class NexoraControlHandler(BaseHandler):
                 except Exception: pass
             stats["runner"]=getattr(spawner,"runner",{}).get("id")
             try:
-                disk=command(spawner.runner,["docker","exec",spawner.container_id,"du","-sb","/workspace"],timeout=12,check=False)
-                if disk.returncode==0:stats["workspace_bytes"]=int(disk.stdout.decode().split()[0])
+                disk=command(spawner.runner,["docker","exec",spawner.container_id,"df","-B1","--output=used","/workspace"],timeout=12,check=False)
+                if disk.returncode==0:stats["workspace_bytes"]=int(disk.stdout.decode().splitlines()[-1].strip())
             except Exception:pass
         now=int(time.time())
         started=int(getattr(spawner,"session_started_at",0) or 0) if spawner else 0
