@@ -313,6 +313,12 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <li><strong>JupyterLab:</strong> folosește editorul, terminalul și browserul de fișiere pentru a organiza proiectele.</li>
 <li><strong>One‑Shot:</strong> trimite un script pentru o execuție punctuală într-un container proaspăt, apoi primește stdout, stderr, codul de ieșire și durata.</li>
 <li><strong>Runner adaptiv:</strong> platforma alege runnerul UMN eligibil cu încărcarea cea mai redusă. Nu trebuie să selectezi manual un server.</li>
+<li><strong>Resource Monitor live:</strong> urmărește CPU, RAM, procese, workspace și runnerul activ din Control Center.</li>
+<li><strong>Autosave și Version History:</strong> checkpoint-uri criptate și restaurarea unei versiuni anterioare.</li>
+<li><strong>Background Jobs:</strong> execută scripturi în containere separate și urmărește sau anulează joburile.</li>
+<li><strong>Usage Center:</strong> vezi numărul joburilor și timpul de execuție pentru ultimele 24 de ore și 30 de zile.</li>
+<li><strong>Collaboration:</strong> partajează checkpoint-uri cu alți utilizatori; editarea se face într-o copie descărcată, fără sincronizare live.</li>
+<li><strong>Session Timer:</strong> sesiune inițială de 5 minute, extensii de 5 minute, maximum 30 de minute.</li>
 <li><strong>Workspace persistent:</strong> fișierele notebook-ului sunt păstrate în spațiul tău NEXORA și protejate prin checkpoint-uri criptate.</li>
 </ul>
 <h2>Cum este izolată execuția?</h2>
