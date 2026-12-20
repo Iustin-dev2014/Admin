@@ -52,13 +52,13 @@ def _versions(username):
 
 class NexoraControlHandler(BaseHandler):
     @authenticated
-    def get(self):
+    async def get(self):
         _ensure(); user=self.current_user.name; spawner=self.current_user.spawners.get("")
         stats={"active":bool(spawner and spawner.container_id),"runner":None,"cpu_percent":None,
                "memory_bytes":0,"memory_limit_bytes":int(getattr(spawner,"allocated_memory_bytes",0) or 0),"pids":0,"workspace_bytes":0}
         if spawner and spawner.container_id and spawner.runner:
             from server.umn_nexora_spawner import command
-            try:r=command(spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}"],timeout=12,check=False)
+            try:r=await asyncio.to_thread(command,spawner.runner,["docker","stats","--no-stream","--format","{{.CPUPerc}}|{{.MemUsage}}|{{.PIDs}}"],timeout=12,check=False)
             except Exception:r=None
             if r is not None and r.returncode==0:
                 try:
@@ -74,7 +74,7 @@ class NexoraControlHandler(BaseHandler):
                 except Exception: pass
             stats["runner"]=getattr(spawner,"runner",{}).get("id")
             try:
-                disk=command(spawner.runner,["docker","exec",spawner.container_id,"df","-B1","--output=used","/workspace"],timeout=12,check=False)
+                disk=await asyncio.to_thread(command,spawner.runner,["docker","exec",spawner.container_id,"df","-B1","--output=used","/workspace"],timeout=12,check=False)
                 if disk.returncode==0:stats["workspace_bytes"]=int(disk.stdout.decode().splitlines()[-1].strip())
             except Exception:pass
         now=int(time.time())
@@ -229,10 +229,14 @@ class NexoraShareDownloadHandler(BaseHandler):
         self.set_header("X-NEXORA-Share-Permission",share["permission"])
         aes=AESGCM(key(owner));total=0
         for part in manifest.get("parts",[]):
-            encrypted=(base.parent/part["name"]).read_bytes()
-            if hashlib.sha256(encrypted).hexdigest()!=part["sha256"]:raise HTTPError(500,"Integritatea checkpoint-ului partajat nu a putut fi verificată.")
-            plain=aes.decrypt(encrypted[:12],encrypted[12:],owner.encode())
-            if len(plain)!=int(part["size"]):raise HTTPError(500,"Dimensiunea checkpoint-ului partajat este invalidă.")
+            def decrypt_part(part=part):
+                encrypted=(base.parent/part["name"]).read_bytes()
+                if hashlib.sha256(encrypted).hexdigest()!=part["sha256"]:raise ValueError("Integritatea checkpoint-ului partajat nu a putut fi verificată.")
+                plain=aes.decrypt(encrypted[:12],encrypted[12:],owner.encode())
+                if len(plain)!=int(part["size"]):raise ValueError("Dimensiunea checkpoint-ului partajat este invalidă.")
+                return plain
+            try:plain=await asyncio.to_thread(decrypt_part)
+            except Exception as exc:raise HTTPError(500,str(exc)) from exc
             total+=len(plain);self.write(plain);await self.flush()
         if total!=int(manifest.get("size",0)):raise HTTPError(500,"Checkpoint-ul partajat este incomplet.")
         self.finish()
