@@ -69,7 +69,7 @@ class NexoraPagesSdkTests(unittest.TestCase):
     def test_password_alone_is_supported_with_default_public_argument(self, request):
         nexora.publish(port=8080, subdomain="iustin", password="correct-horse-battery")
         request.assert_called_once_with("POST", {
-            "port": 8080, "subdomain": "iustin", "public": True,
+            "port": 8080, "subdomain": "iustin", "public": False,
             "password": "correct-horse-battery", "wake_on_request": False, "command": None
         })
 
