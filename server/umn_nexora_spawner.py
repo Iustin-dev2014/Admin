@@ -263,6 +263,11 @@ def _prune_versions(base,keep=50):
  archived.sort(key=lambda x:x[0],reverse=True)
  keep_generations={x[1] for x in archived[:keep]}
  if current_generation:keep_generations.add(current_generation)
+ try:
+  from server.umn_nexora_hub import connect
+  with connect() as db:
+   keep_generations.update(str(x[0]) for x in db.execute("SELECT generation FROM nexora_shares WHERE owner=? COLLATE NOCASE AND revoked_at=0",(base.name,)))
+ except Exception:pass
  for _,generation,path,manifest in archived:
   if generation in keep_generations:continue
   for part in manifest.get("parts",[]):
