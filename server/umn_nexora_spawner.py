@@ -684,9 +684,10 @@ class UMNNexoraSpawner(Spawner):
 
 async def run_oneshot(username,code):
  """Run a script in a fresh gVisor container and remove all of its state."""
- started=time.time();runner=select_runner();ensure_runtime(runner);ensure_workspace_swap(runner);ensure_image(runner)
- job="oneshot-"+secrets.token_hex(6);container_name="umn-nexora-"+job;net,bridge,subnet,ip=network(runner,job)
- firewall(runner,job,bridge,subnet,ip,True)
+ started=time.time();runner=await asyncio.to_thread(select_runner)
+ await asyncio.to_thread(ensure_runtime,runner);await asyncio.to_thread(ensure_workspace_swap,runner);await asyncio.to_thread(ensure_image,runner)
+ job="oneshot-"+secrets.token_hex(6);container_name="umn-nexora-"+job;net,bridge,subnet,ip=await asyncio.to_thread(network,runner,job)
+ await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,True)
  ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
  args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
   "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",runner.get("memory_limit",DEFAULT_MEMORY),"--memory-swap","22g","--pids-limit","128","--cap-drop=ALL",
@@ -700,6 +701,6 @@ async def run_oneshot(username,code):
    "stderr":result.stderr.decode("utf-8","replace")[-200000:],"exit_code":result.returncode,
    "duration_ms":int((time.time()-started)*1000)}
  finally:
-  command(runner,["docker","rm","-f",container_name],timeout=30,check=False)
-  command(runner,["docker","network","rm",net],timeout=30,check=False)
-  firewall(runner,job,bridge,subnet,ip,False)
+  await asyncio.to_thread(command,runner,["docker","rm","-f",container_name],timeout=30,check=False)
+  await asyncio.to_thread(command,runner,["docker","network","rm",net],timeout=30,check=False)
+  await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,False)
