@@ -21,7 +21,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "test-runner", "kind": "admin"}
         spawner_module.command(runner, ["echo", "two words"], timeout=7, check=False)
         host_mock.assert_called_once_with(
-            runner, "echo 'two words'", input_data=None, timeout=7, check=False
+            runner, "echo 'two words'", None, 7, False
         )
 
     def test_new_spawner_keeps_integer_port_trait(self):
@@ -138,7 +138,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
         self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.20-r13", script)
+        self.assertIn("docker build -t umn-nexora:2026.12.20-r14", script)
 
     def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
         spawner = UMNNexoraSpawner()
