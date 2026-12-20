@@ -12,7 +12,7 @@ SDK = Path(__file__).resolve().parents[2] / "nexora" / "python-sdk"
 sys.path.insert(0, str(SDK))
 
 import nexora
-from server.umn_nexora_features import NexoraAPIHandler, _effective_page_access_mode, _page_access_policy, _verify_page_password
+from server.umn_nexora_features import NexoraAPIHandler, NexoraPagesAuthHandler, _effective_page_access_mode, _page_access_policy, _verify_page_password
 from server.umn_nexora_hub import NexoraAdminHandler, NexoraHomeHandler
 from tornado.web import HTTPError
 
@@ -95,6 +95,48 @@ class NexoraPagesSdkTests(unittest.TestCase):
         self.assertFalse(_verify_page_password("wrong-password", salt, digest))
         self.assertFalse(_verify_page_password("correct-horse-battery", b"", digest))
         self.assertFalse(_verify_page_password("", salt, digest))
+
+    def test_password_page_accepts_correct_basic_auth_and_rejects_wrong_password(self):
+        salt = secrets.token_bytes(16)
+        digest = hashlib.pbkdf2_hmac("sha256", b"correct-horse-battery", salt, 310000, dklen=32)
+        page = {
+            "username": "iustin", "public": 0, "access_mode": "password",
+            "password_salt": salt, "password_hash": digest, "wake_on_request": 0,
+            "start_command": None, "active": 1, "container_ip": "172.29.0.10", "port": 8080
+        }
+        class FakeDB:
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+            def execute(self, query, params):
+                self.query = query
+                return self
+            def fetchone(self):
+                return page if "FROM nexora_pages" in self.query else None
+        class FakeHandler:
+            def __init__(self, password):
+                encoded = __import__("base64").b64encode((": "+password).replace(": ",":").encode()).decode()
+                self.request = SimpleNamespace(headers={
+                    "X-Original-Host": "iustin.pages.umn.internal",
+                    "Authorization": "Basic "+encoded
+                })
+                self.headers = {}
+                self.status = None
+                self.finished = False
+            def set_header(self, name, value): self.headers[name] = value
+            def set_status(self, status): self.status = status
+            def finish(self): self.finished = True
+        with patch("server.umn_nexora_features._ensure"), \
+             patch("server.umn_nexora_features._start_page_reaper"), \
+             patch("server.umn_nexora_features.connect", side_effect=lambda: FakeDB()):
+            accepted = FakeHandler("correct-horse-battery")
+            asyncio.run(NexoraPagesAuthHandler.get(accepted))
+            self.assertEqual(accepted.status, 204)
+            self.assertEqual(accepted.headers["X-NEXORA-Page-Backend"], "172.29.0.10:8080")
+            rejected = FakeHandler("wrong-password")
+            with self.assertRaises(HTTPError) as raised:
+                asyncio.run(NexoraPagesAuthHandler.get(rejected))
+            self.assertEqual(raised.exception.status_code, 401)
+            self.assertIn("WWW-Authenticate", rejected.headers)
 
     def test_async_api_user_resolution_awaits_jupyterhub_user(self):
         user = SimpleNamespace(name="iustin")
