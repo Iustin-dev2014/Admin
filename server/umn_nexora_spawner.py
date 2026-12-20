@@ -19,7 +19,8 @@ SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","0"))
 MAX_ARCHIVE_BYTES=11*1024*1024*1024  # 10 GiB workspace plus tar/gzip overhead; streamed without full-memory buffering
 HOST_RESERVE_MIB=2560
-MAX_CONTAINER_MEMORY_GIB=16
+MAX_CONTAINER_MEMORY_GIB=12
+MIN_CONTAINER_MEMORY_GIB=12
 GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
@@ -82,16 +83,15 @@ def capacity(r):
    r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
    return -1
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
-  # Allocate every whole GiB above the hard 2.5 GiB host reserve.
-  # Respect both current free RAM and the total/cgroup ceiling. The container
-  # receives at least 1 GiB and at most the existing 12 GiB plan ceiling.
+  # Every admitted session receives a fixed 12 GiB cgroup memory limit.
+  # Admission waits for 12 GiB safely available beyond the 2.5 GiB host reserve.
   safe_free_gib=(available-HOST_RESERVE_MIB)//1024
   safe_total_gib=(total-HOST_RESERVE_MIB)//1024
   memory_gib=min(MAX_CONTAINER_MEMORY_GIB,safe_free_gib,safe_total_gib)
-  if memory_gib<1:
-   r["capacity_error"]=f"only {available} MiB is available; no 1 GiB allocation fits while preserving the 2.5 GiB host reserve"
+  if memory_gib<MIN_CONTAINER_MEMORY_GIB:
+   r["capacity_error"]=f"12 GiB required; only {available} MiB is safely allocatable after the 2.5 GiB host reserve"
    return -1
-  r["memory_limit"]=f"{memory_gib}g"
+  r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
   r["available_memory_mib"]=available
   r["total_memory_mib"]=total
   cpu_free=max(0.0,cores-float(stats["load1"]))/cores
@@ -101,6 +101,7 @@ def capacity(r):
   return -1
 def select_runner(exclude_ids=None):
  excluded=set(exclude_ids or ())
+ wait_started=time.monotonic()
  candidates=[]
  if ADMIN_IP:candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
  p=peers()
@@ -124,7 +125,10 @@ def select_runner(exclude_ids=None):
   else:failures.append(f"{runner['id']}: {runner.get('capacity_error','not eligible')}")
  if not ranked:
   detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
-  raise RuntimeError("No eligible UMN runner can provide 1 GiB while preserving the 2.5 GiB host reserve. "+detail)
+  if time.monotonic()-wait_started<900:
+   time.sleep(20)
+   return select_runner(exclude_ids=excluded)
+  raise RuntimeError("NEXORA could not reserve 12 GiB RAM within 15 minutes while preserving the 2.5 GiB host reserve. "+detail)
  ranked.sort(key=lambda x:x[0],reverse=True)
  return ranked[0][1]
 def ensure_runtime(r):
@@ -385,9 +389,9 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300
  def get_state(self):
-  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress")});return x
+  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress","session_started_at","session_deadline","session_budget_seconds")});return x
  def load_state(self,x):
   state=dict(x or {})
   # Older NEXORA state snapshots stored port=None. Normalize those snapshots
@@ -397,7 +401,7 @@ class UMNNexoraSpawner(Spawner):
    except (TypeError,ValueError):port=0
    state["port"]=port if 0<=port<=65535 else 0
   super().load_state(state)
-  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode"):
+  for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode","session_started_at","session_deadline","session_budget_seconds"):
    if k in state:setattr(self,k,state[k])
   if "port" in state:self.port=state["port"]
  def clear_state(self):
@@ -405,7 +409,7 @@ class UMNNexoraSpawner(Spawner):
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","cpu_hot_since"):setattr(self,k,None)
   self.port=0
   self.last_snapshot=0
-  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.spawn_started_at=0
+  self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300
  async def progress(self):
   last_status=None
   while True:
@@ -584,6 +588,7 @@ class UMNNexoraSpawner(Spawner):
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
+  self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab, securitatea și workspace-ul au fost verificate. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.";self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB.",user,r["id"],allocated_gib);return self.host,self.port
  async def poll(self):return await asyncio.to_thread(self._poll)
  def _poll(self):
@@ -606,7 +611,10 @@ class UMNNexoraSpawner(Spawner):
    self.log.warning("NEXORA health probe returned unknown state; preserving server user=%s runner=%s state=%r",self.user.name,self.runner.get("id"),state)
    return None
   now=time.time()
-  if now-self.last_snapshot>=SNAPSHOT_SECONDS:
+  if self.session_deadline and now>=self.session_deadline:
+   self.log.info("NEXORA session timer expired; requesting complete container stop user=%s runner=%s",self.user.name,self.runner.get("id"))
+   return 1
+  if now-self.last_snapshot>=SNAPSHOT_SECONDS
    try:
     if snapshot(self.runner,self.container_id,self.user.name):self.last_snapshot=now
    except Exception:self.log.exception("NEXORA autosave checkpoint failed; the running container remains active.")
