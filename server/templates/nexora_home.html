@@ -604,14 +604,16 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
 .depth-visual span { display:block; height:5px; flex:1; border-radius:9px; background:rgba(114,240,208,.16); }
 .depth-visual span:nth-child(2) { background:rgba(102,207,255,.3); }
 .depth-visual span:nth-child(3) { background:rgba(173,139,255,.36); }
-.depth-orbit { width:24px; height:24px; flex:0 0 24px; border:1px solid rgba(114,240,208,.55); border-radius:50%; position:relative; animation:depthOrbit 8s linear infinite; }
+.depth-orbit { width:24px; height:24px; flex:0 0 24px; border:1px solid rgba(114,240,208,.55); border-radius:50%; position:relative; }
 .depth-orbit::after { position:absolute; top:-3px; left:9px; width:6px; height:6px; border-radius:50%; background:var(--mint); box-shadow:0 0 12px rgba(114,240,208,.7); content:""; }
 .depth-meter { height:6px; flex:1; overflow:hidden; border-radius:8px; background:rgba(255,255,255,.08); }
-.depth-meter::after { display:block; width:68%; height:100%; border-radius:8px; background:linear-gradient(90deg,var(--mint),var(--cyan)); content:""; transform-origin:left; animation:depthMeter 5s ease-in-out infinite alternate; }
+.depth-meter::after { display:block; width:68%; height:100%; border-radius:8px; background:linear-gradient(90deg,var(--mint),var(--cyan)); content:""; transform-origin:left;  }
 .depth-scan { position:absolute; top:0; right:22px; width:1px; height:100%; background:linear-gradient(transparent,rgba(114,240,208,.3),transparent); opacity:.5; }
 @keyframes depthOrbit { to { transform:rotate(360deg); } }
+.depth-heading .depth-orbit { animation:depthOrbit 8s linear infinite; }
+.depth-heading .depth-meter::after { animation:depthMeter 5s ease-in-out infinite alternate; }
 @keyframes depthMeter { from { transform:scaleX(.58); } to { transform:scaleX(1); } }
-@media (max-width:760px) { .depth-grid { grid-template-columns:1fr; gap:12px; } .depth-card { min-height:0; padding:20px; } .depth-card:hover { transform:none; } .depth-orbit,.depth-meter::after { animation:none; } }
+@media (max-width:760px) { .depth-grid { grid-template-columns:1fr; gap:12px; } .depth-card { min-height:0; padding:20px; } .depth-card:hover { transform:none; } .depth-heading .depth-orbit,.depth-heading .depth-meter::after { animation:none; } }
 @media (prefers-reduced-motion:reduce) { .depth-card,.depth-orbit,.depth-meter::after { transition:none; animation:none!important; } .depth-card:hover { transform:none; } }
 </style>
 </head>
