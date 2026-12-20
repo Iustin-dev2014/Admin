@@ -102,6 +102,13 @@ def _workspace_base(username):
 
 class NexoraAPIHandler(BaseHandler):
     """JSON-only error/auth contract for NEXORA Center fetch APIs."""
+    def set_default_headers(self):
+        # Successful API responses must be labelled JSON too; Tornado otherwise
+        # defaults string bodies to text/html even when the body is JSON.
+        self.set_header("Content-Type","application/json; charset=utf-8")
+        self.set_header("Cache-Control","no-store")
+        self.set_header("X-Content-Type-Options","nosniff")
+
     def write_error(self, status_code, **kwargs):
         exc_info=kwargs.get("exc_info")
         message="NEXORA API request failed."
@@ -625,9 +632,22 @@ class NexoraPagesHandler(NexoraAPIHandler):
         self.finish(json_encode({"ok":True,"unpublished":slug}))
 
 
+class NexoraAPINotFoundHandler(NexoraAPIHandler):
+    """Keep unknown NEXORA API paths JSON-shaped instead of leaking Hub HTML."""
+    async def get(self, *args):
+        raise HTTPError(404,"Unknown NEXORA API endpoint.")
+    async def post(self, *args):
+        raise HTTPError(404,"Unknown NEXORA API endpoint.")
+    async def put(self, *args):
+        raise HTTPError(404,"Unknown NEXORA API endpoint.")
+    async def delete(self, *args):
+        raise HTTPError(404,"Unknown NEXORA API endpoint.")
+
+
 def extra_handlers():
     _start_page_reaper()
     return [(r"/nexora/api/control",NexoraControlHandler),(r"/nexora/api/jobs",NexoraJobsHandler),
             (r"/nexora/api/pages",NexoraPagesHandler),
             (r"/nexora/api/pages-auth",NexoraPagesAuthHandler),
-            (r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler)]
+            (r"/nexora/api/shares/([A-Za-z0-9_-]+)/download",NexoraShareDownloadHandler),
+            (r"/nexora/api/(.*)",NexoraAPINotFoundHandler)]
