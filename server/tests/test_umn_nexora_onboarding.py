@@ -118,7 +118,7 @@ class NexoraOnboardingTests(unittest.TestCase):
                 (username,),
             ).fetchone()
         self.assertEqual(row["status"], "sent")
-        self.assertEqual(row["email_version"], 3)
+        self.assertEqual(row["email_version"], 4)
         self.assertEqual(row["attempts"], 2)
 
     def test_unverified_or_missing_account_cannot_receive_welcome_email(self):
