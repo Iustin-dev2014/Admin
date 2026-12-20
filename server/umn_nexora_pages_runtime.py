@@ -147,7 +147,11 @@ def stop_page(slug: str) -> bool:
         return False
     runner = {"id": row["runner_id"], "kind": row["runner_kind"], "ip": row["runner_ip"]}
     # Persist changes from the isolated page container before removing its tmpfs workspace.
-    sp.snapshot(runner, row["container_id"], row["username"])
+    state = sp.command(runner, ["docker", "inspect", "-f", "{{.State.Running}}", row["container_id"]], timeout=15, check=False)
+    if state.returncode == 0 and state.stdout.decode().strip().lower() == "true":
+        sp.snapshot(runner, row["container_id"], row["username"])
+    elif state.returncode != 0 and "no such" not in state.stderr.decode(errors="replace").lower():
+        raise RuntimeError("Cannot reach the published-page runner; preserving its runtime record and workspace.")
     sp.command(runner, ["docker", "rm", "-f", row["container_id"]], timeout=45, check=False)
     sp.command(runner, ["docker", "network", "rm", row["network_name"]], timeout=30, check=False)
     try:
