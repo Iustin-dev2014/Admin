@@ -13,6 +13,11 @@
         answer "{{ .Name }} 60 IN SRV 0 0 25565 admin.umn.internal."
         fallthrough
     }
+    template IN A pages.umn.internal {
+        match ^(?P<slug>[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.pages\.umn\.internal\.$
+        answer "{{ .Name }} 60 IN A {$UMN_ADMIN_TAILSCALE_IP}"
+        fallthrough
+    }
     forward . 1.1.1.1 1.0.0.1
     cache 30
     log
