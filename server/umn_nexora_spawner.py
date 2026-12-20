@@ -13,14 +13,14 @@ PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
-DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","12g")
+DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","16g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
 CPU_STOP_SECONDS=int(os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","0"))
 MAX_ARCHIVE_BYTES=11*1024*1024*1024  # 10 GiB workspace plus tar/gzip overhead; streamed without full-memory buffering
 HOST_RESERVE_MIB=2560
-MAX_CONTAINER_MEMORY_GIB=12
-MIN_CONTAINER_MEMORY_GIB=12
+MAX_CONTAINER_MEMORY_GIB=16
+MIN_CONTAINER_MEMORY_GIB=16
 GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
@@ -53,7 +53,7 @@ def peers():
   return {x.get("TailscaleIPs",[""])[0]:x for x in d.get("Peer",{}).values() if x.get("TailscaleIPs")}
  except Exception: return {}
 def capacity(r,provisional=False):
- """Allocate a fixed 12 GiB cgroup ceiling and rank runners by real memory pressure."""
+ """Allocate a fixed 16 GiB cgroup ceiling and rank runners by real memory pressure."""
  probe=("import json,os; m={}; "
         "[m.__setitem__(p[0].rstrip(':'),int(p[1])) for p in "
         "(line.split() for line in open('/proc/meminfo')) if len(p)>=2 and p[0] in ('MemTotal:','MemAvailable:','SwapFree:','SwapTotal:')]; "
@@ -92,7 +92,7 @@ def capacity(r,provisional=False):
   backing_mib=10*1024 if provisional else swap_free
   safe_available_mib=(available-HOST_RESERVE_MIB)+backing_mib
   safe_total_mib=(total-HOST_RESERVE_MIB)+(10*1024 if provisional else swap_total)
-  # Docker's 12 GiB limit is a ceiling, not a reservation. Allow sessions to
+  # Docker's 16 GiB limit is a ceiling, not a reservation. Allow sessions to
   # share/overcommit that ceiling; rank the least pressured runner using actual
   # available RAM, swap and CPU. The physical host reserve remains mandatory.
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
@@ -529,7 +529,7 @@ class UMNNexoraSpawner(Spawner):
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
-  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 12 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
+  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 16 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
   previous=self.runner
   if previous:
    # Do not abandon a previous runner/container if its workspace checkpoint
@@ -540,7 +540,7 @@ class UMNNexoraSpawner(Spawner):
   self.runner=select_runner();r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 12 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
+  self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   excluded=set()
@@ -607,9 +607,9 @@ class UMNNexoraSpawner(Spawner):
   self.allocated_memory_bytes=int(memory_raw)
   allocated_gib=self.allocated_memory_bytes/(1024**3)
   self._publish_stage("verificare securitate și limite",f"Etapa 11/14 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.",75)
-  if self.allocated_memory_bytes!=12*1024**3:raise RuntimeError(f"Docker applied {self.allocated_memory_bytes} bytes; NEXORA requires an exact 12 GiB memory limit.")
+  if self.allocated_memory_bytes!=16*1024**3:raise RuntimeError(f"Docker applied {self.allocated_memory_bytes} bytes; NEXORA requires an exact 16 GiB memory limit.")
   host_config=json.loads(command(r,["docker","inspect","-f","{{json .HostConfig}}",self.container_id],timeout=20).stdout.decode())
-  if int(host_config.get("MemorySwap") or 0)!=22*1024**3:raise RuntimeError(f"Docker applied MemorySwap={host_config.get('MemorySwap')}; NEXORA requires 12 GiB RAM plus 10 GiB swap backing.")
+  if int(host_config.get("MemorySwap") or 0)!=26*1024**3:raise RuntimeError(f"Docker applied MemorySwap={host_config.get('MemorySwap')}; NEXORA requires 16 GiB RAM plus 10 GiB swap backing.")
   actual_user=command(r,["docker","inspect","-f","{{.Config.User}}",self.container_id],timeout=20).stdout.decode().strip()
   expected_user="0:0" if self.root_mode else "1000:1000"
   if actual_user!=expected_user:raise RuntimeError(f"NEXORA container UID mismatch: expected {expected_user}, got {actual_user!r}.")
