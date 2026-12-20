@@ -29,7 +29,7 @@ def _ensure():
           PRIMARY KEY(username,generation));
         CREATE TABLE IF NOT EXISTS nexora_page_tokens(
           username TEXT PRIMARY KEY COLLATE NOCASE, token_hash TEXT NOT NULL,
-          container_ip TEXT NOT NULL, updated_at INTEGER NOT NULL);
+          container_ip TEXT NOT NULL, host_port INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS nexora_pages(
           subdomain TEXT PRIMARY KEY COLLATE NOCASE, username TEXT NOT NULL,
           container_ip TEXT NOT NULL, port INTEGER NOT NULL, public INTEGER NOT NULL DEFAULT 1,
@@ -38,6 +38,8 @@ def _ensure():
         """)
         if "active" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_pages)")}:
             db.execute("ALTER TABLE nexora_pages ADD COLUMN active INTEGER NOT NULL DEFAULT 0")
+        if "host_port" not in {r[1] for r in db.execute("PRAGMA table_info(nexora_page_tokens)")}:
+            db.execute("ALTER TABLE nexora_page_tokens ADD COLUMN host_port INTEGER NOT NULL DEFAULT 0")
 
 def _workspace_base(username):
     from server.umn_nexora_spawner import workspace_path
@@ -260,23 +262,37 @@ class NexoraShareDownloadHandler(BaseHandler):
         if total!=int(manifest.get("size",0)):raise HTTPError(500,"Checkpoint-ul partajat este incomplet.")
         self.finish()
 
-def issue_pages_token(username, container_ip):
+def issue_pages_token(username, runner_host):
     """Issue a session-scoped bearer token for the user's in-container Pages SDK."""
     _ensure()
     token=secrets.token_urlsafe(32)
     digest=hashlib.sha256(token.encode("utf-8")).hexdigest()
     with connect() as db:
-        db.execute("INSERT INTO nexora_page_tokens(username,token_hash,container_ip,updated_at) VALUES(?,?,?,?) "
-                   "ON CONFLICT(username) DO UPDATE SET token_hash=excluded.token_hash,container_ip=excluded.container_ip,updated_at=excluded.updated_at",
-                   (username,digest,str(ipaddress.ip_address(container_ip)),int(time.time())))
+        db.execute("INSERT INTO nexora_page_tokens(username,token_hash,container_ip,host_port,updated_at) VALUES(?,?,?,0,?) "
+                   "ON CONFLICT(username) DO UPDATE SET token_hash=excluded.token_hash,container_ip=excluded.container_ip,host_port=0,updated_at=excluded.updated_at",
+                   (username,digest,str(ipaddress.ip_address(runner_host)),int(time.time())))
         # Keep published hostnames stable when a user's notebook container is
         # recreated on another runner; the route follows the current session.
-        db.execute("UPDATE nexora_pages SET container_ip=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE",
-                   (str(ipaddress.ip_address(container_ip)),int(time.time()),username))
+        db.execute("UPDATE nexora_pages SET container_ip=?,active=0,updated_at=? WHERE username=? COLLATE NOCASE",
+                   (str(ipaddress.ip_address(runner_host)),int(time.time()),username))
         has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
     if has_pages:
         _write_pages_map()
     return token
+
+
+def set_pages_endpoint(username, runner_host, host_port):
+    _ensure()
+    host=str(ipaddress.ip_address(runner_host))
+    port=int(host_port)
+    if not 1<=port<=65535:raise ValueError("Invalid NEXORA Pages host port.")
+    with connect() as db:
+        db.execute("UPDATE nexora_page_tokens SET container_ip=?,host_port=?,updated_at=? WHERE username=? COLLATE NOCASE",
+                   (host,port,int(time.time()),username))
+        db.execute("UPDATE nexora_pages SET container_ip=?,port=?,active=1,updated_at=? WHERE username=? COLLATE NOCASE",
+                   (host,port,int(time.time()),username))
+        has_pages=db.execute("SELECT 1 FROM nexora_pages WHERE username=? COLLATE NOCASE LIMIT 1",(username,)).fetchone()
+    if has_pages:_write_pages_map()
 
 
 def _write_pages_map():
@@ -330,8 +346,9 @@ class NexoraPagesHandler(BaseHandler):
         if not token or len(token)>256:raise HTTPError(401,"NEXORA Pages session token is missing or invalid.")
         digest=hashlib.sha256(token.encode("utf-8")).hexdigest()
         with connect() as db:
-            row=db.execute("SELECT username,container_ip FROM nexora_page_tokens WHERE token_hash=?",(digest,)).fetchone()
+            row=db.execute("SELECT username,container_ip,host_port FROM nexora_page_tokens WHERE token_hash=?",(digest,)).fetchone()
         if not row:raise HTTPError(403,"NEXORA Pages token is not authorized.")
+        if int(row["host_port"] or 0)<=0:raise HTTPError(409,"The notebook HTTP port is not ready yet.")
         return row
 
     def get(self):
@@ -350,7 +367,7 @@ class NexoraPagesHandler(BaseHandler):
             raise HTTPError(400,"Subdomain must be a DNS label containing 1–63 lowercase letters, digits or hyphens.")
         try:port=int(data.get("port",0))
         except (TypeError,ValueError):raise HTTPError(400,"Port must be an integer.")
-        if not 1024<=port<=65535:raise HTTPError(400,"Port must be between 1024 and 65535.")
+        if port!=8080:raise HTTPError(400,"NEXORA Pages currently publishes the notebook service on container port 8080.")
         if data.get("public",True) is not True:raise HTTPError(400,"Only explicitly public NEXORA Pages are currently supported; pass --public.")
         now=int(time.time())
         with connect() as db:
@@ -359,7 +376,7 @@ class NexoraPagesHandler(BaseHandler):
                 raise HTTPError(409,"This Pages subdomain is already owned by another NEXORA account.")
             db.execute("INSERT INTO nexora_pages(subdomain,username,container_ip,port,public,active,updated_at) VALUES(?,?,?,?,1,1,?) "
                        "ON CONFLICT(subdomain) DO UPDATE SET username=excluded.username,container_ip=excluded.container_ip,port=excluded.port,public=1,active=1,updated_at=excluded.updated_at",
-                       (slug,identity["username"],identity["container_ip"],port,now))
+                       (slug,identity["username"],identity["container_ip"],identity["host_port"],now))
         try:_write_pages_map()
         except Exception as exc:raise HTTPError(503,"Page was saved, but the HTTPS router could not be reloaded: "+str(exc)[:1200]) from exc
         url=f"https://{slug}.pages.umn.internal"
