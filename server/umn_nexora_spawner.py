@@ -199,8 +199,11 @@ def ensure_workspace_swap(r):
 def ensure_image(r):
  s=f"""set -euo pipefail
 if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
- mkdir -p /tmp/umn-nexora-build/root-control/src
+ mkdir -p /tmp/umn-nexora-build/root-control/src /tmp/umn-nexora-build/python-sdk/nexora
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/pyproject.toml -o /tmp/umn-nexora-build/python-sdk/pyproject.toml
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/nexora/__init__.py -o /tmp/umn-nexora-build/python-sdk/nexora/__init__.py
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/nexora/cli.py -o /tmp/umn-nexora-build/python-sdk/nexora/cli.py
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/package.json -o /tmp/umn-nexora-build/root-control/package.json
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/.yarnrc.yml -o /tmp/umn-nexora-build/root-control/.yarnrc.yml
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/src/index.js -o /tmp/umn-nexora-build/root-control/src/index.js
