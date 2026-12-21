@@ -1,6 +1,6 @@
 """Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
 from __future__ import annotations
-import os,pathlib,re,shutil,subprocess,time,urllib.request,hashlib,tempfile,sys
+import os,pathlib,re,shutil,subprocess,time,urllib.request,hashlib,tempfile,sys,fcntl
 from .runtime import configure,cpu_count,capabilities
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
@@ -95,7 +95,10 @@ def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
  tokens=max(16,min(int(tokens),256));runtime=configure()
  root=pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE_DIR",str(pathlib.Path("/workspace/.cache/umn-vgpu") if pathlib.Path("/workspace").is_dir() else pathlib.Path.home()/".cache"/"umn-vgpu"))).expanduser()
  root.mkdir(parents=True,exist_ok=True)
- binary,model,build_seconds,download_seconds,llama_commit=_prepare(root)
+ with (root/".benchmark-ai.prepare.lock").open("a",encoding="utf-8") as lock:
+  fcntl.flock(lock.fileno(),fcntl.LOCK_EX)
+  binary,model,build_seconds,download_seconds,llama_commit=_prepare(root)
+  fcntl.flock(lock.fileno(),fcntl.LOCK_UN)
  threads=max(1,min(int(runtime["effective_threads"]),cpu_count()))
  command=[str(binary)]+(["cli"] if binary.name=="llama" else [])+["-m",str(model),"-p",prompt,"-n",str(tokens),"-t",str(threads),
   "-ngl","0","-c","1024","--temp","0","--simple-io","--no-display-prompt"]
