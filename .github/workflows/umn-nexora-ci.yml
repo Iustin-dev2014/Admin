@@ -64,6 +64,9 @@ jobs:
           find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-2.2.0-*.whl' -print -quit | grep -q .
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: |
+          test -s vgpu-driver/vulkan-layer/umn_vgpu_identity.c
+          test -s vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json
+          test -s vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'"
