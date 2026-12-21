@@ -1,5 +1,7 @@
 """Local CPU execution primitives shipped with the UMN VGPU driver."""
 from __future__ import annotations
+from . import require_driver
+require_driver()
 import os,platform,pathlib,time,concurrent.futures,threading,contextlib
 def cpu_features():
     flags=set()
@@ -10,7 +12,8 @@ def cpu_features():
     return sorted(x for x in ("sse4_2","avx2","avx512f","avx_vnni","avx512_vnni","fma","neon","asimd","sve","sve2","amx_tile","amx_int8","amx_bf16") if x in flags)
 def capabilities():
     """Report only software capabilities actually available in this container."""
-    return {"runtime":"umn-vgpu-software-v2","execution_device":"cpu",
+    require_driver()
+    return {"runtime":"umn-vgpu-software-v2.1","execution_device":"cpu",
         "cpu":{"logical_cpus":cpu_count(),"simd":cpu_features(),"adaptive_threads":True},
         "ai":{"numpy":__import__("importlib").util.find_spec("numpy") is not None,
               "pytorch":__import__("importlib").util.find_spec("torch") is not None,
