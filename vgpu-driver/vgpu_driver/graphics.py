@@ -1,5 +1,7 @@
 """Reference CPU graphics primitives; deliberately reports software rendering only."""
 from __future__ import annotations
+from . import require_driver
+require_driver()
 def rasterize_triangle(vertices,width,height,color=(255,255,255)):
     """Rasterize one 2D triangle into an RGB uint8 array using pixel-center edge tests."""
     try:import numpy as np
