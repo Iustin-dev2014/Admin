@@ -3,7 +3,8 @@ from __future__ import annotations
 DEVICE = {
     "vendor": "Iustin's Corporation", "virtual_vendor_id": "0x1A57",
     "device": "vGPU MTX 2080", "virtual_device_id": "0x2080",
-    "id_namespace": "umn-software",\n    "architecture": "UMN Software Virtual Compute", "device_type": "software",
+    "id_namespace": "umn-software",
+    "architecture": "UMN Software Virtual Compute", "device_type": "software",
     "execution_backend": "cpu", "physical_gpu": False, "virtual": True,
     "api_support": {"umn_vgpu":"native","python_tensor":"native",
       "llama_cpp":"cpu-backend-managed-by-vgpu","opencl":"not-implemented",
