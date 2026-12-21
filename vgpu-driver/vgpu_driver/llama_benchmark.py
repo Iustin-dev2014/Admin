@@ -41,28 +41,37 @@ def _download(url,destination):
   temporary.unlink(missing_ok=True);raise
 def _prepare(cache):
  source=cache/"llama.cpp";model=cache/"models"/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
- build=source/"build";binary=build/"bin"/"llama-cli";started=time.perf_counter()
- if not binary.is_file():
+ build=source/"build";binary=None;started=time.perf_counter()
+ if not source.is_dir():
   missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
   if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
-  if not source.is_dir():
-   source.parent.mkdir(parents=True,exist_ok=True)
-   _run(["git","clone","--depth","1",LLAMA_REPO,str(source)],timeout=900)
+  source.parent.mkdir(parents=True,exist_ok=True)
+  _run(["git","clone","--depth","1",LLAMA_REPO,str(source)],timeout=900)
+ if (build/"bin"/"llama").is_file():binary=build/"bin"/"llama"
+ elif (build/"bin"/"llama-cli").is_file():binary=build/"bin"/"llama-cli"
+ if binary is None:
+  missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
+  if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
   _run(["cmake","-S",str(source),"-B",str(build),"-DGGML_NATIVE=ON","-DGGML_OPENMP=ON",
    "-DGGML_BLAS=ON","-DGGML_BLAS_VENDOR=OpenBLAS","-DLLAMA_BUILD_TESTS=OFF",
    "-DLLAMA_BUILD_EXAMPLES=ON","-DLLAMA_BUILD_SERVER=OFF"],timeout=900)
-  _run(["cmake","--build",str(build),"--target","llama-cli","-j",str(max(1,min(cpu_count(),4)))],timeout=2400)
-  if not binary.is_file():raise RuntimeError("llama.cpp build produced no build/bin/llama-cli binary.")
+  build_args=["cmake","--build",str(build),"-j",str(max(1,min(cpu_count(),4)))]
+  try:_run(build_args+["--target","llama-app"],timeout=2400)
+  except subprocess.CalledProcessError:_run(build_args+["--target","llama-cli"],timeout=2400)
+  if (build/"bin"/"llama").is_file():binary=build/"bin"/"llama"
+  elif (build/"bin"/"llama-cli").is_file():binary=build/"bin"/"llama-cli"
+  if binary is None:raise RuntimeError("llama.cpp build produced neither build/bin/llama nor build/bin/llama-cli.")
+ commit=_run(["git","rev-parse","HEAD"],cwd=source,timeout=30).stdout.strip()
  build_seconds=time.perf_counter()-started;download_started=time.perf_counter()
  _download(MODEL_URL,model);download_seconds=time.perf_counter()-download_started
- return binary,model,build_seconds,download_seconds
+ return binary,model,build_seconds,download_seconds,commit
 def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
  tokens=max(16,min(int(tokens),256));runtime=configure()
  root=pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE_DIR",str(pathlib.Path("/workspace/.cache/umn-vgpu") if pathlib.Path("/workspace").is_dir() else pathlib.Path.home()/".cache"/"umn-vgpu"))).expanduser()
  root.mkdir(parents=True,exist_ok=True)
- binary,model,build_seconds,download_seconds=_prepare(root)
+ binary,model,build_seconds,download_seconds,llama_commit=_prepare(root)
  threads=max(1,min(int(runtime["effective_threads"]),cpu_count()))
- command=[str(binary),"-m",str(model),"-p",prompt,"-n",str(tokens),"-t",str(threads),
+ command=[str(binary)]+(["cli"] if binary.name=="llama" else [])+["-m",str(model),"-p",prompt,"-n",str(tokens),"-t",str(threads),
   "-ngl","0","-c","1024","--temp","0","--simple-io","--no-display-prompt"]
  started=time.perf_counter();result=_run(command,timeout=900);elapsed=time.perf_counter()-started
  output=result.stdout or ""
@@ -71,7 +80,7 @@ def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
  rss_kib=int(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
  return {"benchmark":"umn-vgpu-llama.cpp-real-inference","device":"Iustin's Corporation vGPU MTX 2080",
   "device_type":"software-virtual-device","execution_backend":"llama.cpp CPU (VGPU-managed CPU budget)",
-  "physical_gpu":False,"model":MODEL_NAME,"model_file":model.name,"model_bytes":model.stat().st_size,
+  "physical_gpu":False,"model":MODEL_NAME,"model_file":model.name,"model_bytes":model.stat().st_size,"llama_cpp_commit":llama_commit,
   "requested_generation_tokens":tokens,"measured_generation_tokens":int(eval_match.group(2)) if eval_match else None,
   "generation_tokens_per_second":float(eval_match.group(4)) if eval_match else None,
   "generation_ms_per_token":float(eval_match.group(3)) if eval_match else None,
