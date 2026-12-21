@@ -30,7 +30,7 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
         self._tmp=tempfile.TemporaryDirectory()
         self._old_env={k:os.environ.get(k) for k in ("UMN_VGPU_ROOT_CA_FILE","UMN_ADMIN_TAILSCALE_IP")}
         ca=Path(self._tmp.name)/"umn-root-ca.crt"
-        ca.write_text("-----BEGIN CERTIFICATE-----\\nTEST-ROOT\\n-----END CERTIFICATE-----\\n")
+        ca.write_text("-----BEGIN CERTIFICATE-----\nTEST-ROOT\n-----END CERTIFICATE-----\n")
         os.environ["UMN_VGPU_ROOT_CA_FILE"]=str(ca)
         os.environ["UMN_ADMIN_TAILSCALE_IP"]="100.64.1.1"
         from server import umn_vgpu as v
