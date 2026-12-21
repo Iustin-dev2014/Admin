@@ -73,9 +73,10 @@ jobs:
           test -s "$UMN_NEXORA_PYPI_ROOT/simple/vgpu-driver/index.html"
           find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-3.0.0-*.whl' -print -quit | grep -q .
           python - <<'PY'
+          import os
           from pathlib import Path
           from zipfile import ZipFile
-          wheels=list(Path("$UMN_NEXORA_PYPI_ROOT/packages").glob("vgpu_driver-3.0.0-*.whl"))
+          wheels=list((Path(os.environ["UMN_NEXORA_PYPI_ROOT"])/"packages").glob("vgpu_driver-3.0.0-*.whl"))
           assert len(wheels)==1, f"expected one VGPU wheel, found {len(wheels)}"
           with ZipFile(wheels[0]) as wheel:
               members=set(wheel.namelist())
