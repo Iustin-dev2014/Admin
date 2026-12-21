@@ -1,6 +1,6 @@
 """Local CPU execution primitives shipped with the UMN VGPU driver."""
 from __future__ import annotations
-import os,platform,pathlib,time,concurrent.futures,threading
+import os,platform,pathlib,time,concurrent.futures,threading,contextlib
 def cpu_features():
     flags=set()
     try:
@@ -8,6 +8,20 @@ def cpu_features():
             if line.lower().startswith(("flags","features")):flags.update(line.split(":",1)[1].lower().split())
     except OSError:pass
     return sorted(x for x in ("sse4_2","avx2","avx512f","avx_vnni","avx512_vnni","fma","neon","asimd","sve","sve2","amx_tile","amx_int8","amx_bf16") if x in flags)
+def cpu_pressure():
+    try:
+        for line in pathlib.Path("/proc/pressure/cpu").read_text().splitlines():
+            if line.startswith("some "):return float(dict(x.split("=") for x in line.split()[1:])["avg10"])
+    except (OSError,ValueError,KeyError):pass
+    return 0.0
+def _thread_budget():
+    n=cpu_count()
+    return max(1,n//2) if cpu_pressure()>=20.0 else n
+def _thread_context():
+    try:
+        from threadpoolctl import threadpool_limits
+        return threadpool_limits(limits=_thread_budget())
+    except ImportError:return contextlib.nullcontext()
 def cpu_count():
     try:n=len(os.sched_getaffinity(0))
     except (AttributeError,OSError):n=os.cpu_count() or 1
@@ -36,12 +50,12 @@ def _np():
     except ImportError as e:raise RuntimeError("AI tensor kernels require numpy; install numpy in the same environment.") from e
 def gemm(a,b,precision="fp32"):
     np=_np();dtype=np.float16 if precision=="fp16" else np.float32
-    return np.matmul(np.asarray(a,dtype=dtype),np.asarray(b,dtype=dtype))
+    with _thread_context():return np.matmul(np.asarray(a,dtype=dtype),np.asarray(b,dtype=dtype))
 def softmax(x,axis=-1):
     np=_np();a=np.asarray(x,dtype=np.float32);e=np.exp(a-np.max(a,axis=axis,keepdims=True));return e/np.maximum(e.sum(axis=axis,keepdims=True),1e-30)
 def attention(q,k,v,scale=None):
     np=_np();q=np.asarray(q,dtype=np.float32);k=np.asarray(k,dtype=np.float32);v=np.asarray(v,dtype=np.float32)
-    return np.matmul(softmax(np.matmul(q,np.swapaxes(k,-1,-2))*float(scale or q.shape[-1]**-.5)),v)
+    with _thread_context():return np.matmul(softmax(np.matmul(q,np.swapaxes(k,-1,-2))*float(scale or q.shape[-1]**-.5)),v)
 def quantize_int8(x):
     np=_np();a=np.asarray(x,dtype=np.float32);s=max(float(np.max(np.abs(a))),1e-12)/127
     return np.clip(np.rint(a/s),-127,127).astype(np.int8),s
@@ -58,12 +72,23 @@ def benchmark_ai(size=256,repeats=5):
 class AdaptiveExecutor:
     """Lazy worker pool: no threads exist while idle; no spin-wait loops."""
     def __init__(self,workers=None):
-        self.workers=max(1,min(int(workers or cpu_count()),cpu_count()));self._pool=None;self._lock=threading.Lock()
+        self.workers=max(1,min(int(workers or cpu_count()),cpu_count()));self._pool=None
+        self._lock=threading.RLock();self._condition=threading.Condition(self._lock);self._running=0;self._closed=False
+    def _run(self,fn,args,kwargs):
+        with self._condition:
+            while not self._closed:
+                if self._running<_thread_budget():self._running+=1;break
+                self._condition.wait(timeout=.25)
+            if self._closed:raise RuntimeError("VGPU executor is closed")
+        try:return fn(*args,**kwargs)
+        finally:
+            with self._condition:self._running=max(0,self._running-1);self._condition.notify_all()
     def submit(self,fn,*a,**kw):
         with self._lock:
+            if self._closed:raise RuntimeError("VGPU executor is closed")
             if self._pool is None:self._pool=concurrent.futures.ThreadPoolExecutor(self.workers,thread_name_prefix="vgpu")
             pool=self._pool
-        return pool.submit(fn,*a,**kw)
+        return pool.submit(self._run,fn,a,kw)
     def close(self):
-        with self._lock:pool=self._pool;self._pool=None
+        with self._condition:self._closed=True;pool=self._pool;self._pool=None;self._condition.notify_all()
         if pool:pool.shutdown(wait=True,cancel_futures=True)
