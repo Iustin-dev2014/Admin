@@ -9,9 +9,14 @@ MODEL_NAME="Qwen2.5-1.5B-Instruct Q4_K_M"
 MODEL_SHA256="6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
 DEFAULT_PROMPT="Explain briefly how a software virtual compute device schedules CPU tensor operations safely and accurately."
 def _run(command,cwd=None,timeout=3600):
- return subprocess.run(command,cwd=str(cwd) if cwd else None,check=True,text=True,
-  stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout,
-  env={**os.environ,"CMAKE_BUILD_PARALLEL_LEVEL":str(max(1,min(cpu_count(),4)))})
+ try:
+  return subprocess.run(command,cwd=str(cwd) if cwd else None,check=True,text=True,
+   stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout,
+   env={**os.environ,"CMAKE_BUILD_PARALLEL_LEVEL":str(max(1,min(cpu_count(),4)))})
+ except subprocess.CalledProcessError as exc:
+  details=exc.stdout or exc.output or ""
+  if details:print("[UMN VGPU] Command failed; captured build output follows:\\n"+details[-24000:],file=sys.stderr,flush=True)
+  raise
 def _sha256(path):
  digest=hashlib.sha256()
  with path.open("rb") as stream:
@@ -75,7 +80,7 @@ def _prepare(cache):
   missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
   if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
   _run(["cmake","-S",str(source),"-B",str(build),"-DGGML_NATIVE=ON","-DGGML_OPENMP=ON",
-   "-DGGML_BLAS=ON","-DGGML_BLAS_VENDOR=OpenBLAS","-DLLAMA_BUILD_TESTS=OFF",
+   "-DGGML_BLAS=ON","-DGGML_BLAS_VENDOR=OpenBLAS","-DGGML_CUDA=OFF","-DGGML_VULKAN=OFF","-DGGML_OPENCL=OFF","-DLLAMA_CURL=OFF","-DLLAMA_BUILD_TESTS=OFF",
    "-DLLAMA_BUILD_EXAMPLES=ON","-DLLAMA_BUILD_SERVER=OFF"],timeout=900)
   build_args=["cmake","--build",str(build),"-j",str(max(1,min(cpu_count(),4)))]
   try:_run(build_args+["--target","llama-app"],timeout=2400)
