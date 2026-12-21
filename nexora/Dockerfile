@@ -5,7 +5,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install
 RUN python -m pip install --no-cache-dir jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
-RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk /opt/umn-vgpu-driver && nexora --help >/dev/null && vgpu info >/dev/null
+RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
 RUN cd /opt/umn-nexora-root-control && jlpm install
