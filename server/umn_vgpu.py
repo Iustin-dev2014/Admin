@@ -336,7 +336,12 @@ class PairDevice(Base):
         package_host=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
         if not package_host:
             self.set_status(503);self.show("Package index indisponibil","<div class=notice error>Serverul privat UMN PyPI nu este configurat pentru această sesiune.</div>");return
-        command="python -m pip install --index-url http://"+package_host+":8083/simple --trusted-host "+package_host+" vGPU-driver[ai] --extra-index-url https://pypi.org/simple && vgpu pair --code "+code+" --server https://"+SIGNUP_HOST
+        ca_path=Path(os.environ.get("UMN_VGPU_ROOT_CA_FILE",ROOT/"runtime"/"umn-root-ca.crt"))
+        if not ca_path.is_file():
+            self.set_status(503);self.show("Root CA indisponibil","<div class=notice error>UMN Root CA nu este disponibil; asocierea TLS nu poate fi generată în siguranță.</div>");return
+        import base64
+        ca_b64=base64.b64encode(ca_path.read_bytes()).decode("ascii")
+        command="python -m pip install --index-url http://"+package_host+":8083/simple --trusted-host "+package_host+" vGPU-driver[ai] --extra-index-url https://pypi.org/simple && UMN_VGPU_CA_PEM_B64="+ca_b64+" vgpu pair --code "+code+" --server https://"+SIGNUP_HOST
         body="<section class=hero><p class=eyebrow>PAIR CODE CREATED · EXPIRES IN 10 MINUTES</p><h1>Dispozitivul este gata de <span class=gradient>asociere</span>.</h1><p class=lead>Instalează driverul, apoi rulează comanda de mai jos. Codul poate fi folosit o singură dată.</p></section><section class=panel><label>Comandă de instalare și asociere</label><textarea id=paircmd readonly style='width:100%;min-height:100px;font:14px monospace'>"+html.escape(command)+"</textarea><button type=button id=copy>Copiează comanda</button><p class=muted>Nu distribui codul. După asociere, credentialul dispozitivului este stocat local cu permisiuni restrictive.</p></section><script>document.getElementById('copy').onclick=()=>navigator.clipboard.writeText(document.getElementById('paircmd').value).then(()=>document.getElementById('copy').textContent='Copiat!')</script>"
         self.show("Pair Device",body)
 
