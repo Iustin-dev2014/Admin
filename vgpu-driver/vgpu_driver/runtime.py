@@ -17,7 +17,7 @@ def capabilities():
         "cpu":{"logical_cpus":cpu_count(),"simd":cpu_features(),"adaptive_threads":True},
         "ai":{"numpy":__import__("importlib").util.find_spec("numpy") is not None,
               "pytorch":__import__("importlib").util.find_spec("torch") is not None,
-              "reference_kernels":["gemm","softmax","attention","int8-quantization"]},
+              "reference_kernels":["gemm","softmax","attention","int8-quantization"],"api_modules":["tensor","graphics","profiling"]},
         "graphics":{"backend":"cpu-software-reference","hardware_acceleration":False},
         "physical_gpu":False,"note":"This package currently provides CPU software kernels; it does not install a kernel driver or expose a physical GPU."}
 def cpu_pressure():
