@@ -47,7 +47,8 @@ class AdaptiveGovernor:
     def __init__(self,max_workers=None,headroom=0.10):
         self.available=cpu_count();self.max_workers=max(1,min(int(max_workers or self.available),self.available))
         self.headroom=max(0.0,min(float(headroom),0.75));self._lock=threading.RLock()
-        self._executor=None;self._closed=False;self._state="idle";self._active=0
+        self._executor=None;self._closed=False;self._state="idle";self._active=0;self._running=0
+        self._condition=threading.Condition(self._lock)
     @property
     def state(self):
         with self._lock:return self._state
@@ -67,12 +68,25 @@ class AdaptiveGovernor:
         with self._lock:
             if self._closed:raise RuntimeError("VGPU governor is closed")
             if self._executor is None:self._executor=concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers,thread_name_prefix="umn-vgpu")
-            self._active+=1;future=self._executor.submit(fn,*args,**kwargs)
+            self._active+=1;future=self._executor.submit(self._run,fn,args,kwargs)
         def done(_):
             with self._lock:self._active=max(0,self._active-1)
         future.add_done_callback(done);return future
+    def _run(self,fn,args,kwargs):
+        with self._condition:
+            while not self._closed:
+                pressure=cpu_pressure()
+                budget=max(1,int(self.max_workers*.5)) if pressure>=20.0 else self.max_workers
+                if self._running<budget:
+                    self._running+=1;break
+                self._condition.wait(timeout=0.25)
+            if self._closed:raise RuntimeError("VGPU governor is closed")
+        try:return fn(*args,**kwargs)
+        finally:
+            with self._condition:
+                self._running=max(0,self._running-1);self._condition.notify_all()
     def close(self,wait=True):
-        with self._lock:self._closed=True;ex=self._executor;self._executor=None
+        with self._condition:self._closed=True;ex=self._executor;self._executor=None;self._condition.notify_all()
         if ex:ex.shutdown(wait=wait,cancel_futures=not wait)
 def profile_from_environment():
     n=cpu_count()
