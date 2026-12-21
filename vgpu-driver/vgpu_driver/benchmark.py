@@ -129,9 +129,8 @@ def benchmark_llama(*, tokens: int = 64, context: int = 2048,
     tokens = max(8, min(int(tokens), 256))
     context = max(512, min(int(context), 8192))
     policy = configure()
-    root = pathlib.Path(cache_dir or os.environ.get(
-        "UMN_VGPU_CACHE", pathlib.Path.home() / ".cache" / "umn-vgpu"
-    )).expanduser()
+    default_cache = pathlib.Path("/workspace/.cache/umn-vgpu") if pathlib.Path("/workspace").is_dir() else pathlib.Path.home() / ".cache" / "umn-vgpu"
+    root = pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE", str(default_cache))).expanduser()
     model_path = root / "models" / MODEL_FILE
     log_path = root / "logs" / "llama-server.log"
     root.mkdir(parents=True, exist_ok=True)
