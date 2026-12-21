@@ -11,7 +11,8 @@ def require_driver():
 
 from .runtime import capabilities, configure, gemm, softmax, attention, quantize_int8, benchmark_ai, AdaptiveExecutor
 from .graphics import rasterize_triangle, resize_nearest
+from . import tensor, profiling
 
 __all__ = ["PROTOCOL_NAME", "PROTOCOL_VERSION", "handshake", "healthcheck", "require_driver",
            "capabilities", "configure", "gemm", "softmax", "attention", "quantize_int8",
-           "benchmark_ai", "AdaptiveExecutor", "rasterize_triangle", "resize_nearest"]
+           "benchmark_ai", "AdaptiveExecutor", "rasterize_triangle", "resize_nearest", "tensor", "profiling"]
