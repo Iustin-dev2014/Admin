@@ -92,7 +92,7 @@ if os.environ.get("RESTORED_EXISTING","false").lower()=="true":
     if backend!="Running" or not expected or actual!=expected:
         print(f"[UMN Admin] Waiting for restored state store: BackendState={backend!r}; saved_device_id_match={bool(expected and actual==expected)}")
         raise SystemExit(1)
-elif backend not in {"NeedsLogin","Running","Stopped"}:
+elif backend not in {"NoState","NeedsLogin","Running","Stopped"}:
     print(f"[UMN Admin] Waiting for first-enrollment state store: BackendState={backend!r}")
     raise SystemExit(1)
 PY
