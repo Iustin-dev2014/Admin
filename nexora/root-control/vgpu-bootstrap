@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-if [ "\${UMN_VGPU_MODE:-cpu}" != "vgpu" ]; then
+if [ "${UMN_VGPU_MODE:-cpu}" != "vgpu" ]; then
   echo ""
   echo "Iustin's Corporation — vGPU MTX 2080"
   echo "VGPU is not active in this notebook yet."
