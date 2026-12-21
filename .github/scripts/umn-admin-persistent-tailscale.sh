@@ -63,6 +63,45 @@ else
 fi
 
 sudo systemctl start tailscaled
+
+# systemctl start only confirms that the daemon process was launched; it does
+# not mean the local backend/state store is ready. Never call "tailscale up"
+# against a half-initialized backend (it can return HTTP 500 and leave the
+# Admin node without an IP). Wait for a healthy local control socket first.
+TAILSCALE_READY=false
+for attempt in $(seq 1 60); do
+  if sudo tailscale status --json > runtime/admin-tailscale-preflight.json 2>runtime/admin-tailscale-preflight.err; then
+    if python3 - <<'PY'
+import json
+from pathlib import Path
+try:
+    d=json.loads(Path("runtime/admin-tailscale-preflight.json").read_text())
+except Exception:
+    raise SystemExit(1)
+# A healthy backend may be Running, NeedsLogin, or Stopped while it is
+# initializing; the important point is that the local state store responds.
+if not isinstance(d,dict) or not d.get("BackendState"):
+    raise SystemExit(1)
+PY
+    then
+      TAILSCALE_READY=true
+      break
+    fi
+  fi
+  sleep 2
+done
+if [ "$TAILSCALE_READY" != "true" ]; then
+  echo "::error::Tailscale local backend/state store did not become healthy within 120 seconds; refusing to create a replacement device."
+  echo "=== tailscaled service ==="
+  sudo systemctl status --no-pager -l tailscaled || true
+  echo "=== tailscaled journal ==="
+  sudo journalctl -u tailscaled --no-pager -n 160 || true
+  echo "=== state file metadata (no contents) ==="
+  sudo stat "$STATE_PATH" || true
+  cat runtime/admin-tailscale-preflight.err 2>/dev/null || true
+  exit 1
+fi
+
 if [ "$RESTORED_EXISTING" = "true" ]; then
   # The restored state already authenticates this exact node in the new tailnet.
   # Reapply only the desired node settings; do not consume another auth key.
