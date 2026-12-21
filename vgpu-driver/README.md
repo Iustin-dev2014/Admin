@@ -29,7 +29,7 @@ When VGPU mode is active, the command:
 2. Downloads the official Qwen2.5-1.5B-Instruct Q4_K_M GGUF file.
 3. Verifies the pinned SHA-256 before accepting the model.
 4. Runs real text generation and reports model-load time, generation tokens/s,
-   wall time, thread budget, and peak child-process RSS.
+   wall time, thread budget, and peak llama.cpp process RSS.
 5. Keeps the source and model under `/workspace/.cache/umn-vgpu` for later runs.
 
 The llama.cpp inference backend is CPU, managed by the UMN VGPU thread budget.
