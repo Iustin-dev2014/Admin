@@ -26,7 +26,7 @@ def add(a,b): return _np().add(as_tensor(a),as_tensor(b))
 def subtract(a,b): return _np().subtract(as_tensor(a),as_tensor(b))
 def multiply(a,b): return _np().multiply(as_tensor(a),as_tensor(b))
 def divide(a,b):
-    np=_np();return np.divide(as_tensor(a),as_tensor(b),out=np.zeros_like(as_tensor(a),dtype=np.float32),where=as_tensor(b)!=0)
+    np=_np();x,y=np.broadcast_arrays(as_tensor(a),as_tensor(b));return np.divide(x,y,out=np.zeros_like(x,dtype=np.float32),where=y!=0)
 def matmul(a,b,precision="fp32"):
     from .runtime import gemm
     return gemm(a,b,precision=precision)
