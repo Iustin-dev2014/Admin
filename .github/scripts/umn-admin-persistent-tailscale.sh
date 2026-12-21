@@ -16,11 +16,39 @@ sudo install -d -m 0700 /var/lib/tailscale
 rm -f runtime/admin-tailscaled-state.b64 runtime/admin-tailscale-status.json
 RESTORED_EXISTING=false
 REPLACEMENT_APPROVED=false
+CLEAN_REENROLLMENT="${UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT:-false}"
+case "$CLEAN_REENROLLMENT" in
+  true|false) ;;
+  *) echo "::error::UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT must be true or false."; exit 1 ;;
+esac
+
+# The owner explicitly approved migration to the newly configured tailnet.
+# Do not restore the encrypted identity from the previous tailnet in this
+# one-time path; start with a genuinely empty local state and register once.
+if [ "$CLEAN_REENROLLMENT" = "true" ]; then
+  if [ -s database/admin-tailscale-device.json ]; then
+    python3 - <<'PY'
+import json
+from pathlib import Path
+p=Path("database/admin-tailscale-device.json")
+m=json.loads(p.read_text(encoding="utf-8"))
+if m.get("identity")!="umn-admin" or not str(m.get("device_id","")).strip():
+    raise SystemExit("Saved Admin Tailscale metadata is invalid; refusing clean migration.")
+print("[UMN Admin] Owner-approved clean migration: previous device lock will be replaced only after the new-tailnet device is verified.")
+PY
+  fi
+  sudo rm -f "$STATE_PATH"
+  RESTORED_EXISTING=false
+  REPLACEMENT_APPROVED=true
+  echo "[UMN Admin] Previous encrypted identity will NOT be restored; enrolling a fresh stable device in the configured new tailnet."
+fi
 
 # The encrypted state and its device-ID lock are committed together in Admin/main.
 # Restore that exact state before starting tailscaled; never mint a new identity
 # merely because this is a fresh GitHub-hosted runner.
-if [ -s database/admin-tailscale-state.json ]; then
+if [ "$CLEAN_REENROLLMENT" = "true" ]; then
+  : # Explicit one-time clean migration; old encrypted state remains untouched until verified replacement is saved.
+elif [ -s database/admin-tailscale-state.json ]; then
   if [ ! -s database/admin-tailscale-device.json ]; then
     echo "::error::Encrypted Tailscale state exists without its device-ID lock; refusing an unsafe restore."
     exit 1
@@ -118,16 +146,30 @@ fi
 if [ "$RESTORED_EXISTING" = "true" ]; then
   # The restored state already authenticates this exact node in the new tailnet.
   # Reapply only the desired node settings; do not consume another auth key.
-  sudo tailscale up --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
+  if ! sudo tailscale up --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh; then
+    echo "::error::Restored Tailscale identity could not reconnect. Diagnostic evidence follows."
+    sudo systemctl status --no-pager -l tailscaled || true
+    sudo journalctl -u tailscaled --no-pager -n 160 || true
+    sudo stat "$STATE_PATH" || true
+    sudo tailscale status --json || true
+    exit 1
+  fi
 else
-  sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
+  if ! sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh; then
+    echo "::error::Fresh Tailscale enrollment failed. Diagnostic evidence follows."
+    sudo systemctl status --no-pager -l tailscaled || true
+    sudo journalctl -u tailscaled --no-pager -n 160 || true
+    sudo stat "$STATE_PATH" || true
+    sudo tailscale status --json || true
+    exit 1
+  fi
 fi
 
 export RESTORED_EXISTING REPLACEMENT_APPROVED
-printf 'RESTORED_EXISTING=%s\nREPLACEMENT_APPROVED=false\n' "$RESTORED_EXISTING" >> "$GITHUB_ENV"
+printf 'RESTORED_EXISTING=%s\nREPLACEMENT_APPROVED=%s\n' "$RESTORED_EXISTING" "$REPLACEMENT_APPROVED" >> "$GITHUB_ENV"
 printf 'UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT=false\n' >> "$GITHUB_ENV"
 printf 'UMN_ADMIN_TAILSCALE_RESTORED=%s\n' "$RESTORED_EXISTING" >> "$GITHUB_ENV"
-printf 'UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED=false\n' >> "$GITHUB_ENV"
+printf 'UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED=%s\n' "$REPLACEMENT_APPROVED" >> "$GITHUB_ENV"
 
 sudo tailscale set --operator="$USER" --accept-dns=false
 ADMIN_IP=""
