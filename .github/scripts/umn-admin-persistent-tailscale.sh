@@ -80,7 +80,20 @@ except Exception:
     raise SystemExit(1)
 # A healthy backend may be Running, NeedsLogin, or Stopped while it is
 # initializing; the important point is that the local state store responds.
-if not isinstance(d,dict) or not d.get("BackendState"):
+if not isinstance(d,dict):
+    raise SystemExit(1)
+backend=str(d.get("BackendState",""))
+if os.environ.get("RESTORED_EXISTING","false").lower()=="true":
+    # A restored daemon state must recover the existing authenticated node.
+    # NeedsLogin/NoState is not healthy for this path: do not run "tailscale up"
+    # against an unhealthy or partially migrated state store.
+    expected=json.loads(Path("database/admin-tailscale-device.json").read_text()).get("device_id","")
+    actual=str((d.get("Self") or {}).get("ID",""))
+    if backend!="Running" or not expected or actual!=expected:
+        print(f"[UMN Admin] Waiting for restored state store: BackendState={backend!r}; saved_device_id_match={bool(expected and actual==expected)}")
+        raise SystemExit(1)
+elif backend not in {"NeedsLogin","Running","Stopped"}:
+    print(f"[UMN Admin] Waiting for first-enrollment state store: BackendState={backend!r}")
     raise SystemExit(1)
 PY
     then
