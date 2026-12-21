@@ -13,7 +13,8 @@ def cpu_features():
 def capabilities():
     """Report only software capabilities actually available in this container."""
     require_driver()
-    return {"runtime":"umn-vgpu-software-v2.1","execution_device":"cpu",
+    return {"runtime":"umn-vgpu-software-v2.2","execution_device":"cpu",
+        "virtual_device":{"vendor":"Iustin's Corporation","name":"vGPU MTX 2080","device_type":"software","api":"UMN VGPU Runtime","memory_bytes":int(os.environ.get("UMN_VGPU_MEMORY_BUDGET_BYTES","0") or 0),"physical_device":False,"pci_device":False,"cuda_compatible":False},
         "cpu":{"logical_cpus":cpu_count(),"simd":cpu_features(),"adaptive_threads":True},
         "profile":os.environ.get("UMN_VGPU_PROFILE","balanced"),
         "thread_budget":_thread_budget(),
