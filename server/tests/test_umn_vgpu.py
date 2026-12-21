@@ -41,6 +41,8 @@ def test_configuration_is_validated_and_providerless():
     assert config["profile"] == "ai"
     assert config["threads"] == 8
     assert config["external_gpu_providers"] is False
+    assert config["driver_required"] is True
+    assert config["driver_protocol"] == "umn-vgpu/1"
     with pytest.raises(ValueError):
         vgpu.clean_config({"profile": "cuda-provider", "purposes": ["ai"]})
     with pytest.raises(ValueError):
