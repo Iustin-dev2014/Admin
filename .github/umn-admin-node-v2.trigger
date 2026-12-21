@@ -64,3 +64,4 @@ Preserve fixed umn-nexora-image BuildKit cache; remove prewarm cache deletion th
 Dump full Vulkan loader diagnostics on failed vulkaninfo prewarm; correct NEXORA source-cache regression assertion 2026-12-21T17:34+02:00
 Restore explicit Vulkan loader negotiation, add gated layer dispatch tracing and rebuild NEXORA image r27 2026-12-21T17:42+02:00
 Persist BuildKit apt/pip/Yarn cache mounts through GitHub Actions cache-dance for both CI and Admin prewarm 2026-12-21T17:48+02:00
+Cache next-layer Vulkan dispatch pointers during vkCreateInstance/vkCreateDevice to prevent recursive GIPA lookup 2026-12-21T17:58+02:00
