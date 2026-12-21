@@ -529,5 +529,48 @@ class NexoraSpawnerPortTests(unittest.TestCase):
                 self.assertTrue((workspace_dir / "iustin.json").is_file())
                 self.assertIn("docker cp", mocked_popen.call_args_list[0].args[1])
 
+    @patch("server.umn_nexora_spawner.command")
+    def test_database_timer_read_failure_never_expires_from_stale_in_memory_deadline(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        with patch("server.umn_nexora_hub.connect", side_effect=OSError("temporary SQLite lock")):
+            self.assertIsNone(asyncio.run(spawner.poll()))
+        mocked_command.assert_called_once()
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_missing_database_timer_row_never_expires_from_stale_in_memory_deadline(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        fake_db = SimpleNamespace(__enter__=lambda self: self, __exit__=lambda self, *args: False,
+                                  execute=lambda *args: SimpleNamespace(fetchone=lambda: None))
+        with patch("server.umn_nexora_hub.connect", return_value=fake_db):
+            self.assertIsNone(asyncio.run(spawner.poll()))
+        mocked_command.assert_called_once()
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_unexpected_container_exit_collects_oom_state_and_recent_logs(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"false", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b'{"Status":"exited","ExitCode":137,"OOMKilled":true,"Error":"","StartedAt":"start","FinishedAt":"finish"}', stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"container killed", stderr=b""),
+        ]
+        with self.assertLogs("traitlets", level="ERROR"):
+            self.assertEqual(spawner._poll(timer_authoritative=False), 1)
+        self.assertEqual(mocked_command.call_count, 3)
+
 if __name__ == "__main__":
     unittest.main()
