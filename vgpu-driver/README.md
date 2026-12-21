@@ -1,52 +1,83 @@
-# UMN VGPU 2.2 — software virtual device
+# UMN VGPU 3.0 — Hybrid Native Compute
 
-**Device identity**
-- Vendor: Iustin's Corporation
-- Device: vGPU MTX 2080
-- Internal virtual IDs: vendor `0x1A57`, device `0x2080` (UMN namespace; not PCI IDs)
-- Architecture: UMN Software Virtual Compute
-- Execution: CPU-backed software runtime; no physical GPU or external worker is used.
+UMN VGPU is a virtual accelerator runtime that schedules work over native CPU
+instructions and optimized compute libraries available inside the current
+container. It does not require a physical GPU.
 
-The device descriptor is available from `vgpu_driver.device_info()` and `vgpu info`.
-The identity is a software device descriptor, not a PCI device, CUDA device, Vulkan ICD,
-or OpenCL platform. An API is advertised as supported only when its adapter actually
-exists. Current native interfaces are the UMN VGPU Python tensor/runtime API.
+## Execution model
 
-## Real AI benchmark
+- Native CPU execution using the instruction sets exposed by the running kernel
+  (for example AVX2, AVX-512, VNNI and FMA when available).
+- NumPy matrix operations dispatched to the installed BLAS/OpenMP library
+  (OpenBLAS, oneMKL, BLIS or another implementation discovered at runtime).
+- Detection of optional PyTorch/oneDNN and ONNX Runtime CPU libraries; these are reported but are not yet selected as execution adapters.
+- Adaptive thread budgeting based on CPU affinity, cgroup quota and CPU pressure.
+- AI tensor operators, quantization helpers, profiling and real llama.cpp inference.
 
-In NEXORA, run:
+The runtime does not call a CPU implementation a physical GPU. Its virtual
+identity is stable for UMN-aware applications; arbitrary operating systems and
+third-party applications will not recognize it as a native PCI, CUDA, Vulkan,
+OpenCL or SYCL GPU without a corresponding real driver/API adapter.
 
-```bash
-vgpu benchmark-ai
-```
+## Identity and API support
 
-If the notebook is in CPU mode, the small bootstrap command explains how to select
-an online UMN VGPU instance in JupyterLab Accelerator Settings. NEXORA then performs
-its normal workspace-preserving restart and installs the driver only in the VGPU
-container.
-
-When VGPU mode is active, the command:
-1. Builds upstream llama.cpp with CPU-native/OpenMP/OpenBLAS settings.
-2. Downloads the official Qwen2.5-1.5B-Instruct Q4_K_M GGUF file.
-3. Verifies the pinned SHA-256 before accepting the model.
-4. Runs real text generation and reports model-load time, generation tokens/s,
-   wall time, thread budget, and peak llama.cpp process RSS.
-5. Keeps the source and model under `/workspace/.cache/umn-vgpu` for later runs.
-
-The llama.cpp inference backend is CPU, managed by the UMN VGPU thread budget.
-This is a real LLM benchmark, but it is not GPU acceleration and does not imply
-CUDA, Vulkan, or OpenCL compatibility.
-
-## API compatibility status
+- Vendor label: Iustin's Corporation
+- Virtual device: UMN vGPU MTX 2080
+- Virtual IDs: vendor `0x1A57`, device `0x2080` (UMN namespace; not PCI IDs)
+- Architecture: UMN Hybrid Native Compute
+- Execution class: native CPU compute
+- Physical GPU: not required and not claimed
 
 | Interface | Status |
 | --- | --- |
 | UMN VGPU Python runtime and tensor API | Native |
-| llama.cpp Qwen GGUF inference | CPU backend managed by VGPU |
-| Vulkan ICD | Not implemented |
-| OpenCL ICD | Not implemented |
-| CUDA runtime/device emulation | Not implemented |
-| DirectX | Not applicable to the Linux NEXORA container |
+| llama.cpp Qwen GGUF inference | Native CPU backend managed by VGPU |
+| NumPy + optimized BLAS | Native CPU backend when installed |
+| PyTorch CPU / oneDNN | Detected only; execution adapter not yet implemented |
+| ONNX Runtime CPU | Detected only; execution adapter not yet implemented |
+| Vulkan native accelerator | Not implemented |
+| OpenCL / SYCL native adapters | Not implemented |
+| CUDA runtime/device | Not implemented |
 
-Future API adapters must pass real execution and conformance tests before being
-advertised as supported. A device name alone is never treated as proof of GPU support.
+The legacy Vulkan identity layer is diagnostic compatibility code only. Its
+lavapipe execution is software Vulkan on CPU and is not used as proof of
+accelerator performance. Do not enable it for production AI workloads.
+
+## Installation
+
+The base driver has no mandatory third-party runtime dependencies. For optimized
+AI kernels, install the optional dependencies from the UMN private package index
+or a prewarmed wheelhouse:
+
+```bash
+python -m pip install --retries 5 --timeout 30 "vGPU-driver[ai]==3.0.0"
+```
+
+If the notebook is offline, install from a local wheelhouse:
+
+```bash
+python -m pip install --no-index --find-links /workspace/.cache/umn-wheels "vGPU-driver[ai]==3.0.0"
+```
+
+The runtime never requires executing files from `/tmp`. Build tools and caches
+should use a user-writable executable filesystem such as `$HOME/.cache` or the
+NEXORA workspace.
+
+## Benchmarks
+
+```bash
+vgpu info
+vgpu benchmark-kernels --size 1024 --repeats 20
+vgpu benchmark-ai --tokens 64
+```
+
+The kernel benchmark reports measured CPU GEMM throughput. The AI benchmark
+builds llama.cpp with native CPU/OpenMP/OpenBLAS settings and runs a verified
+Qwen GGUF model, reporting actual generated tokens per second. These are
+separate measurements; GEMM GFLOPS must not be presented as LLM tokens/sec.
+
+## Capability reporting
+
+`vgpu info` reports the CPU features, cgroup-visible CPU budget, BLAS/OpenMP
+libraries, and optional AI runtimes that were actually detected. An API is
+advertised as supported only after a real adapter and conformance tests exist.

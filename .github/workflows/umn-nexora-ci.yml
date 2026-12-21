@@ -22,6 +22,15 @@ name: UMN NEXORA CI
       - 'scripts/build-nexora-pypi.py'
       - 'nexora/**'
       - '.github/workflows/umn-nexora-ci.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'vgpu-driver/**'
+      - 'nexora/**'
+      - 'server/umn_vgpu.py'
+      - 'server/umn_nexora_hub.py'
+      - 'server/tests/test_umn_vgpu.py'
+      - '.github/workflows/umn-nexora-ci.yml'
   workflow_dispatch:
 
 permissions:
@@ -39,7 +48,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
@@ -50,19 +59,19 @@ jobs:
       - name: Validate JupyterLab root-control extension JavaScript and NEXORA entrypoint
         run: node --input-type=module --check < nexora/root-control/src/index.js && sh -n nexora/root-control/nexora-entrypoint
       - name: Install NEXORA runtime dependencies
-        run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography pytest
+        run: python -m pip install --disable-pip-version-check --retries 5 --timeout 30 'jupyterhub==5.3.0' cryptography pytest numpy threadpoolctl tornado
       - name: Compile NEXORA service and runtime modules
-        run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/build-nexora-pypi.py scripts/umn-mail-service.py vgpu-driver/vgpu_driver/__init__.py vgpu-driver/vgpu_driver/protocol.py vgpu-driver/vgpu_driver/runtime.py vgpu-driver/vgpu_driver/graphics.py vgpu-driver/vgpu_driver/cli.py vgpu-driver/vgpu_driver/tensor.py vgpu-driver/vgpu_driver/profiling.py vgpu-driver/vgpu_driver/image.py vgpu-driver/vgpu_driver/nn.py vgpu-driver/vgpu_driver/device.py vgpu-driver/vgpu_driver/llama_benchmark.py
-      - name: Test VGPU software identity, CPU backend disclosure and activation prompt
+        run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/build-nexora-pypi.py scripts/umn-mail-service.py vgpu-driver/vgpu_driver/__init__.py vgpu-driver/vgpu_driver/protocol.py vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/runtime.py vgpu-driver/vgpu_driver/graphics.py vgpu-driver/vgpu_driver/cli.py vgpu-driver/vgpu_driver/tensor.py vgpu-driver/vgpu_driver/profiling.py vgpu-driver/vgpu_driver/image.py vgpu-driver/vgpu_driver/nn.py vgpu-driver/vgpu_driver/device.py vgpu-driver/vgpu_driver/llama_benchmark.py
+      - name: Test VGPU 3.0 hybrid identity, native CPU backend discovery and activation prompt
         run: python -m pytest vgpu-driver/tests -q
-      - name: Build and verify the VGPU 2.2 private wheel in an isolated writable directory
+      - name: Build and verify the VGPU 3.0 private wheel in an isolated writable directory
         shell: bash
         run: |
           set -euo pipefail
           export UMN_NEXORA_PYPI_ROOT="$RUNNER_TEMP/umn-vgpu-pypi-test"
           python scripts/build-vgpu-driver.py
           test -s "$UMN_NEXORA_PYPI_ROOT/simple/vgpu-driver/index.html"
-          find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-2.2.0-*.whl' -print -quit | grep -q .
+          find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-3.0.0-*.whl' -print -quit | grep -q .
       - name: Expose GitHub runtime for persistent BuildKit cache
         uses: crazy-max/ghaction-github-runtime@v4
       - name: Verify BuildKit cache credentials are available
@@ -87,16 +96,12 @@ jobs:
           skip-extraction: ${{ steps.nexora-buildkit-mounts.outputs.cache-hit }}
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: |
-          test -s vgpu-driver/vulkan-layer/umn_vgpu_identity.c
-          test -s vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json
-          test -s vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
-          PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'"
-          python -c 'import json; l=json.load(open("vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"))["layer"]; f=l["functions"]; p=l["pre_instance_functions"]; assert f["vkGetInstanceProcAddr"] == "vkGetInstanceProcAddr"; assert f["vkGetDeviceProcAddr"] == "vkGetDeviceProcAddr"; assert f["vkNegotiateLoaderLayerInterfaceVersion"] == "vkNegotiateLoaderLayerInterfaceVersion"; assert p["vkEnumerateInstanceLayerProperties"] == "vkEnumerateInstanceLayerProperties"; assert p["vkEnumerateInstanceExtensionProperties"] == "vkEnumerateInstanceExtensionProperties"; assert p["vkEnumerateInstanceVersion"] == "vkEnumerateInstanceVersion"'
+          PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.__version__ == '3.0.0'; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'; assert vgpu_driver.device_info()['software_gpu_emulation'] is False"
           docker buildx build --pull --load --progress=plain --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
           docker run --rm --entrypoint python umn-nexora-ci:${{ github.sha }} -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
-          docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 umn-nexora-ci:${{ github.sha }} python -c 'import os,stat; p=os.environ["XDG_RUNTIME_DIR"]; s=os.stat(p); assert s.st_uid == os.getuid(); assert stat.S_IMODE(s.st_mode) == 0o700; print("XDG_RUNTIME_DIR tmpfs ownership/mode: PASS")'
+          docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 umn-nexora-ci:${{ github.sha }} python -c 'import os,stat; p=os.environ["XDG_RUNTIME_DIR"]; s=os.stat(p); assert s.st_uid == os.getuid(); assert stat.S_IMODE(s.st_mode) == 0o700'
           if docker run --rm --entrypoint /usr/local/bin/vgpu umn-nexora-ci:${{ github.sha }} benchmark-ai >/tmp/umn-vgpu-cpu-prompt.log 2>&1; then
             echo "::error::CPU image unexpectedly started a VGPU benchmark without activation."
             exit 1
@@ -106,22 +111,6 @@ jobs:
             grep -q "Settings > Accelerator" /tmp/umn-vgpu-cpu-prompt.log
           fi
           docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} vgpu info
-          docker run --rm --entrypoint sh umn-nexora-ci:${{ github.sha }} -lc 'set -eu; nm -D --defined-only /usr/local/lib/libVkLayer_umn_vgpu_identity.so > /tmp/umn-vgpu-symbols; for s in vkGetInstanceProcAddr vkGetDeviceProcAddr vkNegotiateLoaderLayerInterfaceVersion vkEnumerateInstanceLayerProperties vkEnumerateInstanceExtensionProperties vkEnumerateInstanceVersion; do grep -Eq "[[:space:]]${s}$" /tmp/umn-vgpu-symbols; done'
-          if ! timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} vulkaninfo --summary > /tmp/umn-vgpu-vulkan-summary.log 2> /tmp/umn-vgpu-vulkan-loader.log; then
-            echo "::error::vulkaninfo failed; dumping loader diagnostics."
-            cat /tmp/umn-vgpu-vulkan-loader.log || true
-            cat /tmp/umn-vgpu-vulkan-summary.log || true
-            echo "Retrying once with full Vulkan loader tracing:"
-            timeout 30s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all umn-nexora-ci:${{ github.sha }} vulkaninfo --summary || true
-            exit 1
-          fi
-          cat /tmp/umn-vgpu-vulkan-summary.log
-          if grep -Fq 'Unable to resolve symbol' /tmp/umn-vgpu-vulkan-loader.log; then cat /tmp/umn-vgpu-vulkan-loader.log; exit 1; fi
-          if grep -Fq 'Unable to resolve symbol' /tmp/umn-vgpu-vulkan-loader.log; then cat /tmp/umn-vgpu-vulkan-loader.log; exit 1; fi
-          grep -Fq 'VK_LAYER_UMN_vgpu_identity' /tmp/umn-vgpu-vulkan-summary.log
-          grep -Fq 'vGPU MTX 2080' /tmp/umn-vgpu-vulkan-summary.log
-          grep -Eiq 'PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU|deviceType.*VIRTUAL_GPU' /tmp/umn-vgpu-vulkan-summary.log
-          timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} /usr/local/bin/umn-vgpu-vulkan-smoke
-          docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} python -c 'import numpy as np, vgpu_driver as v; assert v.__version__ == "2.2.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["vendor"] == "Iustin" + chr(39) + "s Corporation"; assert v.device_info()["device"] == "vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.tensor.matmul([[1,2]], [[3],[4]]).tolist() == [[11.0]]; assert v.image.resize_bilinear(np.zeros((2,2),dtype=np.float32),4,4).shape == (4,4); assert v.nn.mse_loss([1,2],[1,3]) == 0.5; assert v.profiling.profile(lambda: 1, repeats=2)["runs"] == 2; assert v.nn.max_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.avg_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.cross_entropy([[2.,1.]],[0]) > 0'
+          docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} python -c 'import numpy as np, vgpu_driver as v; assert v.__version__ == "3.0.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["vendor"] == "Iustin" + chr(39) + "s Corporation"; assert v.device_info()["device"] == "UMN vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.device_info()["software_gpu_emulation"] is False; assert v.capabilities()["compute"]["cpu_native"] is True; assert v.tensor.matmul([[1,2]], [[3],[4]]).tolist() == [[11.0]]; assert v.image.resize_bilinear(np.zeros((2,2),dtype=np.float32),4,4).shape == (4,4); assert v.nn.mse_loss([1,2],[1,3]) == 0.5; assert v.profiling.profile(lambda: 1, repeats=2)["runs"] == 2; assert v.nn.max_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.avg_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.cross_entropy([[2.,1.]],[0]) > 0'
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
         run: python -m pytest server/tests/test_umn_vgpu.py -q && python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_pages_runtime -v

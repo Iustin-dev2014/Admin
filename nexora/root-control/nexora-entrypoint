@@ -1,5 +1,12 @@
 #!/bin/sh
 set -eu
+# Runtime pip/cache/build paths must belong to the notebook user. /tmp can be
+# mounted noexec in gVisor, so never build or execute transient tools there.
+export PIP_CACHE_DIR="$HOME/.cache/pip"
+export TMPDIR="$HOME/.cache/umn-tmp"
+export PIP_RETRIES=5 PIP_TIMEOUT=30
+mkdir -p "$PIP_CACHE_DIR" "$TMPDIR"
+chmod 0700 "$PIP_CACHE_DIR" "$TMPDIR"
 if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
   # The CPU image deliberately contains no installed VGPU package. Install it
   # only after the user explicitly selects VGPU and JupyterHub respawns the
@@ -15,7 +22,7 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     rm -rf "$VGPU_BUILD_DIR"
   fi
   export PATH="$HOME/.local/bin:$PATH"
-  python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "2.2.0"'
+  python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "3.0.0"'
 else
   python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "CPU mode must not have the VGPU driver installed"'
 fi

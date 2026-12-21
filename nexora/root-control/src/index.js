@@ -333,7 +333,7 @@ const plugin = {
             state=await request('GET');
             const d=state.driver||{};
             q('nx-acc-driver').textContent=d.ok
-              ? (d.installed?'✓ Driver vgpu-driver 2.2.0 instalat și protocol valid.':'✓ Driver disponibil. Se instalează numai la activarea VGPU.')
+              ? (d.installed?'✓ Driver vgpu-driver 3.0.0 instalat și protocol valid.':'✓ Driver disponibil. Se instalează numai la activarea VGPU.')
               : '✕ '+(d.message||'Sursa driverului nu este disponibilă.');
             q('nx-acc-driver').className=d.ok?'nx-acc-good':'nx-acc-bad';
             q('nx-acc-account').textContent=state.vgpu_linked
