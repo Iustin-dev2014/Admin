@@ -5,6 +5,7 @@ RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install
 RUN python -m pip install --no-cache-dir setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
+COPY vgpu-command /usr/local/bin/vgpu
 RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
@@ -16,7 +17,7 @@ RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
     jupyter labextension list
 COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
 COPY root-control/nexora-poweroff /usr/local/sbin/umn-nexora-poweroff
-RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
+RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/vgpu /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
 ENV HOME=/home/nexora JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
 USER 1000:1000
 WORKDIR /workspace
