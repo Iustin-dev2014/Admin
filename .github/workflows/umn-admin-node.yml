@@ -1604,8 +1604,16 @@ jobs:
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
           docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
+          if docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" vgpu benchmark-ai >"$RUNNER_TEMP/umn-vgpu-cpu-prompt.log" 2>&1; then
+            echo "::error::CPU-mode NEXORA image unexpectedly started a VGPU benchmark without activation."
+            exit 1
+          else
+            CPU_PROMPT_STATUS=$?
+            test "$CPU_PROMPT_STATUS" -eq 3
+            grep -q "Settings > Accelerator" "$RUNNER_TEMP/umn-vgpu-cpu-prompt.log"
+          fi
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info >/dev/null
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver; assert vgpu_driver.healthcheck()["protocol"] == "umn-vgpu/1"'
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "2.2.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["vendor"] == "Iustin" + chr(39) + "s Corporation"; assert v.device_info()["device"] == "vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False'
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
           # the published PEP 503 project page before returning.
