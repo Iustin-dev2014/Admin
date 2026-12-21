@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "vGPU-driver"
+version = "2.0.0"
+description = "UMN VGPU software runtime client and secure device pairing"
+requires-python = ">=3.10"
+dependencies = []
+license = {text = "Proprietary"}
+authors = [{name = "UMN"}]
+[project.scripts]
+vgpu = "vgpu_driver.cli:main"
+[tool.setuptools]
+packages = ["vgpu_driver"]
