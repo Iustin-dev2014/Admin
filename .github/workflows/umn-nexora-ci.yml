@@ -68,7 +68,23 @@ jobs:
       - name: Verify BuildKit cache credentials are available
         run: test -n "$ACTIONS_CACHE_URL" && test -n "$ACTIONS_RUNTIME_TOKEN"
       - name: Initialize persistent NEXORA BuildKit cache
+        id: buildx
         uses: docker/setup-buildx-action@v3
+      - name: Restore persistent NEXORA package download caches
+        uses: actions/cache@v4
+        id: nexora-buildkit-mounts
+        with:
+          path: .cache/buildkit-nexora
+          key: ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'vgpu-driver/pyproject.toml', 'nexora/python-sdk/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-
+      - name: Inject and persist APT, pip and Yarn BuildKit cache mounts
+        uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          cache-dir: .cache/buildkit-nexora
+          dockerfile: nexora/Dockerfile
+          skip-extraction: ${{ steps.nexora-buildkit-mounts.outputs.cache-hit }}
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: |
           test -s vgpu-driver/vulkan-layer/umn_vgpu_identity.c
