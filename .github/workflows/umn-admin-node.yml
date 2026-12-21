@@ -182,7 +182,7 @@ jobs:
             sleep 3
           done
 
-          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0 pytest PyYAML
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 flask 'PyJWT[crypto]' requests qrcode webauthn==2.2.0 pytest PyYAML tornado
 
       # Security, integrity and service-readiness gates stay before dependent services;
       # all source, unit, performance and workflow tests run once in the final stage.
