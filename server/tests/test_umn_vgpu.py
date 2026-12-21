@@ -1,5 +1,6 @@
 from __future__ import annotations
 import hashlib, json
+from vgpu_driver import handshake
 import pytest
 from server import umn_vgpu as vgpu
 
@@ -52,17 +53,20 @@ def test_instance_enrollment_is_single_use(service):
         "profile": "graphics", "purposes": ["graphics", "image"],
         "precision": "fp32", "priority": "normal", "threads": "4"
     })
-    result = vgpu.enroll(token, {
+    machine = {
         "python": "3.12", "platform": "Linux", "architecture": "x86_64",
         "cpu": "test-cpu", "logical_cpus": 8, "memory_bytes": 8 * 1024**3,
         "simd": "avx2 fma", "container": "nexora-notebook"
-    })
+    }
+    result = vgpu.enroll(token, machine, handshake(token, machine))
     assert result["instance_id"] == instance_id
     assert result["state"] == "online"
     assert result["config"] == config
     assert result["machine"]["logical_cpus"] == 8
+    with pytest.raises(ValueError, match="VGPU_DRIVER_MISSING"):
+        vgpu.enroll("another-token", {"logical_cpus": 2})
     with pytest.raises(ValueError, match="invalid|expirat|utilizat"):
-        vgpu.enroll(token, {"logical_cpus": 2})
+        vgpu.enroll(token, {"logical_cpus": 2}, handshake(token, {"logical_cpus": 2}))
     with vgpu.db_connect() as db:
         row = db.execute("SELECT state,last_seen FROM instances WHERE id=?", (instance_id,)).fetchone()
     assert row["state"] == "online" and row["last_seen"] > 0
@@ -91,6 +95,9 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
     assert "urllib.request.ProxyHandler({})" in script
     assert "opener.open(request,timeout=20)" in script
     assert "urllib.request.urlopen(request" not in script
+    assert "import vgpu_driver" in script
+    assert "vgpu_driver.require_driver()" in script
+    assert "vgpu_driver.handshake(TOKEN,machine)" in script
     assert "TOKEN=None" in script
 
 def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
