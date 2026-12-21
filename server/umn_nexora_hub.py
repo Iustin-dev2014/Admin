@@ -803,6 +803,110 @@ class NexoraAdminHandler(BaseHandler):
    bans=[dict(x) for x in db.execute("SELECT username,status,reason,created_at,expires_at,created_by FROM sanctions ORDER BY created_at DESC")]
   self.finish("<h1>UMN NEXORA · Admin</h1><p><a href='/hub/admin'>Manage JupyterHub users and servers</a></p><h2>Recent executions</h2><pre>"+json.dumps(jobs,indent=2)+"</pre><h2>Sanctions</h2><pre>"+json.dumps(bans,indent=2)+"</pre>")
 
+class NexoraAcceleratorHandler(BaseHandler):
+ """JupyterLab Settings API for fail-closed CPU / UMN VGPU selection."""
+ def _settings_table(self):
+  with connect() as db:
+   db.execute("""CREATE TABLE IF NOT EXISTS nexora_accelerator_settings(
+    username TEXT PRIMARY KEY COLLATE NOCASE,mode TEXT NOT NULL DEFAULT 'cpu',
+    instance_id TEXT NOT NULL DEFAULT '',profile TEXT NOT NULL DEFAULT 'balanced',
+    updated_at INTEGER NOT NULL)""")
+
+ def _driver_status(self):
+  spawner=self.current_user.spawners.get("")
+  if not spawner or not getattr(spawner,"container_id",None) or not getattr(spawner,"runner",None):
+   return {"ok":False,"code":"NEXORA_SERVER_NOT_RUNNING","message":"Pornește serverul NEXORA pentru a verifica driverul."}
+  from server.umn_nexora_spawner import command
+  result=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
+   "import json,vgpu_driver; print(json.dumps(vgpu_driver.healthcheck()))"],timeout=20,check=False)
+  raw=(result.stdout or b"").decode("utf-8","replace").strip()
+  try: data=json.loads(raw.splitlines()[-1])
+  except Exception: data={}
+  ok=(result.returncode==0 and data.get("ok") is True and data.get("protocol")=="umn-vgpu/1"
+      and data.get("protocol_version")==1 and data.get("driver_version")=="2.1.0")
+  return {"ok":ok,"protocol":data.get("protocol"),"driver_version":data.get("driver_version"),
+   "code":None if ok else "VGPU_DRIVER_MISSING_OR_INCOMPATIBLE",
+   "message":"Driver vgpu-driver 2.1.0 și protocolul UMN VGPU sunt verificate." if ok else
+    "Driverul obligatoriu lipsește sau protocolul său nu este compatibil. Repornește imaginea NEXORA actualizată."}
+
+ def _linked_vgpu_user(self):
+  identity=account(self.current_user.name)
+  if not identity or int(identity["email_verified_at"] or 0)<=0:return None
+  from server import umn_vgpu
+  with umn_vgpu.db_connect() as db:
+   row=db.execute("SELECT username,email,verified FROM accounts WHERE email=? COLLATE NOCASE AND verified>0",
+    (identity["email"],)).fetchone()
+  return dict(row) if row else None
+
+ @authenticated
+ def get(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
+  self._settings_table()
+  driver=self._driver_status()
+  linked=self._linked_vgpu_user()
+  instances=[]
+  if linked:
+   from server import umn_vgpu
+   with umn_vgpu.db_connect() as db:
+    rows=db.execute("SELECT id,label,state,config FROM instances WHERE username=? COLLATE NOCASE ORDER BY created DESC",
+     (linked["username"],)).fetchall()
+   for row in rows:
+    config=json.loads(row["config"] or "{}")
+    instances.append({"id":row["id"],"label":row["label"],"state":row["state"],"profile":config.get("profile","balanced")})
+  with connect() as db:
+   row=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
+    (self.current_user.name,)).fetchone()
+  selected=dict(row) if row else {"mode":"cpu","instance_id":"","profile":"balanced"}
+  self.finish(json_encode({"ok":True,"driver":driver,"vgpu_linked":bool(linked),
+   "vgpu_username":linked["username"] if linked else None,"link_method":"matching_verified_email",
+   "instances":instances,"selection":selected,"portal_url":"https://signup.api.umn.internal/vgpu/"}))
+
+ @authenticated
+ def post(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
+  try:data=json_decode(self.request.body or b"{}")
+  except Exception:raise HTTPError(400,"Invalid accelerator JSON.")
+  action=str(data.get("action","select"))
+  self._settings_table()
+  if action=="create":
+   driver=self._driver_status()
+   if not driver["ok"]:raise HTTPError(409,driver["message"])
+   linked=self._linked_vgpu_user()
+   if not linked:raise HTTPError(403,"Conectează un cont UMN VGPU verificat cu aceeași adresă de e-mail verificată ca NEXORA.")
+   from server import umn_vgpu
+   payload=data.get("config") if isinstance(data.get("config"),dict) else {}
+   try:
+    instance_id,token,config=umn_vgpu.create_instance(linked["username"],payload)
+    script=umn_vgpu.enrollment_script(token)
+   except (ValueError,RuntimeError) as exc:raise HTTPError(400,str(exc))
+   self.finish(json_encode({"ok":True,"instance_id":instance_id,"config":config,"enrollment_script":script}))
+   return
+  mode=str(data.get("mode","")).lower()
+  if mode not in {"cpu","vgpu"}:raise HTTPError(400,"mode must be cpu or vgpu.")
+  instance_id="";profile="balanced"
+  if mode=="vgpu":
+   driver=self._driver_status()
+   if not driver["ok"]:raise HTTPError(409,driver["message"])
+   linked=self._linked_vgpu_user()
+   if not linked:raise HTTPError(403,"Cont UMN VGPU neverificat sau e-mailul verificat nu coincide cu cel NEXORA.")
+   instance_id=str(data.get("instance_id",""))[:80]
+   if not instance_id:raise HTTPError(400,"Selectează o instanță VGPU.")
+   from server import umn_vgpu
+   with umn_vgpu.db_connect() as db:
+    row=db.execute("SELECT state,config FROM instances WHERE id=? AND username=? COLLATE NOCASE",
+     (instance_id,linked["username"])).fetchone()
+   if not row:raise HTTPError(404,"Instanța nu aparține contului UMN VGPU conectat.")
+   if row["state"]!="online":raise HTTPError(409,"Instanța VGPU nu este asociată unui notebook. Rulează scriptul de enrollment din portal.")
+   profile=str(data.get("profile",json.loads(row["config"] or "{}").get("profile","balanced")))
+   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise HTTPError(400,"Profil VGPU invalid.")
+  with connect() as db:
+   db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
+    "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
+    (self.current_user.name,mode,instance_id,profile,int(time.time())))
+  self.finish(json_encode({"ok":True,"mode":mode,"instance_id":instance_id,"profile":profile,
+   "restart_required":True,"message":"Setarea a fost salvată. Repornește serverul NEXORA pentru aplicare."}))
+
+
 def configure(c):
  init_db()
  c.JupyterHub.authenticator_class=UMNIdentityAuthenticator
@@ -821,4 +925,4 @@ def configure(c):
  from server.umn_nexora_features import extra_handlers as nexora_feature_handlers
  c.JupyterHub.extra_handlers=[(r"/nexora/?$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
-  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/admin",NexoraAdminHandler),*nexora_feature_handlers()]
+  (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/api/accelerator",NexoraAcceleratorHandler),(r"/nexora/admin",NexoraAdminHandler),*nexora_feature_handlers()]
