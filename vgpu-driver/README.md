@@ -10,7 +10,7 @@ container. It does not require a physical GPU.
   (for example AVX2, AVX-512, VNNI and FMA when available).
 - NumPy matrix operations dispatched to the installed BLAS/OpenMP library
   (OpenBLAS, oneMKL, BLIS or another implementation discovered at runtime).
-- Optional PyTorch CPU/oneDNN and ONNX Runtime CPU integrations when installed.
+- Detection of optional PyTorch/oneDNN and ONNX Runtime CPU libraries; these are reported but are not yet selected as execution adapters.
 - Adaptive thread budgeting based on CPU affinity, cgroup quota and CPU pressure.
 - AI tensor operators, quantization helpers, profiling and real llama.cpp inference.
 
@@ -33,8 +33,8 @@ OpenCL or SYCL GPU without a corresponding real driver/API adapter.
 | UMN VGPU Python runtime and tensor API | Native |
 | llama.cpp Qwen GGUF inference | Native CPU backend managed by VGPU |
 | NumPy + optimized BLAS | Native CPU backend when installed |
-| PyTorch CPU / oneDNN | Optional; detected only when installed |
-| ONNX Runtime CPU | Optional; detected only when installed |
+| PyTorch CPU / oneDNN | Detected only; execution adapter not yet implemented |
+| ONNX Runtime CPU | Detected only; execution adapter not yet implemented |
 | Vulkan native accelerator | Not implemented |
 | OpenCL / SYCL native adapters | Not implemented |
 | CUDA runtime/device | Not implemented |

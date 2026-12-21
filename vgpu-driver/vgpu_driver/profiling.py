@@ -23,7 +23,7 @@ def profile(fn,*args,repeats=5,warmup=1,**kwargs):
     return {"runs":repeats,"seconds_min":ordered[0],"seconds_median":ordered[len(ordered)//2],
             "seconds_mean":sum(timings)/len(timings),"seconds_max":ordered[-1],
             "cpu_count":len(os.sched_getaffinity(0)) if hasattr(os,"sched_getaffinity") else os.cpu_count() or 1,
-            "backend":"cpu-software"}
+            "backend":"native-cpu"}
 
 def trace_memory(fn,*args,**kwargs):
     """Measure Python-tracked peak allocations while executing a callable."""

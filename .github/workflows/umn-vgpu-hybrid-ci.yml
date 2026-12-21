@@ -32,14 +32,14 @@ jobs:
           cache-dependency-path: vgpu-driver/pyproject.toml
       - name: Install build and test dependencies with retry
         run: |
-          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 pytest build wheel
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 pytest build wheel tornado
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 'numpy>=1.26' 'threadpoolctl>=3.1'
       - name: Compile driver modules
         run: python -m compileall -q vgpu-driver/vgpu_driver
       - name: Run driver and hybrid runtime tests
         env:
           PYTHONPATH: vgpu-driver
-        run: python -m pytest -q vgpu-driver/tests
+        run: python -m pytest -q vgpu-driver/tests server/tests/test_umn_vgpu.py
       - name: Build wheel in isolated writable temporary directory
         run: |
           set -euo pipefail
@@ -51,7 +51,8 @@ jobs:
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
-          wheels = list((Path("${RUNNER_TEMP}") / "umn-vgpu-build" / "dist").glob("*.whl"))
+          import os
+          wheels = list(Path(os.environ["WHEEL_DIR"]).glob("*.whl"))
           assert len(wheels) == 1, wheels
           with ZipFile(wheels[0]) as wheel:
               names = wheel.namelist()

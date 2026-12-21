@@ -67,8 +67,8 @@ def capabilities() -> dict:
         "precision_policy": os.environ.get("UMN_VGPU_PRECISION_POLICY", "auto"),
         "ai": {
             "numpy": importlib.util.find_spec("numpy") is not None,
-            "pytorch": importlib.util.find_spec("torch") is not None,
-            "onnxruntime": importlib.util.find_spec("onnxruntime") is not None,
+            "pytorch_detected": importlib.util.find_spec("torch") is not None,
+            "onnxruntime_detected": importlib.util.find_spec("onnxruntime") is not None,
             "reference_kernels": ["gemm", "softmax", "attention", "int8-quantization"],
             "optimized_library_dispatch": True,
         },

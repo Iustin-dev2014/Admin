@@ -137,7 +137,7 @@ def verify_driver_protocol(token, driver):
     if driver.get("protocol")!="umn-vgpu/1" or driver.get("protocol_version")!=1:
         raise ValueError("VGPU_DRIVER_PROTOCOL_MISMATCH: versiunea protocolului driverului nu este compatibilă.")
     version=str(driver.get("driver_version",""))
-    if version!="3.0.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.2.0.")
+    if version!="3.0.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 3.0.0.")
     nonce=str(driver.get("nonce",""))
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",nonce): raise ValueError("VGPU_DRIVER_HANDSHAKE_INVALID: nonce invalid.")
     expected=hmac.new(str(token).encode("utf-8"),f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode("utf-8"),hashlib.sha256).hexdigest()
