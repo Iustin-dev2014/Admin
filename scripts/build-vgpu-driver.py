@@ -22,7 +22,16 @@ def main():
     with tempfile.TemporaryDirectory(prefix="umn-vgpu-wheel-") as tmp:
         src=Path(tmp)/"source"; dist=Path(tmp)/"dist"; dist.mkdir()
         shutil.copytree(PROJECT,src,ignore=shutil.ignore_patterns("__pycache__","*.egg-info","build","dist",".pytest_cache"))
-        subprocess.run([sys.executable,"-m","pip","wheel","--disable-pip-version-check","--no-deps","--wheel-dir",str(dist),str(src)],check=True)
+        # copytree preserves source modes. Normalize the isolated build tree and
+        # run pip from inside it so an old root-owned ./build directory in the
+        # Admin checkout can never poison setuptools' relative build/lib path.
+        for item in (src,*src.rglob("*")):
+            if item.is_dir():
+                item.chmod(0o755)
+            elif item.is_file():
+                item.chmod(item.stat().st_mode | 0o200)
+        build_env={**os.environ,"TMPDIR":tmp,"TMP":tmp,"TEMP":tmp}
+        subprocess.run([sys.executable,"-m","pip","wheel","--disable-pip-version-check","--no-deps","--wheel-dir",str(dist),str(src)],check=True,cwd=src,env=build_env)
         wheels=sorted(dist.glob("vgpu_driver-*.whl"))
         if len(wheels)!=1: raise RuntimeError(f"Expected one VGPU driver wheel, got {len(wheels)}.")
         wheel=wheels[0]
