@@ -887,13 +887,21 @@ class UMNNexoraSpawner(Spawner):
     (user,self.session_started_at,self.session_deadline,self.session_budget_seconds))
   self.spawn_stage="gata";self.spawn_progress=100;self.spawn_status=f"NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate. {capacity_evidence}." + ((" | "+restore_warning) if restore_warning else " Workspace-ul a fost restaurat cu succes sau nu exista un checkpoint.");self.log.info("NEXORA server for %s scheduled on %s; Docker-confirmed RAM allocation %.2f GiB; workspace_restore_warning=%s.",user,r["id"],allocated_gib,bool(restore_warning));return self.host,self.port
  async def poll(self):
+  # The SQLite deadline is authoritative. Never let a stale in-memory deadline
+  # expire a live container when the database is temporarily unavailable or a
+  # session row has not yet been restored after a Hub restart.
+  timer_authoritative=False
   try:
    from server.umn_nexora_hub import connect
    with connect() as db:timer=db.execute("SELECT started_at,deadline,budget_seconds FROM nexora_sessions WHERE username=? COLLATE NOCASE",(self.user.name,)).fetchone()
    if timer:
     self.session_started_at=int(timer["started_at"]);self.session_deadline=int(timer["deadline"]);self.session_budget_seconds=int(timer["budget_seconds"])
-  except Exception:self.log.exception("Could not refresh persisted NEXORA session timer.")
-  if self.session_deadline and time.time()>=self.session_deadline:
+    timer_authoritative=True
+   else:
+    self.log.warning("NEXORA session timer row is missing for user=%s; refusing to stop a live container using stale in-memory timer state.",self.user.name)
+  except Exception:
+   self.log.exception("Could not refresh persisted NEXORA session timer; timer-based stop is suspended until SQLite is readable.")
+  if timer_authoritative and self.session_deadline and time.time()>=self.session_deadline:
    # Expiry closes the whole NEXORA session, including any independently
    # executing background jobs owned by this user.
    try:
@@ -906,12 +914,13 @@ class UMNNexoraSpawner(Spawner):
      task=TASKS.get(jid)
      if task and not task.done():task.cancel()
    except Exception:self.log.exception("NEXORA could not cancel background jobs during session expiry.")
+   self.log.info("NEXORA authoritative session timer expired user=%s deadline=%s budget_seconds=%s",self.user.name,self.session_deadline,self.session_budget_seconds)
    return 1
-  return await asyncio.to_thread(self._poll)
- def _poll(self):
+  return await asyncio.to_thread(self._poll,timer_authoritative)
+ def _poll(self,timer_authoritative=True):
   if not self.runner or not self.container_id:return 1
-  if self.session_deadline and time.time()>=self.session_deadline:
-   self.log.info("NEXORA session timer expired; requesting complete container stop user=%s runner=%s",self.user.name,self.runner.get("id"))
+  if timer_authoritative and self.session_deadline and time.time()>=self.session_deadline:
+   self.log.info("NEXORA authoritative session timer expired; requesting complete container stop user=%s runner=%s deadline=%s budget_seconds=%s",self.user.name,self.runner.get("id"),self.session_deadline,self.session_budget_seconds)
    return 1
   x=command(self.runner,["docker","inspect","-f","{{.State.Running}}",self.container_id],timeout=15,check=False)
   probe_error=(x.stderr or x.stdout).decode("utf-8","replace").strip()
@@ -925,14 +934,21 @@ class UMNNexoraSpawner(Spawner):
    return None
   state=x.stdout.decode("utf-8","replace").strip().lower()
   if state=="false":
-   self.log.warning("Docker positively reports NEXORA container stopped user=%s runner=%s container=%s",self.user.name,self.runner.get("id"),self.container_id)
+   detail=command(self.runner,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
+   raw_state=detail.stdout.decode("utf-8","replace").strip()
+   try: state_data=json.loads(raw_state)
+   except Exception: state_data={}
+   logs=command(self.runner,["docker","logs","--tail","120",self.container_id],timeout=20,check=False)
+   log_text=(logs.stdout or b"").decode("utf-8","replace")+(logs.stderr or b"").decode("utf-8","replace")
+   self.log.error("NEXORA container exited unexpectedly user=%s runner=%s container=%s state=%s exit_code=%s oom_killed=%s error=%r started_at=%s finished_at=%s logs_tail=\\n%s",
+    self.user.name,self.runner.get("id"),self.container_id,raw_state,state_data.get("ExitCode"),state_data.get("OOMKilled"),state_data.get("Error"),state_data.get("StartedAt"),state_data.get("FinishedAt"),log_text[-12000:])
    return 1
   if state!="true":
    self.log.warning("NEXORA health probe returned unknown state; preserving server user=%s runner=%s state=%r",self.user.name,self.runner.get("id"),state)
    return None
   now=time.time()
-  if self.session_deadline and now>=self.session_deadline:
-   self.log.info("NEXORA session timer expired; requesting complete container stop user=%s runner=%s",self.user.name,self.runner.get("id"))
+  if timer_authoritative and self.session_deadline and now>=self.session_deadline:
+   self.log.info("NEXORA authoritative session timer expired; requesting complete container stop user=%s runner=%s deadline=%s",self.user.name,self.runner.get("id"),self.session_deadline)
    return 1
   if now-self.last_snapshot>=SNAPSHOT_SECONDS:
    try:
