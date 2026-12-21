@@ -6,89 +6,118 @@
 #include <stdlib.h>
 
 typedef struct InstanceNode {
-    VkInstance instance;
-    PFN_vkGetInstanceProcAddr next_gipa;
+    VkInstance handle;
+    PFN_vkGetInstanceProcAddr gipa;
+    PFN_vkGetDeviceProcAddr gdpa;
     struct InstanceNode *next;
 } InstanceNode;
-typedef struct PhysicalNode { VkPhysicalDevice physical; VkInstance instance; struct PhysicalNode *next; } PhysicalNode;
-static PhysicalNode *physical_devices;
+typedef struct PhysicalNode { VkPhysicalDevice handle; VkInstance instance; struct PhysicalNode *next; } PhysicalNode;
+typedef struct DeviceNode { VkDevice handle; PFN_vkGetDeviceProcAddr gdpa; struct DeviceNode *next; } DeviceNode;
 static InstanceNode *instances;
-static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static PhysicalNode *physicals;
+static DeviceNode *devices;
+static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static InstanceNode *find_instance(VkInstance instance) {
-    InstanceNode *n;
-    for (n = instances; n; n = n->next) if (n->instance == instance) return n;
-    return NULL;
+static InstanceNode *instance_node(VkInstance h) { for (InstanceNode *n=instances;n;n=n->next) if(n->handle==h)return n; return NULL; }
+static void add_instance(VkInstance h, PFN_vkGetInstanceProcAddr g, PFN_vkGetDeviceProcAddr d) {
+    InstanceNode *n=calloc(1,sizeof(*n)); if(!n)return; n->handle=h;n->gipa=g;n->gdpa=d;
+    pthread_mutex_lock(&mutex);n->next=instances;instances=n;pthread_mutex_unlock(&mutex);
 }
-static void remember_physical(VkInstance instance, VkPhysicalDevice physical) {
-    PhysicalNode *p = calloc(1, sizeof(*p));
-    if (!p) return;
-    p->instance = instance; p->physical = physical;
-    pthread_mutex_lock(&lock); p->next = physical_devices; physical_devices = p; pthread_mutex_unlock(&lock);
+static void add_physical(VkInstance i,VkPhysicalDevice p) {
+    PhysicalNode *n=calloc(1,sizeof(*n));if(!n)return;n->instance=i;n->handle=p;
+    pthread_mutex_lock(&mutex);n->next=physicals;physicals=n;pthread_mutex_unlock(&mutex);
 }
-static PFN_vkGetInstanceProcAddr physical_gipa(VkPhysicalDevice physical, VkInstance *instance) {
-    PFN_vkGetInstanceProcAddr result = NULL;
-    pthread_mutex_lock(&lock);
-    for (PhysicalNode *p = physical_devices; p; p = p->next) {
-        if (p->physical == physical) {
-            *instance = p->instance;
-            InstanceNode *n = find_instance(p->instance);
-            if (n) result = n->next_gipa;
-            break;
-        }
-    }
-    pthread_mutex_unlock(&lock);
-    return result;
+static void add_device(VkDevice h,PFN_vkGetDeviceProcAddr g) {
+    DeviceNode *n=calloc(1,sizeof(*n));if(!n)return;n->handle=h;n->gdpa=g;
+    pthread_mutex_lock(&mutex);n->next=devices;devices=n;pthread_mutex_unlock(&mutex);
 }
-static void remember_instance(VkInstance instance, PFN_vkGetInstanceProcAddr gipa) {
-    InstanceNode *n = calloc(1, sizeof(*n));
-    if (!n) return;
-    n->instance = instance; n->next_gipa = gipa;
-    pthread_mutex_lock(&lock); n->next = instances; instances = n; pthread_mutex_unlock(&lock);
+static void brand(VkPhysicalDeviceProperties *p) {
+    p->vendorID=0x1A57;p->deviceID=0x2080;p->deviceType=VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU;
+    strncpy(p->deviceName,"vGPU MTX 2080",VK_MAX_PHYSICAL_DEVICE_NAME_SIZE-1);
+    p->deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE-1]='\0';
 }
-static PFN_vkVoidFunction VKAPI_CALL layer_gipa(VkInstance, const char *);
-static VkResult VKAPI_CALL layer_create_instance(const VkInstanceCreateInfo *, const VkAllocationCallbacks *, VkInstance *);
-static void VKAPI_CALL layer_destroy_instance(VkInstance, const VkAllocationCallbacks *);
-static VkResult VKAPI_CALL layer_enumerate_physical_devices(VkInstance instance, uint32_t *count, VkPhysicalDevice *devices) {
-    pthread_mutex_lock(&lock); InstanceNode *n = find_instance(instance); PFN_vkGetInstanceProcAddr gipa = n ? n->next_gipa : NULL; pthread_mutex_unlock(&lock);
-    PFN_vkEnumeratePhysicalDevices fn = gipa ? (PFN_vkEnumeratePhysicalDevices)gipa(instance, "vkEnumeratePhysicalDevices") : NULL;
-    if (!fn) return VK_ERROR_INITIALIZATION_FAILED;
-    VkResult r = fn(instance, count, devices);
-    if ((r == VK_SUCCESS || r == VK_INCOMPLETE) && devices) {
-        uint32_t ndev = *count;
-        for (uint32_t i = 0; i < ndev; ++i) remember_physical(instance, devices[i]);
-    }
-    return r;
+static PFN_vkVoidFunction VKAPI_CALL layer_gipa(VkInstance,const char *);
+static PFN_vkVoidFunction VKAPI_CALL layer_gdpa(VkDevice,const char *);
+static VkResult VKAPI_CALL layer_create_instance(const VkInstanceCreateInfo *,const VkAllocationCallbacks *,VkInstance *);
+static void VKAPI_CALL layer_destroy_instance(VkInstance,const VkAllocationCallbacks *);
+static VkResult VKAPI_CALL layer_create_device(VkPhysicalDevice,const VkDeviceCreateInfo *,const VkAllocationCallbacks *,VkDevice *);
+static void VKAPI_CALL layer_destroy_device(VkDevice,const VkAllocationCallbacks *);
+static VkResult VKAPI_CALL layer_enum_physical(VkInstance,uint32_t *,VkPhysicalDevice *);
+static void VKAPI_CALL layer_properties(VkPhysicalDevice,VkPhysicalDeviceProperties *);
+static void VKAPI_CALL layer_properties2(VkPhysicalDevice,VkPhysicalDeviceProperties2 *);
+
+static VkResult VKAPI_CALL layer_create_instance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out) {
+    VkLayerInstanceCreateInfo *chain=(VkLayerInstanceCreateInfo *)ci->pNext;
+    while(chain && !(chain->sType==VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && chain->function==VK_LAYER_LINK_INFO))chain=(VkLayerInstanceCreateInfo *)chain->pNext;
+    if(!chain||!chain->u.pLayerInfo)return VK_ERROR_INITIALIZATION_FAILED;
+    VkLayerInstanceLink *link=chain->u.pLayerInfo;
+    PFN_vkGetInstanceProcAddr g=link->pfnNextGetInstanceProcAddr;PFN_vkGetDeviceProcAddr d=link->pfnNextGetDeviceProcAddr;
+    chain->u.pLayerInfo=link->pNext;
+    PFN_vkCreateInstance fn=(PFN_vkCreateInstance)g(VK_NULL_HANDLE,"vkCreateInstance");
+    if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
+    VkResult r=fn(ci,a,out);if(r==VK_SUCCESS)add_instance(*out,g,d);return r;
 }
-static void VKAPI_CALL layer_get_physical_device_properties(VkPhysicalDevice physical, VkPhysicalDeviceProperties *properties) {
-    VkInstance instance = VK_NULL_HANDLE;
-    PFN_vkGetInstanceProcAddr gipa = physical_gipa(physical, &instance);
-    PFN_vkGetPhysicalDeviceProperties fn = gipa ? (PFN_vkGetPhysicalDeviceProperties)gipa(instance, "vkGetPhysicalDeviceProperties") : NULL;
-    if (fn) { fn(physical, properties); brand_properties(properties); }
+static void VKAPI_CALL layer_destroy_instance(VkInstance h,const VkAllocationCallbacks *a) {
+    pthread_mutex_lock(&mutex);InstanceNode **q=&instances;while(*q&&(*q)->handle!=h)q=&(*q)->next;
+    InstanceNode *n=*q;if(n)*q=n->next;
+    PhysicalNode **p=&physicals;while(*p){if((*p)->instance==h){PhysicalNode *x=*p;*p=x->next;free(x);}else p=&(*p)->next;}
+    pthread_mutex_unlock(&mutex);
+    if(n){PFN_vkDestroyInstance fn=(PFN_vkDestroyInstance)n->gipa(h,"vkDestroyInstance");if(fn)fn(h,a);free(n);}
 }
-static void VKAPI_CALL layer_get_physical_device_properties2(VkPhysicalDevice physical, VkPhysicalDeviceProperties2 *properties) {
-    VkInstance instance = VK_NULL_HANDLE;
-    PFN_vkGetInstanceProcAddr gipa = physical_gipa(physical, &instance);
-    PFN_vkGetPhysicalDeviceProperties2 fn = gipa ? (PFN_vkGetPhysicalDeviceProperties2)gipa(instance, "vkGetPhysicalDeviceProperties2") : NULL;
-    if (!fn && gipa) fn = (PFN_vkGetPhysicalDeviceProperties2)gipa(instance, "vkGetPhysicalDeviceProperties2KHR");
-    if (fn) { fn(physical, properties); brand_properties(&properties->properties); }
+static VkResult VKAPI_CALL layer_create_device(VkPhysicalDevice physical,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out) {
+    VkInstance instance=VK_NULL_HANDLE;PFN_vkGetInstanceProcAddr g=NULL;PFN_vkGetDeviceProcAddr gd=NULL;
+    pthread_mutex_lock(&mutex);for(PhysicalNode *p=physicals;p;p=p->next)if(p->handle==physical){instance=p->instance;InstanceNode *n=instance_node(instance);if(n){g=n->gipa;gd=n->gdpa;}break;}pthread_mutex_unlock(&mutex);
+    if(!g)return VK_ERROR_INITIALIZATION_FAILED;
+    VkLayerDeviceCreateInfo *chain=(VkLayerDeviceCreateInfo *)ci->pNext;
+    while(chain&&!(chain->sType==VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO&&chain->function==VK_LAYER_LINK_INFO))chain=(VkLayerDeviceCreateInfo *)chain->pNext;
+    if(!chain||!chain->u.pLayerInfo)return VK_ERROR_INITIALIZATION_FAILED;
+    VkLayerDeviceLink *link=chain->u.pLayerInfo;gd=link->pfnNextGetDeviceProcAddr;chain->u.pLayerInfo=link->pNext;
+    PFN_vkCreateDevice fn=(PFN_vkCreateDevice)g(instance,"vkCreateDevice");if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
+    VkResult r=fn(physical,ci,a,out);if(r==VK_SUCCESS)add_device(*out,gd);return r;
 }
-static PFN_vkVoidFunction VKAPI_CALL layer_gipa(VkInstance instance, const char *name) {
-    if (!strcmp(name, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)layer_gipa;
-    if (!strcmp(name, "vkCreateInstance")) return (PFN_vkVoidFunction)layer_create_instance;
-    if (!strcmp(name, "vkDestroyInstance")) return (PFN_vkVoidFunction)layer_destroy_instance;
-    if (!strcmp(name, "vkEnumeratePhysicalDevices")) return (PFN_vkVoidFunction)layer_enumerate_physical_devices;
-    if (!strcmp(name, "vkGetPhysicalDeviceProperties")) return (PFN_vkVoidFunction)layer_get_physical_device_properties;
-    if (!strcmp(name, "vkGetPhysicalDeviceProperties2") || !strcmp(name, "vkGetPhysicalDeviceProperties2KHR")) return (PFN_vkVoidFunction)layer_get_physical_device_properties2;
-    pthread_mutex_lock(&lock); InstanceNode *n = find_instance(instance); PFN_vkGetInstanceProcAddr gipa = n ? n->next_gipa : NULL; pthread_mutex_unlock(&lock);
-    return gipa ? gipa(instance, name) : NULL;
+static void VKAPI_CALL layer_destroy_device(VkDevice h,const VkAllocationCallbacks *a) {
+    pthread_mutex_lock(&mutex);DeviceNode **q=&devices;while(*q&&(*q)->handle!=h)q=&(*q)->next;DeviceNode *n=*q;if(n)*q=n->next;pthread_mutex_unlock(&mutex);
+    if(n){PFN_vkDestroyDevice fn=(PFN_vkDestroyDevice)n->gdpa(h,"vkDestroyDevice");if(fn)fn(h,a);free(n);}
+}
+static VkResult VKAPI_CALL layer_enum_physical(VkInstance h,uint32_t *count,VkPhysicalDevice *out) {
+    pthread_mutex_lock(&mutex);InstanceNode *n=instance_node(h);PFN_vkGetInstanceProcAddr g=n?n->gipa:NULL;pthread_mutex_unlock(&mutex);
+    PFN_vkEnumeratePhysicalDevices fn=g?(PFN_vkEnumeratePhysicalDevices)g(h,"vkEnumeratePhysicalDevices"):NULL;if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
+    VkResult r=fn(h,count,out);if((r==VK_SUCCESS||r==VK_INCOMPLETE)&&out)for(uint32_t i=0;i<*count;i++)add_physical(h,out[i]);return r;
+}
+static void VKAPI_CALL layer_properties(VkPhysicalDevice p,VkPhysicalDeviceProperties *out) {
+    VkInstance h=VK_NULL_HANDLE;PFN_vkGetInstanceProcAddr g=NULL;
+    pthread_mutex_lock(&mutex);for(PhysicalNode *x=physicals;x;x=x->next)if(x->handle==p){h=x->instance;InstanceNode *n=instance_node(h);if(n)g=n->gipa;break;}pthread_mutex_unlock(&mutex);
+    PFN_vkGetPhysicalDeviceProperties fn=g?(PFN_vkGetPhysicalDeviceProperties)g(h,"vkGetPhysicalDeviceProperties"):NULL;
+    if(fn){fn(p,out);brand(out);}
+}
+static void VKAPI_CALL layer_properties2(VkPhysicalDevice p,VkPhysicalDeviceProperties2 *out) {
+    VkInstance h=VK_NULL_HANDLE;PFN_vkGetInstanceProcAddr g=NULL;
+    pthread_mutex_lock(&mutex);for(PhysicalNode *x=physicals;x;x=x->next)if(x->handle==p){h=x->instance;InstanceNode *n=instance_node(h);if(n)g=n->gipa;break;}pthread_mutex_unlock(&mutex);
+    PFN_vkGetPhysicalDeviceProperties2 fn=g?(PFN_vkGetPhysicalDeviceProperties2)g(h,"vkGetPhysicalDeviceProperties2"):NULL;
+    if(!fn&&g)fn=(PFN_vkGetPhysicalDeviceProperties2)g(h,"vkGetPhysicalDeviceProperties2KHR");
+    if(fn){fn(p,out);brand(&out->properties);}
+}
+static PFN_vkVoidFunction VKAPI_CALL layer_gipa(VkInstance h,const char *name) {
+    if(!strcmp(name,"vkGetInstanceProcAddr"))return (PFN_vkVoidFunction)layer_gipa;
+    if(!strcmp(name,"vkCreateInstance"))return (PFN_vkVoidFunction)layer_create_instance;
+    if(!strcmp(name,"vkDestroyInstance"))return (PFN_vkVoidFunction)layer_destroy_instance;
+    if(!strcmp(name,"vkCreateDevice"))return (PFN_vkVoidFunction)layer_create_device;
+    if(!strcmp(name,"vkEnumeratePhysicalDevices"))return (PFN_vkVoidFunction)layer_enum_physical;
+    if(!strcmp(name,"vkGetPhysicalDeviceProperties"))return (PFN_vkVoidFunction)layer_properties;
+    if(!strcmp(name,"vkGetPhysicalDeviceProperties2")||!strcmp(name,"vkGetPhysicalDeviceProperties2KHR"))return (PFN_vkVoidFunction)layer_properties2;
+    pthread_mutex_lock(&mutex);InstanceNode *n=instance_node(h);PFN_vkGetInstanceProcAddr g=n?n->gipa:NULL;pthread_mutex_unlock(&mutex);
+    return g?g(h,name):NULL;
+}
+static PFN_vkVoidFunction VKAPI_CALL layer_gdpa(VkDevice h,const char *name) {
+    if(!strcmp(name,"vkGetDeviceProcAddr"))return (PFN_vkVoidFunction)layer_gdpa;
+    if(!strcmp(name,"vkDestroyDevice"))return (PFN_vkVoidFunction)layer_destroy_device;
+    pthread_mutex_lock(&mutex);DeviceNode *n=devices;PFN_vkGetDeviceProcAddr g=NULL;while(n){if(n->handle==h){g=n->gdpa;break;}n=n->next;}pthread_mutex_unlock(&mutex);
+    return g?g(h,name):NULL;
 }
 VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v) {
-    if (!v || v->sType != LAYER_NEGOTIATE_INTERFACE_STRUCT) return VK_ERROR_INITIALIZATION_FAILED;
-    if (v->loaderLayerInterfaceVersion > 2) v->loaderLayerInterfaceVersion = 2;
-    v->pfnGetInstanceProcAddr = layer_gipa;
-    v->pfnGetDeviceProcAddr = NULL;
-    v->pfnGetPhysicalDeviceProcAddr = NULL;
-    return VK_SUCCESS;
+    if(!v||v->sType!=LAYER_NEGOTIATE_INTERFACE_STRUCT)return VK_ERROR_INITIALIZATION_FAILED;
+    if(v->loaderLayerInterfaceVersion>2)v->loaderLayerInterfaceVersion=2;
+    v->pfnGetInstanceProcAddr=layer_gipa;v->pfnGetDeviceProcAddr=layer_gdpa;v->pfnGetPhysicalDeviceProcAddr=NULL;return VK_SUCCESS;
 }
-VK_LAYER_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) { return layer_gipa(instance, name); }
+VK_LAYER_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance h,const char *name){return layer_gipa(h,name);}
+VK_LAYER_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice h,const char *name){return layer_gdpa(h,name);}
