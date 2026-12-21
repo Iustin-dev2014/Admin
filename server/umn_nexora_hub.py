@@ -804,7 +804,7 @@ class NexoraAdminHandler(BaseHandler):
   self.finish("<h1>UMN NEXORA · Admin</h1><p><a href='/hub/admin'>Manage JupyterHub users and servers</a></p><h2>Recent executions</h2><pre>"+json.dumps(jobs,indent=2)+"</pre><h2>Sanctions</h2><pre>"+json.dumps(bans,indent=2)+"</pre>")
 
 class NexoraAcceleratorHandler(BaseHandler):
- """JupyterLab Settings API for fail-closed CPU / UMN VGPU selection."""
+ """JupyterLab Settings API for opt-in CPU / UMN VGPU selection."""
  def _settings_table(self):
   with connect() as db:
    db.execute("""CREATE TABLE IF NOT EXISTS nexora_accelerator_settings(
@@ -815,19 +815,25 @@ class NexoraAcceleratorHandler(BaseHandler):
  def _driver_status(self):
   spawner=self.current_user.spawners.get("")
   if not spawner or not getattr(spawner,"container_id",None) or not getattr(spawner,"runner",None):
-   return {"ok":False,"code":"NEXORA_SERVER_NOT_RUNNING","message":"Pornește serverul NEXORA pentru a verifica driverul."}
+   return {"ok":False,"installed":False,"code":"NEXORA_SERVER_NOT_RUNNING",
+    "message":"Imaginea NEXORA nu este activă; driverul va fi instalat numai după alegerea VGPU."}
   from server.umn_nexora_spawner import command
-  result=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
-   "import json,vgpu_driver; print(json.dumps(vgpu_driver.healthcheck()))"],timeout=20,check=False)
-  raw=(result.stdout or b"").decode("utf-8","replace").strip()
-  try: data=json.loads(raw.splitlines()[-1])
-  except Exception: data={}
-  ok=(result.returncode==0 and data.get("ok") is True and data.get("protocol")=="umn-vgpu/1"
-      and data.get("protocol_version")==1 and data.get("driver_version")=="2.1.0")
-  return {"ok":ok,"protocol":data.get("protocol"),"driver_version":data.get("driver_version"),
-   "code":None if ok else "VGPU_DRIVER_MISSING_OR_INCOMPATIBLE",
-   "message":"Driver vgpu-driver 2.1.0 și protocolul UMN VGPU sunt verificate." if ok else
-    "Driverul obligatoriu lipsește sau protocolul său nu este compatibil. Repornește imaginea NEXORA actualizată."}
+  probe=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
+   "import importlib.util,json,pathlib; p=pathlib.Path('/opt/umn-vgpu-driver/pyproject.toml'); s=importlib.util.find_spec('vgpu_driver'); d={ 'source_ready':p.is_file(), 'installed':bool(s) }; "
+   "exec('import vgpu_driver; h=vgpu_driver.healthcheck(); d.update(protocol=h.get(\\'protocol\\'),driver_version=h.get(\\'driver_version\\'),valid=h.get(\\'ok\\') is True)') if s else None; print(json.dumps(d))"],
+   timeout=20,check=False)
+  raw=(probe.stdout or b"").decode("utf-8","replace").strip()
+  try:data=json.loads(raw.splitlines()[-1])
+  except Exception:data={}
+  ready=probe.returncode==0 and data.get("source_ready") is True
+  installed=data.get("installed") is True
+  valid=installed and data.get("valid") is True and data.get("protocol")=="umn-vgpu/1" and data.get("driver_version")=="2.1.0"
+  return {"ok":ready and (not installed or valid),"installed":valid,
+   "protocol":data.get("protocol"),"driver_version":data.get("driver_version"),
+   "code":None if ready and (not installed or valid) else "VGPU_DRIVER_SOURCE_MISSING_OR_INCOMPATIBLE",
+   "message":("Driver VGPU disponibil; se instalează doar când alegi VGPU." if ready and not installed else
+    "Driver vgpu-driver 2.1.0 instalat și protocol verificat." if valid else
+    "Imaginea NEXORA nu conține sursa validă a driverului VGPU.")}
 
  def _linked_vgpu_user(self):
   identity=account(self.current_user.name)
@@ -862,14 +868,14 @@ class NexoraAcceleratorHandler(BaseHandler):
    "instances":instances,"selection":selected,"portal_url":"https://signup.api.umn.internal/vgpu/"}))
 
  @authenticated
- def post(self):
+ async def post(self):
   self.set_header("Cache-Control","no-store, max-age=0")
   try:data=json_decode(self.request.body or b"{}")
   except Exception:raise HTTPError(400,"Invalid accelerator JSON.")
   action=str(data.get("action","select"))
   self._settings_table()
+  driver=self._driver_status()
   if action=="create":
-   driver=self._driver_status()
    if not driver["ok"]:raise HTTPError(409,driver["message"])
    linked=self._linked_vgpu_user()
    if not linked:raise HTTPError(403,"Conectează un cont UMN VGPU verificat cu aceeași adresă de e-mail verificată ca NEXORA.")
@@ -881,11 +887,11 @@ class NexoraAcceleratorHandler(BaseHandler):
    except (ValueError,RuntimeError) as exc:raise HTTPError(400,str(exc))
    self.finish(json_encode({"ok":True,"instance_id":instance_id,"config":config,"enrollment_script":script}))
    return
+
   mode=str(data.get("mode","")).lower()
   if mode not in {"cpu","vgpu"}:raise HTTPError(400,"mode must be cpu or vgpu.")
-  instance_id="";profile="balanced"
+  instance_id="";profile="balanced";linked=None
   if mode=="vgpu":
-   driver=self._driver_status()
    if not driver["ok"]:raise HTTPError(409,driver["message"])
    linked=self._linked_vgpu_user()
    if not linked:raise HTTPError(403,"Cont UMN VGPU neverificat sau e-mailul verificat nu coincide cu cel NEXORA.")
@@ -896,15 +902,89 @@ class NexoraAcceleratorHandler(BaseHandler):
     row=db.execute("SELECT state,config FROM instances WHERE id=? AND username=? COLLATE NOCASE",
      (instance_id,linked["username"])).fetchone()
    if not row:raise HTTPError(404,"Instanța nu aparține contului UMN VGPU conectat.")
-   if row["state"]!="online":raise HTTPError(409,"Instanța VGPU nu este asociată unui notebook. Rulează scriptul de enrollment din portal.")
+   if row["state"]!="online":raise HTTPError(409,"Instanța nu este online și asociată.")
    profile=str(data.get("profile",json.loads(row["config"] or "{}").get("profile","balanced")))
    if profile not in {"balanced","compute","ai","graphics","mixed"}:raise HTTPError(400,"Profil VGPU invalid.")
+
+  user=self.current_user
+  spawner=user.spawners.get("")
+  if not spawner:raise HTTPError(409,"Serverul NEXORA nu este configurat.")
+  with connect() as db:
+   previous=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
+    (user.name,)).fetchone()
+  previous=dict(previous) if previous else {"mode":"cpu","instance_id":"","profile":"balanced"}
+  target={"mode":mode,"instance_id":instance_id,"profile":profile}
+  if previous==target:
+   self.finish(json_encode({"ok":True,"unchanged":True,"mode":mode,"restart_required":False,
+    "message":"Acceleratorul selectat este deja activ."}))
+   return
   with connect() as db:
    db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
     "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
-    (self.current_user.name,mode,instance_id,profile,int(time.time())))
-  self.finish(json_encode({"ok":True,"mode":mode,"instance_id":instance_id,"profile":profile,
-   "restart_required":True,"message":"Setarea a fost salvată. Repornește serverul NEXORA pentru aplicare."}))
+    (user.name,mode,instance_id,profile,int(time.time())))
+
+  # CPU is a lightweight preference change: do not restart the user's notebook.
+  # The CPU-only image contains no VGPU package; the next fresh spawn stays driver-free.
+  if mode=="cpu":
+   self.finish(json_encode({"ok":True,"mode":"cpu","instance_id":"","profile":"balanced",
+    "restart_required":False,"message":"CPU selectat cu succes. Preferința este salvată."}))
+   return
+
+  from server.umn_nexora_spawner import UMNNexoraSpawner
+  if not isinstance(spawner,UMNNexoraSpawner):
+   raise HTTPError(409,"Serverul activ nu este un container NEXORA gestionat.")
+  lock=getattr(spawner,"_accelerator_change_lock",None)
+  if lock is None:
+   lock=asyncio.Lock();spawner._accelerator_change_lock=lock
+  if lock.locked():raise HTTPError(409,"O altă schimbare de accelerator este deja în curs.")
+  async with lock:
+   for attempt in range(100):
+    pending=spawner.pending
+    if pending in ("spawn","stop"):raise HTTPError(409,f"Operația NEXORA {pending} este deja în curs.")
+    if pending!="check":break
+    await asyncio.sleep(0.1)
+   else:raise HTTPError(409,"JupyterHub verifică încă serverul; încearcă din nou în câteva secunde.")
+   if not (spawner.active or spawner.state or spawner.container_id):
+    # No live server to rotate: the next normal spawn will install the driver.
+    self.finish(json_encode({"ok":True,"mode":"vgpu","restart_required":False,
+     "message":"VGPU salvat. Driverul se va instala la următoarea pornire a notebookului."}))
+    return
+   previous_session=(spawner.session_started_at,spawner.session_deadline,spawner.session_budget_seconds)
+   async def wait_for_server(require_container,timeout_seconds=360):
+    deadline=asyncio.get_running_loop().time()+timeout_seconds
+    while asyncio.get_running_loop().time()<deadline:
+     if getattr(spawner,"_failed",False):
+      future=getattr(spawner,"_spawn_future",None)
+      failure=future.exception() if future and future.done() else None
+      raise RuntimeError(f"NEXORA spawn failed during VGPU activation: {failure!r}")
+     pending=spawner.pending;proxy_pending=bool(getattr(spawner,"_proxy_pending",False))
+     if pending is None and not proxy_pending:
+      if require_container and spawner.container_id and spawner.port and spawner.host:return
+      if not require_container and not spawner.container_id:return
+     await asyncio.sleep(0.2)
+    raise RuntimeError("NEXORA did not finish its VGPU restart within 360 seconds.")
+   try:
+    self.log.info("NEXORA VGPU activation requested user=%s instance=%s profile=%s",user.name,instance_id,profile)
+    await self.stop_single_user(user,"")
+    await wait_for_server(False)
+    spawner.session_started_at,spawner.session_deadline,spawner.session_budget_seconds=previous_session
+    await self.spawn_single_user(user,"")
+    await wait_for_server(True)
+   except Exception as exc:
+    with connect() as db:
+     db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
+      "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
+      (user.name,previous["mode"],previous["instance_id"],previous["profile"],int(time.time())))
+    spawner.log.exception("NEXORA VGPU activation failed; restoring previous accelerator user=%s",user.name)
+    try:
+     if not spawner.container_id and spawner.pending is None:
+      await self.spawn_single_user(user,"")
+      await wait_for_server(True)
+    except Exception:spawner.log.exception("Could not recover previous NEXORA server after VGPU activation failure.")
+    raise HTTPError(503,"VGPU activation/restart failed. The previous accelerator preference was restored when possible; workspace checkpoint is preserved.") from exc
+  self.finish(json_encode({"ok":True,"mode":"vgpu","instance_id":instance_id,"profile":profile,
+   "restart_required":False,"redirect_url":"/hub/user-redirect/lab",
+   "message":"VGPU activat. Driverul a fost instalat la cerere și noul notebook este gata."}))
 
 
 def configure(c):
