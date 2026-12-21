@@ -22,7 +22,7 @@ def capabilities():
    "reference_kernels":["gemm","softmax","attention","int8-quantization"],
    "api_modules":["tensor","graphics","profiling","image","nn","llama.cpp-cpu"]},
   "graphics":{"backend":"cpu-software-reference","hardware_acceleration":False},"physical_gpu":False,
-  "note":"UMN vGPU MTX 2080 is a software virtual device. Its current execution backend is CPU; CUDA, Vulkan and OpenCL ICDs are not implemented."}
+  "note":"UMN vGPU MTX 2080 is a software virtual device. Vulkan applications enumerate it through the UMN identity layer over Mesa lavapipe; Vulkan compute executes on CPU. No PCI/DRM device, CUDA or OpenCL ICD is provided."}
 def cpu_pressure():
  try:
   for line in pathlib.Path("/proc/pressure/cpu").read_text().splitlines():
