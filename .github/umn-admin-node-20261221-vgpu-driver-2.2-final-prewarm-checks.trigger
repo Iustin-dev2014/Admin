@@ -1,0 +1,1 @@
+Final deployment validation: in addition to the VGPU 2.2 wheel build and runtime handshake, prewarm must execute the CPU-mode vgpu benchmark prompt under gVisor and assert the exact Iustin's Corporation / vGPU MTX 2080 software identity and no-physical-GPU flag.
