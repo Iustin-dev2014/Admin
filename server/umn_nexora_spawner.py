@@ -591,6 +591,20 @@ def singleuser_environment(spawner):
   "NEXORA_JOBS_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/jobs",
   "NEXORA_PAGES_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/pages",
   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
+ # Accelerator selection is persistent per NEXORA identity and is applied only
+ # to the next container spawn. Missing settings default safely to CPU.
+ try:
+  from server.umn_nexora_hub import connect
+  with connect() as db:
+   row=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
+    (spawner.user.name,)).fetchone()
+  if row:
+   env["UMN_VGPU_MODE"]=str(row["mode"])
+   env["UMN_VGPU_INSTANCE_ID"]=str(row["instance_id"] or "")
+   env["UMN_VGPU_PROFILE"]=str(row["profile"] or "balanced")
+  else:env["UMN_VGPU_MODE"]="cpu"
+ except Exception:
+  env["UMN_VGPU_MODE"]="cpu"
  return env
 
 def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,subnet=None,container_ip=None,logger=None):
