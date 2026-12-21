@@ -1525,6 +1525,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          PREWARM_STARTED=$SECONDS
+          prewarm_mark() {
+            local label="$1" started="$2"
+            echo "[NEXORA prewarm timing] ${label}: $((SECONDS-started))s (elapsed $((SECONDS-PREWARM_STARTED))s)"
+          }
+          GVISOR_STARTED=$SECONDS
           docker info >/dev/null
           RUNSC_DIR=""
           INSTALLED_VERSION=""
@@ -1569,18 +1575,41 @@ jobs:
             sudo systemctl reload docker
           fi
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
-          # Reuse Docker build layers through one stable GHA cache scope. This
-          # keeps dependency layers warm while source changes rebuild only the
-          # extension/image layers that actually changed.
-          docker buildx build --load \
-            --cache-from type=gha,scope=umn-nexora-image \
-            --cache-to type=gha,scope=umn-nexora-image,mode=max \
-            -t umn-nexora:2026.12.20-r17 -f nexora/Dockerfile nexora
-          docker run --rm --runtime=runsc --network=none --entrypoint python umn-nexora:2026.12.20-r17 -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
-          docker image inspect umn-nexora:2026.12.20-r17 >/dev/null
-          # Build the same NEXORA SDK wheel that the private PEP 503 index serves
-          # to every runtime pip invocation. The index is installed atomically.
-          sudo python scripts/build-nexora-pypi.py
+          prewarm_mark "gVisor verification/install" "$GVISOR_STARTED"
+          # BuildKit's GHA cache is retained across ephemeral runners. Add a
+          # deterministic source fingerprint so an already-present matching
+          # image is reused instead of rebuilding it during repeated startups.
+          IMAGE_TAG=umn-nexora:2026.12.20-r17
+          IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          CACHED_SOURCE_SHA="$(docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' 2>/dev/null || true)"
+          IMAGE_STARTED=$SECONDS
+          if [ "$CACHED_SOURCE_SHA" = "$IMAGE_SOURCE_SHA" ]; then
+            echo "[NEXORA prewarm] Reusing exact source-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA)."
+          else
+            echo "[NEXORA prewarm] Building image; source fingerprint changed or image is absent."
+            docker buildx build --load --progress=plain \
+              --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
+              --cache-from type=gha,scope=umn-nexora-image \
+              --cache-to type=gha,scope=umn-nexora-image,mode=max \
+              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+          fi
+          prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
+          docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
+          docker image inspect "$IMAGE_TAG" >/dev/null
+          # Build the NEXORA SDK wheel only when its private index is missing
+          # or the source package changed. The builder is atomic and verifies
+          # the published PEP 503 project page before returning.
+          PYPI_STARTED=$SECONDS
+          PYPI_MARKER=/var/lib/umn-pypi/.nexora-source-sha
+          PYPI_SOURCE_SHA="$(find nexora-sdk -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          if [ ! -s /var/lib/umn-pypi/simple/nexora/index.html ] || [ ! -s "$PYPI_MARKER" ] || [ "$(cat "$PYPI_MARKER")" != "$PYPI_SOURCE_SHA" ]; then
+            sudo python scripts/build-nexora-pypi.py
+            echo "$PYPI_SOURCE_SHA" | sudo tee "$PYPI_MARKER" >/dev/null
+          else
+            echo "[NEXORA prewarm] Reusing source-matched private NEXORA SDK index."
+          fi
+          prewarm_mark "Private NEXORA PyPI build/reuse" "$PYPI_STARTED"
+          GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
           find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'nexora-*.whl' -print -quit | grep -q .
           # Provision the runner's shared 10 GiB swap backing before a user
