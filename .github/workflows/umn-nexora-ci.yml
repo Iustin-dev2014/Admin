@@ -91,7 +91,16 @@ jobs:
           fi
           docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} vgpu info
           docker run --rm --entrypoint sh umn-nexora-ci:${{ github.sha }} -lc 'set -eu; nm -D --defined-only /usr/local/lib/libVkLayer_umn_vgpu_identity.so > /tmp/umn-vgpu-symbols; for s in vkNegotiateLoaderLayerInterfaceVersion vkEnumerateInstanceLayerProperties vkEnumerateInstanceExtensionProperties vkEnumerateInstanceVersion; do grep -Eq "[[:space:]]${s}$" /tmp/umn-vgpu-symbols; done'
-          timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} vulkaninfo --summary 2> /tmp/umn-vgpu-vulkan-loader.log | tee /tmp/umn-vgpu-vulkan-summary.log
+          if ! timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} vulkaninfo --summary > /tmp/umn-vgpu-vulkan-summary.log 2> /tmp/umn-vgpu-vulkan-loader.log; then
+            echo "::error::vulkaninfo failed; dumping loader diagnostics."
+            cat /tmp/umn-vgpu-vulkan-loader.log || true
+            cat /tmp/umn-vgpu-vulkan-summary.log || true
+            echo "Retrying once with full Vulkan loader tracing:"
+            timeout 30s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all umn-nexora-ci:${{ github.sha }} vulkaninfo --summary || true
+            exit 1
+          fi
+          cat /tmp/umn-vgpu-vulkan-summary.log
+          if grep -Fq 'Unable to resolve symbol' /tmp/umn-vgpu-vulkan-loader.log; then cat /tmp/umn-vgpu-vulkan-loader.log; exit 1; fi
           if grep -Fq 'Unable to resolve symbol' /tmp/umn-vgpu-vulkan-loader.log; then cat /tmp/umn-vgpu-vulkan-loader.log; exit 1; fi
           grep -Fq 'VK_LAYER_UMN_vgpu_identity' /tmp/umn-vgpu-vulkan-summary.log
           grep -Fq 'vGPU MTX 2080' /tmp/umn-vgpu-vulkan-summary.log
