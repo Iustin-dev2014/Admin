@@ -1580,6 +1580,8 @@ jobs:
           # deterministic source fingerprint so an already-present matching
           # image is reused instead of rebuilding it during repeated startups.
           IMAGE_TAG=umn-nexora:2026.12.20-r17
+          rm -rf nexora/vgpu-driver
+          cp -a vgpu-driver nexora/vgpu-driver
           IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           CACHED_SOURCE_SHA="$(docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' 2>/dev/null || true)"
           IMAGE_STARTED=$SECONDS
