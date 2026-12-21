@@ -7,10 +7,10 @@ def _config_path():
     try:os.chmod(root,0o700)
     except OSError:pass
     return root/"device.json"
-def _ssl_context(ca_file=None):
+def _ssl_context(ca_file=None,ca_b64=None):
     if ca_file or os.environ.get("UMN_VGPU_CA_FILE"):
         return ssl.create_default_context(cafile=ca_file or os.environ["UMN_VGPU_CA_FILE"])
-    encoded=os.environ.get("UMN_VGPU_CA_PEM_B64","")
+    encoded=ca_b64 or os.environ.get("UMN_VGPU_CA_PEM_B64","")
     if encoded:
         try:return ssl.create_default_context(cadata=base64.b64decode(encoded,validate=True).decode("ascii"))
         except Exception as exc:raise SystemExit("UMN VGPU root certificate environment is invalid.") from exc
@@ -34,7 +34,7 @@ def pair(args):
     if not result.get("ok"):raise SystemExit("UMN VGPU pairing rejected: "+str(result.get("error","unknown")))
     target=_config_path();temp=target.with_suffix(".tmp")
     temp.write_text(json.dumps({"schema_version":2,"server":server,"device_id":result["device_id"],
-      "device_secret":secret,"paired_at":result.get("paired_at"),"runtime":result.get("runtime",{})},indent=2)+"\n",encoding="utf-8")
+      "device_secret":secret,"paired_at":result.get("paired_at"),"runtime":result.get("runtime",{}),"ca_pem_b64":os.environ.get("UMN_VGPU_CA_PEM_B64","")},indent=2)+"\n",encoding="utf-8")
     os.chmod(temp,0o600);os.replace(temp,target)
     print("UMN VGPU paired:",result["device_id"]);print("Local credential:",target,"(mode 0600)")
 def status(args):
@@ -42,7 +42,7 @@ def status(args):
     if not p.exists():raise SystemExit("Device not paired. Open UMN VGPU portal and select Pair Device.")
     data=json.loads(p.read_text())
     result=_post(data["server"]+"/vgpu/api/heartbeat",{"device_id":data["device_id"],
-      "device_secret":data["device_secret"],"machine":_machine()},_ssl_context(args.ca_file))
+      "device_secret":data["device_secret"],"machine":_machine()},_ssl_context(args.ca_file,data.get("ca_pem_b64")))
     if not result.get("ok"):raise SystemExit("VGPU device unauthorized: "+str(result.get("error","unknown")))
     print(json.dumps(result,indent=2))
 def benchmark(args):
