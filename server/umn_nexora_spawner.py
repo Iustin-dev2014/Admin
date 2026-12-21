@@ -939,7 +939,9 @@ class UMNNexoraSpawner(Spawner):
   if state=="false":
    detail=command(self.runner,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
    raw_state=detail.stdout.decode("utf-8","replace").strip()
-   try: state_data=json.loads(raw_state)
+   try:
+    state_data=json.loads(raw_state)
+    if not isinstance(state_data,dict):state_data={}
    except Exception: state_data={}
    logs=command(self.runner,["docker","logs","--tail","120",self.container_id],timeout=20,check=False)
    log_text=(logs.stdout or b"").decode("utf-8","replace")+(logs.stderr or b"").decode("utf-8","replace")
