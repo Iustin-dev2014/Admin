@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.21-r18-vgpu-driver-2.1")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.21-r19-vgpu-driver-2.2")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -256,7 +256,7 @@ if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
  mkdir -p /tmp/umn-nexora-build/root-control/src /tmp/umn-nexora-build/python-sdk/nexora /tmp/umn-nexora-build/vgpu-driver/vgpu_driver
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/pyproject.toml -o /tmp/umn-nexora-build/vgpu-driver/pyproject.toml
- for file in __init__.py protocol.py runtime.py graphics.py cli.py tensor.py profiling.py image.py nn.py; do
+ for file in __init__.py protocol.py runtime.py graphics.py cli.py tensor.py profiling.py image.py nn.py device.py llama_benchmark.py; do
    curl -fsSL "https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vgpu_driver/$file" -o "/tmp/umn-nexora-build/vgpu-driver/vgpu_driver/$file"
  done
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/pyproject.toml -o /tmp/umn-nexora-build/python-sdk/pyproject.toml
