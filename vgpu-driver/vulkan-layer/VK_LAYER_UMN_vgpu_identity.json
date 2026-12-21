@@ -9,6 +9,7 @@
     "description": "UMN vGPU MTX 2080 software virtual-device identity over Mesa lavapipe",
     "enable_environment": {
       "UMN_VGPU_MODE": "vgpu"
-    }
+    },
+    "disable_environment": {}
   }
 }
