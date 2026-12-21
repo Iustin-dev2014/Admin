@@ -46,4 +46,4 @@ jobs:
           vgpu --help
           vgpu benchmark-ai --size 64 --repeats 2
       - name: Run numerical AI kernel microbenchmark
-        run: python scripts/benchmark-umn-vgpu-ai.py --size 128 --repeats 3
+        run: python scripts/benchmark-umn-vgpu-ai.py --size 512 --repeats 5
