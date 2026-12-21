@@ -574,6 +574,12 @@ def singleuser_environment(spawner):
   "no_proxy":f"127.0.0.1,localhost,{ADMIN_IP},pypi.api.umn.internal",
   "UMN_NEXORA_PYPI_URL":"http://pypi.api.umn.internal:8083/simple",
   "UMN_NEXORA_PUBLIC_PYPI_URL":"https://pypi.org/simple",
+  # Make plain "pip install vgpu-driver" and other private UMN packages use
+  # the authenticated-network private PEP 503 index by default. Keep PyPI as
+  # an extra index for public dependencies; pypi.api is pinned by private_host_args.
+  "PIP_INDEX_URL":"http://pypi.api.umn.internal:8083/simple",
+  "PIP_EXTRA_INDEX_URL":"https://pypi.org/simple",
+  "PIP_TRUSTED_HOST":"pypi.api.umn.internal",
   # Route SDK control, jobs and Pages API calls directly over the private
   # Tailscale Hub listener. This avoids public ingress/login HTML and keeps
   # bearer-token API responses on the same JSON-only Hub handlers.
