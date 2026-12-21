@@ -8,7 +8,7 @@ DEVICE = {
     "execution_backend": "cpu", "physical_gpu": False, "virtual": True,
     "api_support": {"umn_vgpu":"native","python_tensor":"native",
       "llama_cpp":"cpu-backend-managed-by-vgpu","opencl":"not-implemented",
-      "vulkan":"not-implemented","cuda":"not-implemented",
+      "vulkan":"mesa-lavapipe-cpu-software-device; Vulkan physical-device enumeration; reports Mesa llvmpipe identity, not UMN branding", "cuda":"not-implemented",
       "directx":"not-applicable-in-linux-container"}
 }
 def device_info() -> dict:
