@@ -159,7 +159,6 @@ def select_runner(exclude_ids=None,_wait_started=None):
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
-GVISOR_VERSION="20261214.0"
 KEYRING="/usr/share/keyrings/gvisor-archive-keyring.gpg"
 REPO_FILE="/etc/apt/sources.list.d/gvisor.list"
 if ! command -v gpg >/dev/null 2>&1; then
@@ -173,26 +172,33 @@ if [ ! -s "$KEYRING" ]; then
 fi
 echo "deb [arch=$(dpkg --print-architecture) signed-by=$KEYRING] https://storage.googleapis.com/gvisor/releases release main" > "$REPO_FILE"
 INSTALLED_VERSION=""
+RUNSC_DIR=""
 if command -v runsc >/dev/null 2>&1; then
  INSTALLED_VERSION="$(runsc --version 2>/dev/null | head -n1 || true)"
+ RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"
 fi
-RUNSC_DIR=""
-if command -v runsc >/dev/null 2>&1; then RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"; fi
 GVISOR_RECONFIGURE=0
-if ! printf '%s' "$INSTALLED_VERSION" | grep -Fq "$GVISOR_VERSION" || [ ! -d "$RUNSC_DIR/gvisor-bin" ]; then
+if [ -z "$INSTALLED_VERSION" ] || [ ! -d "$RUNSC_DIR/gvisor-bin" ]; then
  OLD_RUNSC="$(command -v runsc || true)"
  if [ "$OLD_RUNSC" = "/usr/local/bin/runsc" ]; then rm -f "$OLD_RUNSC"; fi
  apt-get update -qq
+ CANDIDATE="$(apt-cache policy runsc | awk '/Candidate:/ {print $2; exit}')"
+ if [ -z "$CANDIDATE" ] || [ "$CANDIDATE" = "(none)" ]; then
+  echo "Signed gVisor repository has no installable runsc candidate for this runner architecture."
+  apt-cache policy runsc || true
+  exit 1
+ fi
+ echo "[NEXORA] Installing signed repository candidate runsc=$CANDIDATE."
  if dpkg-query -W -f='${Status}' runsc 2>/dev/null | grep -q 'install ok installed'; then
-  apt-get install -y --no-install-recommends --reinstall "runsc=$GVISOR_VERSION"
+  apt-get install -y --no-install-recommends --reinstall runsc
  else
-  apt-get install -y --no-install-recommends "runsc=$GVISOR_VERSION"
+  apt-get install -y --no-install-recommends runsc
  fi
  GVISOR_RECONFIGURE=1
 fi
 RUNSC_DIR="$(dirname "$(readlink -f "$(command -v runsc)")")"
-[ -d "$RUNSC_DIR/gvisor-bin" ] || { echo "Pinned gVisor sidecar bundle is missing."; exit 1; }
-runsc --version | head -n1 | grep -F "$GVISOR_VERSION" >/dev/null
+[ -d "$RUNSC_DIR/gvisor-bin" ] || { echo "Installed gVisor package is missing its gvisor-bin sidecar bundle."; exit 1; }
+runsc --version | head -n1
 if [ "$GVISOR_RECONFIGURE" = "1" ] || ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q '"runsc"'; then
  runsc install
  systemctl reload docker
