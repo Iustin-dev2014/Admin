@@ -98,6 +98,6 @@ def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
     assert len(content) >= 8000
     assert "UMN VGPU" in content
     assert "NEXORA" in content
-    assert not __import__("re").search(r"\\b(CPU|RAM)\\b", content, __import__("re").I)
+    assert not __import__("re").search(r"\b(CPU|RAM)\b", content, __import__("re").I)
     assert "Fire CPU" not in content
     assert "vCPU" not in content
