@@ -12,7 +12,7 @@ from vgpu_driver import cli
 def test_device_identity_is_software_only():
     info = device_info()
     assert info["vendor"] == "Iustin's Corporation"
-    assert info["device"] == "vGPU MTX 2080"
+    assert info["device"] == "vGPU MTX 2080"\n    assert info["id_namespace"] == "umn-software"
     assert info["device_type"] == "software"
     assert info["virtual"] is True
     assert info["physical_gpu"] is False
