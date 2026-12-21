@@ -1603,7 +1603,7 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu --entrypoint /usr/local/bin/umn-vgpu-vulkan-smoke "$IMAGE_TAG"
+          timeout 45s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu -e VK_LOADER_DEBUG=error,warn --entrypoint /usr/local/bin/umn-vgpu-vulkan-smoke "$IMAGE_TAG"
           docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           if docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" vgpu benchmark-ai >"$RUNNER_TEMP/umn-vgpu-cpu-prompt.log" 2>&1; then
             echo "::error::CPU-mode NEXORA image unexpectedly started a VGPU benchmark without activation."
