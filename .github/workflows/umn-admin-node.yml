@@ -1598,6 +1598,8 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
+          docker run --rm --runtime=runsc --network=none --entrypoint vgpu "$IMAGE_TAG" info >/dev/null
+          docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'import vgpu_driver; assert vgpu_driver.healthcheck()["protocol"] == "umn-vgpu/1"'
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
           # the published PEP 503 project page before returning.
