@@ -1608,6 +1608,8 @@ jobs:
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
+          timeout 120s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu benchmark-kernels --size 1024 --repeats 5 | tee "$RUNNER_TEMP/umn-vgpu-native-gemm.json"
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["gflops"] > 0; assert d["physical_gpu"] is False; assert d["software_gpu_emulation"] is False; assert d["execution_backend"] in ("numpy-blas","numpy"); print("NEXORA gVisor native CPU/BLAS GEMM:",d["gflops"],"GFLOPS; backend:",d["execution_backend"])' "$RUNNER_TEMP/umn-vgpu-native-gemm.json"
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "3.0.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["device"] == "UMN vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.device_info()["software_gpu_emulation"] is False; assert v.capabilities()["compute"]["cpu_native"] is True'
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
