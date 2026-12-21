@@ -1,5 +1,5 @@
 """Regression tests for the JupyterHub NEXORA spawner lifecycle."""
-import asyncio, io
+import asyncio, io, os, subprocess
 import unittest
 import tempfile
 from pathlib import Path
