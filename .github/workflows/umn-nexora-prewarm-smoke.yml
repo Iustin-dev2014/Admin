@@ -1,0 +1,121 @@
+name: UMN NEXORA gVisor prewarm diagnostic
+
+'on':
+  pull_request:
+    branches: [main]
+    paths:
+      - 'nexora/**'
+      - 'vgpu-driver/**'
+      - 'scripts/build-nexora-pypi.py'
+      - 'scripts/build-vgpu-driver.py'
+      - '.github/workflows/umn-nexora-prewarm-smoke.yml'
+      - '.github/workflows/umn-admin-node.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umn-nexora-prewarm-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  prewarm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install gVisor from its signed repository
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::gVisor setup failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg
+          sudo install -d -m 0755 /usr/share/keyrings
+          curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor --yes -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+          sudo chmod 0644 /usr/share/keyrings/gvisor-archive-keyring.gpg
+          echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list >/dev/null
+          sudo apt-get update -qq
+          apt-cache policy runsc
+          sudo apt-get install -y --no-install-recommends runsc
+          runsc --version
+          sudo runsc install
+          sudo systemctl reload docker
+          docker info --format '{{json .Runtimes}}' | tee "$RUNNER_TEMP/runtimes.json"
+          grep -q '"runsc"' "$RUNNER_TEMP/runtimes.json"
+      - name: Prepare exact NEXORA VGPU image context
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rm -rf nexora/vgpu-driver
+          cp -a vgpu-driver nexora/vgpu-driver
+          test -f nexora/vgpu-driver/pyproject.toml
+          echo "NEXORA Docker build context contains the exact VGPU source tree."
+      - name: Build NEXORA image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::NEXORA image build failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          docker buildx build --load --progress=plain \
+            -t umn-nexora:prewarm-diagnostic \
+            -f nexora/Dockerfile nexora
+          docker image inspect umn-nexora:prewarm-diagnostic >/dev/null
+      - name: Verify the base container starts under gVisor
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          docker run --rm --runtime=runsc --network=none --entrypoint python umn-nexora:prewarm-diagnostic -c 'print("UMN NEXORA gVisor runtime verified")'
+      - name: Verify VGPU activation and metadata under gVisor
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::VGPU info smoke failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          # stdout is the CLI JSON contract; pip install diagnostics must stay on stderr.
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu umn-nexora:prewarm-diagnostic vgpu info | tee "$RUNNER_TEMP/vgpu-info.json"
+          python - "$RUNNER_TEMP/vgpu-info.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert data["device"]["device"] == "UMN vGPU MTX 2080", data
+          assert data["physical_gpu"] is False, data
+          assert data["software_gpu_emulation"] is False, data
+          assert data["compute"]["cpu_native"] is True, data
+          print("VGPU activation + truthful native CPU metadata: PASS")
+          PY
+      - name: Run native CPU BLAS benchmark under gVisor
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::VGPU benchmark failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          timeout 120s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu umn-nexora:prewarm-diagnostic vgpu benchmark-kernels --size 1024 --repeats 5 | tee "$RUNNER_TEMP/umn-vgpu-native-gemm.json"
+          python - "$RUNNER_TEMP/umn-vgpu-native-gemm.json" <<'PY'
+          import json,sys
+          data=json.load(open(sys.argv[1],encoding="utf-8"))
+          assert data["gflops"] > 0, data
+          assert data["physical_gpu"] is False, data
+          assert data["software_gpu_emulation"] is False, data
+          assert data["execution_backend"] in ("numpy-blas","numpy"), data
+          print("NEXORA gVisor native CPU/BLAS GEMM:",data["gflops"],"GFLOPS; backend:",data["execution_backend"])
+          PY
+      - name: Build and verify private NEXORA and VGPU wheels
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::Private wheel publication failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          sudo python scripts/build-nexora-pypi.py
+          sudo python scripts/build-vgpu-driver.py
+          test -s /var/lib/umn-pypi/simple/nexora/index.html
+          test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html
+          VGPU_VERSION="$(python -c 'import tomllib; print(tomllib.loads(open("vgpu-driver/pyproject.toml","rb").read().decode())["project"]["version"])')"
+          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-*.whl" -print -quit)"
+          test -n "$VGPU_WHEEL"
+          python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
+          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python - <<'PY'
+          import vgpu_driver
+          from vgpu_driver.runtime import cpu_features, configure
+          assert vgpu_driver.__version__ == "3.0.0"
+          assert vgpu_driver.device_info()["device"] == "UMN vGPU MTX 2080"
+          print("UMN VGPU 3.0.0 wheel smoke: PASS")
+          print("CPU SIMD:", ",".join(cpu_features()))
+          print("Runtime:", configure())
+          PY
