@@ -1,0 +1,1 @@
+Run the browser-initiated NEXORA spawn E2E and attach to its JupyterHub progress stream without a duplicate request. Allow first-run gVisor/image setup within the configured JupyterHub spawn timeout; capture the complete failure event and clean up the disposable user.

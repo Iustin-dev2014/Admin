@@ -1,0 +1,3 @@
+Run the one-shot CPU-only end-to-end benchmark for UMN VGPU 2.2: install the software runtime, build upstream llama.cpp, download and SHA-256 verify Qwen2.5-1.5B-Instruct Q4_K_M, execute 64-token inference, and upload the measured report. No physical or external GPU backend is permitted.
+Retry after exposing full llama.cpp compiler diagnostics and explicitly disabling CUDA, Vulkan and OpenCL for this CPU-only benchmark.
+Retry after fixing the upstream unified llama-app dependency: enable llama.cpp server-common/server-service sources while keeping CUDA, Vulkan and OpenCL explicitly disabled; discover the actual CMake CLI target before building.

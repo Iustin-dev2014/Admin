@@ -1,0 +1,1635 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#07111f">
+<meta name="description" content="UMN NEXORA — Python notebooks și execuție izolată pe infrastructura UMN.">
+<title>UMN NEXORA — Explorează. Construiește. Rulează.</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root {
+ color-scheme: dark;
+ --ink: #eaf5ff;
+ --muted: #9eb2c8;
+ --dim: #70879f;
+ --night: #07111f;
+ --panel: rgba(15,31,51,.76);
+ --line: rgba(155,194,225,.16);
+ --mint: #72f0d0;
+ --cyan: #66cfff;
+ --blue: #7297ff;
+ --violet: #ad8bff;
+ --amber: #ffc879;
+ --rose: #ff8da7;
+ --radius: 24px;
+ --shadow: 0 24px 80px rgba(0,0,0,.32);
+ --max: 1180px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 92px; }
+body {
+ margin: 0;
+ min-width: 320px;
+ overflow-x: hidden;
+ background: var(--night);
+ color: var(--ink);
+ font-family: Manrope, system-ui, sans-serif;
+ line-height: 1.65;
+}
+body::before {
+ position: fixed;
+ z-index: -3;
+ inset: 0;
+ content: "";
+ background:
+  radial-gradient(ellipse at 12% 9%,rgba(35,122,151,.22),transparent 34%),
+  radial-gradient(ellipse at 87% 22%,rgba(101,88,181,.2),transparent 32%),
+  radial-gradient(ellipse at 48% 88%,rgba(25,115,113,.16),transparent 38%),
+  linear-gradient(155deg,#07111f 0%,#09182a 48%,#080f1c 100%);
+}
+body::after {
+ position: fixed;
+ z-index: -2;
+ inset: 0;
+ pointer-events: none;
+ content: "";
+ opacity: .08;
+ background-image: repeating-linear-gradient(0deg,rgba(255,255,255,.025) 0,rgba(255,255,255,.025) 1px,transparent 1px,transparent 3px);
+}
+a { color: inherit; }
+a:focus-visible,button:focus-visible { outline: 2px solid var(--mint); outline-offset: 4px; }
+.page-progress {
+ position: fixed;
+ z-index: 30;
+ top: 0;
+ left: 0;
+ width: 100%;
+ height: 3px;
+ transform: scaleX(0);
+ background: linear-gradient(90deg,var(--mint),var(--cyan),var(--violet));
+ box-shadow: 0 0 18px rgba(114,240,208,.7);
+}
+/* Static radial gradients on body replace costly fixed blurred layers. */
+.ambient { display: none; }
+.ambient-one { top: 8%; left: -220px; background: #20d9c0; }
+.ambient-two { top: 48%; right: -230px; background: #8372ff; animation-delay: -7s; }
+.ambient-three { bottom: -240px; left: 35%; background: #318dff; animation-delay: -12s; }
+@keyframes drift {
+ from { transform: translate3d(0,0,0) scale(.9); }
+ to { transform: translate3d(65px,-38px,0) scale(1.16); }
+}
+@keyframes float {
+ 0%,100% { transform: translateY(0) rotate(-1deg); }
+ 50% { transform: translateY(-13px) rotate(1deg); }
+}
+@keyframes pulse {
+ 0%,100% { opacity: .65; transform: scale(.96); }
+ 50% { opacity: 1; transform: scale(1.05); }
+}
+@keyframes shimmer {
+ 0% { background-position: 0% 50%; }
+ 100% { background-position: 200% 50%; }
+}
+@keyframes scan {
+ 0% { transform: translateY(-120%); opacity: 0; }
+ 15% { opacity: .65; }
+ 85% { opacity: .65; }
+ 100% { transform: translateY(520%); opacity: 0; }
+}
+@keyframes orbit {
+ from { transform: rotate(0deg) translateX(13px) rotate(0deg); }
+ to { transform: rotate(360deg) translateX(13px) rotate(-360deg); }
+}
+@keyframes blink { 50% { opacity: 0; } }
+@keyframes reveal {
+ from { opacity: 0; transform: translateY(24px); }
+ to { opacity: 1; transform: translateY(0); }
+}
+.shell { width: min(var(--max),calc(100% - 44px)); margin: 0 auto; }
+.topbar {
+ position: sticky;
+ z-index: 20;
+ top: 0;
+ border-bottom: 1px solid rgba(160,197,226,.12);
+ background: rgba(6,15,27,.76);
+ backdrop-filter: blur(10px);
+}
+.nav {
+ display: flex;
+ min-height: 76px;
+ align-items: center;
+ justify-content: space-between;
+ gap: 20px;
+}
+.brand {
+ display: inline-flex;
+ align-items: center;
+ gap: 12px;
+ color: var(--ink);
+ text-decoration: none;
+ font-size: 15px;
+ font-weight: 800;
+ letter-spacing: .16em;
+}
+.brand-mark {
+ display: grid;
+ width: 39px;
+ height: 39px;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.48);
+ border-radius: 13px;
+ background: linear-gradient(145deg,rgba(114,240,208,.2),rgba(102,207,255,.08));
+ box-shadow: inset 0 0 20px rgba(114,240,208,.12),0 0 24px rgba(114,240,208,.12);
+ color: var(--mint);
+ font-size: 20px;
+}
+.nav-links { display: flex; align-items: center; gap: 26px; }
+.nav-links a {
+ color: var(--muted);
+ font-size: 12px;
+ font-weight: 700;
+ text-decoration: none;
+ transition: color .2s ease;
+}
+.nav-links a:hover { color: var(--mint); }
+.nav-note {
+ padding: 8px 12px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ color: var(--dim);
+ font: 10px "DM Mono",monospace;
+ letter-spacing: .08em;
+}
+.eyebrow {
+ display: inline-flex;
+ align-items: center;
+ gap: 10px;
+ color: var(--mint);
+ font: 11px "DM Mono",monospace;
+ letter-spacing: .18em;
+ text-transform: uppercase;
+}
+.eyebrow::before {
+ width: 22px;
+ height: 1px;
+ content: "";
+ background: currentColor;
+ box-shadow: 0 0 12px currentColor;
+}
+.hero {
+ position: relative;
+ display: grid;
+ min-height: 690px;
+ align-items: center;
+ grid-template-columns: 1.03fr .97fr;
+ gap: 54px;
+ padding-top: 76px;
+ padding-bottom: 90px;
+}
+.hero-copy { position: relative; z-index: 2; }
+.hero h1 {
+ max-width: 720px;
+ margin: 22px 0;
+ font-size: clamp(48px,7vw,88px);
+ font-weight: 800;
+ letter-spacing: -.075em;
+ line-height: .99;
+}
+.gradient-text {
+ color: transparent;
+ background: linear-gradient(100deg,#eaf5ff 4%,var(--mint) 36%,var(--cyan) 68%,#bca5ff 100%);
+ background-size: 200% auto;
+ background-clip: text;
+ -webkit-background-clip: text;
+ animation: shimmer 8s linear infinite;
+}
+.hero-lead {
+ max-width: 610px;
+ color: #b4c6d9;
+ font-size: clamp(16px,1.7vw,19px);
+ line-height: 1.85;
+}
+.hero-meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+.meta-chip {
+ padding: 8px 12px;
+ border: 1px solid var(--line);
+ border-radius: 999px;
+ background: rgba(12,29,48,.62);
+ color: #b9cadb;
+ font: 10px "DM Mono",monospace;
+}
+.hero-visual { position: relative; min-height: 480px; perspective: 1200px; }
+.orbital {
+ position: absolute;
+ top: 50%;
+ left: 50%;
+ width: min(390px,88%);
+ aspect-ratio: 1;
+ border: 1px solid rgba(114,240,208,.2);
+ border-radius: 50%;
+ transform: translate(-50%,-50%);
+ box-shadow: 0 0 80px rgba(76,195,205,.1),inset 0 0 80px rgba(76,195,205,.07);
+ animation: float 8s ease-in-out infinite;
+}
+.orbital::before,.orbital::after {
+ position: absolute;
+ inset: 25px;
+ border: 1px dashed rgba(102,207,255,.24);
+ border-radius: 50%;
+ content: "";
+ transform: rotateX(68deg) rotateY(-16deg);
+}
+.orbital::after { inset: 58px; transform: rotateX(70deg) rotateY(34deg); }
+.core {
+ position: absolute;
+ top: 50%;
+ left: 50%;
+ display: grid;
+ width: 150px;
+ aspect-ratio: 1;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.52);
+ border-radius: 38px;
+ background: linear-gradient(145deg,rgba(114,240,208,.22),rgba(58,106,170,.16));
+ box-shadow: 0 0 75px rgba(114,240,208,.23),inset 0 0 40px rgba(114,240,208,.1);
+ transform: translate(-50%,-50%) rotate(-8deg);
+ animation: pulse 5s ease-in-out infinite;
+}
+.core span { color: var(--mint); font-size: 50px; font-weight: 800; letter-spacing: -.1em; }
+.orbit-dot {
+ position: absolute;
+ top: 16%;
+ right: 17%;
+ width: 14px;
+ height: 14px;
+ border-radius: 50%;
+ background: var(--mint);
+ box-shadow: 0 0 25px var(--mint);
+ animation: orbit 9s linear infinite;
+}
+.float-card {
+ position: absolute;
+ z-index: 3;
+ padding: 14px 16px;
+ border: 1px solid rgba(157,195,225,.2);
+ border-radius: 16px;
+ background: rgba(10,25,42,.78);
+ box-shadow: var(--shadow);
+ backdrop-filter: blur(8px);
+ animation: float 7s ease-in-out infinite;
+}
+.float-card small { display: block; color: var(--dim); font: 9px "DM Mono",monospace; letter-spacing: .12em; }
+.float-card strong { display: block; margin-top: 4px; font-size: 13px; }
+.float-a { top: 13%; left: 0; }
+.float-b { right: 0; bottom: 17%; animation-delay: -2s; }
+.float-c { bottom: 4%; left: 8%; animation-delay: -4s; }
+.status-dot {
+ display: inline-block;
+ width: 7px;
+ height: 7px;
+ margin-right: 7px;
+ border-radius: 50%;
+ background: var(--mint);
+ box-shadow: 0 0 12px var(--mint);
+}
+.section { padding: 100px 0; }
+.section-head { max-width: 760px; margin-bottom: 42px; }
+.section-head h2 {
+ margin: 16px 0;
+ font-size: clamp(34px,5vw,54px);
+ letter-spacing: -.06em;
+ line-height: 1.08;
+}
+.section-head p { color: var(--muted); font-size: 16px; line-height: 1.85; }
+.terminal {
+ position: relative;
+ overflow: hidden;
+ border: 1px solid rgba(123,177,210,.24);
+ border-radius: 22px;
+ background: #07111d;
+ box-shadow: 0 35px 100px rgba(0,0,0,.4);
+}
+.terminal::after {
+ position: absolute;
+ top: -50%;
+ left: 0;
+ width: 100%;
+ height: 35%;
+ content: "";
+ background: linear-gradient(transparent,rgba(114,240,208,.045),transparent);
+ animation: scan 8s linear infinite;
+ pointer-events: none;
+}
+.terminal-bar {
+ display: flex;
+ align-items: center;
+ gap: 7px;
+ padding: 15px 18px;
+ border-bottom: 1px solid var(--line);
+ background: rgba(20,42,64,.72);
+}
+.window-dot { width: 9px; height: 9px; border-radius: 50%; background: #ff7185; }
+.window-dot:nth-child(2) { background: #ffc879; }
+.window-dot:nth-child(3) { background: #72e0b8; }
+.terminal-title { margin-left: 9px; color: var(--dim); font: 10px "DM Mono",monospace; }
+.terminal-body { min-height: 220px; padding: 24px; color: #b8d5dc; font: 13px/2 "DM Mono",monospace; }
+.terminal-body .prompt { color: var(--mint); }
+.terminal-body .comment { color: #6d8b9b; }
+.terminal-body .output { color: #d3e6f4; }
+.cursor {
+ display: inline-block;
+ width: 7px;
+ height: 15px;
+ margin-left: 4px;
+ vertical-align: middle;
+ background: var(--mint);
+ animation: blink 1s steps(2) infinite;
+}
+.metrics { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; margin-top: 26px; }
+.metric { padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: rgba(14,31,51,.62); }
+.metric strong { display: block; color: var(--mint); font-size: 28px; letter-spacing: -.05em; }
+.metric span { color: var(--dim); font-size: 11px; }
+.feature-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 16px; }
+ .feature-card {
+ position: relative;
+ min-height: 225px;
+ overflow: hidden;
+ padding: 25px;
+ border: 1px solid var(--line);
+ border-radius: 21px;
+ background: linear-gradient(145deg,rgba(20,43,67,.82),rgba(10,23,39,.78));
+ transition: transform .35s ease,border-color .35s ease,box-shadow .35s ease;
+ transform-style: flat;
+}
+.feature-card:hover {
+ border-color: rgba(114,240,208,.45);
+ box-shadow: 0 22px 55px rgba(0,0,0,.25);
+ transform: translateY(-7px);
+}
+.feature-card::before {
+ position: absolute;
+ top: -70px;
+ right: -70px;
+ width: 150px;
+ height: 150px;
+ border-radius: 50%;
+ content: "";
+ background: radial-gradient(circle,rgba(114,240,208,.13),transparent 70%);
+}
+.feature-icon {
+ display: grid;
+ width: 46px;
+ height: 46px;
+ place-items: center;
+ border: 1px solid rgba(114,240,208,.22);
+ border-radius: 14px;
+ background: rgba(114,240,208,.08);
+ color: var(--mint);
+ font-size: 21px;
+}
+.feature-card h3 { margin: 18px 0 8px; font-size: 17px; }
+.feature-card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.8; }
+.steps { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; counter-reset: step; }
+.step {
+ position: relative;
+ padding: 24px;
+ border-top: 1px solid rgba(114,240,208,.45);
+ background: linear-gradient(180deg,rgba(17,40,61,.8),rgba(9,22,38,.4));
+ counter-increment: step;
+}
+.step::before {
+ display: block;
+ margin-bottom: 22px;
+ color: var(--mint);
+ content: "0" counter(step);
+ font: 12px "DM Mono",monospace;
+ letter-spacing: .16em;
+}
+.step h3 { margin: 0 0 9px; font-size: 16px; }
+.step p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: stretch; }
+.glass-panel {
+ padding: 32px;
+ border: 1px solid var(--line);
+ border-radius: var(--radius);
+ background: var(--panel);
+ box-shadow: var(--shadow);
+ backdrop-filter: blur(8px);
+}
+.glass-panel h3 { margin-top: 0; font-size: 23px; letter-spacing: -.04em; }
+.glass-panel p,.glass-panel li { color: var(--muted); font-size: 14px; line-height: 1.85; }
+.glass-panel ul { padding-left: 20px; }
+.safe-list li::marker { color: var(--mint); }
+.warning-list li::marker { color: var(--amber); }
+.limit-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 14px; }
+.limit-card {
+ padding: 24px;
+ border: 1px solid rgba(114,240,208,.25);
+ border-radius: 20px;
+ background: linear-gradient(145deg,rgba(17,54,67,.68),rgba(12,28,47,.76));
+}
+.limit-card strong { display: block; color: var(--mint); font-size: 36px; letter-spacing: -.06em; }
+.limit-card span { display: block; margin-top: 6px; color: #d4e4f2; font-size: 12px; font-weight: 800; }
+.limit-card small { display: block; margin-top: 8px; color: var(--dim); font-size: 11px; line-height: 1.7; }
+.plan-note {
+ margin-top: 18px;
+ padding: 18px 20px;
+ border: 1px solid rgba(255,200,121,.24);
+ border-radius: 16px;
+ background: rgba(74,51,22,.18);
+ color: #d7c3a6;
+ font-size: 12px;
+ line-height: 1.8;
+}
+.code-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: #07111d; }
+.code-card pre { overflow-x: auto; margin: 0; padding: 25px; color: #c8e8e3; font: 13px/1.9 "DM Mono",monospace; }
+.code-label { padding: 12px 18px; border-bottom: 1px solid var(--line); color: var(--dim); font: 10px "DM Mono",monospace; letter-spacing: .12em; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.tag { padding: 7px 10px; border: 1px solid var(--line); border-radius: 999px; color: #b9cddd; font: 10px "DM Mono",monospace; }
+.timeline { position: relative; display: grid; gap: 0; }
+.timeline::before {
+ position: absolute;
+ top: 8px;
+ bottom: 8px;
+ left: 14px;
+ width: 1px;
+ content: "";
+ background: linear-gradient(var(--mint),rgba(102,207,255,.1));
+}
+.timeline-item { position: relative; padding: 0 0 28px 48px; }
+.timeline-item::before {
+ position: absolute;
+ top: 5px;
+ left: 8px;
+ width: 13px;
+ height: 13px;
+ border: 2px solid var(--mint);
+ border-radius: 50%;
+ background: var(--night);
+ box-shadow: 0 0 15px rgba(114,240,208,.5);
+ content: "";
+}
+.timeline-item h4 { margin: 0 0 5px; font-size: 14px; }
+.timeline-item p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.8; }
+.faq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+details { padding: 20px 22px; border: 1px solid var(--line); border-radius: 16px; background: rgba(13,29,48,.66); }
+summary { cursor: pointer; color: #e5f1fb; font-size: 13px; font-weight: 800; }
+details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.85; }
+.final-cta {
+ position: relative;
+ overflow: hidden;
+ padding: 72px 32px;
+ border: 1px solid rgba(114,240,208,.3);
+ border-radius: 32px;
+ background:
+  radial-gradient(circle at 15% 15%,rgba(114,240,208,.18),transparent 34%),
+  radial-gradient(circle at 88% 85%,rgba(130,116,255,.2),transparent 38%),
+  linear-gradient(125deg,rgba(18,49,66,.96),rgba(12,26,47,.96));
+ text-align: center;
+ box-shadow: 0 30px 100px rgba(0,0,0,.32);
+}
+.final-cta h2 { max-width: 760px; margin: 16px auto; font-size: clamp(34px,5vw,58px); letter-spacing: -.06em; line-height: 1.05; }
+.final-cta p { max-width: 650px; margin: 0 auto; color: var(--muted); font-size: 14px; line-height: 1.9; }
+.cta-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 30px; }
+.button {
+ display: inline-flex;
+ min-height: 52px;
+ align-items: center;
+ justify-content: center;
+ gap: 10px;
+ padding: 0 23px;
+ border: 1px solid transparent;
+ border-radius: 14px;
+ background: linear-gradient(110deg,var(--mint),#83dcff);
+ box-shadow: 0 12px 35px rgba(74,212,196,.2);
+ color: #061521;
+ font-size: 13px;
+ font-weight: 900;
+ text-decoration: none;
+ transition: transform .2s ease,box-shadow .2s ease;
+}
+.button:hover { box-shadow: 0 16px 45px rgba(74,212,196,.32); transform: translateY(-3px); }
+.button.secondary { border-color: rgba(170,201,228,.24); background: rgba(7,17,31,.45); box-shadow: none; color: var(--ink); }
+.footer {
+ display: flex;
+ flex-wrap: wrap;
+ justify-content: space-between;
+ gap: 20px;
+ padding: 32px 0 46px;
+ color: var(--dim);
+ font-size: 11px;
+}
+.footer a { color: var(--muted); text-decoration: none; }
+.reveal { opacity: 0; transform: translateY(14px); transition: opacity .42s ease,transform .42s ease; }
+.reveal.visible { opacity: 1; transform: translateY(0); }
+.reveal-delay-1 { transition-delay: .08s; }
+.reveal-delay-2 { transition-delay: .16s; }
+.reveal-delay-3 { transition-delay: .24s; }
+.mono { font-family: "DM Mono",monospace; }
+.accent { color: var(--mint); }
+.muted { color: var(--muted); }
+@media (max-width: 900px) {
+ .hero { grid-template-columns: 1fr; gap: 10px; padding-top: 68px; }
+ .hero-visual { min-height: 420px; }
+ .feature-grid { grid-template-columns: repeat(2,1fr); }
+ .steps { grid-template-columns: repeat(2,1fr); }
+ .limit-grid { grid-template-columns: repeat(2,1fr); }
+ .metrics { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width: 620px) {
+ .shell { width: min(100% - 28px,var(--max)); }
+ .nav { min-height: 66px; }
+ .nav-links { gap: 12px; }
+ .nav-links a { font-size: 10px; }
+ .nav-note { display: none; }
+ .hero { min-height: auto; padding: 60px 0 70px; }
+ .hero h1 { font-size: clamp(44px,15vw,66px); }
+ .hero-visual { min-height: 330px; }
+ .orbital { width: 290px; }
+ .core { width: 112px; border-radius: 28px; }
+ .core span { font-size: 38px; }
+ .float-card { padding: 11px 12px; }
+ .section { padding: 72px 0; }
+ .feature-grid,.steps,.split,.faq { grid-template-columns: 1fr; }
+ .limit-grid,.metrics { grid-template-columns: repeat(2,1fr); }
+ .glass-panel { padding: 24px; }
+ .terminal-body { padding: 18px; font-size: 11px; }
+ .final-cta { padding: 55px 20px; }
+ .button { width: 100%; }
+}
+@media (hover: none), (max-width: 760px) {
+ .ambient { display: none; }
+ .topbar,.float-card,.glass-panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+ .feature-card { transform: none !important; transition: border-color .18s ease; }
+ .feature-card:hover { transform: none; }
+ .terminal::after { animation: none; }
+ .reveal { opacity: 1; transform: none; transition: none; }
+ .reveal-delay-1,.reveal-delay-2,.reveal-delay-3 { transition-delay: 0s; }
+ .orbital,.float-card { animation: none !important; }
+}
+@media (prefers-reduced-motion: no-preference) {
+ .ambient { will-change: auto; }
+}
+@media (max-width: 760px) {
+ .ambient { display: none; }
+ .orbital, .float-card { animation: none !important; }
+ .topbar, .glass-panel, .float-card { backdrop-filter: none; -webkit-backdrop-filter: none; }
+ .terminal::after { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+ *,*::before,*::after {
+  scroll-behavior: auto !important;
+  animation-duration: .01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: .01ms !important;
+ }
+ .reveal { opacity: 1; transform: none; }
+}
+
+/* NEXORA deep-dive: lightweight transform/opacity motion and viewport-aware rendering. */
+.depth-section { position:relative; isolation:isolate; overflow:hidden; }
+.depth-heading { max-width:760px; margin:0 auto 34px; text-align:center; }
+.depth-heading p { color:var(--muted); font-size:15px; }
+.depth-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.depth-card { position:relative; min-height:230px; padding:24px; overflow:hidden; border:1px solid var(--line); border-radius:22px; background:linear-gradient(145deg,rgba(17,39,61,.86),rgba(9,24,41,.78)); box-shadow:0 16px 42px rgba(0,0,0,.14); content-visibility:auto; contain-intrinsic-size:auto 250px; transition:border-color .22s ease,transform .22s ease; }
+.depth-card:hover { border-color:rgba(114,240,208,.42); transform:translateY(-3px); }
+.depth-card::before { position:absolute; inset:0 0 auto; height:2px; content:""; background:linear-gradient(90deg,transparent,var(--mint),var(--cyan),transparent); opacity:.72; }
+.depth-card h3 { margin:0 0 12px; font-size:17px; letter-spacing:-.025em; }
+.depth-card p { margin:8px 0 0; color:var(--muted); font-size:13px; line-height:1.8; }
+.depth-index { color:var(--mint); font:11px "DM Mono",monospace; letter-spacing:.14em; }
+.depth-visual { display:flex; align-items:center; gap:9px; height:38px; margin:14px 0 8px; }
+.depth-visual span { display:block; height:5px; flex:1; border-radius:9px; background:rgba(114,240,208,.16); }
+.depth-visual span:nth-child(2) { background:rgba(102,207,255,.3); }
+.depth-visual span:nth-child(3) { background:rgba(173,139,255,.36); }
+.depth-orbit { width:24px; height:24px; flex:0 0 24px; border:1px solid rgba(114,240,208,.55); border-radius:50%; position:relative; }
+.depth-orbit::after { position:absolute; top:-3px; left:9px; width:6px; height:6px; border-radius:50%; background:var(--mint); box-shadow:0 0 12px rgba(114,240,208,.7); content:""; }
+.depth-meter { height:6px; flex:1; overflow:hidden; border-radius:8px; background:rgba(255,255,255,.08); }
+.depth-meter::after { display:block; width:68%; height:100%; border-radius:8px; background:linear-gradient(90deg,var(--mint),var(--cyan)); content:""; transform-origin:left;  }
+.depth-scan { position:absolute; top:0; right:22px; width:1px; height:100%; background:linear-gradient(transparent,rgba(114,240,208,.3),transparent); opacity:.5; }
+@keyframes depthOrbit { to { transform:rotate(360deg); } }
+.depth-heading .depth-orbit { animation:depthOrbit 8s linear infinite; }
+.depth-heading .depth-meter::after { animation:depthMeter 5s ease-in-out infinite alternate; }
+@keyframes depthMeter { from { transform:scaleX(.58); } to { transform:scaleX(1); } }
+@media (max-width:760px) { .depth-grid { grid-template-columns:1fr; gap:12px; } .depth-card { min-height:0; padding:20px; } .depth-card:hover { transform:none; } .depth-heading .depth-orbit,.depth-heading .depth-meter::after { animation:none; } }
+@media (prefers-reduced-motion:reduce) { .depth-card,.depth-orbit,.depth-meter::after { transition:none; animation:none!important; } .depth-card:hover { transform:none; } }
+</style>
+</head>
+<body>
+<div class="page-progress" id="pageProgress"></div>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+<div class="ambient ambient-three"></div>
+<header class="topbar">
+ <div class="shell nav">
+  <a class="brand" href="/home" aria-label="UMN NEXORA — pagina principală">
+   <span class="brand-mark">N</span>
+   <span>UMN · NEXORA</span>
+  </a>
+  <nav class="nav-links" aria-label="Navigare în prezentare">
+   <a href="#platforma">Platformă</a>
+   <a href="#cum-functioneaza">Cum funcționează</a>
+   <a href="#free">Free</a>
+   <a href="#siguranta">Siguranță</a>
+   <span class="nav-note">PRIVATE COMPUTE · UMN</span>
+  </nav>
+ </div>
+</header>
+<main>
+<section class="shell hero" id="top">
+ <div class="hero-copy">
+  <span class="eyebrow">Un spațiu de lucru Python, reinventat</span>
+  <h1>Ideile tale.<br><span class="gradient-text">Puterea NEXORA.</span></h1>
+  <p class="hero-lead">UMN NEXORA este platforma UMN pentru notebook-uri Python și execuție de cod în medii izolate. Scrii, experimentezi, construiești și rulezi — fără să transformi calculatorul tău într-un server și fără să primești acces la infrastructura care găzduiește platforma.</p>
+  <div class="hero-meta">
+   <span class="meta-chip">PYTHON NOTEBOOKS</span>
+   <span class="meta-chip">ISOLATED EXECUTION</span>
+   <span class="meta-chip">UMN RUNNER NETWORK</span>
+  </div>
+ </div>
+ <div class="hero-visual" aria-label="Ilustrație animată a nucleului NEXORA">
+  <div class="orbital"><div class="orbit-dot"></div></div>
+  <div class="core"><span>NX</span></div>
+  <div class="float-card float-a"><small>EXECUTION MODE</small><strong><span class="status-dot"></span>Sandboxed Python</strong></div>
+  <div class="float-card float-b"><small>RUNNER SELECTION</small><strong>Adaptive · Least-loaded</strong></div>
+  <div class="float-card float-c"><small>YOUR WORKSPACE</small><strong>Encrypted checkpoints</strong></div>
+ </div>
+</section>
+<section class="shell section" id="platforma">
+ <div class="section-head reveal">
+  <span class="eyebrow">01 · Ce este NEXORA</span>
+  <h2>Un laborator Python care începe cu o pagină goală și se termină cu o idee funcțională.</h2>
+  <p>NEXORA reunește experiența notebook-urilor interactive cu infrastructura distribuită UMN. Poți explora date, învăța Python, testa algoritmi, construi prototipuri și rula scripturi fără să gestionezi manual containere sau servere.</p>
+ </div>
+ <div class="terminal reveal">
+  <div class="terminal-bar"><span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span><span class="terminal-title">nexora · python-session.ipynb</span></div>
+  <div class="terminal-body" aria-live="polite">
+   <div><span class="prompt">In [1]:</span> values = [4, 8, 15, 16, 23, 42]</div>
+   <div><span class="prompt">In [2]:</span> average = sum(values) / len(values)</div>
+   <div><span class="prompt">In [3]:</span> print(f"Your next idea starts here: {average:.2f}")</div>
+   <div class="output">Your next idea starts here: 18.00</div>
+   <div class="comment"># Edit the cells. Run them. Learn by doing.</div>
+   <div><span class="prompt">In [4]:</span> <span id="typedCode"></span><span class="cursor"></span></div>
+  </div>
+ </div>
+ <div class="metrics reveal">
+  <div class="metric"><strong>Python</strong><span>Notebook-first workflow</span></div>
+  <div class="metric"><strong>gVisor</strong><span>Isolated execution runtime</span></div>
+  <div class="metric"><strong>UMN</strong><span>Distributed eligible runners</span></div>
+  <div class="metric"><strong>Auto</strong><span>Runner selection by capacity</span></div>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">02 · Ce poți face</span>
+  <h2>Mai mult decât un terminal. Un loc pentru întregul proces de lucru.</h2>
+  <p>De la primul print până la experimente mai elaborate, NEXORA îți oferă un flux de lucru coerent: scrii cod, rulezi, inspectezi rezultatele și continui de unde ai rămas.</p>
+ </div>
+ <div class="feature-grid">
+  <article class="feature-card reveal">
+   <div class="feature-icon">▦</div>
+   <h3>Notebook-uri interactive</h3>
+   <p>Lucrează în celule, combină explicații cu Python și păstrează un fir clar al experimentelor.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">▶</div>
+   <h3>Execuție RUN</h3>
+   <p>Pornește codul într-un mediu de execuție izolat, separat de procesele și fișierele hostului.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">⌁</div>
+   <h3>One‑Shot</h3>
+   <p>Rulează un script într-un container nou, temporar, care este eliminat după terminarea execuției.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">◈</div>
+   <h3>JupyterLab</h3>
+   <p>Folosește editorul, terminalul și browserul de fișiere din interfața familiară JupyterLab.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">⇄</div>
+   <h3>Runner adaptiv</h3>
+   <p>NEXORA selectează automat runnerul eligibil cu încărcarea cea mai redusă.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">▣</div>
+   <h3>Workspace separat</h3>
+   <p>Fișierele de lucru aparțin spațiului tău NEXORA, nu contului UMN Cloud.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⟲</div>
+   <h3>Checkpoint-uri</h3>
+   <p>Spațiul notebook-ului este salvat periodic prin snapshot-uri criptate.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">⌘</div>
+   <h3>Python pentru învățare</h3>
+   <p>Testează sintaxă, funcții, colecții, module și concepte pas cu pas.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">▤</div>
+   <h3>Analiză de date</h3>
+   <p>Explorează seturi de date și construiește calcule sau transformări în Python.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⌗</div>
+   <h3>Prototipuri</h3>
+   <p>Validează idei și mici demonstrații înainte să le transformi în proiecte complete.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">◉</div>
+   <h3>Rezultate clare</h3>
+   <p>Vezi stdout, stderr, codul de ieșire și durata execuțiilor One‑Shot.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">⚙</div>
+   <h3>Fără administrare de server</h3>
+   <p>Nu trebuie să instalezi sau să configurezi manual un server Python local.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⛨</div>
+   <h3>Izolare de procese</h3>
+   <p>Codul nu primește acces la procesele hostului sau la bazele lui de date.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">▧</div>
+   <h3>Sesiuni individuale</h3>
+   <p>Fiecare utilizator are propria identitate NEXORA și propriul spațiu de lucru.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">↗</div>
+   <h3>Continuă proiectul</h3>
+   <p>Reia notebook-ul și fișierele salvate în workspace-ul contului tău.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">◎</div>
+   <h3>Infrastructură UMN</h3>
+   <p>Execuția este distribuită pe runner-ele UMN care îndeplinesc condițiile de eligibilitate.</p>
+  </article>
+
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">◉</div><h3>Resource Monitor live</h3>
+   <p>Urmărește CPU, RAM, procese, workspace și runnerul activ din Control Center.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">⟲</div><h3>Autosave & Version History</h3>
+   <p>Checkpoint-uri criptate, listă de versiuni și restaurarea unui punct anterior.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">⇢</div><h3>Background Jobs</h3>
+   <p>Rulează scripturi în containere separate, urmărește rezultatele și anulează joburile active.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-1">
+   <div class="feature-icon">▥</div><h3>Usage Center</h3>
+   <p>Vezi activitatea joburilor și consumul de resurse pe intervale de 24 de ore și 30 de zile.</p>
+  </article>
+  <article class="feature-card reveal reveal-delay-2">
+   <div class="feature-icon">♧</div><h3>Collaboration</h3>
+   <p>Partajează checkpoint-uri de proiect cu alți utilizatori, pentru vizualizare sau editarea unei copii.</p>
+  </article>
+  <article class="feature-card reveal">
+   <div class="feature-icon">◷</div><h3>Session Timer</h3>
+   <p>5 minute inițial, extensii de câte 5 minute și maximum 30 de minute per sesiune.</p>
+  </article>
+ </div>
+</section>
+<section class="shell section" id="cum-functioneaza">
+ <div class="section-head reveal">
+  <span class="eyebrow">03 · Cum funcționează</span>
+  <h2>Patru pași. Nicio magie ascunsă. Doar un flux simplu.</h2>
+  <p>Tu alegi ce vrei să construiești. NEXORA se ocupă de pornirea mediului de lucru și de alegerea runnerului disponibil.</p>
+ </div>
+ <div class="steps reveal">
+  <article class="step"><h3>Autentifică-te</h3><p>Folosește contul NEXORA confirmat prin e-mail. Identitatea NEXORA este independentă de UMN Cloud.</p></article>
+  <article class="step"><h3>Deschide notebook-ul</h3><p>Intră în JupyterLab și creează un notebook Python sau deschide un fișier din workspace.</p></article>
+  <article class="step"><h3>Scrie și rulează</h3><p>Rulează celulele și urmărește rezultatele. Pentru scripturi rapide, folosește modul One‑Shot.</p></article>
+  <article class="step"><h3>Continuă mai târziu</h3><p>Workspace-ul notebook-ului este salvat periodic. One‑Shot este temporar și nu păstrează fișiere.</p></article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="split">
+  <article class="glass-panel reveal">
+   <span class="eyebrow">04 · Notebook mode</span>
+   <h3>Un spațiu de lucru pentru proiecte care evoluează.</h3>
+   <p>Notebook mode este potrivit când vrei să revii la același proiect. Containerul utilizatorului rulează într-un sandbox și workspace-ul este salvat prin snapshot-uri criptate.</p>
+   <ul class="safe-list">
+    <li>Celule interactive și rezultate vizibile.</li>
+    <li>Fișiere de proiect în directorul de lucru.</li>
+    <li>Checkpoint automat la intervalul configurat.</li>
+    <li>Restaurarea workspace-ului la o sesiune viitoare.</li>
+    <li>Resurse limitate pentru a proteja runnerul comun.</li>
+   </ul>
+  </article>
+  <article class="glass-panel reveal reveal-delay-1">
+   <span class="eyebrow">05 · One‑Shot mode</span>
+   <h3>Un RUN curat, pentru o sarcină punctuală.</h3>
+   <p>One‑Shot pornește un container gVisor nou pentru fiecare execuție. După terminare, containerul, rețeaua sa și sistemul de fișiere temporar sunt eliminate.</p>
+   <ul class="safe-list">
+    <li>Un mediu nou pentru fiecare RUN.</li>
+    <li>Ieșire standard și erori separate.</li>
+    <li>Cod de ieșire și timp de execuție.</li>
+    <li>Fără persistența fișierelor temporare.</li>
+    <li>Potrivit pentru calcule, verificări și experimente rapide.</li>
+   </ul>
+  </article>
+ </div>
+</section>
+<section class="shell section" id="free">
+ <div class="section-head reveal">
+  <span class="eyebrow">06 · Planul Free</span>
+  <h2>Începe gratuit. Știi exact ce resurse folosești.</h2>
+  <p>Planul Free include 3 vCPU, o limită de 12 GiB RAM per sesiune și workspace de până la 10 GB. Până la 10 GiB swap pot susține sesiunea sub presiune; hostul păstrează 2,5 GiB RAM fizică.</p>
+ </div>
+ <div class="limit-grid reveal">
+  <div class="limit-card"><strong>3</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
+  <div class="limit-card"><strong>12 GB</strong><span>RAM PER SESIUNE</span><small>Limită de 12 GiB pentru fiecare container, cu până la 10 GiB swap ca backing. Păstrăm 2,5 GiB RAM fizică pentru host și așteptăm dacă backing-ul combinat este ocupat.</small></div>
+  <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
+  <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
+ </div>
+ <div class="plan-note reveal"><strong>RAM standardizată:</strong> fiecare container primește o limită de 12 GiB. Runnerul păstrează minimum 2,5 GiB pentru host; dacă nu poate rezerva 12 GiB în siguranță, NEXORA așteaptă sau selectează alt runner.</div>
+ <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
+</section>
+<section class="shell section" id="siguranta">
+ <div class="section-head reveal">
+  <span class="eyebrow">07 · Siguranță și izolare</span>
+  <h2>Codul tău rulează în spațiul lui. Nu în interiorul hostului.</h2>
+  <p>NEXORA este proiectată să separe execuția utilizatorului de infrastructura care administrează serviciul și de datele celorlalți utilizatori.</p>
+ </div>
+ <div class="split">
+  <article class="glass-panel reveal">
+   <h3><span class="accent">✓</span> Ce este izolat</h3>
+   <ul class="safe-list">
+    <li>Procesele containerului față de procesele hostului.</li>
+    <li>Sistemul de fișiere temporar al fiecărei execuții.</li>
+    <li>Rețeaua containerului față de alte containere.</li>
+    <li>Resursele CPU, memoria și numărul de procese.</li>
+    <li>Workspace-ul individual al utilizatorului.</li>
+    <li>Identitatea NEXORA față de identitatea UMN Cloud.</li>
+   </ul>
+  </article>
+  <article class="glass-panel reveal reveal-delay-1">
+   <h3><span style="color:var(--amber)">!</span> Ce nu este permis</h3>
+   <ul class="warning-list">
+    <li>Acces neautorizat la host, servicii sau baze de date.</li>
+    <li>Citirea secretelor, credentialelor sau fișierelor altor utilizatori.</li>
+    <li>Ocolirea izolării, limitelor sau controalelor de rețea.</li>
+    <li>Malware, atacuri, scanări abuzive și persistență neautorizată.</li>
+    <li>Crypto-mining și activități care consumă abuziv resursele.</li>
+    <li>Abuz CPU susținut: utilizarea 99–100% timp de aproximativ 10 minute poate declanșa oprirea și măsuri asupra contului.</li>
+   </ul>
+  </article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">08 · Începe să folosești</span>
+  <h2>Primul tău notebook, fără configurări complicate.</h2>
+  <p>Urmează pașii de mai jos după ce ai intrat în cont.</p>
+ </div>
+ <div class="split">
+  <div class="timeline reveal">
+   <div class="timeline-item"><h4>Deschide JupyterLab</h4><p>După autentificare, NEXORA pornește serverul tău și te trimite în interfața de notebook.</p></div>
+   <div class="timeline-item"><h4>Creează un notebook</h4><p>Alege un notebook Python 3 din launcher sau creează un fișier nou din browserul de fișiere.</p></div>
+   <div class="timeline-item"><h4>Scrie prima celulă</h4><p>Începe cu print("Salut, NEXORA!") și rulează celula cu Shift + Enter.</p></div>
+   <div class="timeline-item"><h4>Salvează și continuă</h4><p>Folosește Save pentru notebook. NEXORA face și checkpoint-uri ale workspace-ului.</p></div>
+  </div>
+  <div class="code-card reveal reveal-delay-1">
+   <div class="code-label">FIRST NOTEBOOK · PYTHON 3</div>
+   <pre><code># Salut, UMN NEXORA!
+name = "Explorer"
+
+def welcome(user):
+    return f"Bine ai venit, {user}!"
+
+print(welcome(name))
+
+numbers = [2, 4, 6, 8, 10]
+squared = [n ** 2 for n in numbers]
+
+print("Pătratele:", squared)
+print("Suma:", sum(squared))</code></pre>
+  </div>
+ </div>
+ <div class="tag-row reveal">
+  <span class="tag">SHIFT + ENTER · RUN CELL</span>
+  <span class="tag">CTRL + S · SAVE</span>
+  <span class="tag">ESC · COMMAND MODE</span>
+  <span class="tag">A / B · INSERT CELL</span>
+  <span class="tag">DD · DELETE CELL</span>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">09 · Înțelege infrastructura</span>
+  <h2>Un runner ales automat. Un mediu separat pentru codul tău.</h2>
+  <p>NEXORA verifică runner-ele eligibile și alege resursa cu disponibilitatea cea mai bună. În funcție de starea infrastructurii, aceasta poate fi componenta Admin sau un runner UMN Minecraft Hosting înregistrat și online.</p>
+ </div>
+ <div class="feature-grid">
+  <article class="feature-card reveal"><div class="feature-icon">01</div><h3>Eligibilitate</h3><p>Runnerul trebuie să fie online, înregistrat, autorizat și să aibă runtime-ul de izolare disponibil.</p></article>
+  <article class="feature-card reveal reveal-delay-1"><div class="feature-icon">02</div><h3>Capacitate</h3><p>NEXORA compară încărcarea și memoria disponibilă pentru a selecta un runner potrivit.</p></article>
+  <article class="feature-card reveal reveal-delay-2"><div class="feature-icon">03</div><h3>Izolare</h3><p>Containerul este lansat cu runtime gVisor și limite explicite pentru resurse și procese.</p></article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="section-head reveal">
+  <span class="eyebrow">10 · Întrebări frecvente</span>
+  <h2>Răspunsuri înainte de primul RUN.</h2>
+ </div>
+ <div class="faq reveal">
+  <details>
+   <summary>Am nevoie să instalez Python pe dispozitivul meu?</summary>
+   <p>Nu pentru a folosi mediul NEXORA. Codul este executat în mediul de lucru furnizat de platformă.</p>
+  </details>
+  <details>
+   <summary>Planul Free include GPU sau TPU?</summary>
+   <p>Nu. Planul Free oferă 3 vCPU și nu include accelerare GPU sau TPU.</p>
+  </details>
+  <details>
+   <summary>Unde rulează codul meu?</summary>
+   <p>Pe un runner UMN eligibil, într-un container izolat. Runnerul este selectat automat după disponibilitate.</p>
+  </details>
+  <details>
+   <summary>Pot accesa fișierele hostului?</summary>
+   <p>Nu. Izolarea este proiectată să blocheze accesul la procesele, fișierele, porturile, bazele de date și secretele hostului.</p>
+  </details>
+  <details>
+   <summary>Ce se întâmplă cu fișierele One‑Shot?</summary>
+   <p>One‑Shot folosește un container temporar. Containerul și fișierele sale temporare sunt șterse după execuție.</p>
+  </details>
+  <details>
+   <summary>Notebook-ul meu se păstrează?</summary>
+   <p>Workspace-ul notebook-ului este salvat periodic prin checkpoint-uri criptate și poate fi restaurat la o sesiune ulterioară.</p>
+  </details>
+  <details>
+   <summary>Contul NEXORA este același cu UMN Cloud?</summary>
+   <p>Nu. NEXORA are identitate și bază de date separate de UMN Cloud și Nextcloud.</p>
+  </details>
+  <details>
+   <summary>Ce se întâmplă dacă folosesc prea mult CPU?</summary>
+   <p>Utilizarea susținută la 99–100% timp de aproximativ 10 minute poate opri sesiunea și poate declanșa măsuri de protecție.</p>
+  </details>
+  <details>
+   <summary>Pot folosi NEXORA pentru mining?</summary>
+   <p>Nu. Crypto-mining, malware și încercările de ocolire a izolării sunt interzise.</p>
+  </details>
+  <details>
+   <summary>Ce limbaj este disponibil?</summary>
+   <p>Experiența curentă este construită în jurul Python și a notebook-urilor Jupyter.</p>
+  </details>
+  <details>
+   <summary>De ce uneori pornirea durează?</summary>
+   <p>Platforma trebuie să aleagă un runner eligibil, să verifice runtime-ul și să pornească mediul izolat.</p>
+  </details>
+  <details>
+   <summary>Cum îmi șterg contul?</summary>
+   <p>Din Account settings poți solicita ștergerea contului NEXORA și a workspace-ului său. Contul UMN Cloud nu este modificat.</p>
+  </details>
+
+ </div>
+</section>
+<section class="shell section" id="manual-extins">
+ <div class="section-head reveal">
+  <span class="eyebrow">11 · Manualul NEXORA</span>
+  <h2>Un ghid practic, de la prima celulă la proiecte serioase.</h2>
+  <p>Deschide subiectele care te interesează. Aceste explicații sunt statice și ușoare: fără animații JavaScript suplimentare și fără resurse încărcate în fundal.</p>
+ </div>
+ <div class="faq reveal">
+  <details>
+   <summary>Planifică înainte de primul notebook</summary>
+   <p>Începe cu un obiectiv mic și verificabil. Notează ce date intră, ce rezultat aștepți și cum vei valida rezultatul.</p>
+  </details>
+  <details>
+   <summary>Alege un kernel potrivit</summary>
+   <p>Folosește kernelul Python disponibil în launcher. Dacă schimbi kernelul, verifică din nou pachetele și variabilele active.</p>
+  </details>
+  <details>
+   <summary>Înțelege celulele</summary>
+   <p>Celulele de cod rulează în ordinea în care le execuți, nu neapărat în ordinea vizuală. Restart and Run All te ajută să verifici un notebook curat.</p>
+  </details>
+  <details>
+   <summary>Scrie cod reproductibil</summary>
+   <p>Păstrează importurile și configurările la început. Evită dependența de variabile create accidental în sesiuni anterioare.</p>
+  </details>
+  <details>
+   <summary>Folosește Markdown</summary>
+   <p>Adaugă titluri, explicații și concluzii între celulele de cod. Un notebook bine documentat poate fi reluat și de altcineva.</p>
+  </details>
+  <details>
+   <summary>Inspectează datele</summary>
+   <p>Verifică dimensiunea, coloanele, tipurile și valorile lipsă înainte de calcule. Un preview mic este adesea suficient pentru prima analiză.</p>
+  </details>
+  <details>
+   <summary>Gestionează RAM-ul</summary>
+   <p>Încarcă numai datele necesare și eliberează obiectele mari după utilizare. Alocarea NEXORA este adaptivă, dar memoria rămâne o resursă finită.</p>
+  </details>
+  <details>
+   <summary>Procesează seturi mari</summary>
+   <p>Folosește chunks, filtre și selecție de coloane. Evită să copiezi de mai multe ori un DataFrame mare fără motiv.</p>
+  </details>
+  <details>
+   <summary>Măsoară performanța</summary>
+   <p>Folosește time.perf_counter pentru durate și compară variante pe aceleași date. Optimizează doar după ce ai măsurat.</p>
+  </details>
+  <details>
+   <summary>Păstrează output-ul lizibil</summary>
+   <p>Afișează eșantioane și statistici rezumative în locul unor obiecte uriașe. Curăță output-urile vechi când notebook-ul devine greu.</p>
+  </details>
+  <details>
+   <summary>Instalează dependențe responsabil</summary>
+   <p>Verifică dacă biblioteca există deja în imagine. Nu instala pachete din surse necunoscute și nu rula scripturi de instalare neverificate.</p>
+  </details>
+  <details>
+   <summary>Lucrează cu fișiere relative</summary>
+   <p>Păstrează intrările și rezultatele în directoare de proiect din workspace. Căile relative fac notebook-ul mai ușor de mutat.</p>
+  </details>
+  <details>
+   <summary>Salvează versiuni clare</summary>
+   <p>Folosește nume precum analysis-v1.ipynb și analysis-final.ipynb doar când diferența este reală. Evită copii cu nume confuze.</p>
+  </details>
+  <details>
+   <summary>Folosește Git în proiecte</summary>
+   <p>Inițializează un repository în workspace când ai nevoie de istoric. Nu introduce tokenuri sau fișiere de configurare private în commit-uri.</p>
+  </details>
+  <details>
+   <summary>Înțelege checkpoint-urile</summary>
+   <p>NEXORA salvează periodic workspace-ul prin checkpoint-uri criptate. Salvează și manual înaintea operațiilor importante.</p>
+  </details>
+  <details>
+   <summary>Diferențiază RAM și workspace</summary>
+   <p>RAM-ul este memoria de lucru a proceselor; workspace-ul este spațiul pentru fișiere. Creșterea unuia nu mărește automat limita celuilalt.</p>
+  </details>
+  <details>
+   <summary>Cunoaște alocarea dinamică</summary>
+   <p>Containerul primește 12 GiB RAM numai după verificarea capacității fizice și păstrarea rezervei de 2,5 GiB pentru host.</p>
+  </details>
+  <details>
+   <summary>Așteaptă prima pornire</summary>
+   <p>Un runner nou poate pregăti gVisor și poate descărca imaginea containerului. Pornirile ulterioare pot reutiliza componentele deja instalate.</p>
+  </details>
+  <details>
+   <summary>Înțelege alegerea runnerului</summary>
+   <p>NEXORA verifică runnerii online și autorizați, apoi compară încărcarea și memoria disponibilă. Un runner ocupat poate fi sărit.</p>
+  </details>
+  <details>
+   <summary>Nu confunda erorile</summary>
+   <p>Un traceback Python indică de obicei codul notebook-ului. O eroare de pornire a serverului ține de infrastructură și trebuie raportată separat.</p>
+  </details>
+  <details>
+   <summary>Folosește One-Shot</summary>
+   <p>One-Shot este potrivit pentru un script punctual. Rezultatul include stdout, stderr, codul de ieșire și durata execuției.</p>
+  </details>
+  <details>
+   <summary>Alege notebook pentru sesiuni</summary>
+   <p>Notebook-ul este potrivit pentru experimente iterative și proiecte care au nevoie de fișiere păstrate. One-Shot nu este un spațiu de lucru persistent.</p>
+  </details>
+  <details>
+   <summary>Protejează datele sensibile</summary>
+   <p>Nu salva parole, chei SSH, tokenuri sau date personale în notebook-uri. Folosește secrete doar prin mecanismele aprobate ale infrastructurii.</p>
+  </details>
+  <details>
+   <summary>Respectă izolarea</summary>
+   <p>Nu încerca să accesezi hostul, alte containere, rețele private sau secrete. Izolarea gVisor este o limită de securitate, nu o provocare de ocolit.</p>
+  </details>
+  <details>
+   <summary>Evită procesele persistente</summary>
+   <p>Nu porni procese de fundal care consumă resurse după ce ai terminat. Închide experimentele și sesiunile de care nu mai ai nevoie.</p>
+  </details>
+  <details>
+   <summary>Folosește CPU echilibrat</summary>
+   <p>Vectorizează operațiile și evită buclele Python costisitoare pe volume mari. Procesele care monopolizează CPU pot fi oprite de mecanismele de protecție.</p>
+  </details>
+  <details>
+   <summary>Nu presupune GPU sau TPU</summary>
+   <p>Planul Free standard oferă 3 vCPU și este CPU-only. Bibliotecile care detectează GPU pot funcționa în mod CPU fără accelerare hardware.</p>
+  </details>
+  <details>
+   <summary>Verifică rezultatele</summary>
+   <p>Compară rezultatele cu un eșantion cunoscut și validează unitățile, intervalele și valorile lipsă. O celulă executată fără eroare nu garantează un rezultat corect.</p>
+  </details>
+  <details>
+   <summary>Construiește grafice clare</summary>
+   <p>Adaugă titluri, etichete și unități. Pentru seturi mari, agregă datele înainte să creezi vizualizări detaliate.</p>
+  </details>
+  <details>
+   <summary>Organizează experimente</summary>
+   <p>Păstrează parametrii de intrare într-o singură celulă de configurare. Notează versiunile bibliotecilor și ipotezele folosite.</p>
+  </details>
+  <details>
+   <summary>Recuperează după întreruperi</summary>
+   <p>Redeschide workspace-ul și verifică ultimul checkpoint. Reexecută celulele de inițializare dacă kernelul a fost repornit.</p>
+  </details>
+  <details>
+   <summary>Curăță memoria</summary>
+   <p>Șterge referințele către obiecte mari și evită să păstrezi copii inutile. Restart kernel eliberează memoria procesului, dar întrerupe calculele curente.</p>
+  </details>
+  <details>
+   <summary>Lucrează cu rețeaua prudent</summary>
+   <p>Accesul extern poate fi filtrat prin proxy-ul UMN. Folosește numai servicii necesare proiectului și respectă regulile lor.</p>
+  </details>
+  <details>
+   <summary>Citește documentația pachetelor</summary>
+   <p>Verifică API-ul și exemplele oficiale înainte de a copia cod. Versiunile instalate în imagine pot diferi de tutorialele foarte vechi.</p>
+  </details>
+  <details>
+   <summary>Pregătește un raport</summary>
+   <p>Încheie notebook-ul cu metodă, rezultate, limitări și pașii următori. Separă observațiile de ipoteze.</p>
+  </details>
+  <details>
+   <summary>Partajează fără secrete</summary>
+   <p>Înainte să exporți un notebook, elimină output-uri care conțin date sensibile și verifică celulele cu credentiale.</p>
+  </details>
+  <details>
+   <summary>Solicită ajutor util</summary>
+   <p>Când raportezi o problemă, include ora aproximativă, pagina și mesajul de eroare. Nu trimite parola, cookie-uri sau tokenuri.</p>
+  </details>
+  <details>
+   <summary>Înțelege limitele Free</summary>
+   <p>Planul Free include 3 vCPU, workspace de 10 GB și o limită de 12 GiB RAM per sesiune, cu până la 10 GiB swap backing și 2,5 GiB RAM fizică rezervată hostului. Nu include GPU/TPU.</p>
+  </details>
+  <details>
+   <summary>Închide sesiunea în siguranță</summary>
+   <p>Salvează notebook-ul, verifică fișierele importante și apoi oprește sesiunea dacă nu mai lucrezi. Astfel eliberezi capacitatea runnerului.</p>
+  </details>
+  <details>
+   <summary>Începe simplu și extinde</summary>
+   <p>Validează întâi un exemplu mic, apoi mărește datele și complexitatea. Pașii mici fac erorile mai ușor de izolat.</p>
+  </details>
+ </div>
+</section>
+<section class="shell section" id="manual-avansat">
+  <div class="section-head reveal">
+   <span class="eyebrow">12 · NEXORA FIELD GUIDE</span>
+   <h2>Încă un nivel de detaliu. Fără scripturi grele, fără efecte inutile.</h2>
+   <p>Un manual suplimentar pentru fluxuri de lucru, bune practici Python, organizare și folosirea responsabilă a resurselor Free. Deschide numai subiectele care îți sunt utile.</p>
+  </div>
+  <div class="faq">
+   <details>
+    <summary>01 · Începe cu un obiectiv verificabil</summary>
+    <p>Scrie într-o propoziție ce trebuie să obții. Definește un rezultat pe care îl poți verifica, nu doar o intenție generală.</p>
+    <p>Împarte proiectul în pași mici și păstrează o celulă pentru fiecare etapă importantă.</p>
+   </details>
+   <details>
+    <summary>02 · Separă datele de cod</summary>
+    <p>Păstrează datele brute într-un director dedicat și nu suprascrie originalul în timpul experimentelor.</p>
+    <p>Salvează rezultatele procesate într-un director diferit pentru a putea reproduce transformările.</p>
+   </details>
+   <details>
+    <summary>03 · Construiește un README util</summary>
+    <p>Descrie scopul proiectului, fișierele importante, pașii de rulare și rezultatele așteptate.</p>
+    <p>Un README scurt reduce timpul necesar pentru a relua proiectul după o pauză.</p>
+   </details>
+   <details>
+    <summary>04 · Testează funcțiile separat</summary>
+    <p>Înainte să rulezi întregul notebook, testează funcțiile cu intrări mici și rezultate cunoscute.</p>
+    <p>Verifică și cazurile-limită: valori lipsă, liste goale și tipuri neașteptate.</p>
+   </details>
+   <details>
+    <summary>05 · Evită starea ascunsă</summary>
+    <p>Un notebook poate păstra variabile vechi chiar dacă ai schimbat ordinea celulelor.</p>
+    <p>Folosește Restart Kernel și Run All pentru a verifica dacă documentul funcționează de la zero.</p>
+   </details>
+   <details>
+    <summary>06 · Folosește excepțiile clar</summary>
+    <p>Prinde doar erorile pe care știi să le tratezi. Nu ascunde toate excepțiile cu un except gol.</p>
+    <p>Adaugă un mesaj util și păstrează contextul erorii pentru depanare.</p>
+   </details>
+   <details>
+    <summary>07 · Nu afișa date uriașe</summary>
+    <p>Folosește head, tail, sample și describe pentru inspecția inițială a tabelelor.</p>
+    <p>Afișarea integrală a unui obiect mare poate încetini browserul și notebook-ul.</p>
+   </details>
+   <details>
+    <summary>08 · Controlează graficele</summary>
+    <p>Închide figurile pe care nu le mai folosești și evită să generezi sute de grafice simultan.</p>
+    <p>Redu rezoluția pentru previzualizări și exportă la calitate mai mare doar rezultatul final.</p>
+   </details>
+   <details>
+    <summary>09 · Alege algoritmi potriviți</summary>
+    <p>Verifică dacă o operație poate fi vectorizată înainte să folosești bucle Python foarte mari.</p>
+    <p>Compară complexitatea și memoria consumată, nu doar numărul de linii de cod.</p>
+   </details>
+   <details>
+    <summary>10 · Folosește loturi pentru fișiere</summary>
+    <p>Încarcă fișiere mari pe bucăți și procesează fiecare lot înainte de a citi următorul.</p>
+    <p>Astfel reduci vârfurile de memorie și poți detecta mai ușor datele defecte.</p>
+   </details>
+   <details>
+    <summary>11 · Verifică encoding-ul</summary>
+    <p>La importul textului, confirmă encoding-ul și separatorul. Diacriticele afișate greșit indică adesea o problemă de encoding.</p>
+    <p>Nu modifica fișierul original până când nu ai verificat o copie de test.</p>
+   </details>
+   <details>
+    <summary>12 · Normalizează căile</summary>
+    <p>Folosește pathlib pentru construirea căilor și evită dependența de directorul implicit al terminalului.</p>
+    <p>Verifică existența fișierelor înainte să începi o operație costisitoare.</p>
+   </details>
+   <details>
+    <summary>13 · Nu păstra parole în cod</summary>
+    <p>Nu introduce parole, tokenuri, cookie-uri sau chei private în celule ori fișiere care pot fi exportate.</p>
+    <p>Dacă ai afișat accidental un secret, rotește-l și curăță istoricul relevant.</p>
+   </details>
+   <details>
+    <summary>14 · Înțelege limita workspace</summary>
+    <p>Workspace-ul Free are un plafon configurat de 10 GB. RAM-ul containerului este o resursă diferită.</p>
+    <p>Un notebook poate avea RAM disponibilă fără să poată salva un volum nelimitat de fișiere.</p>
+   </details>
+   <details>
+    <summary>15 · RAM alocată la pornire</summary>
+    <p>Selectorul verifică memoria disponibilă reală; dacă runnerul nu poate păstra 2,5 GB pentru host și cel puțin 1 GB pentru container, îl respinge și caută alt runner.</p>
+    <p>Toate sesiunile primesc 12 GiB RAM. Dacă memoria este ocupată, NEXORA așteaptă un runner eligibil în loc să supra-alocheze memoria.</p>
+   </details>
+   <details>
+    <summary>16 · Rezerva sistemului gazdă</summary>
+    <p>O parte din memoria liberă rămâne rezervată sistemului de operare și serviciilor runnerului.</p>
+    <p>Dacă pragul de siguranță nu poate fi păstrat, runnerul nu este ales pentru o sesiune nouă.</p>
+   </details>
+   <details>
+    <summary>17 · Alegerea runnerului este automată</summary>
+    <p>NEXORA verifică runner-ele înregistrate, starea Tailscale și capacitatea disponibilă.</p>
+    <p>Runner-ele offline, revocate sau cu memorie insuficientă sunt excluse din selecție.</p>
+   </details>
+   <details>
+    <summary>18 · Prima pornire poate pregăti runtime-ul</summary>
+    <p>Un runner nou poate avea nevoie de configurarea gVisor și de descărcarea imaginii de execuție.</p>
+    <p>După pregătirea inițială, pornirile următoare pot reutiliza runtime-ul și imaginea locală.</p>
+   </details>
+   <details>
+    <summary>19 · De ce One‑Shot este temporar</summary>
+    <p>Fiecare execuție punctuală pornește într-un container separat și returnează rezultatul scriptului.</p>
+    <p>La final, containerul temporar și rețeaua sa sunt eliminate pentru a nu păstra procese inutile.</p>
+   </details>
+   <details>
+    <summary>20 · De ce notebook-ul are stare</summary>
+    <p>Notebook mode păstrează kernelul și variabilele cât timp sesiunea este activă.</p>
+    <p>Salvează fișierele importante în workspace pentru a putea restaura proiectul ulterior.</p>
+   </details>
+   <details>
+    <summary>21 · Checkpoint-urile nu sunt un buton Save</summary>
+    <p>Checkpoint-urile automate sunt o măsură suplimentară de protecție a workspace-ului.</p>
+    <p>Apasă Save în JupyterLab după schimbări importante și verifică indicatorul de salvare.</p>
+   </details>
+   <details>
+    <summary>22 · Planul Free nu promite acceleratoare</summary>
+    <p>Execuția standard Free este CPU-only. GPU și TPU nu fac parte din limitele standard descrise aici.</p>
+    <p>Nu presupune că un pachet Python poate accesa un accelerator dacă acesta nu a fost alocat explicit.</p>
+   </details>
+   <details>
+    <summary>23 · Folosește resursele cu respect</summary>
+    <p>Evită procesele infinite, buclele fără oprire și sarcinile care monopolizează CPU pentru perioade lungi.</p>
+    <p>Încheie sesiunile inactive pentru a elibera runnerul pentru ceilalți utilizatori.</p>
+   </details>
+   <details>
+    <summary>24 · Înțelege oprirea automată</summary>
+    <p>Protecțiile pot opri o sesiune care menține CPU aproape de 100% pentru o perioadă îndelungată.</p>
+    <p>Optimizează bucla, folosește loturi și verifică dacă procesul are nevoie să ruleze continuu.</p>
+   </details>
+   <details>
+    <summary>25 · Izolarea nu înlocuiește prudența</summary>
+    <p>gVisor și regulile de rețea reduc suprafața de risc, dar nu fac sigur orice cod necunoscut.</p>
+    <p>Rulează numai programe și biblioteci din surse în care ai încredere.</p>
+   </details>
+   <details>
+    <summary>26 · Păstrează output-ul curat</summary>
+    <p>Șterge output-urile voluminoase înainte să distribui sau să arhivezi notebook-ul.</p>
+    <p>Un document mai mic se deschide mai repede și este mai ușor de revizuit.</p>
+   </details>
+   <details>
+    <summary>27 · Folosește Markdown pentru explicații</summary>
+    <p>Adaugă context înaintea unei celule și interpretează rezultatul imediat după ea.</p>
+    <p>Astfel notebook-ul devine un raport tehnic, nu doar o colecție de comenzi.</p>
+   </details>
+   <details>
+    <summary>28 · Versionează schimbările</summary>
+    <p>Păstrează versiuni clare ale fișierelor importante și notează ce s-a schimbat între experimente.</p>
+    <p>Un istoric bine organizat te ajută să revii la o variantă stabilă.</p>
+   </details>
+   <details>
+    <summary>29 · Reproduce o problemă</summary>
+    <p>Redu proiectul la un exemplu minim care reproduce eroarea și elimină datele private.</p>
+    <p>Include mesajul complet, pagina, ora aproximativă și pașii care au declanșat problema.</p>
+   </details>
+   <details>
+    <summary>30 · Încheie o sesiune ordonat</summary>
+    <p>Salvează notebook-ul, verifică workspace-ul și oprește sesiunea când ai terminat.</p>
+    <p>Un runner eliberat poate servi următoarea sesiune fără să concureze cu procese inactive.</p>
+   </details>
+   <details>
+    <summary>31 · Construiește un proiect demonstrabil</summary>
+    <p>Include un scop, date de intrare, pași de prelucrare, rezultate și concluzii verificabile.</p>
+    <p>Elimină informațiile personale și explică limitările experimentului.</p>
+   </details>
+   <details>
+    <summary>32 · Fă următorul pas</summary>
+    <p>Începe cu o idee mică, rulează primul notebook și extinde proiectul numai după ce baza funcționează.</p>
+    <p>NEXORA îți oferă un spațiu Python izolat pentru a explora, testa și construi în ritmul tău.</p>
+   </details>
+   <details>
+    <summary>33 · Scrie o concluzie clară</summary>
+    <p>Rezumă ce ai observat și separă rezultatele măsurate de interpretări.</p>
+    <p>Menționează datele folosite și ce ar trebui verificat într-o etapă viitoare.</p>
+   </details>
+   <details>
+    <summary>34 · Verifică unitățile</summary>
+    <p>Adaugă unități în variabile, tabele și grafice pentru a evita comparații greșite.</p>
+    <p>Convertește explicit valorile atunci când combini surse diferite.</p>
+   </details>
+   <details>
+    <summary>35 · Folosește loguri concise</summary>
+    <p>Înregistrează doar evenimentele care ajută la înțelegerea execuției.</p>
+    <p>Evită să scrii date personale, secrete sau volume uriașe în loguri.</p>
+   </details>
+   <details>
+    <summary>36 · Păstrează experimentele separate</summary>
+    <p>Folosește notebook-uri distincte pentru explorare, analiză și raportare finală.</p>
+    <p>Separarea reduce confuzia și păstrează documentul final ușor de citit.</p>
+   </details>
+   <details>
+    <summary>37 · Verifică fișierele exportate</summary>
+    <p>Deschide rezultatul exportat și confirmă că include datele și graficele așteptate.</p>
+    <p>Nu presupune că o celulă afișată în browser a fost automat salvată în fișier.</p>
+   </details>
+   <details>
+    <summary>38 · Planifică execuțiile lungi</summary>
+    <p>Estimează timpul cu un eșantion mic înainte să procesezi întregul set de date.</p>
+    <p>Folosește checkpoint-uri ale proiectului și evită buclele fără condiție de oprire.</p>
+   </details>
+   <details>
+    <summary>39 · Înțelege limitele containerului</summary>
+    <p>RAM-ul, CPU-ul și spațiul temporar sunt limite distincte și se aplică separat.</p>
+    <p>Ajustează algoritmul la fiecare resursă, nu doar la memoria disponibilă.</p>
+   </details>
+   <details>
+    <summary>40 · Închide cu o verificare finală</summary>
+    <p>Rulează notebook-ul de la început, verifică output-ul și salvează fișierele importante.</p>
+    <p>Un proiect reproductibil este mai ușor de reluat, explicat și îmbunătățit.</p>
+   </details>
+  </div>
+ </section>
+<section class="shell section depth-section" id="atelier-extins">
+ <div class="depth-heading reveal">
+  <span class="eyebrow">NEXORA · DEEP WORKSPACE</span>
+  <h2>Un spațiu construit pentru <span class="gradient-text">idei care cresc.</span></h2>
+  <p>Un tur editorial extins despre instrumente, resurse, organizare și practici care fac un proiect Python mai clar, mai rapid și mai ușor de reluat.</p>
+  <div class="depth-visual" aria-hidden="true" style="max-width:360px;margin:20px auto">
+   <i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i>
+  </div>
+ </div>
+ <div class="depth-grid">
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 01</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Un laborator, nu doar o pagină</h3>
+   <p>NEXORA reunește editorul, kernelul, terminalul și fișierele proiectului într-un singur spațiu de lucru. Interfața rămâne familiară, iar fiecare instrument are un rol clar în fluxul de lucru.</p>
+   <p>Poți trece de la o idee la o celulă Python, apoi la un fișier de date și la un rezultat vizual fără să schimbi mediul de execuție.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 02</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Kernelul păstrează contextul</h3>
+   <p>Kernelul activ păstrează variabilele și obiectele între celule, astfel încât analiza poate evolua incremental. O repornire a kernelului resetează contextul din memorie, nu fișierele salvate în workspace.</p>
+   <p>Separă inițializarea, transformarea datelor și prezentarea rezultatelor în celule ușor de reluat.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 03</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Fluxuri de date clare</h3>
+   <p>Un proiect robust începe cu intrări documentate, validări explicite și rezultate verificabile. Păstrează datele brute separat de fișierele transformate și de exporturile finale.</p>
+   <p>Pentru volume mari, citește doar coloanele necesare și procesează în loturi pentru a evita consumul inutil de memorie.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 04</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Reproductibilitate de la început</h3>
+   <p>Notează versiunile bibliotecilor, parametrii și sursele folosite în experimente importante. Un notebook reproductibil poate fi rulat din nou și comparat fără să depindă de presupuneri ascunse.</p>
+   <p>Fixează seed-urile pentru operațiile aleatoare și păstrează un mic rezumat al mediului lângă proiect.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 05</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Buget de resurse transparent</h3>
+   <p>CPU, RAM și spațiul workspace-ului sunt limite separate. NEXORA măsoară capacitatea runnerului înainte de lansare și aplică limite la nivel de container.</p>
+   <p>Alocarea RAM poate varia de la 1 la 16 GB; limita efectivă este confirmată prin configurația Docker, nu estimată din interfață.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 06</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Memorie folosită cu intenție</h3>
+   <p>Încarcă dataseturile în forma necesară, elimină copiile redundante și eliberează referințele la obiectele mari după utilizare. Operațiile vectorizate pot reduce timpul și presiunea asupra memoriei.</p>
+   <p>O limită de RAM bine înțeleasă ajută la alegerea dimensiunii loturilor și a algoritmilor potriviți.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 07</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Workspace-ul este spațiul proiectului</h3>
+   <p>Directorul /workspace este locul recomandat pentru notebook-uri, scripturi, date și rezultate. Limita Free este de 10 GB, independentă de RAM-ul alocat containerului.</p>
+   <p>Fișierele temporare din /tmp și datele din afara workspace-ului nu au aceeași promisiune de persistență.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 08</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Checkpoint-uri criptate</h3>
+   <p>NEXORA creează periodic copii criptate ale workspace-ului și verifică integritatea fiecărei părți înainte de restaurare. Snapshot-urile sunt suplimentare față de salvarea notebook-ului.</p>
+   <p>Apasă Save după schimbări importante și păstrează în workspace fișierele de care depinde proiectul.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 09</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Restaurare verificată</h3>
+   <p>La pornire, containerul este pregătit înainte ca workspace-ul să fie restaurat. Verificarea integrității previne folosirea unui snapshot incomplet sau alterat.</p>
+   <p>Dacă un checkpoint nu poate fi confirmat, sistemul preferă să păstreze datele existente în loc să le suprascrie în tăcere.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 10</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Izolare gVisor</h3>
+   <p>Fiecare sesiune rulează într-un sandbox gVisor separat, cu capabilități Linux limitate și fără montări ale directoarelor hostului.</p>
+   <p>ROOT oferă UID 0 numai în containerul propriu. Nu transformă sesiunea într-un administrator al runnerului fizic.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 11</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Rețea controlată</h3>
+   <p>Containerul primește o rețea izolată, iar regulile firewall permit doar traficul necesar către serviciile UMN și endpoint-urile autorizate.</p>
+   <p>Accesul la alte containere, socketul Docker și serviciile administrative ale hostului nu este expus notebook-ului.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 12</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Dependențe gestionate</h3>
+   <p>Bibliotecile standard pentru analiză și vizualizare sunt pregătite în imaginea NEXORA. Pentru proiecte speciale, instalează numai pachete din surse de încredere.</p>
+   <p>Păstrează o listă de dependențe și evită instalările duplicate care încetinesc pornirea și consumă spațiu.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 13</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Vizualizări care explică datele</h3>
+   <p>Graficele sunt mai utile când au titluri, unități, legende și un context scurt. Alege reprezentarea în funcție de distribuție, evoluție sau comparația pe care vrei să o faci.</p>
+   <p>Folosește figuri compacte și închide graficele intermediare care nu mai sunt necesare.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 14</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Paralelism echilibrat</h3>
+   <p>Sesiunea are un buget CPU limitat. Procesele paralele pot accelera calculele, dar prea multe thread-uri concurează pentru aceleași resurse.</p>
+   <p>Setează explicit numărul de worker-e și măsoară timpul total, nu doar viteza unei singure etape.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 15</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Performanță măsurată</h3>
+   <p>Măsoară timpii cu un ceas monotonic și compară aceleași date în condiții similare. Optimizează întâi etapa care consumă cel mai mult timp.</p>
+   <p>Cache-urile locale și citirea incrementală pot ajuta, dar trebuie să păstreze rezultatele corecte și reproductibile.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 16</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Depanare fără presupuneri</h3>
+   <p>Păstrează traceback-ul complet, identifică prima linie relevantă din codul propriu și redu problema la un exemplu minim.</p>
+   <p>Separă erorile de Python de problemele de rețea, kernel sau disponibilitate a runnerului; fiecare are un diagnostic diferit.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 17</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Fișiere organizate</h3>
+   <p>Folosește directoare pentru surse, date, rezultate și documentație. Denumirile descriptive fac proiectul ușor de reluat și de predat.</p>
+   <p>Un README scurt poate explica scopul, structura directoarelor, pașii de execuție și formatul rezultatelor.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 18</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Istoric și versiuni</h3>
+   <p>Salvează variante importante ale scripturilor și notează schimbările de parametri între experimente. Nu suprascrie singura copie a unui rezultat valoros.</p>
+   <p>Pentru proiecte mai mari, folosește un sistem de versionare și exclude fișierele temporare sau secretele.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 19</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Sesiuni care rămân active</h3>
+   <p>O sesiune activă nu trebuie confundată cu un proces inactiv. Limitele CPU și RAM protejează runnerul, iar o verificare de sănătate temporar indisponibilă nu trebuie să închidă un container viu.</p>
+   <p>Închide manual sesiunea când ai terminat; în rest, păstrează proiectul salvat în workspace.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+  <article class="depth-card reveal">
+   <span class="depth-index">NEXORA FIELD NOTE · 20</span>
+   <div class="depth-visual" aria-hidden="true"><i class="depth-orbit"></i><span></span><span></span><span></span><i class="depth-meter"></i></div>
+   <h3>Rezultate gata de distribuit</h3>
+   <p>Înainte de export, rulează notebook-ul de la început, curăță output-urile inutile și verifică fișierele generate. Un rezultat clar este mai ușor de citit și de verificat.</p>
+   <p>Elimină datele private, tokenurile și informațiile de autentificare înainte de a partaja proiectul.</p>
+   <i class="depth-scan" aria-hidden="true"></i>
+  </article>
+ </div>
+</section>
+<section class="shell section">
+ <div class="final-cta reveal" id="incepe">
+  <span class="eyebrow">UMN NEXORA · READY WHEN YOU ARE</span>
+  <h2>Ai ajuns la capătul turului.<br><span class="gradient-text">Acum e rândul ideilor tale.</span></h2>
+  <p>Creează-ți contul, confirmă adresa de e-mail și intră în laboratorul tău Python. Dacă ai deja un cont, autentifică-te și continuă direct în JupyterLab.</p>
+  <div class="cta-actions">
+   <a class="button" href="/hub/login">SIGN IN <span aria-hidden="true">→</span></a>
+   <a class="button secondary" href="https://signup.api.umn.internal/nexora/sign-up">CREATE ACCOUNT <span aria-hidden="true">↗</span></a>
+  </div>
+  <p style="margin-top:22px;font-size:11px;color:#8199ae">Free plan · 3 vCPU · 12 GB RAM per sesiune · 10 GB workspace · CPU-only</p>
+ </div>
+</section>
+</main>
+<footer class="shell footer">
+ <div><strong>UMN · NEXORA</strong><br>Private Python workspace on UMN infrastructure.</div>
+ <div><a href="#top">Înapoi sus ↑</a> · <a href="#free">Limite Free</a> · <a href="#siguranta">Siguranță</a></div>
+ <div>© UMN · NEXORA</div>
+</footer>
+<script>
+const progress = document.getElementById("pageProgress");
+let progressFrame = 0;
+const updateProgress = () => {
+ if (progressFrame) return;
+ progressFrame = window.requestAnimationFrame(() => {
+  progressFrame = 0;
+  const height = document.documentElement.scrollHeight - window.innerHeight;
+  const ratio = height > 0 ? window.scrollY / height : 0;
+  progress.style.transform = "scaleX(" + Math.max(0,Math.min(1,ratio)) + ")";
+ });
+};
+progress.style.transformOrigin = "left center";
+window.addEventListener("scroll",updateProgress,{passive:true});
+window.addEventListener("resize",updateProgress,{passive:true});
+updateProgress();
+
+const revealObserver = new IntersectionObserver((entries) => {
+ entries.forEach((entry) => {
+  if (entry.isIntersecting) {
+   entry.target.classList.add("visible");
+   revealObserver.unobserve(entry.target);
+  }
+ });
+},{threshold:.12});
+document.querySelectorAll(".reveal").forEach((item) => revealObserver.observe(item));
+
+const codeTarget = document.getElementById("typedCode");
+const codeSamples = [
+ "import numpy as np",
+ "data = np.arange(12).reshape(3, 4)",
+ "print(data.mean(axis=0))",
+ "result = [value ** 2 for value in range(5)]",
+ "print('Experiment complete!')"
+];
+let sampleIndex = 0;
+let characterIndex = 0;
+let deleting = false;
+let typingTimer = 0;
+let typingRuns = 0;
+function typeCode() {
+ if (!codeTarget || document.hidden) return;
+ const sample = codeSamples[sampleIndex];
+ codeTarget.textContent = deleting ? sample.slice(0,Math.max(0,characterIndex-1)) : sample.slice(0,characterIndex+1);
+ characterIndex += deleting ? -1 : 1;
+ let delay = deleting ? 28 : 62;
+ if (!deleting && characterIndex >= sample.length) { deleting = true; delay = 900; }
+ else if (deleting && characterIndex <= 0) {
+  deleting = false; sampleIndex += 1; typingRuns += 1;
+  if (sampleIndex >= codeSamples.length || typingRuns >= codeSamples.length) { codeTarget.textContent = "print('Hello from NEXORA!')"; return; }
+  delay = 260;
+ }
+ typingTimer = window.setTimeout(typeCode,delay);
+}
+const motionAllowed = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const lowMotionViewport = window.matchMedia("(max-width: 760px)").matches || !window.matchMedia("(hover: hover)").matches;
+if (motionAllowed && !lowMotionViewport) typeCode();
+else if (codeTarget) codeTarget.textContent = "print('Hello from NEXORA!')";
+document.addEventListener("visibilitychange",() => {
+ if (document.hidden && typingTimer) { window.clearTimeout(typingTimer); typingTimer = 0; }
+});
+
+// Avoid per-pointer layout reads and continuous 3D compositing on long pages.
+// The cards keep their hover lift and animated accent using inexpensive CSS only.
+
+document.querySelectorAll('a[href^="#"]').forEach((link) => {
+ link.addEventListener("click",(event) => {
+  const target = document.querySelector(link.getAttribute("href"));
+  if (!target) return;
+  event.preventDefault();
+  target.scrollIntoView({behavior:"smooth",block:"start"});
+ });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,52 @@
+{
+  "instances": {
+    "umn-1473573546": {
+      "account_id": "344413631",
+      "account_login": "Iustin-dev2014",
+      "actor": "Iustin-dev2014",
+      "actor_id": "344413631",
+      "dashboard_fqdn": "umn-1473573546.dashboard.umn.internal",
+      "dashboard_url": "https://umn-1473573546.dashboard.umn.internal:8443",
+      "dashboard_url_custom": false,
+      "dns_name": "umn-1473573546.umn.internal",
+      "event_name": "push",
+      "instance_id": "umn-1473573546",
+      "java_version": "21",
+      "last_seen": "2026-12-19T15:45:33+00:00",
+      "lock_reason": "",
+      "lock_updated_at": "2026-12-19T09:26:04+00:00",
+      "locked": false,
+      "minecraft_address": "100.102.212.4:25565",
+      "minecraft_status": "offline",
+      "minecraft_version": "1.20.1",
+      "policy_version": 3,
+      "ref": "refs/heads/main",
+      "registered_at": "2026-12-01T18:38:38+00:00",
+      "repository": "Iustin-dev2014/Minecraft-Hosting",
+      "repository_id": "1473573546",
+      "reset_at": null,
+      "reset_reason": "",
+      "resetted": false,
+      "revoked": false,
+      "run_attempt": "1",
+      "run_id": "50506406181",
+      "server_software": "Forge",
+      "sha": "3aa6dc37ac60c145a12358c9628952b92c9862f2",
+      "status": "offline",
+      "tailscale_ip": "100.102.212.4",
+      "tailscale_share": {
+        "accepted": false,
+        "created_at": "2026-12-19T15:13:44+00:00",
+        "device_id": "23071947096242",
+        "invite_id": "5048183532453491",
+        "registration_epoch": 2026120103
+      },
+      "unregistered": false,
+      "workflow": "Minecraft Hosting - Start UMN Instance",
+      "workflow_ref": "Iustin-dev2014/Minecraft-Hosting/.github/workflows/hosting-dispatch.yml@refs/heads/main"
+    }
+  },
+  "registration_epoch": 2026120103,
+  "schema_version": 1,
+  "updated_at": "2026-12-19T15:50:45+00:00"
+}

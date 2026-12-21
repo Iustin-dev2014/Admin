@@ -1,0 +1,1 @@
+Deploy the NEXORA r13 prewarmed image, fixed 12 GiB pressure-aware sessions, JupyterLab-native timer/Center UI, and authenticated wildcard Pages publishing. Run full Admin Node regression and NEXORA HTTPS checks.

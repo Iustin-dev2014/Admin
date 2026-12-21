@@ -1,0 +1,1 @@
+Restart Admin after central entitlement sync fix: accept UMN-MAX subscription IDs, max_monthly/max_annual plans and 2,000,000 tokens / 100,000 messages / 6,000,000 processing seconds; verify Billing & Usage and MAX Studio. 2026-12-13T12:00Z

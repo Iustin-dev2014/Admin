@@ -1,0 +1,1 @@
+NEXORA Accelerator UI layout and selection flow updated; CPU image intentionally excludes installed vgpu_driver; VGPU package installs only after explicit user selection and is protocol-verified during automatic JupyterHub stop/spawn. Validate prewarm with gVisor.

@@ -1,0 +1,396 @@
+#!/usr/bin/env python3
+"""Verify the shared UMN identity backend through real Nextcloud and UMN WebDAV logins."""
+from __future__ import annotations
+
+import argparse
+import html
+import html.parser
+from urllib.parse import quote, urljoin, urlsplit
+
+import requests
+import secrets
+
+
+class LoginFormParser(html.parser.HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.request_token = ""
+        self.login_form_action = ""
+        self.current_form: dict[str, object] | None = None
+        self.form_count = 0
+        self.login_form_count = 0
+        self.token_source = ""
+        self.title = ""
+        self.in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = dict(attrs)
+        # Nextcloud 35 exposes the page token on <head>. It is valid only when
+        # paired with the actual login form returned in the same response.
+        if tag == "head" and values.get("data-requesttoken"):
+            self.request_token = values["data-requesttoken"] or ""
+            self.token_source = "head[data-requesttoken]"
+        if tag == "title":
+            self.in_title = True
+        if tag == "form":
+            self.form_count += 1
+            if self.current_form is None:
+                self.current_form = {"action": values.get("action") or "", "fields": set()}
+        elif tag == "input" and self.current_form is not None:
+            name = values.get("name") or ""
+            fields = self.current_form["fields"]
+            if isinstance(fields, set) and name:
+                fields.add(name)
+            if name == "requesttoken" and values.get("value") and not self.request_token:
+                self.request_token = values["value"] or ""
+                self.token_source = "form input"
+
+    def handle_data(self, data: str) -> None:
+        if self.in_title:
+            self.title += data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "title":
+            self.in_title = False
+        if tag == "form" and self.current_form is not None:
+            fields = self.current_form["fields"]
+            if isinstance(fields, set) and {"user", "password"}.issubset(fields):
+                self.login_form_count += 1
+                self.login_form_action = str(self.current_form["action"] or "")
+            self.current_form = None
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--host", default="cloud.umn.internal")
+    parser.add_argument("--ca", required=True)
+    parser.add_argument("--valid-user", required=True, help="UMN email address for a successful native Nextcloud browser login.")
+    parser.add_argument("--valid-username", required=True, help="UMN username for a second successful native Nextcloud browser login.")
+    parser.add_argument("--valid-password", required=True, help="Shared UMN password; never printed.")
+    parser.add_argument("--valid-uid", required=True, help="Canonical UMN username used as the Nextcloud/WebDAV user ID.")
+    parser.add_argument("--legacy-host", required=True, help="UMN Cloud WebDAV hostname serving the same files.")
+    parser.add_argument("--share-host", default="share.cloud.umn.internal", help="Nextcloud public-share hostname.")
+    args = parser.parse_args()
+    base = f"https://{args.host}"
+
+    # Verify the exact shared UMN Cloud root WebDAV endpoint before involving
+    # Nextcloud's root mount or browser session. This isolates remote DAV
+    # availability from Nextcloud's per-user filesystem initialization.
+    legacy_root = f"https://{args.legacy_host}/cloud/webdav/"
+    legacy_probe = requests.request(
+        "PROPFIND", legacy_root, headers={"Depth": "0"},
+        auth=(args.valid_uid, args.valid_password), verify=args.ca,
+        timeout=(8, 25),
+    )
+    print(f"Direct UMN Cloud WebDAV root using UMN username: HTTP {legacy_probe.status_code}")
+    if legacy_probe.status_code != 207:
+        raise SystemExit(
+            "The shared UMN Cloud WebDAV root is not available to the verified identity; "
+            f"expected HTTP 207, received {legacy_probe.status_code}."
+        )
+
+    session = requests.Session()
+    session.trust_env = False
+    session.verify = args.ca
+    session.headers.update({"User-Agent": "UMN-Nextcloud-Auth-Smoke/1.0"})
+
+    page = None
+    form = None
+    for login_path in ("/index.php/login", "/login", "/"):
+        candidate_page = session.get(
+            urljoin(base, login_path), timeout=(8, 25), allow_redirects=True
+        )
+        print(
+            f"Login probe {login_path}: HTTP {candidate_page.status_code}; "
+            f"final URL path={candidate_page.url.split('?', 1)[0]}"
+        )
+        if candidate_page.status_code != 200:
+            continue
+        candidate_form = LoginFormParser()
+        candidate_form.feed(candidate_page.text)
+        # Nextcloud 35 renders its login form client-side; the raw HTML can
+        # contain the session-bound token in <head> without a literal <form>.
+        # The canonical POST route is still /index.php/login.
+        if candidate_form.request_token:
+            page = candidate_page
+            form = candidate_form
+            break
+    if page is None or form is None:
+        diagnostic = candidate_form if "candidate_form" in locals() else LoginFormParser()
+        status = candidate_page.status_code if "candidate_page" in locals() else "unavailable"
+        content_type = candidate_page.headers.get("Content-Type", "") if "candidate_page" in locals() else ""
+        raise SystemExit(
+            "INCONCLUSIVE: no Nextcloud login page with a request token was found. "
+            f"HTTP={status}; title={diagnostic.title.strip()!r}; forms={diagnostic.form_count}; "
+            f"token_source={diagnostic.token_source or 'none'}; content_type={content_type!r}; "
+            f"response_bytes={len(candidate_page.content) if 'candidate_page' in locals() else 0}."
+        )
+    if "UMN Cloud" not in page.text:
+        raise SystemExit("Nextcloud login page does not display the UMN Cloud brand name.")
+    print("PASS: Nextcloud login page displays the UMN Cloud brand.")
+    print(
+        f"Nextcloud login page token verified: source={form.token_source}; "
+        f"static_forms={form.form_count}; "
+        f"render_mode={'server' if form.login_form_count else 'client-side'}"
+    )
+    cache_control = page.headers.get("Cache-Control", "").lower()
+    if "no-store" not in cache_control:
+        raise SystemExit(
+            "Nextcloud login HTML is missing Cache-Control: no-store; "
+            f"received Cache-Control={page.headers.get('Cache-Control', '')!r}."
+        )
+    cookie_metadata = sorted({
+        (cookie.name, cookie.domain, cookie.path, bool(cookie.secure),
+         bool(cookie.has_nonstandard_attr("HttpOnly")),
+         cookie.get_nonstandard_attr("SameSite", ""))
+        for cookie in session.cookies
+    })
+    print("Session cookie metadata (values withheld): " + repr(cookie_metadata))
+    if not cookie_metadata:
+        raise SystemExit("Nextcloud login page did not set any session/security cookies.")
+
+    if args.valid_user:
+        # Use separate clean sessions to prove that both accepted UMN
+        # identifiers work through Nextcloud's actual browser login form.
+        for identifier in (args.valid_user, args.valid_username):
+            valid_session = requests.Session()
+            valid_session.trust_env = False
+            valid_session.verify = args.ca
+            valid_session.headers.update({"User-Agent": "UMN-Nextcloud-Valid-Login-Smoke/1.0"})
+            valid_page = valid_session.get(
+                urljoin(base, "/index.php/login"), timeout=(8, 25), allow_redirects=True
+            )
+            if valid_page.status_code != 200:
+                raise SystemExit(
+                    "Valid-login smoke could not load the native Nextcloud login page: "
+                    f"HTTP {valid_page.status_code}."
+                )
+            valid_form = LoginFormParser()
+            valid_form.feed(valid_page.text)
+            if not valid_form.request_token:
+                raise SystemExit(
+                    "Valid-login smoke could not obtain a fresh Nextcloud login CSRF token."
+                )
+            valid_post_url = urljoin(
+                valid_page.url, valid_form.login_form_action or "/index.php/login"
+            )
+            valid_result = valid_session.post(
+                valid_post_url,
+                data={
+                    "user": identifier,
+                    "password": args.valid_password,
+                    "requesttoken": valid_form.request_token,
+                    "timezone": "Europe/Bucharest",
+                    "timezone_offset": "120",
+                    "remember_login": "0",
+                },
+                headers={
+                    "Origin": base,
+                    "Referer": valid_page.url,
+                    "requesttoken": valid_form.request_token,
+                },
+                timeout=(8, 25),
+                allow_redirects=True,
+            )
+            final_path = valid_result.url.split("?", 1)[0].lower()
+            print(
+                "Native Nextcloud browser login using "
+                + ("email" if identifier == args.valid_user else "username")
+                + f": HTTP {valid_result.status_code}; final path={final_path}"
+            )
+            if valid_result.status_code >= 400 or "/login" in final_path:
+                raise SystemExit(
+                    "Nextcloud rejected a valid UMN email/username and shared password "
+                    "through its native browser login form."
+                )
+            files_page = valid_session.get(
+                urljoin(base, "/index.php/apps/files/"),
+                timeout=(8, 25), allow_redirects=True,
+            )
+            files_path = files_page.url.split("?", 1)[0].lower()
+            files_form = LoginFormParser()
+            files_form.feed(files_page.text)
+            if (files_page.status_code != 200 or "/login" in files_path
+                    or files_form.login_form_count > 0):
+                raise SystemExit(
+                    "Native Nextcloud login did not establish a browser session: "
+                    f"Files app HTTP {files_page.status_code}; final path={files_path}."
+                )
+            landing_page = valid_session.get(
+                urljoin(base, "/"), timeout=(8, 25), allow_redirects=True
+            )
+            landing_path = landing_page.url.split("?", 1)[0].lower()
+            if landing_page.status_code >= 400 or "/apps/files" not in landing_path:
+                raise SystemExit(
+                    "Nextcloud did not open the Files app as its default landing page: "
+                    f"HTTP {landing_page.status_code}; final path={landing_path}."
+                )
+            print("PASS: authenticated Nextcloud home opens the UMN Cloud Files root.")
+
+            print(
+                "PASS: Nextcloud browser login accepted "
+                + ("email" if identifier == args.valid_user else "username")
+                + "; authenticated Files app returned HTTP 200."
+            )
+
+        dav_session = requests.Session()
+        dav_session.trust_env = False
+        dav_session.verify = args.ca
+        nextcloud_dav_url = (
+            base + "/remote.php/dav/files/" + quote(args.valid_uid, safe="") + "/"
+        )
+        nextcloud_dav = dav_session.request(
+            "PROPFIND", nextcloud_dav_url, headers={"Depth": "0"},
+            auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+        )
+        print(f"Nextcloud DAV using UMN username: HTTP {nextcloud_dav.status_code}")
+        if nextcloud_dav.status_code != 207:
+            raise SystemExit(
+                "Nextcloud DAV did not authenticate the shared UMN username; "
+                f"expected HTTP 207, received {nextcloud_dav.status_code}."
+            )
+
+        # Exercise the actual root-mounted UMN Cloud storage through Nextcloud:
+        # create a directory, upload, rename, read, create/revoke a public share,
+        # then remove the smoke data. This proves write and sharing permissions,
+        # not merely successful authentication.
+        smoke_folder = "umn-cloud-permission-smoke-" + secrets.token_hex(6)
+        folder_url = nextcloud_dav_url + quote(smoke_folder, safe="")
+        source_url = folder_url + "/before.txt"
+        renamed_url = folder_url + "/after.txt"
+        share_id = ""
+        try:
+            created_folder = dav_session.request(
+                "MKCOL", folder_url, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if created_folder.status_code != 201:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied folder creation: "
+                    f"HTTP {created_folder.status_code}."
+                )
+            uploaded = dav_session.put(
+                source_url, data=b"UMN Cloud Nextcloud permission smoke",
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if uploaded.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied file upload: "
+                    f"HTTP {uploaded.status_code}."
+                )
+            moved = dav_session.request(
+                "MOVE", source_url,
+                headers={"Destination": renamed_url, "Overwrite": "F"},
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if moved.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount denied file rename: "
+                    f"HTTP {moved.status_code}."
+                )
+            legacy_root_url = f"https://{args.legacy_host}/cloud/webdav/"
+            legacy_folder = dav_session.request(
+                "PROPFIND", legacy_root_url + quote(smoke_folder, safe="") + "/",
+                headers={"Depth": "0"}, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if legacy_folder.status_code != 207:
+                raise SystemExit(
+                    "Nextcloud root mount is not the same live UMN Cloud WebDAV storage: "
+                    f"legacy folder PROPFIND returned HTTP {legacy_folder.status_code}."
+                )
+            legacy_file = dav_session.get(
+                legacy_root_url + quote(smoke_folder, safe="") + "/after.txt",
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if legacy_file.status_code != 200 or legacy_file.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit("Nextcloud root mount did not write the file into the canonical UMN Cloud storage.")
+            downloaded = dav_session.get(
+                renamed_url, auth=(args.valid_uid, args.valid_password),
+                timeout=(8, 25),
+            )
+            if downloaded.status_code != 200 or downloaded.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit(
+                    "Nextcloud UMN Cloud root mount could not read back the renamed file: "
+                    f"HTTP {downloaded.status_code}."
+                )
+            share_response = dav_session.post(
+                base + "/ocs/v2.php/apps/files_sharing/api/v1/shares",
+                data={"path": smoke_folder + "/after.txt", "shareType": "3", "permissions": "1"},
+                headers={"OCS-APIRequest": "true", "Accept": "application/json"},
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+            )
+            if share_response.status_code != 200:
+                raise SystemExit(
+                    "Nextcloud could not create a public share for the UMN Cloud root mount: "
+                    f"HTTP {share_response.status_code}."
+                )
+            try:
+                share_payload = share_response.json().get("ocs", {})
+                share_meta = share_payload.get("meta", {})
+                share_data = share_payload.get("data", {})
+                share_id = str(share_data.get("id") or "")
+                share_url = str(share_data.get("url") or "")
+            except (ValueError, AttributeError):
+                share_meta, share_id, share_url = {}, "", ""
+            if str(share_meta.get("statuscode")) != "100" or not share_id or not share_url:
+                raise SystemExit(
+                    "Nextcloud rejected public sharing on the UMN Cloud root mount: "
+                    + str(share_meta.get("message") or "share response was incomplete")
+                )
+            if urlsplit(share_url).hostname != args.share_host:
+                raise SystemExit(
+                    "Nextcloud public link was not generated on the UMN share hostname: "
+                    + share_url
+                )
+            public_page = dav_session.get(share_url, timeout=(8, 25))
+            if public_page.status_code != 200 or urlsplit(public_page.url).hostname != args.share_host:
+                raise SystemExit(
+                    "Nextcloud public share URL did not stay on the UMN share hostname: "
+                    f"HTTP {public_page.status_code}; final URL={public_page.url}."
+                )
+            public_download = dav_session.get(
+                share_url.rstrip("/") + "/download", timeout=(8, 25)
+            )
+            if public_download.status_code != 200 or public_download.content != b"UMN Cloud Nextcloud permission smoke":
+                raise SystemExit(
+                    "Nextcloud public share link did not download the UMN Cloud file: "
+                    f"HTTP {public_download.status_code}."
+                )
+            print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
+        finally:
+            if share_id:
+                dav_session.delete(
+                    base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
+                    headers={"OCS-APIRequest": "true", "Accept": "application/json"},
+                    auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
+                )
+            dav_session.delete(
+                renamed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
+            dav_session.delete(
+                source_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
+            dav_session.delete(
+                folder_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
+
+        legacy_dav_url = f"https://{args.legacy_host}/cloud/webdav/"
+        legacy_dav = dav_session.request(
+            "PROPFIND", legacy_dav_url, headers={"Depth": "0"},
+            auth=(args.valid_user, args.valid_password), timeout=(8, 25),
+        )
+        print(f"UMN Cloud DAV using the same UMN email/password: HTTP {legacy_dav.status_code}")
+        if legacy_dav.status_code != 207:
+            raise SystemExit(
+                "UMN Cloud WebDAV did not authenticate against the shared UMN account; "
+                f"expected HTTP 207, received {legacy_dav.status_code}."
+            )
+        print(
+            "PASS: Nextcloud and UMN Cloud both accepted the same database identity; "
+            "the existing UMN Cloud file tree remains the shared storage source."
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,1 @@
+Deploy the NEXORA spawn diagnostics and run the authenticated browser-initiated spawn E2E. Create the temporary self-scoped API token in the actual JupyterHub ORM database at runtime/umn-cloud-data/nexora/jupyterhub.sqlite, capture the complete progress event, then stop and clean up only the disposable test account/workspace.

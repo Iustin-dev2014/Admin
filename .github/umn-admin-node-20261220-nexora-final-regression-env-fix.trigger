@@ -1,0 +1,1 @@
+NEXORA SPAWN PROGRESS NOW EXPOSES READY/FAILED FLAGS. Final Pages/auth/JSON regression tests run in the JupyterHub venv where Tornado and JupyterHub are installed; system pytest excludes that module to avoid false dependency failures.

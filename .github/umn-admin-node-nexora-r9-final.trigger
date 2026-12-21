@@ -1,0 +1,1 @@
+Final deployment of NEXORA r9 from current main: 3 GiB runner reserve, ROOT toggle in Notebook and Terminal, systemd PID 1, CAP_SYS_BOOT, and Hub-authenticated checkpoint before container poweroff. Run the complete regression suite including updated 1–12 GB onboarding and RAM tests.

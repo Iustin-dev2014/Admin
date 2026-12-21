@@ -1,0 +1,91 @@
+name: NEXORA DASHBIRD update package
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'server/umn_nexora_hub.py'
+      - 'server/umn_nexora_signup.py'
+      - 'scripts/umn-mail-service.py'
+      - 'scripts/umn-nexora-service.py'
+      - 'server/umn_dashbird_updates.py'
+      - 'scripts/build-dashbird-update.py'
+      - '.github/workflows/umn-nexora-dashbird-package.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout exact main revision
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build DASHBIRD-format update ZIP
+        run: |
+          python scripts/build-dashbird-update.py \
+            --version 2.5.2 \
+            --title "NEXORA standalone signup port isolation" \
+            --summary "Moves NEXORA signup, verification and resend endpoints onto a dedicated standalone HTTP service on port 8002, and routes signup.api.umn.internal directly to it instead of JupyterHub." \
+            --improvement "The signup hostname now serves its own Tornado application with browser-session HMAC CSRF; /hub/ redirects to signup and signup POSTs never enter JupyterHub." \
+            --improvement "A dedicated systemd service owns signup on 127.0.0.1:8002; Admin startup verifies its health separately from the notebook Hub." \
+            --file server/umn_nexora_hub.py \
+            --file server/umn_nexora_signup.py \
+            --file scripts/umn-nexora-service.py \
+            --file scripts/umn-mail-service.py \
+            --output dashbird-update.zip
+      - name: Validate with the production DASHBIRD package validator
+        run: |
+          python - <<'PY'
+          import stat
+          import zipfile
+          from pathlib import PurePosixPath
+          from server.umn_dashbird_updates import MARKER, inspect_package
+
+          raw = open("dashbird-update.zip", "rb").read()
+          result = inspect_package(raw)
+          assert result["manifest"]["format"] == "UMN-DASHBIRD-UPDATE"
+          assert result["manifest"]["version"] == "2.5.2"
+          assert set(result["files"]) == {
+              "server/umn_nexora_hub.py",
+              "server/umn_nexora_signup.py",
+              "scripts/umn-nexora-service.py",
+              "scripts/umn-mail-service.py",
+          }
+          assert result["manifest"]["restart_services"] == ["admin_api"]
+          with zipfile.ZipFile("dashbird-update.zip") as archive:
+              names = archive.namelist()
+              assert names.count(MARKER) == 1
+              assert set(names) == {
+                  MARKER,
+                  "payload/server/umn_nexora_hub.py",
+                  "payload/server/umn_nexora_signup.py",
+                  "payload/scripts/umn-nexora-service.py",
+                  "payload/scripts/umn-mail-service.py",
+              }
+              for info in archive.infolist():
+                  name = PurePosixPath(info.filename)
+                  mode = (info.external_attr >> 16) & 0xFFFF
+                  assert not stat.S_ISLNK(mode), info.filename
+                  assert not name.is_absolute()
+                  assert ".." not in name.parts
+          print("DASHBIRD package accepted by production validator.")
+          print("Version:", result["manifest"]["version"])
+          print("Files:", sorted(result["files"]))
+          print("Restart services:", result["manifest"]["restart_services"])
+          print("Archive SHA-256:", result["archive_sha256"])
+          PY
+      - name: Publish DASHBIRD upload ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: DASHBIRD-NEXORA-update-v2.5.2
+          path: dashbird-update.zip
+          if-no-files-found: error
+          retention-days: 7

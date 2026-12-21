@@ -1,0 +1,137 @@
+name: UMN AI single-model burst benchmark (temporary)
+
+'on':
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/umn-ai-burst-benchmark.yml
+
+concurrency:
+  group: umn-ai-burst-benchmark
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  burst-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout Admin
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build libopenblas-dev curl
+
+      - name: Build llama-bench from source
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp
+          cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=ON \
+            -DGGML_OPENMP=ON \
+            -DGGML_BLAS=ON \
+            -DGGML_BLAS_VENDOR=OpenBLAS \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF
+          cmake --build .umn-llama.cpp/build --target llama-bench -j 2
+          test -x .umn-llama.cpp/build/bin/llama-bench
+
+      - name: Download and verify both model files
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          mkdir -p .umn-ai-models logs runtime
+          curl -fL --retry 5 --retry-all-errors \
+            "https://huggingface.co/ggml-org/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf?download=true" \
+            -o .umn-ai-models/Qwen3-4B-Q4_K_M.gguf
+          curl -fL --retry 5 --retry-all-errors \
+            "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
+            -o .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
+          echo "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52  .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf" | sha256sum -c -
+          ls -lh .umn-ai-models
+
+      - name: Measure single-model burst throughput at 80% total CPU
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CORES="$(nproc)"
+          CPU_LIMIT="$((CORES * 80))"
+          THREADS="$(( (CORES * 80 + 99) / 100 ))"
+          BENCH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin/llama-bench"
+          echo "[UMN AI Burst] CPU=$(lscpu | awk -F: '/Model name/ {gsub(/^ +/, \"\", $2); print $2; exit}')"
+          echo "[UMN AI Burst] logical CPUs=$CORES, single active model cap=$CPU_LIMIT% (80% total), initial threads=$THREADS"
+          run_model() {
+            local label="$1"
+            local model="$2"
+            local output="logs/burst-$label.csv"
+            echo "[UMN AI Burst] $label: 80% total CPU, threads 1,2,3,4,6,8, three repetitions."
+            sudo systemd-run --scope \
+              --property="CPUQuota=$CPU_LIMIT%" \
+              --setenv=OMP_NUM_THREADS="$THREADS" \
+              --setenv=OPENBLAS_NUM_THREADS="$THREADS" \
+              "$BENCH" -m "$model" -p 0 -n 128 -t 1,2,3,4,6,8 -r 3 -o csv | tee "$output"
+          }
+          run_model qwen3 "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"
+          run_model gemma4 "$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
+
+      - name: Calculate best burst rates and enforce the 30 tok/s target
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import csv, json, pathlib, os
+          report = {
+              "mode": "cold single-model burst, no response/prefix cache reuse",
+              "cpu_limit_percent_of_total": 80,
+              "threads_tested": [1, 2, 3, 4, 6, 8],
+              "target_tokens_per_second": 30.0,
+              "models": {},
+          }
+          for label, name in (("qwen3", "Qwen3-4B Q4_K_M"), ("gemma4", "Gemma 4 E2B IT Q4_0")):
+              rows = []
+              with open(f"logs/burst-{label}.csv", newline="") as stream:
+                  for row in csv.DictReader(stream):
+                      if int(row.get("n_gen") or 0) <= 0 or int(row.get("n_prompt") or 0) != 0:
+                          continue
+                      rows.append({
+                          "threads": int(row.get("n_threads") or 0),
+                          "tokens_per_second": float(row.get("avg_ts") or 0),
+                          "stddev": float(row.get("stddev_ts") or 0),
+                      })
+              if not rows:
+                  raise SystemExit(f"No generation measurements parsed for {label}")
+              best = max(rows, key=lambda x: x["tokens_per_second"])
+              report["models"][label] = {
+                  "name": name, "measurements": rows, "best": best,
+                  "target_met": best["tokens_per_second"] >= 30.0,
+              }
+          report["target_met_for_both_models"] = all(x["target_met"] for x in report["models"].values())
+          pathlib.Path("runtime").mkdir(exist_ok=True)
+          pathlib.Path("runtime/umn-ai-burst-benchmark.json").write_text(json.dumps(report, indent=2))
+          print(json.dumps(report, indent=2))
+          if not report["target_met_for_both_models"]:
+              raise SystemExit("The 30 tok/s cold-generation target was not reached by both models at 80% single-model CPU allocation.")
+          PY
+
+      - name: Upload burst benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-ai-single-model-burst-benchmark
+          path: |
+            logs/burst-qwen3.csv
+            logs/burst-gemma4.csv
+            runtime/umn-ai-burst-benchmark.json
+          retention-days: 30
+          if-no-files-found: warn

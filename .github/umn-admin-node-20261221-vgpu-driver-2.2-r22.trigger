@@ -1,0 +1,1 @@
+Deploy NEXORA r22 after changing VGPU source staging from cp -a (which can preserve root ownership and fail as the notebook user) to cp -R into a user-owned mktemp directory followed by chmod u+rwX. Rebuild image and verify CPU activation prompt, VGPU driver installation, protocol 2.2.0, device identity and prewarm wheel publication.

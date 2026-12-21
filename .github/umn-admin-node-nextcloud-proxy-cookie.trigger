@@ -1,0 +1,1 @@
+Deploy the Cloud proxy change that forwards the browser Cookie header unchanged. Run the end-to-end Nextcloud login CSRF/session smoke test after persisting the HTTPS proxy settings. Keep the existing mail configuration and verify Stalwart SMTP. Do not start, stop, or modify Minecraft Hosting.

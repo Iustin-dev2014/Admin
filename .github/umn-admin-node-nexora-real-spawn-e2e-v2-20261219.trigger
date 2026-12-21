@@ -1,0 +1,1 @@
+Run the corrected JupyterHub real spawn E2E: default GET /hub/spawn/<temporary-user> triggers spawning when no options form exists. Verify actual JupyterLab response and stop the temporary user's server using a short-lived scoped test API token. Never touch real user accounts or workspaces.

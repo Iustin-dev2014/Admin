@@ -1,0 +1,3 @@
+UMN Premium deployment trigger
+Finance module verified at 68c1d2b9b868f4b7b7514440812b888b192604d4
+AI quota module verified at d9b41546dfda9434aa7dc81ff0297031f767d6e6

@@ -1,0 +1,597 @@
+"""Regression tests for the JupyterHub NEXORA spawner lifecycle."""
+import asyncio, io, os, subprocess
+import unittest
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+try:
+    from server import umn_nexora_spawner as spawner_module
+    UMNNexoraSpawner = spawner_module.UMNNexoraSpawner
+except ImportError:
+    spawner_module = None
+    UMNNexoraSpawner = None
+
+
+@unittest.skipIf(UMNNexoraSpawner is None, "NEXORA spawner tests require JupyterHub dependencies")
+class NexoraSpawnerPortTests(unittest.TestCase):
+    @patch.object(spawner_module, "host")
+    def test_command_helper_preserves_argument_boundaries(self, host_mock):
+        runner = {"id": "test-runner", "kind": "admin"}
+        spawner_module.command(runner, ["echo", "two words"], timeout=7, check=False)
+        host_mock.assert_called_once_with(
+            runner, "echo 'two words'", None, 7, False
+        )
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_firewall_rules_are_separate_shell_commands(self, mocked_host):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), \
+             patch.object(spawner_module, "PROXY_PORT", 3128):
+            spawner_module.firewall(runner, "iustin", "brnxtest123", "172.29.0.0/24",
+                                    "172.29.0.10", True, True)
+        script = mocked_host.call_args.args[1]
+        self.assertNotIn("\\n", script)
+        lines = script.splitlines()
+        self.assertIn("# The single-user process calls HubAuth with Tornado, which does not consume", lines)
+        self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 8091" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 3128" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 443" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
+
+    def test_private_um_n_service_hostnames_are_pinned_to_current_admin_ip(self):
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            args = spawner_module.private_host_args()
+        self.assertEqual(args, [
+            "--add-host", "pypi.api.umn.internal:100.99.238.119",
+            "--add-host", "signup.api.umn.internal:100.99.238.119",
+        ])
+        source = Path(spawner_module.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("*private_host_args()"), 2)
+
+    def test_new_spawner_keeps_integer_port_trait(self):
+        spawner = UMNNexoraSpawner()
+        self.assertIsInstance(spawner.port, int)
+        self.assertEqual(spawner.port, 0)
+
+    def test_legacy_null_port_state_is_normalized(self):
+        spawner = UMNNexoraSpawner()
+        spawner.load_state({"port": None})
+        self.assertIsInstance(spawner.port, int)
+        self.assertEqual(spawner.port, 0)
+
+    def test_clear_state_resets_port_to_integer_sentinel(self):
+        spawner = UMNNexoraSpawner()
+        spawner.port = 8888
+        spawner.clear_state()
+        self.assertIsInstance(spawner.port, int)
+        self.assertEqual(spawner.port, 0)
+
+    def test_serialized_port_is_always_an_integer(self):
+        spawner = UMNNexoraSpawner()
+        state = spawner.get_state()
+        self.assertIsInstance(state["port"], int)
+
+    def test_session_timer_is_persisted_in_spawner_state(self):
+        spawner = UMNNexoraSpawner()
+        spawner.session_started_at = 100
+        spawner.session_deadline = 400
+        spawner.session_budget_seconds = 300
+        restored = UMNNexoraSpawner()
+        restored.load_state(spawner.get_state())
+        self.assertEqual(restored.session_started_at, 100)
+        self.assertEqual(restored.session_deadline, 400)
+        self.assertEqual(restored.session_budget_seconds, 300)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_expired_session_is_reported_as_stopped(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        self.assertEqual(spawner._poll(), 1)
+
+    def test_root_mode_is_persisted_across_hub_state_reload_and_stop(self):
+        spawner = UMNNexoraSpawner()
+        self.assertFalse(spawner.root_mode)
+        spawner.root_mode = True
+        state = spawner.get_state()
+        self.assertIs(state["root_mode"], True)
+        restored = UMNNexoraSpawner()
+        restored.load_state(state)
+        self.assertTrue(restored.root_mode)
+        restored.clear_state()
+        self.assertTrue(restored.root_mode)
+
+
+
+    def test_singleuser_service_url_and_private_hub_api_match_container_network(self):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.get_env = lambda: {
+            "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
+            "JUPYTERHUB_API_TOKEN": "test-token",
+        }
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            env = spawner_module.singleuser_environment(spawner)
+        self.assertEqual(env["JUPYTERHUB_SERVICE_URL"], "http://0.0.0.0:8888")
+        self.assertEqual(env["JUPYTERHUB_API_URL"], "http://100.99.238.119:8091/hub/api")
+        self.assertEqual(env["NEXORA_CONTROL_API_URL"], "http://100.99.238.119:8091/hub/nexora/api/control")
+        self.assertEqual(env["NEXORA_JOBS_API_URL"], "http://100.99.238.119:8091/hub/nexora/api/jobs")
+        self.assertEqual(env["NEXORA_PAGES_API_URL"], "http://100.99.238.119:8091/hub/nexora/api/pages")
+        self.assertIn("100.99.238.119", env["NO_PROXY"])
+        self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
+        self.assertEqual(env["UMN_VGPU_MODE"], "cpu")
+
+    @patch("server.umn_nexora_spawner.snapshot", return_value=True)
+    @patch("server.umn_nexora_spawner.command")
+    def test_stale_container_is_checkpointed_before_removal(self, mocked_command, mocked_snapshot):
+        mocked_command.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"iustin"),
+            SimpleNamespace(returncode=0, stdout=b""),
+        ]
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        mocked_snapshot.assert_called_once_with(runner, "umn-nexora-iustin", "iustin")
+        self.assertEqual(mocked_command.call_count, 2)
+        self.assertEqual(mocked_command.call_args.args[1][:3], ["docker", "rm", "-f"])
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_container_owned_by_another_user_is_never_removed(self, mocked_command):
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"another-user")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with self.assertRaisesRegex(RuntimeError, "owner label does not match"):
+            spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        self.assertEqual(mocked_command.call_count, 1)
+
+    @patch("server.umn_nexora_spawner.snapshot", return_value=False)
+    @patch("server.umn_nexora_spawner.command")
+    def test_stale_container_is_preserved_when_checkpoint_fails(self, mocked_command, mocked_snapshot):
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"iustin")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with self.assertRaisesRegex(RuntimeError, "was preserved"):
+            spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        mocked_snapshot.assert_called_once()
+        self.assertEqual(mocked_command.call_count, 1)
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_remote_runner_image_build_downloads_all_root_entrypoint_assets(self, mocked_host):
+        runner = {"id": "runner-42", "kind": "minecraft", "ip": "100.99.238.120"}
+        spawner_module.ensure_image(runner)
+        script = mocked_host.call_args.args[1]
+        self.assertIn("nexora/root-control/nexora-entrypoint", script)
+        self.assertIn("nexora/vgpu-command", script)
+        self.assertIn("vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py", script)
+        self.assertIn("vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py", script)
+        self.assertIn("nexora/root-control/nexora-poweroff", script)
+        self.assertIn("nexora/root-control/src/index.js", script)
+        self.assertIn("nexora/python-sdk/pyproject.toml", script)
+        self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
+        self.assertIn("nexora/python-sdk/nexora/cli.py", script)
+        self.assertIn('${HOME:-$(getent passwd', script)
+        self.assertIn('CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"', script)
+        self.assertNotIn('CACHE_ROOT="$HOME/.cache/umn-nexora"', script)
+        self.assertIn('mkdir -p "$CACHE_ROOT/contexts"', script)
+        # Reproduce the service's systemd environment: HOME is absent and
+        # Bash nounset is active. The cache must still resolve to the account
+        # home, not fail before checking the prewarmed Docker image.
+        probe = subprocess.run(
+            ['bash', '-euo', 'pipefail', '-c',
+             'CACHE_HOME="${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}"; '
+             'if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then '
+             'CACHE_HOME="${TMPDIR:-/tmp}"; fi; printf "%s" "$CACHE_HOME"'],
+            env={k: v for k, v in os.environ.items() if k != 'HOME'},
+            text=True, capture_output=True, check=True,
+        )
+        self.assertTrue(probe.stdout.startswith('/'))
+        self.assertIn("api.github.com/repos/Iustin-dev2014/Admin/commits/main", script)
+        self.assertIn("pids[@]", script)
+        self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
+        self.assertIn("umn.nexora.source-sha", script)
+        self.assertRegex(script, r"docker build --progress=plain --label.*umn-nexora:2026\.12\.21-r\d+-vgpu-vulkan-2\.8")
+
+    def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "restore", side_effect=RuntimeError("tar exit 2")), \
+             patch.object(spawner_module, "reset_container_workspace", return_value=True) as reset, \
+             patch.object(spawner_module, "discard_workspace_checkpoint", return_value=4) as discard, \
+             patch.object(spawner_module, "command", return_value=SimpleNamespace(returncode=0)):
+            warning = spawner_module.restore_or_reset(runner, "container-id", "iustin")
+        self.assertIn("AVERTISMENT IMPORTANT", warning)
+        self.assertIn("workspace nou, gol", warning)
+        reset.assert_called_once_with(runner, "container-id")
+        discard.assert_called_once_with("iustin")
+
+    def test_restore_failure_still_returns_warning_if_cleanup_also_fails(self):
+        runner = {"id": "admin-node", "kind": "admin"}
+        with patch.object(spawner_module, "restore", side_effect=RuntimeError("tar exit 2")), \
+             patch.object(spawner_module, "reset_container_workspace", side_effect=OSError("docker exec unavailable")), \
+             patch.object(spawner_module, "discard_workspace_checkpoint", side_effect=OSError("disk unavailable")), \
+             patch.object(spawner_module, "command", side_effect=[
+                 SimpleNamespace(returncode=0), RuntimeError("warning marker unavailable")
+             ]):
+            warning = spawner_module.restore_or_reset(runner, "container-id", "iustin")
+        self.assertIn("AVERTISMENT CRITIC", warning)
+        self.assertIn("Serverul va porni totuși", warning)
+
+    def test_broken_checkpoint_cleanup_is_scoped_to_one_user(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            workspaces = root / "workspaces"
+            workspaces.mkdir()
+            for name in ("iustin.json", "iustin.1234-abcd.json", "iustin.1234-abcd.000.part",
+                         "iustin.json.tmp", "other.json", "other.1234-abcd.000.part", "notes.txt"):
+                (workspaces / name).write_text("test")
+            with patch.object(spawner_module, "NEXORA_ROOT", root):
+                removed = spawner_module.discard_workspace_checkpoint("iustin")
+            self.assertEqual(removed, 4)
+            self.assertFalse((workspaces / "iustin.json").exists())
+            self.assertTrue((workspaces / "other.json").exists())
+            self.assertTrue((workspaces / "other.1234-abcd.000.part").exists())
+            self.assertTrue((workspaces / "notes.txt").exists())
+
+    def test_restore_warning_marker_is_excluded_from_future_snapshots(self):
+        source = (Path(spawner_module.__file__).resolve().parents[1] / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("--exclude=./NEXORA_WORKSPACE_RESTORE_WARNING.txt", source)
+        self.assertIn("restore_or_reset(r,self.container_id,user", source)
+
+    def test_spawn_progress_reports_active_runner_and_docker_confirmed_ram(self):
+        spawner = UMNNexoraSpawner()
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.allocated_memory_bytes = 8 * 1024 ** 3
+        spawner.spawn_status = "Runner activ: runner-42 (Minecraft Hosting) | RAM alocată efectiv: 8.0 GiB"
+        spawner.spawn_progress = 90
+        async def collect():
+            return [item async for item in spawner.progress()]
+        messages = asyncio.run(collect())
+        self.assertEqual(len(messages), 1)
+        self.assertIn("runner-42", messages[0]["message"])
+        self.assertIn("8.0 GiB", messages[0]["message"])
+        self.assertEqual(messages[0]["progress"], 90)
+        self.assertFalse(messages[0]["ready"])
+        self.assertFalse(messages[0]["failed"])
+
+    def test_spawn_capacity_evidence_contains_all_four_admission_values(self):
+        evidence = spawner_module.spawn_capacity_evidence({
+            "available_memory_mib": 10240,
+            "swap_free_mib": 8192,
+            "combined_available_mib": 15872,
+        }, 16.0)
+        self.assertIn("RAM alocată efectiv: 16.0 GiB", evidence)
+        self.assertIn("RAM disponibilă înainte de lansare: 10240 MiB", evidence)
+        self.assertIn("swap liber înainte de lansare: 8192 MiB", evidence)
+        self.assertIn("capacitate combinată după rezerva hostului: 15872 MiB", evidence)
+
+    def test_spawn_progress_marks_success_and_failure_explicitly(self):
+        async def collect(spawner):
+            return [item async for item in spawner.progress()]
+        ready = UMNNexoraSpawner()
+        ready.spawn_stage = "gata"
+        ready.spawn_progress = 100
+        ready.spawn_status = "NEXORA este gata: containerul, JupyterLab și securitatea au fost verificate."
+        ready.spawn_complete = True
+        ready_event = asyncio.run(collect(ready))[0]
+        self.assertTrue(ready_event["ready"])
+        self.assertFalse(ready_event["failed"])
+        self.assertEqual(ready_event["stage"], "gata")
+
+        failed = UMNNexoraSpawner()
+        failed.spawn_stage = "creare container"
+        failed.spawn_progress = 100
+        failed.spawn_status = "Pornirea NEXORA a eșuat în etapa «creare container»: RuntimeError"
+        failed.spawn_complete = True
+        failed_event = asyncio.run(collect(failed))[0]
+        self.assertFalse(failed_event["ready"])
+        self.assertTrue(failed_event["failed"])
+
+    def test_nexora_control_center_registers_all_new_api_routes(self):
+        from server.umn_nexora_features import extra_handlers
+        patterns = [pattern for pattern, _ in extra_handlers()]
+        self.assertIn(r"/nexora/api/control", patterns)
+        self.assertIn(r"/nexora/api/jobs", patterns)
+        self.assertIn(r"/nexora/api/pages", patterns)
+        self.assertEqual(patterns[-1], r"/nexora/api/(.*)")
+        self.assertIn(r"/nexora/api/shares/([A-Za-z0-9_-]+)/download", patterns)
+
+    def test_root_toolbar_includes_five_minute_timer_and_control_center(self):
+        extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
+        source = extension.read_text(encoding="utf-8")
+        self.assertIn("SESSION 05:00", source)
+        self.assertIn("+5 min", source)
+        self.assertIn("NEXORA Center", source)
+        self.assertIn("parseJsonResponse", source)
+        self.assertIn("Background job request", source)
+        self.assertIn("expected JSON, received", source)
+        self.assertIn("jp-Button jp-mod-styled", source)
+        self.assertIn("budget_seconds)>=1800", source)
+        self.assertIn("app.shell.add(timerWidget, 'top')", source)
+
+    def test_root_toolbar_is_available_in_notebook_and_terminal_and_is_a_green_toggle(self):
+        extension = Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js"
+        source = extension.read_text(encoding="utf-8")
+        self.assertNotIn("NotebookPanel", source)
+        self.assertIn("app.shell.add(widget, 'top')", source)
+        self.assertIn("umn-root-active", source)
+        self.assertIn("root_mode: String(targetMode)", source)
+
+    def test_root_toggle_waits_for_nonblocking_hub_health_check_instead_of_rejecting_409(self):
+        root = Path(__file__).resolve().parents[2]
+        handler = (root / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
+        self.assertIn('pending in ("spawn","stop")', handler)
+        self.assertIn('pending!="check"', handler)
+        self.assertIn("await asyncio.sleep(0.1)", handler)
+        self.assertIn("_root_mode_change_lock", handler)
+        self.assertIn("async def wait_for_server(require_container,timeout_seconds=300):", handler)
+        self.assertIn("await wait_for_server(False)", handler)
+        self.assertIn("await wait_for_server(True)", handler)
+        self.assertIn("recovered user=", handler)
+    def test_root_entrypoint_launches_jupyter_directly_without_nested_systemd(self):
+        root = Path(__file__).resolve().parents[2]
+        entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("exec jupyterhub-singleuser", entrypoint)
+        self.assertIn("--ServerApp.allow_root=True", entrypoint)
+        self.assertIn('CMD ["jupyterhub-singleuser"', dockerfile)
+        self.assertNotIn("/sbin/init", dockerfile)
+        self.assertNotIn("systemd", dockerfile.lower())
+
+    def test_spawn_progress_has_fourteen_real_provisioning_stages_without_artificial_waits(self):
+        root = Path(__file__).resolve().parents[2]
+        source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("def _publish_stage(self,stage,message,progress):", source)
+        self.assertNotIn("time.sleep(min(0.9,12-elapsed))", source)
+        self.assertIn('Etapa 1/14', source)
+        self.assertIn('Etapa 14/14', source)
+        self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
+        self.assertIn("RAM alocată efectiv: {allocated_gib:.1f} GiB", source)
+        self.assertIn("RAM disponibilă înainte de lansare: {r.get", source)
+    def test_root_container_starts_singleuser_as_pid1_and_uses_server_scoped_poweroff(self):
+        root = Path(__file__).resolve().parents[2]
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        poweroff = (root / "nexora" / "root-control" / "nexora-poweroff").read_text(encoding="utf-8")
+        spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        hub_config = (root / "server" / "umn_nexora_config.py").read_text(encoding="utf-8")
+        self.assertIn("exec jupyterhub-singleuser", entrypoint)
+        self.assertIn("--ServerApp.allow_root=True", entrypoint)
+        self.assertNotIn("/sbin/init", dockerfile)
+        self.assertIn("umn-nexora-poweroff", dockerfile)
+        self.assertIn("nohup curl", poweroff)
+        self.assertIn("delete:servers!server", hub_config)
+        self.assertIn('if "jupyterhub-singleuser" not in pid1', spawner)
+
+    def test_root_security_is_container_local_and_normal_mode_stays_read_only(self):
+        root_args = spawner_module.container_security_args(True)
+        normal_args = spawner_module.container_security_args(False)
+        self.assertIn("--cap-drop=ALL", root_args)
+        self.assertNotIn("--read-only", root_args)
+        allowed = {root_args[i + 1] for i, value in enumerate(root_args[:-1]) if value == "--cap-add"}
+        self.assertEqual(allowed, {"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETGID", "SETUID", "NET_BIND_SERVICE", "SYS_CHROOT", "AUDIT_WRITE", "SETFCAP"})
+        self.assertNotIn("writable-cgroups=true", root_args)
+        self.assertFalse({"SYS_ADMIN", "NET_ADMIN", "SYS_BOOT"} & allowed)
+        self.assertFalse({"SYS_MODULE", "SYS_PTRACE", "NET_RAW", "MKNOD"} & allowed)
+        self.assertIn("--cap-drop=ALL", normal_args)
+        self.assertIn("--read-only", normal_args)
+        self.assertNotIn("--cap-add", normal_args)
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_runner_with_fewer_than_three_cpu_cores_is_rejected(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
+        runner = {"id": "runner-small-cpu", "kind": "minecraft", "ip": "100.99.238.120"}
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("requires 3 vCPU", runner["capacity_error"])
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_four_gib_available_still_gets_fixed_sixteen_gib_cgroup_ceiling(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":4194304,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "16g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_ten_gib_available_still_gets_fixed_sixteen_gib_ceiling(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":10485760,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "16g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_six_gib_available_still_gets_fixed_sixteen_gib_ceiling(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":6291456,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "16g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_sixteen_gib_is_allocated_when_ram_plus_swap_supports_it(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":24,"total_kib":25165824,"available_kib":20971520,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "16g")
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_runner_below_physical_host_reserve_is_rejected(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":2097152,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertEqual(spawner_module.capacity(runner), -1)
+        self.assertIn("2.5 GiB physical host reserve", runner["capacity_error"])
+
+    @patch("server.umn_nexora_spawner.host")
+    def test_five_gib_physical_free_plus_ten_gib_swap_can_back_sixteen_gib_container(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":5242880,"swap_free_kib":10485760,"swap_total_kib":10485760,"load1":0.1}')
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(runner["memory_limit"], "16g")
+        self.assertEqual(runner["combined_available_mib"], 12800)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_transient_runner_or_docker_probe_error_does_not_stop_live_server(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "runner-42", "kind": "minecraft"}
+        spawner.container_id = "abcdef123456"
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=255, stdout=b"", stderr=b"tailscale ssh: temporary network timeout")
+        self.assertIsNone(spawner._poll())
+        self.assertEqual(mocked_command.call_count, 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_confirmed_stopped_container_is_reported_to_jupyterhub(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"false", stderr=b"")
+        self.assertEqual(spawner._poll(), 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_confirmed_missing_docker_container_is_reported_as_stopped(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.return_value = SimpleNamespace(returncode=1, stdout=b"", stderr=b"Error: No such container: abcdef123456")
+        self.assertEqual(spawner._poll(), 1)
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_sustained_cpu_usage_does_not_auto_stop_an_active_session_by_default(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.last_snapshot = 10**12
+        spawner.cpu_hot_since = 1
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        with patch.object(spawner_module, "CPU_STOP_SECONDS", 0):
+            self.assertIsNone(spawner._poll())
+        self.assertIsNone(spawner.cpu_hot_since)
+        self.assertEqual(mocked_command.call_count, 1)
+
+    def test_nexora_service_defaults_to_three_vcpu_ten_gib_workspace_and_no_cpu_autokill(self):
+        service = Path(__file__).resolve().parents[2] / "scripts" / "umn-nexora-service.py"
+        source = service.read_text(encoding="utf-8")
+        self.assertIn('UMN_NEXORA_DEFAULT_CPUS","3"', source)
+        self.assertIn('UMN_NEXORA_WORKSPACE_LIMIT","10g"', source)
+        self.assertIn('UMN_NEXORA_CPU_STOP_SECONDS","0"', source)
+
+    @patch("server.umn_nexora_spawner.host_popen")
+    def test_streamed_checkpoint_restore_authenticates_chunks_and_uses_root_ownership(self, mocked_popen):
+        class Capture:
+            def __init__(self):
+                self.data = bytearray()
+                self.closed = False
+            def write(self, value):
+                self.data.extend(value)
+            def close(self):
+                self.closed = True
+        capture = Capture()
+        process = SimpleNamespace(stdin=capture, wait=lambda timeout: 0, kill=lambda: None)
+        mocked_popen.return_value = process
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        plain = b"streamed tar payload"
+        nonce = b"0123456789ab"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
+                base = Path(temp_dir) / "workspaces" / "iustin"
+                base.parent.mkdir(parents=True)
+                encrypted = nonce + spawner_module.AESGCM(spawner_module.key("iustin")).encrypt(nonce, plain, b"iustin")
+                part = base.parent / "iustin.stream.000.part"
+                part.write_bytes(encrypted)
+                manifest = {"version": 2, "size": len(plain), "parts": [{"name": part.name, "size": len(plain), "sha256": __import__("hashlib").sha256(encrypted).hexdigest()}]}
+                (base.parent / "iustin.json").write_text(__import__("json").dumps(manifest))
+                spawner_module.restore(runner, "container-id", "iustin", root_mode=True)
+        self.assertEqual(bytes(capture.data), plain)
+        self.assertTrue(capture.closed)
+        self.assertIn("--no-same-owner", mocked_popen.call_args.args[1])
+
+    @patch("server.umn_nexora_spawner.unseal", return_value=b"archive")
+    @patch("server.umn_nexora_spawner.run")
+    def test_root_mode_restore_extracts_workspace_as_container_root(self, mocked_run, mocked_unseal):
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)):
+                base = Path(temp_dir) / "workspaces" / "iustin"
+                base.parent.mkdir(parents=True)
+                payload = b"sealed-checkpoint"
+                part = base.parent / "checkpoint.part"
+                part.write_bytes(payload)
+                import hashlib
+                manifest = {"size": len(payload), "sha256": hashlib.sha256(payload).hexdigest(), "parts": [part.name]}
+                (base.parent / "iustin.json").write_text(__import__("json").dumps(manifest))
+                spawner_module.restore(runner, "container-id", "iustin", root_mode=True)
+        args = mocked_run.call_args.args[0]
+        self.assertIn("--no-same-owner", args)
+        self.assertEqual(args[:4], ["docker", "exec", "-i", "container-id"])
+
+    @patch("server.umn_nexora_spawner.host_popen")
+    def test_workspace_snapshot_retains_previous_generations(self, mocked_popen):
+        payloads = [b"workspace checkpoint v1", b"workspace checkpoint v2"]
+        def fake_process(*args, **kwargs):
+            payload = payloads.pop(0)
+            return SimpleNamespace(stdout=io.BytesIO(payload), wait=lambda timeout: 0, kill=lambda: None)
+        mocked_popen.side_effect = fake_process
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with patch.object(spawner_module, "NEXORA_ROOT", Path(temp_dir)), patch.object(spawner_module, "GH_KEY", "x" * 64):
+                self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
+                self.assertTrue(spawner_module.snapshot(runner, "container", "iustin"))
+                workspace_dir = Path(temp_dir) / "workspaces"
+                parts = list(workspace_dir.glob("iustin.*.part"))
+                manifests = list(workspace_dir.glob("iustin.*.json"))
+                current = __import__("json").loads((workspace_dir / "iustin.json").read_text())
+                self.assertEqual(len(parts), 2)
+                self.assertEqual(len(manifests), 2)
+                self.assertEqual(current["version"], 2)
+                self.assertTrue((workspace_dir / "iustin.json").is_file())
+                self.assertIn("docker cp", mocked_popen.call_args_list[0].args[1])
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_database_timer_read_failure_never_expires_from_stale_in_memory_deadline(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        with patch("server.umn_nexora_hub.connect", side_effect=OSError("temporary SQLite lock")):
+            self.assertIsNone(asyncio.run(spawner.poll()))
+        mocked_command.assert_called_once()
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_missing_database_timer_row_never_expires_from_stale_in_memory_deadline(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        spawner.session_deadline = 1
+        spawner.last_snapshot = 10**12
+        mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
+        fake_db = MagicMock()
+        fake_db.__enter__.return_value = fake_db
+        fake_db.execute.return_value.fetchone.return_value = None
+        with patch("server.umn_nexora_hub.connect", return_value=fake_db):
+            self.assertIsNone(asyncio.run(spawner.poll()))
+        mocked_command.assert_called_once()
+
+    @patch("server.umn_nexora_spawner.command")
+    def test_unexpected_container_exit_collects_oom_state_and_recent_logs(self, mocked_command):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        spawner.runner = {"id": "admin-node", "kind": "admin"}
+        spawner.container_id = "abcdef123456"
+        mocked_command.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"false", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b'{"Status":"exited","ExitCode":137,"OOMKilled":true,"Error":"","StartedAt":"start","FinishedAt":"finish"}', stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"container killed", stderr=b""),
+        ]
+        self.assertEqual(spawner._poll(timer_authoritative=False), 1)
+        self.assertEqual(mocked_command.call_count, 3)
+
+if __name__ == "__main__":
+    unittest.main()

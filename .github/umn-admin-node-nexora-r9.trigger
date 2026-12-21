@@ -1,0 +1,1 @@
+Deploy NEXORA image r9: reserve exactly 3 GiB runner RAM, ROOT on/off toggle available in Notebook and Terminal, systemd PID 1 with CAP_SYS_BOOT, and authenticated Hub checkpoint before container poweroff. Run the full Admin/Cloud/NEXORA regression suite.

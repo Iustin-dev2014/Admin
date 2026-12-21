@@ -1,0 +1,350 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-12-19T09:29:34+00:00",
+  "updates": [
+    {
+      "active": true,
+      "archive_sha256": "4e431fa05e374c6a4b745f0f151d8341c031df21ac496efc88118e9d16115e26",
+      "backup": "database/dashbird-update-backups/93d7c442b72fbec821896802.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "7d71ebbf0fcffd5d961fb837571637b20dc75fe6060d51714cd15995a6a944a4",
+          "size": 45206
+        }
+      },
+      "improvements": [
+        "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims.",
+        "Runs cuInit and enumerates CUDA devices before launching llama.cpp.",
+        "Confirms non-zero offloaded model layers and CUDA model-buffer allocation from llama-server logs when Kaggle hides nvidia-smi process accounting.",
+        "Keeps strict GPU verification: CPU-only responses and zero-layer offload still fail."
+      ],
+      "installed_at": "2026-12-14T14:06:49+00:00",
+      "job_id": "93d7c442b72fbec821896802",
+      "restart_services": [],
+      "summary": "Fixes the stale CUDA compatibility driver selection and verifies actual llama.cpp GPU layer offload.",
+      "title": "Kaggle Tesla T4 CUDA verification fix",
+      "version": "2.3.1"
+    },
+    {
+      "active": true,
+      "archive_sha256": "d1f081e1e969f8b2c3282404fc57400229acd92ad251efb2dc5f280e0d24ef7e",
+      "backup": "database/dashbird-update-backups/9f5d659beda3b94dc53d8c34.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "e0f079b5a64f9844532db67ee2225a5c2c8816e673b4cfb377173e45a4326c1c",
+          "size": 47154
+        }
+      },
+      "improvements": [
+        "Prioritizes the active host NVIDIA libcuda.so.1 and excludes stale /usr/local/cuda/compat driver shims.",
+        "Runs cuInit and enumerates CUDA devices before launching llama.cpp.",
+        "Confirms GPU use through llama.cpp offload logs, server-process VRAM, or a measured >=512 MiB device-memory increase; waits for evidence instead of failing immediately when /health first responds.",
+        "Keeps strict GPU verification: a healthy HTTP response alone or a small unrelated VRAM change cannot pass."
+      ],
+      "installed_at": "2026-12-14T14:25:41+00:00",
+      "job_id": "9f5d659beda3b94dc53d8c34",
+      "restart_services": [],
+      "summary": "Fixes early CUDA verification rejection by checking actual T4 VRAM allocation as well as llama.cpp log evidence.",
+      "title": "Kaggle Tesla T4 CUDA verification fix",
+      "version": "2.3.2"
+    },
+    {
+      "active": true,
+      "archive_sha256": "d42e0031902b8e90b6deb55eb746fc44486e565c47fd2876ecca38bde8662aed",
+      "backup": "database/dashbird-update-backups/e7aa8758c529367794955d17.zip",
+      "files": {
+        "server/umn_ai.py": {
+          "sha256": "4c331423b154b8e56aeea94196565bd15fdee416aa8b0e24c8b35d18a9ceb0ff",
+          "size": 178485
+        }
+      },
+      "improvements": [
+        "Colab and Kaggle GPU text deltas now include the scheduler node field.",
+        "GPU timing metrics now use the same three-field event contract as all other scheduler events.",
+        "Adds a regression test that unpacks every GPU event using the exact Admin scheduler contract."
+      ],
+      "installed_at": "2026-12-14T15:08:32+00:00",
+      "job_id": "e7aa8758c529367794955d17",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Fixes the GPU inference stream event shape so Admin can consume text and metrics events without tuple-unpacking errors.",
+      "title": "Colab GPU stream event fix",
+      "version": "2.3.3"
+    },
+    {
+      "active": true,
+      "archive_sha256": "b1d39553425fd49cf84995ee9d4015053420a7346847e63a9d34a89c17b9576d",
+      "backup": "database/dashbird-update-backups/0bc977a423dcfb1ee58b6679.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "61dd5dd9f84ac5ced9ecdf9a29c09b4b7194a58ea4c6169a753a92e42237e0bd",
+          "size": 49289
+        },
+        "server/umn_api.py": {
+          "sha256": "52b856e8c0ab6daf684980a82682f3c25c48c5f4f0ea33e04cc81b51233df558",
+          "size": 725284
+        },
+        "server/umn_gpu_manager.py": {
+          "sha256": "0d6779c261a5f914d69df35c5dcf15f1964846b1442e6f999b982b4fac7e460b",
+          "size": 33344
+        }
+      },
+      "improvements": [
+        "Removes cloudflared Quick Tunnel and routes provider traffic through /GPU/{provider}/... on the private UMN API over Tailscale.",
+        "Mints one-use, pre-authorized ephemeral Tailscale auth keys from Admin-held API credentials; no reusable key is embedded in the notebook.",
+        "Requires the UMN private CA certificate and keeps TLS verification enabled for api.umn.internal.",
+        "Enables Python 3, R and Julia notebook cells; R and Julia launch the same verified Python CUDA inference worker on the same GPU runtime.",
+        "Stops the worker and llama-server after 30 seconds of continuous GPU API errors.",
+        "Stops the worker and releases llama-server/VRAM after 270 seconds without an Admin or Minecraft Hosting inference job."
+      ],
+      "installed_at": "2026-12-14T17:59:32+00:00",
+      "job_id": "0bc977a423dcfb1ee58b6679",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Removes Cloudflare Quick Tunnels, uses one-use ephemeral Tailscale auth keys and private UMN API routes, adds R and Julia notebook launch cells, and releases GPU resources after outages or idle periods.",
+      "title": "Private Tailscale GPU transport and runtime auto-shutdown",
+      "version": "2.4.0"
+    },
+    {
+      "active": true,
+      "archive_sha256": "07e9d99d3dd3f3918f23b8eb706e26f7c99d879bbf4f81141f4a76cf11fa68f1",
+      "backup": "database/dashbird-update-backups/a0779deb38d2242573d4c8f6.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "4ec8039f00754aea2aa8b091aa3225c0101c9c598779b0ae876d857eb71b4c1a",
+          "size": 35642
+        }
+      },
+      "improvements": [
+        "Requests the auth_keys OAuth token with the existing Admin OAuth tag tag:umn-admin.",
+        "Keeps GPU devices on the dedicated tag tag:umn-gpu instead of granting them the privileged Admin tag.",
+        "Returns the bounded Tailscale API error body when auth-key creation is rejected, so tag ownership or scope errors are visible."
+      ],
+      "installed_at": "2026-12-14T18:49:43+00:00",
+      "job_id": "a0779deb38d2242573d4c8f6",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Uses the existing Admin OAuth tag explicitly when requesting an auth_keys token, keeps GPU workers on their dedicated tag, and reports Tailscale's actual rejection reason.",
+      "title": "Fix Tailscale OAuth tag scoping for private GPU pairing",
+      "version": "2.4.1"
+    },
+    {
+      "active": true,
+      "archive_sha256": "c74fb3cb0258342fcc7d116cacd09d7e7478843de8cc7276220e5c02b9b84bbf",
+      "backup": "database/dashbird-update-backups/f010d5234dd301f7c5a6db66.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "1224d3a08f3b08c66769f8c4b6421042da18546f9965ccc169338c723b9cbe30",
+          "size": 64258
+        }
+      },
+      "improvements": [
+        "Uses https://api.umn.internal:8443 for generated Colab/Kaggle pairing URLs, including normalization of older environment values without a port.",
+        "Waits for a real 100.64.0.0/10 Tailscale address, checks the local SOCKS5 listener, and preflights the private API through that tunnel before starting the worker.",
+        "Sets upper- and lower-case proxy variables consistently and emits specific diagnostics when the tunnel or API endpoint is unreachable; TLS verification remains enabled."
+      ],
+      "installed_at": "2026-12-14T19:31:19+00:00",
+      "job_id": "f010d5234dd301f7c5a6db66",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
+      "title": "Fix Kaggle Tailscale tunnel and private API port",
+      "version": "2.4.3"
+    },
+    {
+      "active": true,
+      "archive_sha256": "8b987b0018942e037e3479775e80c33a6c372a5f9b4014b25ae84ccaee35291f",
+      "backup": "database/dashbird-update-backups/e49bc4a913b47a6cf9a61cdf.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "d3f0e6b766974c6651c867ff5d4a7738de977b03a8a20908d1024375164e6fcc",
+          "size": 69628
+        }
+      },
+      "improvements": [
+        "Explicitly assigns the embedded UMN Root CA file to the requests.Session.verify property because trust_env=False disables REQUESTS_CA_BUNDLE discovery.",
+        "Keeps SOCKS5 proxy settings explicit while restoring strict certificate verification against the exact embedded UMN Root CA.",
+        "Adds a regression assertion that the TLS preflight session explicitly uses ca_path; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T13:20:02+00:00",
+      "job_id": "e49bc4a913b47a6cf9a61cdf",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps the persistent Root CA fix and corrects Kaggle GPU pairing to use the private Admin HTTPS listener on port 8443; verifies Tailscale identity, SOCKS5 listener, and the exact private API path before pairing.",
+      "title": "Fix Kaggle Tailscale tunnel and private API DNS and port",
+      "version": "2.4.5"
+    },
+    {
+      "active": true,
+      "archive_sha256": "aff64df1de5a83a1985f1a641850b7c090d29dc234f29bbe4187b7545d95430f",
+      "backup": "database/dashbird-update-backups/4c72ff1559cab007b33b12ca.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "634fbe6dfd153975e6a5956668c3bf5feae6ed7a8705ba9d60b0099ef98bcfec",
+          "size": 70238
+        }
+      },
+      "improvements": [
+        "Builds a combined CA bundle from certifi's public root store plus the validated UMN Root CA, so external HTTPS downloads and the private UMN API both verify successfully.",
+        "Uses the same combined trust bundle for REQUESTS_CA_BUNDLE, CURL_CA_BUNDLE, and the private API requests.Session.verify setting; TLS verification remains enabled.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T13:48:29+00:00",
+      "job_id": "4c72ff1559cab007b33b12ca",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Keeps strict TLS verification for the private UMN API while restoring trusted public certificate authorities for GitHub, Hugging Face, and other external GPU runtime downloads.",
+      "title": "Preserve public and private CA trust for external GPU downloads",
+      "version": "2.4.6"
+    },
+    {
+      "active": true,
+      "archive_sha256": "b646de50b241b502316463afdeb6c236944574b0910eea975ffd7e0956a59698",
+      "backup": "database/dashbird-update-backups/e025a56a450c70672e4f890f.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "05248c7d35106b57cdd019e340bb5b0ebc681dbd8a3e7c7236247adb0ec8d7d3",
+          "size": 72807
+        }
+      },
+      "improvements": [
+        "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin.",
+        "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled.",
+        "Checks the Tailscale installer download separately and fails visibly if curl or binary discovery fails.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T14:05:04+00:00",
+      "job_id": "e025a56a450c70672e4f890f",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Preserves combined public and UMN CA trust, fixes the CA bundle newline, and reliably installs/discovers Tailscale binaries across Colab Debian PATH layouts.",
+      "title": "Fix Colab Tailscale binary discovery and reliable install",
+      "version": "2.4.7"
+    },
+    {
+      "active": true,
+      "archive_sha256": "7c0b363f57e5e46d3d0991d99a8429e0cad9e6ee4fcd2430da894c49ef2de1f7",
+      "backup": "database/dashbird-update-backups/28acf40a31371b7c6dd7fbb1.zip",
+      "files": {
+        "server/umn_gpu_manager.py": {
+          "sha256": "c96dfa18d2544d43ccf3d44fb2bf6bf7dcf54b2fa34778b96ac2b3a72e8e9153",
+          "size": 73004
+        }
+      },
+      "improvements": [
+        "Active GPU pairing snippet is the final runtime bootstrap definition; both Colab and Kaggle launch paths use the validated Tailscale binary resolver.",
+        "Builds a valid combined CA bundle and downloads the Tailscale installer as a checked file before executing it; discovers tailscaled and tailscale in /usr/sbin, /usr/bin, /usr/local/sbin, and /usr/local/bin.",
+        "Uses the verified combined trust bundle and explicit executable paths for both Tailscale daemon and CLI; TLS verification remains enabled.",
+        "Validates the generated combined CA bundle with Python SSL before network use and passes --cacert explicitly to curl for the Tailscale installer; TLS verification stays enabled.",
+        "Adds regression assertions that both public certifi roots and the UMN private CA are present in the generated worker trust bundle; no verify=False fallback is permitted."
+      ],
+      "installed_at": "2026-12-15T14:11:02+00:00",
+      "job_id": "28acf40a31371b7c6dd7fbb1",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Repairs the active generated bootstrap CA bundle newline, validates the combined PEM bundle before use, and pins the Tailscale installer download to that verified bundle.",
+      "title": "Fix Colab CA bundle parsing and verified Tailscale installer TLS",
+      "version": "2.4.8"
+    },
+    {
+      "active": true,
+      "archive_sha256": "43cead53d3f371b79a16fb589dfd0898d9438cbc0db35d6f71eb6ffbf2a279ad",
+      "backup": "database/dashbird-update-backups/d3749a4e1218263cb17e485c.zip",
+      "files": {
+        "scripts/umn-colab-t4-worker.py": {
+          "sha256": "604ae5ec11f0363a2f52c04617e50132abde58277265c444402709399ca9fc8c",
+          "size": 49574
+        },
+        "server/umn_gpu_manager.py": {
+          "sha256": "dc64c5365d82d37270930f6dbf336abb8148cf5a3d4bc5b72c4f62e053dcea12",
+          "size": 73748
+        }
+      },
+      "improvements": [
+        "Removes the shared Flask test client from the threaded Admin GPU proxy; each incoming GPU request receives a fresh isolated client and explicit Bearer header forwarding.",
+        "Adds concurrent end-to-end regression coverage for pairing and 24 authenticated heartbeats through /GPU/colab/* using eight simultaneous request threads.",
+        "Worker logs now include the structured response body for failed heartbeat requests, distinguishing missing credentials from revoked sessions.",
+        "Retains the verified combined public/private CA bundle, explicit curl --cacert validation and private Tailscale API transport.",
+        "Keeps TLS certificate verification enabled and does not introduce any insecure verification bypass."
+      ],
+      "installed_at": "2026-12-15T14:28:53+00:00",
+      "job_id": "d3749a4e1218263cb17e485c",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Forwards authenticated Colab and Kaggle heartbeats through isolated per-request ingress clients, preventing concurrent request context collisions; exposes structured HTTP authentication failures in worker logs.",
+      "title": "Fix threaded GPU heartbeat forwarding and expose authentication response details",
+      "version": "2.4.9"
+    },
+    {
+      "active": true,
+      "archive_sha256": "777645a338df8532e29b5f13a2fbfa7b4194826992fd853b2e7cdd2646ff28de",
+      "backup": "database/dashbird-update-backups/0967115a8a51c7cc371530e8.zip",
+      "files": {
+        "scripts/umn-nexora-service.py": {
+          "sha256": "869ac1e038020226c1176c253f1d37aaf384f325e05f4aa2a0ab0f5e778695e5",
+          "size": 9270
+        },
+        "server/umn_nexora_hub.py": {
+          "sha256": "33b59229e4bd8d90dcadb48d8714d1dac6f7324b6f8a81202a8444aeafb4b910",
+          "size": 30115
+        }
+      },
+      "improvements": [
+        "Uses a browser-session-bound HMAC CSRF token for NEXORA signup, validates it independently of JupyterHub's anonymous IP identity, and renders NEXORA-specific recovery guidance.",
+        "Skips apt, npm and pip installation when the required OS packages, configurable-http-proxy and JupyterHub 5.3.0 runtime are already present; records timings for each startup stage."
+      ],
+      "installed_at": "2026-12-19T09:21:24+00:00",
+      "job_id": "0967115a8a51c7cc371530e8",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Fixes the NEXORA signup verification request and avoids reinstalling an already-valid JupyterHub runtime on every startup.",
+      "title": "NEXORA signup CSRF and startup optimization",
+      "version": "2.5.0"
+    },
+    {
+      "active": true,
+      "archive_sha256": "4884ebbd780af9ccfc3b6f1dbe180ab86f5670dea7a3cffcc6673fe43c8774f9",
+      "backup": "database/dashbird-update-backups/18de61ca2dc58ddea6ec4756.zip",
+      "files": {
+        "scripts/umn-mail-service.py": {
+          "sha256": "fe8dcf035939969688da15f523d4050098073805bf83da3675c4eef02f994dbb",
+          "size": 63981
+        },
+        "scripts/umn-nexora-service.py": {
+          "sha256": "9dec02a4164e04ff9062fcd543056d78ed73e7f95811f930fcb848b6ed09cef9",
+          "size": 10558
+        },
+        "server/umn_nexora_hub.py": {
+          "sha256": "be1322874ebed1ae5345e3e864ef8e31f3196cccb816617daa26707cce221d4f",
+          "size": 29974
+        },
+        "server/umn_nexora_signup.py": {
+          "sha256": "f19f5ae983da3959d9cec0b59eae2923c2f51d58c6eaf200710c836a4ffe766d",
+          "size": 6102
+        }
+      },
+      "improvements": [
+        "The signup hostname now serves its own Tornado application with browser-session HMAC CSRF; /hub/ redirects to signup and signup POSTs never enter JupyterHub.",
+        "A dedicated systemd service owns signup on 127.0.0.1:8001; Admin startup verifies its health separately from the notebook Hub."
+      ],
+      "installed_at": "2026-12-19T09:29:34+00:00",
+      "job_id": "18de61ca2dc58ddea6ec4756",
+      "restart_services": [
+        "admin_api"
+      ],
+      "summary": "Moves NEXORA signup, verification and resend endpoints onto a dedicated standalone HTTP service on port 8001, and routes signup.api.umn.internal directly to it instead of JupyterHub.",
+      "title": "NEXORA standalone signup service",
+      "version": "2.5.1"
+    }
+  ]
+}
