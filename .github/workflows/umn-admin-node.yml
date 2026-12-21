@@ -1601,7 +1601,7 @@ jobs:
           # the published PEP 503 project page before returning.
           PYPI_STARTED=$SECONDS
           PYPI_MARKER=/var/lib/umn-pypi/.nexora-source-sha
-          PYPI_SOURCE_SHA="$(find nexora-sdk -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          PYPI_SOURCE_SHA="$(find nexora/python-sdk -type f -print0 2>/dev/null | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           if [ ! -s /var/lib/umn-pypi/simple/nexora/index.html ] || [ ! -s "$PYPI_MARKER" ] || [ "$(cat "$PYPI_MARKER")" != "$PYPI_SOURCE_SHA" ]; then
             sudo python scripts/build-nexora-pypi.py
             echo "$PYPI_SOURCE_SHA" | sudo tee "$PYPI_MARKER" >/dev/null
@@ -1609,6 +1609,18 @@ jobs:
             echo "[NEXORA prewarm] Reusing source-matched private NEXORA SDK index."
           fi
           prewarm_mark "Private NEXORA PyPI build/reuse" "$PYPI_STARTED"
+          VGPU_STARTED=$SECONDS
+          VGPU_MARKER=/var/lib/umn-pypi/.vgpu-driver-source-sha
+          VGPU_SOURCE_SHA="$(find vgpu-driver -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
+          if [ ! -s /var/lib/umn-pypi/simple/vgpu-driver/index.html ] || [ ! -s "$VGPU_MARKER" ] || [ "$(cat "$VGPU_MARKER")" != "$VGPU_SOURCE_SHA" ]; then
+            sudo python scripts/build-vgpu-driver.py
+            echo "$VGPU_SOURCE_SHA" | sudo tee "$VGPU_MARKER" >/dev/null
+          else
+            echo "[NEXORA prewarm] Reusing source-matched private UMN VGPU driver wheel."
+          fi
+          test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html
+          find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -print -quit | grep -q .
+          prewarm_mark "Private UMN VGPU driver build/reuse" "$VGPU_STARTED"
           GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
           find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'nexora-*.whl' -print -quit | grep -q .
