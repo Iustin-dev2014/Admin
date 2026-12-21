@@ -120,7 +120,7 @@ def clean_config(p):
     if threads!="auto":
         try: threads=max(1,min(64,int(threads)))
         except (ValueError,TypeError): raise ValueError("Număr de fire invalid.")
-    return {"profile":profile,"purposes":purposes,"precision":precision,"priority":priority,"threads":threads,"external_gpu_providers":False,"runtime":"umn-vgpu-software-v1"}
+    return {"profile":profile,"purposes":purposes,"precision":precision,"priority":priority,"threads":threads,"external_gpu_providers":False,"runtime":"umn-vgpu-software-v2.1","driver_required":True,"driver_protocol":"umn-vgpu/1"}
 
 def create_instance(username,payload):
     config=clean_config(payload); label=str(payload.get("label","My VGPU")).strip()[:48] or "My VGPU"
