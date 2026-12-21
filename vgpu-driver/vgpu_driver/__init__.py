@@ -10,9 +10,10 @@ def require_driver():
     return result
 
 from .runtime import capabilities, configure, gemm, softmax, attention, quantize_int8, benchmark_ai, AdaptiveExecutor
+from .benchmark import benchmark_llama, VGPUModeRequired
 from .graphics import rasterize_triangle, resize_nearest
 from . import tensor, profiling, image, nn
 
 __all__ = ["PROTOCOL_NAME", "PROTOCOL_VERSION", "handshake", "healthcheck", "require_driver",
            "capabilities", "configure", "gemm", "softmax", "attention", "quantize_int8",
-           "benchmark_ai", "AdaptiveExecutor", "rasterize_triangle", "resize_nearest", "tensor", "profiling", "image", "nn"]
+           "benchmark_ai", "benchmark_llama", "VGPUModeRequired", "AdaptiveExecutor", "rasterize_triangle", "resize_nearest", "tensor", "profiling", "image", "nn"]
