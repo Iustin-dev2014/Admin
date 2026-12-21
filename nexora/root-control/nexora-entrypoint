@@ -1,7 +1,15 @@
 #!/bin/sh
 set -eu
 if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
+  # The CPU image deliberately contains no installed VGPU package. Install it
+  # only after the user explicitly selects VGPU and JupyterHub respawns the
+  # isolated container. This local, dependency-free install needs no PyPI access.
+  if ! python -c 'import importlib.util; raise SystemExit(0 if importlib.util.find_spec("vgpu_driver") else 1)'; then
+    python -m pip install --no-cache-dir --no-deps /opt/umn-vgpu-driver
+  fi
   python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "2.1.0"'
+else
+  python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "CPU mode must not have the VGPU driver installed"'
 fi
 mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_DATA_DIR" "$JUPYTER_CONFIG_DIR"
 if [ -n "${UMN_ROOT_CA_B64:-}" ]; then
