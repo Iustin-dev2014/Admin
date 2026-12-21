@@ -34,6 +34,8 @@ def _download(url,destination):
     out.write(block);written+=len(block)
     if total and written>total+1024*1024:raise RuntimeError("Model download exceeded advertised content length.")
   if temporary.stat().st_size<100_000_000:raise RuntimeError("Downloaded GGUF file is unexpectedly small.")
+  digest=_sha256(temporary)
+  if digest!=MODEL_SHA256:raise RuntimeError("Downloaded Qwen GGUF SHA-256 does not match the pinned official model file.")
   temporary.replace(destination)
  except Exception:
   temporary.unlink(missing_ok=True);raise
