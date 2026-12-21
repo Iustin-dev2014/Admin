@@ -112,6 +112,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     def test_singleuser_service_url_and_private_hub_api_match_container_network(self):
         spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
         spawner.get_env = lambda: {
             "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
             "JUPYTERHUB_API_TOKEN": "test-token",
