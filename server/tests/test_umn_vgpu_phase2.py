@@ -21,4 +21,48 @@ class RuntimeTests(unittest.TestCase):
         try:import numpy as np
         except ImportError:self.skipTest("numpy optional")
         self.assertTrue(np.allclose(rt.softmax([[1,2,3]]).sum(axis=-1),1.0))
+
+class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase"]).AsyncHTTPTestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self._tmp=tempfile.TemporaryDirectory()
+        self._old_db=rt  # keep module import alive while patching the identity store
+        from server import umn_vgpu as v
+        self.v=v;self._original_db=v.DB;v.DB=Path(self._tmp.name)/"vgpu.sqlite3"
+        self._sent={}
+        self._original_send=v.send_code;v.send_code=lambda email,code:self._sent.update(email=email,code=code)
+        v.init_db()
+        v.create_pending("pair_user","pair@example.net","correct-horse-battery")
+        v.verify_signup(self._sent["email"],self._sent["code"])
+        self.instance,self.enrollment,_=v.create_instance("pair_user",{"profile":"ai","purposes":["ai"]})
+        self.session,self.csrf=v.create_session("pair_user")
+        super().setUp()
+    def tearDown(self):
+        super().tearDown()
+        self.v.DB=self._original_db;self.v.send_code=self._original_send;self._tmp.cleanup()
+    def get_app(self):
+        from tornado.web import Application
+        return Application(self.v.routes(),xsrf_cookies=False)
+    def test_pair_code_is_one_time_and_device_token_is_hashed(self):
+        from urllib.parse import urlencode
+        import json,re,secrets
+        cookies=f"umn_vgpu_session={self.session}; umn_vgpu_csrf={self.csrf}"
+        response=self.fetch("/vgpu/pair",method="POST",headers={"Cookie":cookies,"Content-Type":"application/x-www-form-urlencoded"},
+            body=urlencode({"_csrf":self.csrf,"instance_id":self.instance}))
+        self.assertEqual(response.code,200)
+        match=re.search(rb"vgpu pair --code ([A-Za-z0-9]{32})",response.body);self.assertIsNotNone(match)
+        code=match.group(1).decode();secret=secrets.token_urlsafe(48)
+        payload={"code":code,"device_secret":secret,"machine":{"python":"3.12","logical_cpus":2}}
+        paired=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload))
+        self.assertEqual(paired.code,200);device=json.loads(paired.body)["device_id"]
+        replay=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload))
+        self.assertEqual(replay.code,400)
+        with self.v.db_connect() as db:
+            row=db.execute("SELECT tokenhash FROM devices WHERE id=?",(device,)).fetchone()
+        self.assertEqual(row["tokenhash"],__import__("hashlib").sha256(secret.encode()).hexdigest())
+        heartbeat=self.fetch("/vgpu/api/heartbeat",method="POST",headers={"Content-Type":"application/json"},
+            body=json.dumps({"device_id":device,"device_secret":secret,"machine":{}}))
+        self.assertEqual(heartbeat.code,200);self.assertTrue(json.loads(heartbeat.body)["ok"])
+
 if __name__=="__main__":unittest.main()
