@@ -8,6 +8,29 @@ def cpu_features():
             if line.lower().startswith(("flags","features")):flags.update(line.split(":",1)[1].lower().split())
     except OSError:pass
     return sorted(x for x in ("sse4_2","avx2","avx512f","avx_vnni","avx512_vnni","fma","neon","asimd","sve","sve2","amx_tile","amx_int8","amx_bf16") if x in flags)
+def cpu_count():
+    try:n=len(os.sched_getaffinity(0))
+    except (AttributeError,OSError):n=os.cpu_count() or 1
+    try:
+        quota=pathlib.Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota[0]!="max":n=min(n,max(1,(int(quota[0])+int(quota[1])-1)//int(quota[1])))
+    except (OSError,ValueError,IndexError,ZeroDivisionError):pass
+    return max(1,n)
+def configure():
+    """Apply container-aware thread limits; worker pools remain passive while idle."""
+    threads=cpu_count()
+    for key in ("OMP_NUM_THREADS","MKL_NUM_THREADS","OPENBLAS_NUM_THREADS","NUMEXPR_NUM_THREADS","VECLIB_MAXIMUM_THREADS"):
+        os.environ[key]=str(threads)
+    limited=[]
+    try:
+        from threadpoolctl import threadpool_limits
+        threadpool_limits(limits=threads);limited.append("threadpoolctl")
+    except ImportError:pass
+    try:
+        import torch
+        torch.set_num_threads(threads);limited.append("pytorch")
+    except ImportError:pass
+    return {"logical_cpus":threads,"thread_limits":limited,"wait_policy":"passive","idle_workers":0}
 def _np():
     try:import numpy as np;return np
     except ImportError as e:raise RuntimeError("AI tensor kernels require numpy; install numpy in the same environment.") from e
@@ -30,7 +53,7 @@ def benchmark_ai(size=256,repeats=5):
     elapsed=time.perf_counter()-start
     return {"benchmark":"vgpu-gemm-fp32","device":"local CPU","matrix":f"{size}x{size}","repeats":repeats,
       "seconds":round(elapsed,6),"gflops":round(2*size**3*repeats/max(elapsed,1e-12)/1e9,3),
-      "max_abs_result":round(float(np.max(np.abs(c))),5),"simd_detected":cpu_features(),
+      "max_abs_result":round(float(np.max(np.abs(c))),5),"simd_detected":cpu_features(),"cpu_config":configure(),
       "llm_tokens_per_second":None,"note":"Numerical GEMM microbenchmark, not an LLM inference result."}
 class AdaptiveExecutor:
     """Lazy worker pool: no threads exist while idle; no spin-wait loops."""
