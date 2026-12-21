@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Build and atomically publish the UMN VGPU driver to the private PEP 503 index."""
+from __future__ import annotations
+import hashlib, html, os, shutil, subprocess, sys, tempfile, tomllib
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT=Path(__file__).resolve().parents[1]
+PROJECT=ROOT/"vgpu-driver"
+DEST=Path(os.environ.get("UMN_NEXORA_PYPI_ROOT","/var/lib/umn-pypi"))
+PACKAGES=DEST/"packages"
+INDEX=DEST/"simple"/"vgpu-driver"/"index.html"
+
+def main():
+    meta=tomllib.loads((PROJECT/"pyproject.toml").read_text(encoding="utf-8"))
+    name=str(meta["project"]["name"]).lower().replace("_","-")
+    version=str(meta["project"]["version"])
+    if name!="vgpu-driver" or not version:
+        raise SystemExit("Unexpected VGPU driver package metadata; refusing to publish.")
+    PACKAGES.mkdir(parents=True,exist_ok=True)
+    INDEX.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="umn-vgpu-wheel-") as tmp:
+        src=Path(tmp)/"source"; dist=Path(tmp)/"dist"; dist.mkdir()
+        shutil.copytree(PROJECT,src,ignore=shutil.ignore_patterns("__pycache__","*.egg-info","build","dist",".pytest_cache"))
+        subprocess.run([sys.executable,"-m","pip","wheel","--disable-pip-version-check","--no-deps","--wheel-dir",str(dist),str(src)],check=True)
+        wheels=sorted(dist.glob("vgpu_driver-*.whl"))
+        if len(wheels)!=1: raise RuntimeError(f"Expected one VGPU driver wheel, got {len(wheels)}.")
+        wheel=wheels[0]
+        if not wheel.name.lower().startswith(f"vgpu_driver-{version.lower().replace('-','_')}-"):
+            raise RuntimeError("Built VGPU wheel version does not match pyproject metadata.")
+        staged=PACKAGES/(wheel.name+".tmp")
+        shutil.copyfile(wheel,staged); os.chmod(staged,0o644); os.replace(staged,PACKAGES/wheel.name)
+    entries=[]
+    for wheel in sorted(PACKAGES.glob("vgpu_driver-*.whl")):
+        if wheel.is_symlink() or not wheel.is_file(): continue
+        digest=hashlib.sha256(wheel.read_bytes()).hexdigest()
+        href="/packages/"+quote(wheel.name)
+        entries.append(f'<a href="{html.escape(href,quote=True)}#sha256={digest}">{html.escape(wheel.name)}</a>')
+    if not entries: raise RuntimeError("Refusing to publish an empty VGPU driver index.")
+    page="<!doctype html><html><head><meta charset=\"utf-8\"><title>UMN VGPU driver index</title></head><body>\n"+"\n".join(entries)+"\n</body></html>\n"
+    tmp_index=INDEX.with_suffix(".html.tmp"); tmp_index.write_text(page,encoding="utf-8"); os.chmod(tmp_index,0o644); os.replace(tmp_index,INDEX)
+    print(f"[UMN PyPI] Published {wheel.name}; VGPU index contains {len(entries)} wheel(s).")
+if __name__=="__main__": main()
