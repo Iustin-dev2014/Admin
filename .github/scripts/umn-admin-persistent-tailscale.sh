@@ -9,27 +9,73 @@ if [ -z "${TS_CLIENT_SECRET:-}" ]; then
   exit 1
 fi
 
-echo "[UMN Admin] Performing a clean Tailscale re-enrollment; no previous device identity will be restored."
+echo "[UMN Admin] Restoring the encrypted Admin Tailscale identity when available."
 curl -fsSL --retry 5 --retry-delay 2 https://tailscale.com/install.sh | sh
 sudo systemctl stop tailscaled 2>/dev/null || true
 sudo install -d -m 0700 /var/lib/tailscale
+rm -f runtime/admin-tailscaled-state.b64 runtime/admin-tailscale-status.json
+RESTORED_EXISTING=false
+REPLACEMENT_APPROVED=false
 
-# Remove only the Admin node's local Tailscale identity and persisted metadata.
-# No UMN databases, application data, or other service state is touched.
-sudo rm -f "$STATE_PATH" "${STATE_PATH}.bak"
-rm -f database/admin-tailscale-device.json database/admin-tailscale-state.json
-rm -f runtime/admin-tailscaled.state runtime/admin-tailscale-login.jsonl runtime/admin-tailscale-status.json runtime/admin-existing-device.json
+# The encrypted state and its device-ID lock are committed together in Admin/main.
+# Restore that exact state before starting tailscaled; never mint a new identity
+# merely because this is a fresh GitHub-hosted runner.
+if [ -s database/admin-tailscale-state.json ]; then
+  if [ ! -s database/admin-tailscale-device.json ]; then
+    echo "::error::Encrypted Tailscale state exists without its device-ID lock; refusing an unsafe restore."
+    exit 1
+  fi
+  python3 - <<'PY'
+import base64, hashlib, json, os
+from pathlib import Path
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+private_key=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").strip()
+if not private_key:
+    raise SystemExit("Admin state-encryption root is unavailable; refusing to create a replacement device.")
+envelope=json.loads(Path("database/admin-tailscale-state.json").read_text(encoding="utf-8"))
+metadata=json.loads(Path("database/admin-tailscale-device.json").read_text(encoding="utf-8"))
+if envelope.get("schema_version") != 1 or envelope.get("identity") != "umn-admin" or envelope.get("encryption") != "AES-256-GCM":
+    raise SystemExit("Saved Admin Tailscale state has an unsupported envelope; refusing identity replacement.")
+if metadata.get("identity") != "umn-admin" or not str(metadata.get("device_id","")).strip():
+    raise SystemExit("Saved Admin Tailscale device-ID lock is invalid; refusing identity replacement.")
+key=hashlib.sha256(b"UMN-ADMIN-TAILSCALE-STATE-V1"+bytes([0])+private_key.encode("utf-8")).digest()
+nonce=base64.b64decode(envelope["nonce"],validate=True)
+ciphertext=base64.b64decode(envelope["ciphertext"],validate=True)
+if len(nonce)!=12 or not ciphertext or len(ciphertext)>8*1024*1024:
+    raise SystemExit("Saved Admin Tailscale state has an invalid encrypted payload.")
+try:
+    state=AESGCM(key).decrypt(nonce,ciphertext,b"umn-admin-tailscale-v1")
+except Exception as exc:
+    raise SystemExit("Saved Admin Tailscale state could not be authenticated/decrypted; refusing to create a new device.") from exc
+if not state or len(state)>8*1024*1024:
+    raise SystemExit("Decrypted Admin Tailscale state has an invalid size.")
+Path("runtime/admin-tailscaled-state.b64").write_text(base64.b64encode(state).decode("ascii"),encoding="ascii")
+print("[UMN Admin] Authenticated encrypted Tailscale state restored for the saved device ID: "+str(metadata["device_id"]))
+PY
+  sudo install -o root -g root -m 0600 runtime/admin-tailscaled-state.b64 "$STATE_PATH"
+  RESTORED_EXISTING=true
+elif [ -s database/admin-tailscale-device.json ]; then
+  echo "::error::A saved Admin device-ID lock exists but its encrypted Tailscale state is missing; refusing to register another device."
+  exit 1
+else
+  echo "[UMN Admin] No prior Admin Tailscale identity exists; this is the one-time first enrollment."
+fi
 
 sudo systemctl start tailscaled
-sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
+if [ "$RESTORED_EXISTING" = "true" ]; then
+  # The restored state already authenticates this exact node in the new tailnet.
+  # Reapply only the desired node settings; do not consume another auth key.
+  sudo tailscale up --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
+else
+  sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
+fi
 
-# This script deliberately performs a clean enrollment with the newly configured
-# tailnet auth key. The previous GitHub device lock belongs to the retired tailnet;
-# approve exactly this verified replacement and persist the new identity.
-export RESTORED_EXISTING=false
-export REPLACEMENT_APPROVED=true
-printf 'RESTORED_EXISTING=false\nREPLACEMENT_APPROVED=true\n' >> "$GITHUB_ENV"
-printf 'UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT=true\n' >> "$GITHUB_ENV"
+export RESTORED_EXISTING REPLACEMENT_APPROVED
+printf 'RESTORED_EXISTING=%s\nREPLACEMENT_APPROVED=false\n' "$RESTORED_EXISTING" >> "$GITHUB_ENV"
+printf 'UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT=false\n' >> "$GITHUB_ENV"
+printf 'UMN_ADMIN_TAILSCALE_RESTORED=%s\n' "$RESTORED_EXISTING" >> "$GITHUB_ENV"
+printf 'UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED=false\n' >> "$GITHUB_ENV"
 
 sudo tailscale set --operator="$USER" --accept-dns=false
 ADMIN_IP=""
