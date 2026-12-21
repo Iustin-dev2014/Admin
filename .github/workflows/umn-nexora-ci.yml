@@ -54,6 +54,14 @@ jobs:
         run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/build-nexora-pypi.py scripts/umn-mail-service.py vgpu-driver/vgpu_driver/__init__.py vgpu-driver/vgpu_driver/protocol.py vgpu-driver/vgpu_driver/runtime.py vgpu-driver/vgpu_driver/graphics.py vgpu-driver/vgpu_driver/cli.py vgpu-driver/vgpu_driver/tensor.py vgpu-driver/vgpu_driver/profiling.py vgpu-driver/vgpu_driver/image.py vgpu-driver/vgpu_driver/nn.py vgpu-driver/vgpu_driver/device.py vgpu-driver/vgpu_driver/llama_benchmark.py
       - name: Test VGPU software identity, CPU backend disclosure and activation prompt
         run: python -m pytest vgpu-driver/tests -q
+      - name: Build and verify the VGPU 2.2 private wheel in an isolated writable directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          export UMN_NEXORA_PYPI_ROOT="$RUNNER_TEMP/umn-vgpu-pypi-test"
+          python scripts/build-vgpu-driver.py
+          test -s "$UMN_NEXORA_PYPI_ROOT/simple/vgpu-driver/index.html"
+          find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-2.2.0-*.whl' -print -quit | grep -q .
       - name: Build the complete NEXORA image and verify installed Lab extension
         run: |
           rm -rf nexora/vgpu-driver
