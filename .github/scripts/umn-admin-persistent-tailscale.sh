@@ -13,7 +13,7 @@ echo "[UMN Admin] Restoring the encrypted Admin Tailscale identity when availabl
 curl -fsSL --retry 5 --retry-delay 2 https://tailscale.com/install.sh | sh
 sudo systemctl stop tailscaled 2>/dev/null || true
 sudo install -d -m 0700 /var/lib/tailscale
-rm -f runtime/admin-tailscaled-state.b64 runtime/admin-tailscale-status.json
+rm -f runtime/admin-tailscaled-state.b64 runtime/admin-tailscaled-state.raw runtime/admin-tailscale-status.json
 RESTORED_EXISTING=false
 REPLACEMENT_APPROVED=false
 CLEAN_REENROLLMENT="${UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT:-false}"
@@ -78,10 +78,10 @@ except Exception as exc:
     raise SystemExit("Saved Admin Tailscale state could not be authenticated/decrypted; refusing to create a new device.") from exc
 if not state or len(state)>8*1024*1024:
     raise SystemExit("Decrypted Admin Tailscale state has an invalid size.")
-Path("runtime/admin-tailscaled-state.b64").write_text(base64.b64encode(state).decode("ascii"),encoding="ascii")
+Path("runtime/admin-tailscaled-state.raw").write_bytes(state)
 print("[UMN Admin] Authenticated encrypted Tailscale state restored for the saved device ID: "+str(metadata["device_id"]))
 PY
-  sudo install -o root -g root -m 0600 runtime/admin-tailscaled-state.b64 "$STATE_PATH"
+  sudo install -o root -g root -m 0600 runtime/admin-tailscaled-state.raw "$STATE_PATH"
   RESTORED_EXISTING=true
 elif [ -s database/admin-tailscale-device.json ]; then
   echo "::error::A saved Admin device-ID lock exists but its encrypted Tailscale state is missing; refusing to register another device."
