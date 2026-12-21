@@ -253,8 +253,12 @@ def ensure_workspace_swap(r):
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
  s=f"""set -Eeuo pipefail
-CACHE_ROOT=/var/cache/umn-nexora
+CACHE_ROOT="$HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
+if docker image inspect {image_ref} >/dev/null 2>&1; then
+ echo "[NEXORA image cache] Reusing already-prewarmed immutable image {image_ref}."
+ exit 0
+fi
 SOURCE_SHA="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit SHA: $SOURCE_SHA"; exit 1; }}
 IMAGE_SOURCE_SHA="$(docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' 2>/dev/null || true)"

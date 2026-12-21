@@ -166,7 +166,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         script = mocked_host.call_args.args[1]
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/vgpu-command", script)
-        self.assertIn("device.py llama_benchmark.py", script)
+        self.assertIn("vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py", script)
+        self.assertIn("vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
