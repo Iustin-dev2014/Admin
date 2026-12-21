@@ -1,0 +1,1 @@
+Deploy UMN VGPU 3.0 Hybrid Native Compute after PR CI passes: rebuild NEXORA without Mesa lavapipe/Vulkan identity-layer installation, publish and prewarm vgpu-driver 3.0.0, verify native CPU/BLAS backend discovery, permissions, gVisor runtime and NEXORA readiness. Preserve all existing Admin, Minecraft and Cloud state.

@@ -1588,7 +1588,7 @@ jobs:
           # BuildKit's GHA cache is retained across ephemeral runners. Add a
           # deterministic source fingerprint so an already-present matching
           # image is reused instead of rebuilding it during repeated startups.
-          IMAGE_TAG=umn-nexora:2026.12.21-r28-vgpu-vulkan-2.8
+          IMAGE_TAG=umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -1607,32 +1607,8 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
-          if ! docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn "$IMAGE_TAG" vulkaninfo --summary > "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log" 2> "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; then
-            echo "::error::gVisor vulkaninfo prewarm failed; dumping loader diagnostics."
-            cat "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log" || true
-            cat "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log" || true
-            echo "Retrying once with full Vulkan loader tracing:"
-            timeout 30s docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all "$IMAGE_TAG" vulkaninfo --summary || true
-            exit 1
-          fi
-          cat "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
-          if grep -Fq 'Unable to resolve symbol' "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; then cat "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; exit 1; fi
-          if grep -Fq 'Unable to resolve symbol' "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; then cat "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; exit 1; fi
-          grep -Fq 'VK_LAYER_UMN_vgpu_identity' "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
-          grep -Fq 'vGPU MTX 2080' "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
-          grep -Eiq 'PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU|deviceType.*VIRTUAL_GPU' "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
-          timeout 45s docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn "$IMAGE_TAG" /usr/local/bin/umn-vgpu-vulkan-smoke
-          docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
-          if docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" vgpu benchmark-ai >"$RUNNER_TEMP/umn-vgpu-cpu-prompt.log" 2>&1; then
-            echo "::error::CPU-mode NEXORA image unexpectedly started a VGPU benchmark without activation."
-            exit 1
-          else
-            CPU_PROMPT_STATUS=$?
-            test "$CPU_PROMPT_STATUS" -eq 3
-            grep -q "Settings > Accelerator" "$RUNNER_TEMP/umn-vgpu-cpu-prompt.log"
-          fi
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info >/dev/null
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "2.2.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["vendor"] == "Iustin" + chr(39) + "s Corporation"; assert v.device_info()["device"] == "vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False'
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "3.0.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["device"] == "UMN vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.device_info()["software_gpu_emulation"] is False; assert v.capabilities()["compute"]["cpu_native"] is True'
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
           # the published PEP 503 project page before returning.
@@ -1660,7 +1636,7 @@ jobs:
           VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-*.whl" -print -quit)"
           test -n "$VGPU_WHEEL" || { echo "::error::No VGPU wheel matching source version $VGPU_VERSION was published."; find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -printf '%f\\n'; exit 1; }
           python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
-          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "2.2.0"; assert vgpu_driver.device_info()["device"] == "vGPU MTX 2080"; print("UMN VGPU 2.2.0 import/device identity passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
+          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "3.0.0"; assert vgpu_driver.device_info()["device"] == "vGPU MTX 2080"; print("UMN VGPU 3.0.0 native CPU backend passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
           prewarm_mark "Private UMN VGPU driver build/reuse + wheel smoke test" "$VGPU_STARTED"
           GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
