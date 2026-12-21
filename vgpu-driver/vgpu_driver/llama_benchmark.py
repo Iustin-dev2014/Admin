@@ -19,7 +19,10 @@ def _sha256(path):
  return digest.hexdigest()
 def _download(url,destination):
  destination.parent.mkdir(parents=True,exist_ok=True)
- if destination.is_file() and destination.stat().st_size>100_000_000:\n  digest=_sha256(destination)\n  if digest==MODEL_SHA256:return\n  destination.unlink()
+ if destination.is_file() and destination.stat().st_size>100_000_000:
+  digest=_sha256(destination)
+  if digest==MODEL_SHA256:return
+  destination.unlink()
  temporary=destination.with_suffix(destination.suffix+".partial")
  request=urllib.request.Request(url,headers={"User-Agent":"UMN-VGPU-Benchmark/2"})
  try:
