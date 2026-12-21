@@ -88,4 +88,16 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
     assert "UMN_VGPU_MEMORY_BUDGET_BYTES" in script
     assert "UMN_ROOT_CA_PEM" in script
     assert "create_default_context(cadata=UMN_ROOT_CA_PEM)" in script
+    assert "urllib.request.ProxyHandler({})" in script
+    assert "opener.open(request,timeout=20)" in script
+    assert "urllib.request.urlopen(request" not in script
     assert "TOKEN=None" in script
+
+def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
+    content = vgpu.landing_content()
+    assert len(content) >= 8000
+    assert "UMN VGPU" in content
+    assert "NEXORA" in content
+    assert not __import__("re").search(r"\b(CPU|RAM)\b", content, __import__("re").I)
+    assert "Fire CPU" not in content
+    assert "vCPU" not in content
