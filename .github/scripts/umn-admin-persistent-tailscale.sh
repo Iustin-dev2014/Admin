@@ -23,8 +23,11 @@ rm -f runtime/admin-tailscaled.state runtime/admin-tailscale-login.jsonl runtime
 sudo systemctl start tailscaled
 sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
 
-echo "RESTORED_EXISTING=false" >> "$GITHUB_ENV"
-echo "REPLACEMENT_APPROVED=false" >> "$GITHUB_ENV"
+# Keep values in this shell (for nounset-safe later references) and export them
+# for child processes such as the Python identity verifier.
+export RESTORED_EXISTING=false
+export REPLACEMENT_APPROVED=false
+printf 'RESTORED_EXISTING=false\nREPLACEMENT_APPROVED=false\n' >> "$GITHUB_ENV"
 
 sudo tailscale set --operator="$USER" --accept-dns=false
 ADMIN_IP=""
