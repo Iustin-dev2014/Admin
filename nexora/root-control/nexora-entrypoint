@@ -1,5 +1,8 @@
 #!/bin/sh
 set -eu
+if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
+  python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "2.1.0"'
+fi
 mkdir -p "$JUPYTER_RUNTIME_DIR" "$JUPYTER_DATA_DIR" "$JUPYTER_CONFIG_DIR"
 if [ -n "${UMN_ROOT_CA_B64:-}" ]; then
   printf "%s" "$UMN_ROOT_CA_B64" | base64 -d > /tmp/umn-root-ca.crt
