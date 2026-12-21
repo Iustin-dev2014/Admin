@@ -2,7 +2,7 @@
 from __future__ import annotations
 from . import require_driver
 require_driver()
-import os,platform,pathlib,time,concurrent.futures,threading,contextlib
+import os,platform,pathlib,time,concurrent.futures,threading,contextlib,importlib.util
 def cpu_features():
     flags=set()
     try:
@@ -19,7 +19,7 @@ def capabilities():
         "thread_budget":_thread_budget(),
         "memory_budget_bytes":int(os.environ.get("UMN_VGPU_MEMORY_BUDGET_BYTES","0") or 0),
         "precision_policy":os.environ.get("UMN_VGPU_PRECISION_POLICY","auto"),
-        "ai":{"numpy":__import__("importlib").util.find_spec("numpy") is not None,
+        "ai":{"numpy":importlib.util.find_spec("numpy") is not None,
               "pytorch":__import__("importlib").util.find_spec("torch") is not None,
               "reference_kernels":["gemm","softmax","attention","int8-quantization"],"api_modules":["tensor","graphics","profiling","image","nn"]},
         "graphics":{"backend":"cpu-software-reference","hardware_acceleration":False},
