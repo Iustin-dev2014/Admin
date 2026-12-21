@@ -26,7 +26,13 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
     def setUp(self):
         import tempfile
         from pathlib import Path
+        import os
         self._tmp=tempfile.TemporaryDirectory()
+        self._old_env={k:os.environ.get(k) for k in ("UMN_VGPU_ROOT_CA_FILE","UMN_ADMIN_TAILSCALE_IP")}
+        ca=Path(self._tmp.name)/"umn-root-ca.crt"
+        ca.write_text("-----BEGIN CERTIFICATE-----\\nTEST-ROOT\\n-----END CERTIFICATE-----\\n")
+        os.environ["UMN_VGPU_ROOT_CA_FILE"]=str(ca)
+        os.environ["UMN_ADMIN_TAILSCALE_IP"]="100.64.1.1"
         from server import umn_vgpu as v
         self.v=v;self._original_db=v.DB;v.DB=Path(self._tmp.name)/"vgpu.sqlite3"
         self._sent={}
@@ -39,7 +45,12 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
         super().setUp()
     def tearDown(self):
         super().tearDown()
-        self.v.DB=self._original_db;self.v.send_code=self._original_send;self._tmp.cleanup()
+        import os
+        self.v.DB=self._original_db;self.v.send_code=self._original_send
+        for key,value in self._old_env.items():
+            if value is None:os.environ.pop(key,None)
+            else:os.environ[key]=value
+        self._tmp.cleanup()
     def get_app(self):
         from tornado.web import Application
         return Application(self.v.routes(),xsrf_cookies=False)
