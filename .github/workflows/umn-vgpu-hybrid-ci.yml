@@ -8,6 +8,7 @@ name: UMN VGPU Hybrid Native Compute CI
       - '.github/workflows/umn-vgpu-hybrid-ci.yml'
       - 'server/umn_vgpu.py'
       - 'server/tests/test_umn_vgpu.py'
+      - '.github/workflows/umn-admin-node.yml'
   workflow_dispatch:
 
 permissions:
@@ -34,8 +35,10 @@ jobs:
           cache-dependency-path: vgpu-driver/pyproject.toml
       - name: Install build and test dependencies with retry
         run: |
-          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 pytest build wheel tornado
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 pytest build wheel tornado PyYAML
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 'numpy>=1.26' 'threadpoolctl>=3.1'
+      - name: Validate Admin workflow YAML after vGPU prewarm changes
+        run: python -c "import yaml; yaml.safe_load(open('.github/workflows/umn-admin-node.yml', encoding='utf-8')); print('Admin workflow YAML: PASS')"
       - name: Compile driver modules
         run: python -m compileall -q vgpu-driver/vgpu_driver
       - name: Run driver and hybrid runtime tests
