@@ -1,5 +1,5 @@
 from __future__ import annotations
-import argparse,getpass,json,os,pathlib,platform,secrets,ssl,urllib.request
+import argparse,base64,getpass,json,os,pathlib,platform,secrets,ssl,urllib.request
 from . import __version__
 def _config_path():
     root=pathlib.Path(os.environ.get("UMN_VGPU_HOME",pathlib.Path.home()/".umn-vgpu"))
@@ -8,7 +8,13 @@ def _config_path():
     except OSError:pass
     return root/"device.json"
 def _ssl_context(ca_file=None):
-    return ssl.create_default_context(cafile=ca_file or os.environ.get("UMN_VGPU_CA_FILE") or None)
+    if ca_file or os.environ.get("UMN_VGPU_CA_FILE"):
+        return ssl.create_default_context(cafile=ca_file or os.environ["UMN_VGPU_CA_FILE"])
+    encoded=os.environ.get("UMN_VGPU_CA_PEM_B64","")
+    if encoded:
+        try:return ssl.create_default_context(cadata=base64.b64decode(encoded,validate=True).decode("ascii"))
+        except Exception as exc:raise SystemExit("UMN VGPU root certificate environment is invalid.") from exc
+    return ssl.create_default_context()
 def _post(url,payload,context):
     req=urllib.request.Request(url,data=json.dumps(payload,separators=(",",":")).encode(),
       headers={"Content-Type":"application/json","User-Agent":"UMN-VGPU-Driver/"+__version__},method="POST")
