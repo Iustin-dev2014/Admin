@@ -251,33 +251,68 @@ const plugin = {
       label: 'Accelerator · CPU / UMN VGPU',
       execute: async () => {
         const panel = new Widget();
-        panel.node.style.cssText = 'width:min(760px,76vw);max-height:72vh;overflow:auto;padding:8px;color:var(--jp-ui-font-color1);font:13px system-ui';
+        panel.addClass('nx-acc-root');
+        panel.node.style.cssText = 'width:min(960px,92vw);max-width:92vw;max-height:78vh;overflow:auto;padding:22px;box-sizing:border-box;color:var(--jp-ui-font-color1);font:14px/1.5 var(--jp-ui-font-family)';
         panel.node.innerHTML = `
           <style>
-            .nx-acc-card{border:1px solid var(--jp-border-color2);border-radius:10px;padding:14px;margin:10px 0;background:var(--jp-layout-color1)}
-            .nx-acc-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:9px 0}
-            .nx-acc-button{border:1px solid var(--jp-border-color1);border-radius:7px;padding:8px 12px;background:var(--jp-layout-color2);color:var(--jp-ui-font-color1);cursor:pointer}
-            .nx-acc-button:disabled{opacity:.5;cursor:wait}
-            .nx-acc-field{padding:8px;border:1px solid var(--jp-border-color1);border-radius:7px;background:var(--jp-input-background);color:var(--jp-ui-font-color1);max-width:100%}
-            .nx-acc-muted{opacity:.72;font-size:12px}.nx-acc-good{color:var(--jp-success-color1)}.nx-acc-bad{color:var(--jp-error-color1)}
+            .nx-acc-root h2{font-size:21px;margin:2px 0 8px;line-height:1.3}
+            .nx-acc-root .nx-acc-intro{font-size:14px;line-height:1.6;opacity:.78;margin:0 0 18px}
+            .nx-acc-root .nx-acc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+            .nx-acc-root .nx-acc-card{min-width:0;border:1px solid var(--jp-border-color2);border-radius:12px;padding:18px;background:var(--jp-layout-color1);box-sizing:border-box}
+            .nx-acc-root .nx-acc-card.nx-acc-wide{grid-column:1/-1}
+            .nx-acc-root .nx-acc-card h3{font-size:16px;margin:0 0 7px}
+            .nx-acc-root .nx-acc-muted{opacity:.76;font-size:13px;line-height:1.55}
+            .nx-acc-root .nx-acc-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:13px 0}
+            .nx-acc-root .nx-acc-field{flex:1 1 220px;min-width:0;min-height:42px;padding:9px 12px;border:1px solid var(--jp-border-color1);border-radius:8px;background:var(--jp-input-background);color:var(--jp-ui-font-color1);font:14px var(--jp-ui-font-family);box-sizing:border-box}
+            .nx-acc-root .nx-acc-button{display:inline-flex;justify-content:center;align-items:center;min-height:44px;padding:10px 18px;border:1px solid var(--jp-border-color1);border-radius:8px;background:var(--jp-layout-color2);color:var(--jp-ui-font-color1);font:600 14px var(--jp-ui-font-family);cursor:pointer;white-space:normal}
+            .nx-acc-root .nx-acc-button:hover:not(:disabled){border-color:var(--jp-brand-color1);background:var(--jp-layout-color3)}
+            .nx-acc-root .nx-acc-button:disabled{opacity:.48;cursor:wait}
+            .nx-acc-root .nx-acc-primary{background:var(--jp-brand-color1);border-color:var(--jp-brand-color1);color:white}
+            .nx-acc-root .nx-acc-good{color:var(--jp-success-color1)}
+            .nx-acc-root .nx-acc-bad{color:var(--jp-error-color1)}
+            .nx-acc-root .nx-acc-link{display:inline-flex;align-items:center;min-height:42px;color:var(--jp-brand-color1);font-weight:600}
+            .nx-acc-root .nx-acc-script{width:100%;min-height:150px;box-sizing:border-box;font:12px/1.45 monospace;white-space:pre;resize:vertical}
+            .nx-acc-root #nx-acc-status{padding:12px 14px;border-radius:8px;background:var(--jp-layout-color2);margin:16px 0 0;min-height:24px}
+            @media(max-width:680px){.nx-acc-root{padding:12px!important}.nx-acc-root .nx-acc-grid{grid-template-columns:minmax(0,1fr)}.nx-acc-root .nx-acc-card.nx-acc-wide{grid-column:auto}.nx-acc-root .nx-acc-row{align-items:stretch;flex-direction:column}.nx-acc-root .nx-acc-field,.nx-acc-root .nx-acc-button{width:100%;flex-basis:auto}.nx-acc-root .nx-acc-link{justify-content:center}}
           </style>
           <h2>UMN NEXORA · Accelerator</h2>
-          <p class="nx-acc-muted">Alege CPU sau runtime-ul software UMN VGPU. Modul VGPU este blocat dacă driverul sau protocolul obligatoriu nu trece verificarea.</p>
-          <div class="nx-acc-card"><b>Driver validation</b><p id="nx-acc-driver">Verific…</p><p id="nx-acc-account" class="nx-acc-muted"></p></div>
-          <div class="nx-acc-card"><b>CPU</b><p class="nx-acc-muted">Modul standard NEXORA. Nu necesită driverul VGPU.</p><button id="nx-acc-cpu" class="nx-acc-button">Select CPU</button></div>
-          <div class="nx-acc-card"><b>UMN VGPU · AI / Graphics</b><p id="nx-acc-vgpu-info" class="nx-acc-muted">Se încarcă instanțele…</p>
-            <div class="nx-acc-row"><select id="nx-acc-instance" class="nx-acc-field"><option value="">Selectează instanța VGPU</option></select>
-            <select id="nx-acc-profile" class="nx-acc-field"><option value="balanced">Balanced</option><option value="compute">Compute</option><option value="ai">AI</option><option value="graphics">Graphics</option><option value="mixed">Mixed</option></select>
-            <button id="nx-acc-select" class="nx-acc-button">Use VGPU</button></div>
-            <div class="nx-acc-row"><input id="nx-acc-label" class="nx-acc-field" maxlength="48" value="NEXORA VGPU instance" aria-label="Instance name">
-            <button id="nx-acc-create" class="nx-acc-button">Create instance</button><a id="nx-acc-portal" target="_blank" rel="noopener noreferrer">Open VGPU portal ↗</a></div>
-            <p class="nx-acc-muted">Account linking currently matches the same verified e-mail address in NEXORA and VGPU; this is not an OIDC login. Create/verify your VGPU account with that same address.</p>
-            <textarea id="nx-acc-script" class="nx-acc-field" hidden readonly style="width:100%;min-height:180px;box-sizing:border-box;font-family:monospace"></textarea>
-            <div class="nx-acc-row"><button id="nx-acc-copy" class="nx-acc-button" hidden>Copy enrollment script</button><button id="nx-acc-refresh" class="nx-acc-button">Refresh status</button></div>
+          <p class="nx-acc-intro">Alege resursa pentru notebook. CPU este modul implicit și nu instalează driverul VGPU. Driverul VGPU se instalează numai când selectezi explicit o instanță VGPU.</p>
+          <div class="nx-acc-grid">
+            <section class="nx-acc-card">
+              <h3>CPU · Standard</h3>
+              <p class="nx-acc-muted">Modul simplu NEXORA. Fără instalarea bibliotecii VGPU.</p>
+              <button id="nx-acc-cpu" class="nx-acc-button nx-acc-primary" style="width:100%">Use CPU</button>
+            </section>
+            <section class="nx-acc-card">
+              <h3>VGPU · AI / Graphics</h3>
+              <p id="nx-acc-driver" class="nx-acc-muted">Verific disponibilitatea pachetului…</p>
+              <p id="nx-acc-account" class="nx-acc-muted"></p>
+              <a id="nx-acc-portal" class="nx-acc-link" target="_blank" rel="noopener noreferrer">Open VGPU portal ↗</a>
+            </section>
+            <section class="nx-acc-card nx-acc-wide">
+              <h3>Configurează instanța VGPU</h3>
+              <div class="nx-acc-row">
+                <select id="nx-acc-instance" class="nx-acc-field" aria-label="VGPU instance"><option value="">Selectează instanța VGPU</option></select>
+                <select id="nx-acc-profile" class="nx-acc-field" aria-label="VGPU profile">
+                  <option value="balanced">Balanced</option><option value="compute">Compute</option>
+                  <option value="ai">AI</option><option value="graphics">Graphics</option><option value="mixed">Mixed</option>
+                </select>
+                <button id="nx-acc-select" class="nx-acc-button nx-acc-primary">Activate VGPU</button>
+              </div>
+              <div class="nx-acc-row">
+                <input id="nx-acc-label" class="nx-acc-field" maxlength="48" value="NEXORA VGPU instance" aria-label="Instance name">
+                <button id="nx-acc-create" class="nx-acc-button">Create instance</button>
+                <button id="nx-acc-refresh" class="nx-acc-button">Refresh status</button>
+              </div>
+              <p class="nx-acc-muted">Conectarea conturilor verifică momentan aceeași adresă de e-mail confirmată în UMN și NEXORA. Instanțele trebuie să fie online și asociate înainte de activare.</p>
+              <textarea id="nx-acc-script" class="nx-acc-field nx-acc-script" hidden readonly aria-label="Enrollment script"></textarea>
+              <div class="nx-acc-row"><button id="nx-acc-copy" class="nx-acc-button" hidden>Copy enrollment script</button></div>
+            </section>
           </div>
-          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted"></p>`;
+          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted">Se încarcă setările…</p>`;
         const q = id => panel.node.querySelector('#' + id);
         let state = null;
+        let busy = false;
         const request = async (method, body) => {
           const headers = {'Content-Type':'application/json'};
           if (method === 'POST') headers['X-XSRFToken'] = await getXsrf();
@@ -285,15 +320,25 @@ const plugin = {
             body:method === 'POST' ? JSON.stringify(body) : undefined});
           return parseJsonResponse(response,'NEXORA Accelerator');
         };
-        const status = (message, good=false) => { q('nx-acc-status').textContent=message; q('nx-acc-status').className=good?'nx-acc-good':'nx-acc-muted'; };
+        const status = (message, good=false) => {
+          q('nx-acc-status').textContent=message;
+          q('nx-acc-status').className=good?'nx-acc-good':'nx-acc-muted';
+        };
+        const dialog = new Dialog({title:'Accelerator · CPU / UMN VGPU',body:panel,
+          buttons:[Dialog.cancelButton({label:'Close'})]});
+        const closeDialog = () => dialog.resolve(Dialog.okButton({label:'Close'}));
         const refresh = async () => {
           q('nx-acc-refresh').disabled=true;
           try {
             state=await request('GET');
             const d=state.driver||{};
-            q('nx-acc-driver').textContent=d.ok ? '✓ '+d.message+' · '+d.driver_version : '✕ '+(d.message||'Driver indisponibil.');
+            q('nx-acc-driver').textContent=d.ok
+              ? (d.installed?'✓ Driver vgpu-driver 2.1.0 instalat și protocol valid.':'✓ Driver disponibil. Se instalează numai la activarea VGPU.')
+              : '✕ '+(d.message||'Sursa driverului nu este disponibilă.');
             q('nx-acc-driver').className=d.ok?'nx-acc-good':'nx-acc-bad';
-            q('nx-acc-account').textContent=state.vgpu_linked?'Cont VGPU conectat: '+state.vgpu_username+' (e-mail verificat identic).':'Nu există un cont VGPU verificat cu aceeași adresă de e-mail.';
+            q('nx-acc-account').textContent=state.vgpu_linked
+              ? 'Cont VGPU conectat: '+state.vgpu_username+' · e-mail verificat.'
+              : 'Conectează un cont VGPU verificat cu aceeași adresă de e-mail.';
             q('nx-acc-portal').href=state.portal_url;
             q('nx-acc-instance').replaceChildren(new Option('Selectează instanța VGPU',''));
             for(const item of state.instances||[]){
@@ -302,28 +347,39 @@ const plugin = {
             }
             if(state.selection?.instance_id)q('nx-acc-instance').value=state.selection.instance_id;
             q('nx-acc-profile').value=state.selection?.profile||'balanced';
-            q('nx-acc-vgpu-info').textContent=(state.instances||[]).length
-              ? 'Instanțele neasociate nu pot fi activate. Rulează mai întâi scriptul de enrollment.'
-              : 'Nu există instanțe VGPU. Creează una aici după conectarea contului.';
             q('nx-acc-select').disabled=!d.ok||!state.vgpu_linked;
             q('nx-acc-create').disabled=!d.ok||!state.vgpu_linked;
-            status('Configurația curentă: '+(state.selection?.mode||'cpu').toUpperCase()+'.');
+            status('Accelerator curent: '+(state.selection?.mode||'cpu').toUpperCase()+'.');
           } catch(error) { status(String(error.message||error)); }
           finally {q('nx-acc-refresh').disabled=false;}
         };
         q('nx-acc-refresh').addEventListener('click',refresh);
         q('nx-acc-cpu').addEventListener('click',async()=>{
-          try{await request('POST',{mode:'cpu'});status('CPU salvat. Oprește și repornește serverul NEXORA pentru aplicare.',true);}
-          catch(e){status(String(e.message||e));}
+          if(busy)return;
+          if((state?.selection?.mode||'cpu')==='cpu'){closeDialog();return;}
+          busy=true;q('nx-acc-cpu').disabled=true;
+          try{
+            await request('POST',{mode:'cpu'});
+            status('✓ CPU selectat cu succes. Preferința a fost salvată.',true);
+            await showDialog({title:'CPU activat',body:'Acceleratorul CPU a fost selectat cu succes.',buttons:[Dialog.okButton({label:'OK'})]});
+            closeDialog();
+          }catch(e){status(String(e.message||e));}
+          finally{busy=false;q('nx-acc-cpu').disabled=false;}
         });
         q('nx-acc-select').addEventListener('click',async()=>{
+          if(busy)return;
           const instance_id=q('nx-acc-instance').value;
           if(!instance_id){status('Selectează o instanță VGPU online.');return;}
-          try{await request('POST',{mode:'vgpu',instance_id,profile:q('nx-acc-profile').value});
-            status('VGPU salvat. Oprește și repornește serverul NEXORA pentru aplicare.',true);}
-          catch(e){status(String(e.message||e));}
+          busy=true;q('nx-acc-select').disabled=true;q('nx-acc-cpu').disabled=true;q('nx-acc-create').disabled=true;
+          status('Se activează VGPU… Se salvează workspace-ul, se repornește notebookul și se instalează driverul la cerere.');
+          try{
+            const result=await request('POST',{mode:'vgpu',instance_id,profile:q('nx-acc-profile').value});
+            if(result.redirect_url){status('✓ VGPU este activ. Se redeschide JupyterLab…',true);window.location.assign(result.redirect_url);}
+            else{status(result.message||'VGPU a fost salvat.',true);}
+          }catch(e){status(String(e.message||e));busy=false;q('nx-acc-select').disabled=false;q('nx-acc-cpu').disabled=false;q('nx-acc-create').disabled=false;}
         });
         q('nx-acc-create').addEventListener('click',async()=>{
+          if(busy)return;
           q('nx-acc-create').disabled=true;
           try{
             const result=await request('POST',{action:'create',config:{label:q('nx-acc-label').value,profile:q('nx-acc-profile').value,
@@ -339,8 +395,10 @@ const plugin = {
           try{await navigator.clipboard.writeText(q('nx-acc-script').value);status('Scriptul de enrollment a fost copiat.',true);}
           catch(e){status('Clipboard indisponibil; selectează și copiază scriptul manual.');}
         });
+        void dialog.launch();
+        const dialogContent=dialog.node.querySelector('.jp-Dialog-content');
+        if(dialogContent){dialogContent.style.width='min(1000px,94vw)';dialogContent.style.maxWidth='94vw';}
         await refresh();
-        await showDialog({title:'Accelerator · CPU / UMN VGPU',body:panel,buttons:[Dialog.okButton({label:'Close'})]});
       }
     });
     mainMenu.settingsMenu.addGroup([{command:ACCELERATOR_COMMAND}], 49);
