@@ -253,7 +253,14 @@ def ensure_workspace_swap(r):
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
  s=f"""set -Eeuo pipefail
-CACHE_ROOT="$HOME/.cache/umn-nexora"
+# systemd does not guarantee HOME is exported. Resolve the service
+# account's canonical home from passwd, then fall back only when unavailable.
+# This keeps the immutable source-context cache persistent across restarts.
+CACHE_HOME="${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}"
+if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then
+ CACHE_HOME="${TMPDIR:-/tmp}"
+fi
+CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
 if docker image inspect {image_ref} >/dev/null 2>&1; then
  echo "[NEXORA image cache] Reusing already-prewarmed immutable image {image_ref}."

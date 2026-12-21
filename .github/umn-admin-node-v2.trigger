@@ -65,3 +65,4 @@ Dump full Vulkan loader diagnostics on failed vulkaninfo prewarm; correct NEXORA
 Restore explicit Vulkan loader negotiation, add gated layer dispatch tracing and rebuild NEXORA image r27 2026-12-21T17:42+02:00
 Persist BuildKit apt/pip/Yarn cache mounts through GitHub Actions cache-dance for both CI and Admin prewarm 2026-12-21T17:48+02:00
 Cache next-layer Vulkan dispatch pointers during vkCreateInstance/vkCreateDevice to prevent recursive GIPA lookup 2026-12-21T17:58+02:00
+Fix NEXORA spawn 500: resolve persistent image cache home when systemd omits HOME; regression-test bash nounset 2026-12-21T18:05+02:00

@@ -173,8 +173,22 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
         self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
-        self.assertIn('$HOME/.cache/umn-nexora', script)
+        self.assertIn('${HOME:-$(getent passwd', script)
+        self.assertIn('CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"', script)
+        self.assertNotIn('CACHE_ROOT="$HOME/.cache/umn-nexora"', script)
         self.assertIn('mkdir -p "$CACHE_ROOT/contexts"', script)
+        # Reproduce the service's systemd environment: HOME is absent and
+        # Bash nounset is active. The cache must still resolve to the account
+        # home, not fail before checking the prewarmed Docker image.
+        probe = subprocess.run(
+            ['bash', '-euo', 'pipefail', '-c',
+             'CACHE_HOME="${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}"; '
+             'if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then '
+             'CACHE_HOME="${TMPDIR:-/tmp}"; fi; printf "%s" "$CACHE_HOME"'],
+            env={k: v for k, v in os.environ.items() if k != 'HOME'},
+            text=True, capture_output=True, check=True,
+        )
+        self.assertTrue(probe.stdout.startswith('/'))
         self.assertIn("api.github.com/repos/Iustin-dev2014/Admin/commits/main", script)
         self.assertIn("pids[@]", script)
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
