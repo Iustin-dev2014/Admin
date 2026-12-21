@@ -83,8 +83,8 @@ def _prepare(cache):
    "-DGGML_BLAS=ON","-DGGML_BLAS_VENDOR=OpenBLAS","-DGGML_CUDA=OFF","-DGGML_VULKAN=OFF","-DGGML_OPENCL=OFF","-DLLAMA_CURL=OFF","-DLLAMA_BUILD_TESTS=OFF",
    "-DLLAMA_BUILD_EXAMPLES=ON","-DLLAMA_BUILD_SERVER=ON"],timeout=900)
   target_help=_run(["cmake","--build",str(build),"--target","help"],timeout=60).stdout or ""
-  if re.search(r"\\bllama-app\\b",target_help):target="llama-app"
-  elif re.search(r"\\bllama-cli\\b",target_help):target="llama-cli"
+  if re.search(r"\bllama-app\b",target_help):target="llama-app"
+  elif re.search(r"\bllama-cli\b",target_help):target="llama-cli"
   else:raise RuntimeError("The checked-out llama.cpp source exposes neither llama-app nor llama-cli build target.")
   _run(["cmake","--build",str(build),"-j",str(max(1,min(cpu_count(),4))),"--target",target],timeout=2400)
   if (build/"bin"/"llama").is_file():binary=build/"bin"/"llama"
