@@ -1076,6 +1076,7 @@ jobs:
         shell: bash
         env:
           TS_CLIENT_SECRET: ${{ secrets.UMN_TS_ADMIN_CLIENT_SECRET }}
+          UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT: ${{ contains(github.event.head_commit.message, '[tailscale-clean-reenroll]') }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
