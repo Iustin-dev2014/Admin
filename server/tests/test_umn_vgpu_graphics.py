@@ -1,4 +1,6 @@
-import unittest
+import unittest,sys
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/"vgpu-driver"))
 try:import numpy as np
 except ImportError:np=None
 from vgpu_driver.graphics import rasterize_triangle,resize_nearest
