@@ -8,6 +8,15 @@ def cpu_features():
             if line.lower().startswith(("flags","features")):flags.update(line.split(":",1)[1].lower().split())
     except OSError:pass
     return sorted(x for x in ("sse4_2","avx2","avx512f","avx_vnni","avx512_vnni","fma","neon","asimd","sve","sve2","amx_tile","amx_int8","amx_bf16") if x in flags)
+def capabilities():
+    """Report only software capabilities actually available in this container."""
+    return {"runtime":"umn-vgpu-software-v2","execution_device":"cpu",
+        "cpu":{"logical_cpus":cpu_count(),"simd":cpu_features(),"adaptive_threads":True},
+        "ai":{"numpy":__import__("importlib").util.find_spec("numpy") is not None,
+              "pytorch":__import__("importlib").util.find_spec("torch") is not None,
+              "reference_kernels":["gemm","softmax","attention","int8-quantization"]},
+        "graphics":{"backend":"cpu-software-reference","hardware_acceleration":False},
+        "physical_gpu":False,"note":"This package currently provides CPU software kernels; it does not install a kernel driver or expose a physical GPU."}
 def cpu_pressure():
     try:
         for line in pathlib.Path("/proc/pressure/cpu").read_text().splitlines():
