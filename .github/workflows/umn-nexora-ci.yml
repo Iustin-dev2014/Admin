@@ -5,6 +5,9 @@ name: UMN NEXORA CI
     branches: [main]
     paths:
       - 'server/umn_nexora_*.py'
+      - 'server/umn_vgpu.py'
+      - 'server/tests/test_umn_vgpu.py'
+      - 'vgpu-driver/**'
       - 'server/umn_api.py'
       - 'coredns/Corefile'
       - 'server/templates/nexora_home.html'
@@ -46,7 +49,7 @@ jobs:
       - name: Validate JupyterLab root-control extension JavaScript
         run: node --input-type=module --check < nexora/root-control/src/index.js
       - name: Install NEXORA runtime dependencies
-        run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography
+        run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography pytest
       - name: Compile NEXORA service and runtime modules
         run: python -m py_compile nexora/python-sdk/nexora/__init__.py nexora/python-sdk/nexora/toolkit.py nexora/python-sdk/nexora/cli.py server/umn_nexora_hub.py server/umn_nexora_features.py server/umn_nexora_pages_runtime.py server/umn_nexora_config.py server/umn_nexora_spawner.py server/umn_nexora_signup.py server/umn_nexora_onboarding.py server/umn_api.py scripts/umn-nexora-service.py scripts/umn-nexora-pypi-server.py scripts/build-nexora-pypi.py scripts/umn-mail-service.py vgpu-driver/vgpu_driver/__init__.py vgpu-driver/vgpu_driver/protocol.py vgpu-driver/vgpu_driver/runtime.py vgpu-driver/vgpu_driver/graphics.py vgpu-driver/vgpu_driver/cli.py vgpu-driver/vgpu_driver/tensor.py vgpu-driver/vgpu_driver/profiling.py
       - name: Build the complete NEXORA image and verify installed Lab extension
@@ -57,4 +60,4 @@ jobs:
           docker build --pull -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
           docker run --rm --entrypoint vgpu umn-nexora-ci:${{ github.sha }} info
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
-        run: python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_pages_runtime -v
+        run: python -m pytest server/tests/test_umn_vgpu.py -q && python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_pages_runtime -v
