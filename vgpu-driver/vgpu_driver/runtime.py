@@ -58,7 +58,7 @@ def benchmark_ai(size=256,repeats=5):
 class AdaptiveExecutor:
     """Lazy worker pool: no threads exist while idle; no spin-wait loops."""
     def __init__(self,workers=None):
-        self.workers=max(1,min(int(workers or os.cpu_count() or 1),os.cpu_count() or 1));self._pool=None;self._lock=threading.Lock()
+        self.workers=max(1,min(int(workers or cpu_count()),cpu_count()));self._pool=None;self._lock=threading.Lock()
     def submit(self,fn,*a,**kw):
         with self._lock:
             if self._pool is None:self._pool=concurrent.futures.ThreadPoolExecutor(self.workers,thread_name_prefix="vgpu")
