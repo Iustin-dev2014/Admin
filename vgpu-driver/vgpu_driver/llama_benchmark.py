@@ -12,9 +12,14 @@ def _run(command,cwd=None,timeout=3600):
  return subprocess.run(command,cwd=str(cwd) if cwd else None,check=True,text=True,
   stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout,
   env={**os.environ,"CMAKE_BUILD_PARALLEL_LEVEL":str(max(1,min(cpu_count(),4)))})
+def _sha256(path):
+ digest=hashlib.sha256()
+ with path.open("rb") as stream:
+  for block in iter(lambda:stream.read(8*1024*1024),b""):digest.update(block)
+ return digest.hexdigest()
 def _download(url,destination):
  destination.parent.mkdir(parents=True,exist_ok=True)
- if destination.is_file() and destination.stat().st_size>100_000_000:\n  digest=hashlib.sha256(destination.read_bytes()).hexdigest()\n  if digest==MODEL_SHA256:return\n  destination.unlink()
+ if destination.is_file() and destination.stat().st_size>100_000_000:\n  digest=_sha256(destination)\n  if digest==MODEL_SHA256:return\n  destination.unlink()
  temporary=destination.with_suffix(destination.suffix+".partial")
  request=urllib.request.Request(url,headers={"User-Agent":"UMN-VGPU-Benchmark/2"})
  try:
