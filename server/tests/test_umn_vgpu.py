@@ -60,7 +60,7 @@ def test_instance_enrollment_is_single_use(service):
         "simd": "avx2 fma", "container": "nexora-notebook"
     }
     nonce = "A" * 32
-    version = "2.1.0"
+    version = "2.2.0"
     proof = hmac.new(token.encode(), f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode(), hashlib.sha256).hexdigest()
     driver = {"protocol":"umn-vgpu/1","protocol_version":1,"driver_version":version,"nonce":nonce,"proof":proof}
     result = vgpu.enroll(token, machine, driver)
