@@ -3,7 +3,7 @@
 **Device identity**
 - Vendor: Iustin's Corporation
 - Device: vGPU MTX 2080
-- Architecture: UMN Software Virtual Compute
+- Internal virtual IDs: vendor `0x1A57`, device `0x2080` (UMN namespace; not PCI IDs)\n- Architecture: UMN Software Virtual Compute
 - Execution: CPU-backed software runtime; no physical GPU or external worker is used.
 
 The device descriptor is available from `vgpu_driver.device_info()` and `vgpu info`.
