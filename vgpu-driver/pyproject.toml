@@ -16,6 +16,7 @@ ai = ["numpy>=1.26", "threadpoolctl>=3.1"]
 
 [project.scripts]
 vgpu = "vgpu_driver.cli:main"
+vgpu-driver = "vgpu_driver.cli:main"
 
 [tool.setuptools]
 packages = ["vgpu_driver"]
