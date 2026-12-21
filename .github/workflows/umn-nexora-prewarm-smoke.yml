@@ -71,6 +71,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'rc=$?; echo "::error::VGPU info smoke failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          # stdout is the CLI JSON contract; pip install diagnostics must stay on stderr.
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu umn-nexora:prewarm-diagnostic vgpu info | tee "$RUNNER_TEMP/vgpu-info.json"
           python - "$RUNNER_TEMP/vgpu-info.json" <<'PY'
           import json,sys

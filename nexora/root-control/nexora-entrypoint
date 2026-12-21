@@ -18,7 +18,9 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
     cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
-    python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR"
+    # Keep stdout machine-readable for commands such as `vgpu benchmark-kernels`;
+    # pip diagnostics belong on stderr so they cannot corrupt JSON output.
+    python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
     rm -rf "$VGPU_BUILD_DIR"
   fi
   export PATH="$HOME/.local/bin:$PATH"
