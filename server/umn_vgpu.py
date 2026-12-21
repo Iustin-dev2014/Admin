@@ -120,7 +120,7 @@ def clean_config(p):
     if threads!="auto":
         try: threads=max(1,min(64,int(threads)))
         except (ValueError,TypeError): raise ValueError("Număr de fire invalid.")
-    return {"profile":profile,"purposes":purposes,"precision":precision,"priority":priority,"threads":threads,"external_gpu_providers":False,"runtime":"umn-vgpu-software-v2.1","driver_required":True,"driver_protocol":"umn-vgpu/1"}
+    return {"profile":profile,"purposes":purposes,"precision":precision,"priority":priority,"threads":threads,"external_gpu_providers":False,"runtime":"umn-vgpu-hybrid-v3","driver_required":True,"driver_protocol":"umn-vgpu/1"}
 
 def create_instance(username,payload):
     config=clean_config(payload); label=str(payload.get("label","My VGPU")).strip()[:48] or "My VGPU"
@@ -133,11 +133,11 @@ def create_instance(username,payload):
 
 def verify_driver_protocol(token, driver):
     """Fail closed unless the official driver proves the required wire protocol."""
-    if not isinstance(driver,dict): raise ValueError("VGPU_DRIVER_MISSING: instalează vgpu-driver==2.2.0 în mediul NEXORA.")
+    if not isinstance(driver,dict): raise ValueError("VGPU_DRIVER_MISSING: instalează vgpu-driver==3.0.0 în mediul NEXORA.")
     if driver.get("protocol")!="umn-vgpu/1" or driver.get("protocol_version")!=1:
         raise ValueError("VGPU_DRIVER_PROTOCOL_MISMATCH: versiunea protocolului driverului nu este compatibilă.")
     version=str(driver.get("driver_version",""))
-    if version!="2.2.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.2.0.")
+    if version!="3.0.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.2.0.")
     nonce=str(driver.get("nonce",""))
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",nonce): raise ValueError("VGPU_DRIVER_HANDSHAKE_INVALID: nonce invalid.")
     expected=hmac.new(str(token).encode("utf-8"),f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode("utf-8"),hashlib.sha256).hexdigest()
