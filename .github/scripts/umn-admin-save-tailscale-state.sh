@@ -111,7 +111,8 @@ if current.status_code==200:
     old_record=json.loads(old_content.decode("utf-8"))
     if old_record.get("device_id") and old_record["device_id"]!=device_record["device_id"]:
         restored_existing=os.environ.get("UMN_ADMIN_TAILSCALE_RESTORED","false").strip().lower()=="true"
-        replacement_approved=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+        replacement_approved=(os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+                              or os.environ.get("UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT","false").strip().lower()=="true")
         if not restored_existing and not replacement_approved:
             raise SystemExit("Admin Tailscale Device ID changed without a restored state or owner-approved replacement; refusing an unverified identity overwrite.")
         print(
