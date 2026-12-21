@@ -15,6 +15,10 @@ def capabilities():
     require_driver()
     return {"runtime":"umn-vgpu-software-v2.1","execution_device":"cpu",
         "cpu":{"logical_cpus":cpu_count(),"simd":cpu_features(),"adaptive_threads":True},
+        "profile":os.environ.get("UMN_VGPU_PROFILE","balanced"),
+        "thread_budget":_thread_budget(),
+        "memory_budget_bytes":int(os.environ.get("UMN_VGPU_MEMORY_BUDGET_BYTES","0") or 0),
+        "precision_policy":os.environ.get("UMN_VGPU_PRECISION_POLICY","auto"),
         "ai":{"numpy":__import__("importlib").util.find_spec("numpy") is not None,
               "pytorch":__import__("importlib").util.find_spec("torch") is not None,
               "reference_kernels":["gemm","softmax","attention","int8-quantization"],"api_modules":["tensor","graphics","profiling","image","nn"]},
@@ -28,6 +32,9 @@ def cpu_pressure():
     return 0.0
 def _thread_budget():
     n=cpu_count()
+    try:n=min(n,max(1,int(os.environ.get("OMP_NUM_THREADS",n))))
+    except (ValueError,TypeError):pass
+    if os.environ.get("UMN_VGPU_PRIORITY_POLICY","normal")=="low":n=max(1,n//2)
     return max(1,n//2) if cpu_pressure()>=20.0 else n
 def _thread_context():
     try:
@@ -44,7 +51,9 @@ def cpu_count():
     return max(1,n)
 def configure():
     """Apply container-aware thread limits; worker pools remain passive while idle."""
-    threads=cpu_count()
+    try:threads=min(cpu_count(),max(1,int(os.environ.get("OMP_NUM_THREADS",cpu_count()))))
+    except (ValueError,TypeError):threads=cpu_count()
+    if os.environ.get("UMN_VGPU_PRIORITY_POLICY","normal")=="low":threads=max(1,threads//2)
     for key in ("OMP_NUM_THREADS","MKL_NUM_THREADS","OPENBLAS_NUM_THREADS","NUMEXPR_NUM_THREADS","VECLIB_MAXIMUM_THREADS"):
         os.environ[key]=str(threads)
     limited=[]
