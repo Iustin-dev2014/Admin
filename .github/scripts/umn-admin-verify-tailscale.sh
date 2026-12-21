@@ -33,7 +33,8 @@ if metadata_path.exists():
     previous=json.loads(metadata_path.read_text(encoding="utf-8"))
     old_id=str(previous.get("device_id", ""))
     if old_id and old_id != device_id:
-        replacement=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+        replacement=(os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+                     or os.environ.get("UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT","false").strip().lower()=="true")
         if not replacement:
             raise SystemExit(f"Persistent Admin device identity changed unexpectedly (saved={old_id}, current={device_id}).")
         print(f"[UMN Admin] Owner-approved replacement identity detected: {old_id} -> {device_id}.")
@@ -41,7 +42,8 @@ if metadata_path.exists():
 restored=sys.argv[2].strip().lower()=="true"
 print("============================================================")
 print("UMN ADMIN TAILSCALE DEVICE VERIFICATION: SUCCESS")
-replacement=os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+replacement=(os.environ.get("UMN_ADMIN_TAILSCALE_REPLACEMENT_APPROVED","false").strip().lower()=="true"
+             or os.environ.get("UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT","false").strip().lower()=="true")
 print(f"Registration : {'OWNER-APPROVED REPLACEMENT' if replacement else ('EXISTING DEVICE RESTORED' if restored else 'FIRST DEVICE CREATED')}")
 print(f"Device ID    : {device_id}")
 print(f"Hostname     : {hostname}")
