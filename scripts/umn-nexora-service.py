@@ -70,11 +70,11 @@ def install():
  def install_python_runtime():
   run(["sudo","install","-d","-m","0755",str(VENV.parent)])
   check=run(["sudo",str(VENV/"bin"/"python"),"-c",
-             "import jupyterhub, cryptography; assert jupyterhub.__version__ == '5.3.0'"],check=False)
+             "import jupyterhub, cryptography, jwt, requests; assert jupyterhub.__version__ == '5.3.0'"],check=False)
   if check.returncode:
    run(["sudo","python3","-m","venv","--clear",str(VENV)])
    run(["sudo",str(VENV/"bin"/"python"),"-m","pip","install","--disable-pip-version-check",
-        "jupyterhub==5.3.0","cryptography"])
+        "jupyterhub==5.3.0","cryptography","PyJWT","requests"])
   else:print("[NEXORA startup] Cached JupyterHub 5.3.0 environment is valid; skipping pip.",flush=True)
  timed("Python virtual environment",install_python_runtime)
 
@@ -280,6 +280,9 @@ access_log stdio:/var/log/squid/access.log
  dashboard_password=os.environ.get("UMN_DASHBOARD_PASSWORD","")
  values={
   "UMN_ADMIN_TAILSCALE_IP":ADMIN_IP,
+  "UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID",""),
+  "UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID",""),
+  "UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE",""),
   "UMN_INSTANCE_REGISTRY_PATH":str(ROOT/"database"/"instances.json"),
   "UMN_NEXORA_DATA_DIR":str(DATA),
   "UMN_NEXORA_DB_PATH":str(DATA/"nexora.sqlite3"),
