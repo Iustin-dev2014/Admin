@@ -78,6 +78,12 @@ except Exception as exc:
     raise SystemExit("Saved Admin Tailscale state could not be authenticated/decrypted; refusing to create a new device.") from exc
 if not state or len(state)>8*1024*1024:
     raise SystemExit("Decrypted Admin Tailscale state has an invalid size.")
+try:
+    decoded_state=json.loads(state.decode("utf-8"))
+except Exception as exc:
+    raise SystemExit("Decrypted Tailscale state is not valid UTF-8 JSON; refusing to install a corrupt daemon state.") from exc
+if not isinstance(decoded_state,dict):
+    raise SystemExit("Decrypted Tailscale state has an unexpected JSON structure; refusing to install it.")
 Path("runtime/admin-tailscaled-state.raw").write_bytes(state)
 print("[UMN Admin] Authenticated encrypted Tailscale state restored for the saved device ID: "+str(metadata["device_id"]))
 PY
