@@ -52,3 +52,5 @@ Deploy NEXORA r23 with Mesa lavapipe + UMN Vulkan virtual GPU identity layer, pr
 Redeploy with corrected Vulkan loader instance-link negotiation after CI compile finding; run latest NEXORA r23 prewarm and gVisor Vulkan smoke test 2026-12-21T14:15Z
 
 Repair Vulkan implicit-layer manifest: provide required UMN_VGPU_DISABLE variable; rebuild NEXORA image and rerun Vulkan discovery + gVisor prewarm smoke checks 2026-12-21T14:26Z
+
+Deploy corrected XDG_RUNTIME_DIR and Vulkan layer manifest; verify Vulkan discovery and compute queue under gVisor 2026-12-21T14:32Z
