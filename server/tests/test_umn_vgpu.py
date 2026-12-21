@@ -1,6 +1,5 @@
 from __future__ import annotations
-import hashlib, json
-from vgpu_driver import handshake
+import hashlib, json, hmac
 import pytest
 from server import umn_vgpu as vgpu
 
@@ -58,7 +57,11 @@ def test_instance_enrollment_is_single_use(service):
         "cpu": "test-cpu", "logical_cpus": 8, "memory_bytes": 8 * 1024**3,
         "simd": "avx2 fma", "container": "nexora-notebook"
     }
-    result = vgpu.enroll(token, machine, handshake(token, machine))
+    nonce = "A" * 32
+    version = "2.1.0"
+    proof = hmac.new(token.encode(), f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode(), hashlib.sha256).hexdigest()
+    driver = {"protocol":"umn-vgpu/1","protocol_version":1,"driver_version":version,"nonce":nonce,"proof":proof}
+    result = vgpu.enroll(token, machine, driver)
     assert result["instance_id"] == instance_id
     assert result["state"] == "online"
     assert result["config"] == config
@@ -66,7 +69,7 @@ def test_instance_enrollment_is_single_use(service):
     with pytest.raises(ValueError, match="VGPU_DRIVER_MISSING"):
         vgpu.enroll("another-token", {"logical_cpus": 2})
     with pytest.raises(ValueError, match="invalid|expirat|utilizat"):
-        vgpu.enroll(token, {"logical_cpus": 2}, handshake(token, {"logical_cpus": 2}))
+        vgpu.enroll(token, {"logical_cpus": 2}, driver)
     with vgpu.db_connect() as db:
         row = db.execute("SELECT state,last_seen FROM instances WHERE id=?", (instance_id,)).fetchone()
     assert row["state"] == "online" and row["last_seen"] > 0
