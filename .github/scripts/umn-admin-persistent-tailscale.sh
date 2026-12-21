@@ -72,7 +72,7 @@ TAILSCALE_READY=false
 for attempt in $(seq 1 60); do
   if sudo tailscale status --json > runtime/admin-tailscale-preflight.json 2>runtime/admin-tailscale-preflight.err; then
     if python3 - <<'PY'
-import json
+import json, os
 from pathlib import Path
 try:
     d=json.loads(Path("runtime/admin-tailscale-preflight.json").read_text())
