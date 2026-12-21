@@ -917,14 +917,14 @@ class NexoraAcceleratorHandler(BaseHandler):
    self.finish(json_encode({"ok":True,"unchanged":True,"mode":mode,"restart_required":False,
     "message":"Acceleratorul selectat este deja activ."}))
    return
-  with connect() as db:
-   db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
-    "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
-    (user.name,mode,instance_id,profile,int(time.time())))
 
   # CPU is a lightweight preference change: do not restart the user's notebook.
   # The CPU-only image contains no VGPU package; the next fresh spawn stays driver-free.
   if mode=="cpu":
+   with connect() as db:
+    db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
+     "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
+     (user.name,mode,instance_id,profile,int(time.time())))
    self.finish(json_encode({"ok":True,"mode":"cpu","instance_id":"","profile":"balanced",
     "restart_required":False,"message":"CPU selectat cu succes. Preferința este salvată."}))
    return
@@ -944,7 +944,11 @@ class NexoraAcceleratorHandler(BaseHandler):
     await asyncio.sleep(0.1)
    else:raise HTTPError(409,"JupyterHub verifică încă serverul; încearcă din nou în câteva secunde.")
    if not (spawner.active or spawner.state or spawner.container_id):
-    # No live server to rotate: the next normal spawn will install the driver.
+    # No live server to rotate: persist the opt-in for its next spawn.
+    with connect() as db:
+     db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
+      "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
+      (user.name,mode,instance_id,profile,int(time.time())))
     self.finish(json_encode({"ok":True,"mode":"vgpu","restart_required":False,
      "message":"VGPU salvat. Driverul se va instala la următoarea pornire a notebookului."}))
     return
@@ -962,6 +966,10 @@ class NexoraAcceleratorHandler(BaseHandler):
       if not require_container and not spawner.container_id:return
      await asyncio.sleep(0.2)
     raise RuntimeError("NEXORA did not finish its VGPU restart within 360 seconds.")
+   with connect() as db:
+    db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
+     "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id=excluded.instance_id,profile=excluded.profile,updated_at=excluded.updated_at",
+     (user.name,mode,instance_id,profile,int(time.time())))
    try:
     self.log.info("NEXORA VGPU activation requested user=%s instance=%s profile=%s",user.name,instance_id,profile)
     await self.stop_single_user(user,"")
