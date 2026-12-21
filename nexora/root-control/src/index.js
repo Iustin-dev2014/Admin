@@ -356,7 +356,8 @@ const plugin = {
         q('nx-acc-refresh').addEventListener('click',refresh);
         q('nx-acc-cpu').addEventListener('click',async()=>{
           if(busy)return;
-          if((state?.selection?.mode||'cpu')==='cpu'){closeDialog();return;}
+          if(!state){status('Nu am putut citi setarea curentă. Apasă Refresh status și încearcă din nou.');return;}
+          if((state.selection?.mode||'cpu')==='cpu'){closeDialog();return;}
           busy=true;q('nx-acc-cpu').disabled=true;
           try{
             await request('POST',{mode:'cpu'});
