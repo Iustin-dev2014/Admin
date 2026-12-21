@@ -1580,7 +1580,7 @@ jobs:
           # BuildKit's GHA cache is retained across ephemeral runners. Add a
           # deterministic source fingerprint so an already-present matching
           # image is reused instead of rebuilding it during repeated startups.
-          IMAGE_TAG=umn-nexora:2026.12.21-r22-vgpu-driver-2.2
+          IMAGE_TAG=umn-nexora:2026.12.21-r23-vgpu-vulkan-2.3
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -1603,6 +1603,7 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu --entrypoint /usr/local/bin/umn-vgpu-vulkan-smoke "$IMAGE_TAG"
           docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           if docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" vgpu benchmark-ai >"$RUNNER_TEMP/umn-vgpu-cpu-prompt.log" 2>&1; then
             echo "::error::CPU-mode NEXORA image unexpectedly started a VGPU benchmark without activation."
