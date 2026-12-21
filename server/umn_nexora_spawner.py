@@ -256,9 +256,9 @@ def ensure_image(r):
 # systemd does not guarantee HOME is exported. Resolve the service
 # account's canonical home from passwd, then fall back only when unavailable.
 # This keeps the immutable source-context cache persistent across restarts.
-CACHE_HOME="${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}"
+CACHE_HOME="${{HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}}}"
 if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then
- CACHE_HOME="${TMPDIR:-/tmp}"
+ CACHE_HOME="${{TMPDIR:-/tmp}}}"
 fi
 CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
