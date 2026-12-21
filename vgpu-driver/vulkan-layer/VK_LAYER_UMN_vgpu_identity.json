@@ -5,8 +5,13 @@
     "type": "GLOBAL",
     "library_path": "/usr/local/lib/libVkLayer_umn_vgpu_identity.so",
     "api_version": "1.3.0",
-    "implementation_version": "4",
+    "implementation_version": "5",
     "description": "UMN vGPU MTX 2080 software virtual-device identity over Mesa lavapipe",
+    "functions": {
+      "vkGetInstanceProcAddr": "vkGetInstanceProcAddr",
+      "vkGetDeviceProcAddr": "vkGetDeviceProcAddr",
+      "vkNegotiateLoaderLayerInterfaceVersion": "vkNegotiateLoaderLayerInterfaceVersion"
+    },
     "pre_instance_functions": {
       "vkEnumerateInstanceExtensionProperties": "vkEnumerateInstanceExtensionProperties",
       "vkEnumerateInstanceLayerProperties": "vkEnumerateInstanceLayerProperties",

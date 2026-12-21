@@ -4,6 +4,8 @@
 #include <pthread.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <stdarg.h>
 
 typedef struct InstanceNode {
     VkInstance handle;
@@ -17,6 +19,15 @@ static InstanceNode *instances;
 static PhysicalNode *physicals;
 static DeviceNode *devices;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
+static void vgpu_debug(const char *format, ...) {
+    if (getenv("UMN_VGPU_DEBUG") == NULL) return;
+    va_list args;
+    va_start(args, format);
+    fputs("[UMN_VGPU] ", stderr);
+    vfprintf(stderr, format, args);
+    fputc('\n', stderr);
+    va_end(args);
+}
 
 /*
  * Debian Bookworm's Vulkan loader calls these implicit-layer pre-instance
@@ -76,15 +87,31 @@ static void VKAPI_CALL layer_properties(VkPhysicalDevice,VkPhysicalDevicePropert
 static void VKAPI_CALL layer_properties2(VkPhysicalDevice,VkPhysicalDeviceProperties2 *);
 
 static VkResult VKAPI_CALL layer_create_instance(const VkInstanceCreateInfo *ci,const VkAllocationCallbacks *a,VkInstance *out) {
+    vgpu_debug("vkCreateInstance entered; create-info=%p pNext=%p", (const void *)ci, ci ? ci->pNext : NULL);
+    if (ci == NULL || out == NULL) {
+        vgpu_debug("vkCreateInstance rejected null create-info/output");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
     VkLayerInstanceCreateInfo *chain=(VkLayerInstanceCreateInfo *)ci->pNext;
     while(chain && !(chain->sType==VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && chain->function==VK_LAYER_LINK_INFO))chain=(VkLayerInstanceCreateInfo *)chain->pNext;
-    if(!chain||!chain->u.pLayerInfo)return VK_ERROR_INITIALIZATION_FAILED;
+    if(!chain || !chain->u.pLayerInfo) {
+        vgpu_debug("vkCreateInstance could not find VK_LAYER_LINK_INFO in pNext chain");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
     VkLayerInstanceLink *link=chain->u.pLayerInfo;
     PFN_vkGetInstanceProcAddr g=link->pfnNextGetInstanceProcAddr;
+    vgpu_debug("vkCreateInstance link=%p nextGIPA=%p", (void *)link, (void *)g);
+    if (g == NULL) return VK_ERROR_INITIALIZATION_FAILED;
     chain->u.pLayerInfo=link->pNext;
     PFN_vkCreateInstance fn=(PFN_vkCreateInstance)g(VK_NULL_HANDLE,"vkCreateInstance");
-    if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
-    VkResult r=fn(ci,a,out);if(r==VK_SUCCESS)add_instance(*out,g,NULL);return r;
+    if(!fn) {
+        vgpu_debug("next vkGetInstanceProcAddr returned NULL for vkCreateInstance");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    VkResult r=fn(ci,a,out);
+    vgpu_debug("next vkCreateInstance returned VkResult=%d instance=%p", (int)r, r == VK_SUCCESS ? (void *)*out : NULL);
+    if(r==VK_SUCCESS)add_instance(*out,g,NULL);
+    return r;
 }
 static void VKAPI_CALL layer_destroy_instance(VkInstance h,const VkAllocationCallbacks *a) {
     pthread_mutex_lock(&mutex);InstanceNode **q=&instances;while(*q&&(*q)->handle!=h)q=&(*q)->next;
@@ -110,8 +137,16 @@ static void VKAPI_CALL layer_destroy_device(VkDevice h,const VkAllocationCallbac
 }
 static VkResult VKAPI_CALL layer_enum_physical(VkInstance h,uint32_t *count,VkPhysicalDevice *out) {
     pthread_mutex_lock(&mutex);InstanceNode *n=instance_node(h);PFN_vkGetInstanceProcAddr g=n?n->gipa:NULL;pthread_mutex_unlock(&mutex);
-    PFN_vkEnumeratePhysicalDevices fn=g?(PFN_vkEnumeratePhysicalDevices)g(h,"vkEnumeratePhysicalDevices"):NULL;if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
-    VkResult r=fn(h,count,out);if((r==VK_SUCCESS||r==VK_INCOMPLETE)&&out)for(uint32_t i=0;i<*count;i++)add_physical(h,out[i]);return r;
+    vgpu_debug("vkEnumeratePhysicalDevices instance=%p count=%p output=%p nextGIPA=%p", (void *)h, (void *)count, (void *)out, (void *)g);
+    PFN_vkEnumeratePhysicalDevices fn=g?(PFN_vkEnumeratePhysicalDevices)g(h,"vkEnumeratePhysicalDevices"):NULL;
+    if(!fn) {
+        vgpu_debug("next vkGetInstanceProcAddr returned NULL for vkEnumeratePhysicalDevices");
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    VkResult r=fn(h,count,out);
+    vgpu_debug("next vkEnumeratePhysicalDevices returned VkResult=%d count=%u", (int)r, count ? *count : 0);
+    if((r==VK_SUCCESS||r==VK_INCOMPLETE)&&out)for(uint32_t i=0;i<*count;i++)add_physical(h,out[i]);
+    return r;
 }
 static void VKAPI_CALL layer_properties(VkPhysicalDevice p,VkPhysicalDeviceProperties *out) {
     VkInstance h=VK_NULL_HANDLE;PFN_vkGetInstanceProcAddr g=NULL;
@@ -144,9 +179,12 @@ static PFN_vkVoidFunction VKAPI_CALL layer_gdpa(VkDevice h,const char *name) {
     return g?g(h,name):NULL;
 }
 VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkNegotiateLoaderLayerInterfaceVersion(VkNegotiateLayerInterface *v) {
+    vgpu_debug("vkNegotiateLoaderLayerInterfaceVersion called with struct=%p", (void *)v);
     if(!v||v->sType!=LAYER_NEGOTIATE_INTERFACE_STRUCT)return VK_ERROR_INITIALIZATION_FAILED;
     if(v->loaderLayerInterfaceVersion>2)v->loaderLayerInterfaceVersion=2;
-    v->pfnGetInstanceProcAddr=layer_gipa;v->pfnGetDeviceProcAddr=layer_gdpa;v->pfnGetPhysicalDeviceProcAddr=NULL;return VK_SUCCESS;
+    v->pfnGetInstanceProcAddr=layer_gipa;v->pfnGetDeviceProcAddr=layer_gdpa;v->pfnGetPhysicalDeviceProcAddr=NULL;
+    vgpu_debug("loader interface negotiated at version %u", v->loaderLayerInterfaceVersion);
+    return VK_SUCCESS;
 }
 VK_LAYER_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance h,const char *name){return layer_gipa(h,name);}
 VK_LAYER_EXPORT VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice h,const char *name){return layer_gdpa(h,name);}

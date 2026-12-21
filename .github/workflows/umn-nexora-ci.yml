@@ -77,7 +77,7 @@ jobs:
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'"
-          python -c 'import json; f=json.load(open("vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"))["layer"]["pre_instance_functions"]; assert f["vkEnumerateInstanceLayerProperties"] == "vkEnumerateInstanceLayerProperties"; assert f["vkEnumerateInstanceExtensionProperties"] == "vkEnumerateInstanceExtensionProperties"; assert f["vkEnumerateInstanceVersion"] == "vkEnumerateInstanceVersion"'
+          python -c 'import json; l=json.load(open("vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"))["layer"]; f=l["functions"]; p=l["pre_instance_functions"]; assert f["vkGetInstanceProcAddr"] == "vkGetInstanceProcAddr"; assert f["vkGetDeviceProcAddr"] == "vkGetDeviceProcAddr"; assert f["vkNegotiateLoaderLayerInterfaceVersion"] == "vkNegotiateLoaderLayerInterfaceVersion"; assert p["vkEnumerateInstanceLayerProperties"] == "vkEnumerateInstanceLayerProperties"; assert p["vkEnumerateInstanceExtensionProperties"] == "vkEnumerateInstanceExtensionProperties"; assert p["vkEnumerateInstanceVersion"] == "vkEnumerateInstanceVersion"'
           docker buildx build --pull --load --progress=plain --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
           docker run --rm --entrypoint python umn-nexora-ci:${{ github.sha }} -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 umn-nexora-ci:${{ github.sha }} python -c 'import os,stat; p=os.environ["XDG_RUNTIME_DIR"]; s=os.stat(p); assert s.st_uid == os.getuid(); assert stat.S_IMODE(s.st_mode) == 0o700; print("XDG_RUNTIME_DIR tmpfs ownership/mode: PASS")'
@@ -90,13 +90,13 @@ jobs:
             grep -q "Settings > Accelerator" /tmp/umn-vgpu-cpu-prompt.log
           fi
           docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} vgpu info
-          docker run --rm --entrypoint sh umn-nexora-ci:${{ github.sha }} -lc 'set -eu; nm -D --defined-only /usr/local/lib/libVkLayer_umn_vgpu_identity.so > /tmp/umn-vgpu-symbols; for s in vkNegotiateLoaderLayerInterfaceVersion vkEnumerateInstanceLayerProperties vkEnumerateInstanceExtensionProperties vkEnumerateInstanceVersion; do grep -Eq "[[:space:]]${s}$" /tmp/umn-vgpu-symbols; done'
-          if ! timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} vulkaninfo --summary > /tmp/umn-vgpu-vulkan-summary.log 2> /tmp/umn-vgpu-vulkan-loader.log; then
+          docker run --rm --entrypoint sh umn-nexora-ci:${{ github.sha }} -lc 'set -eu; nm -D --defined-only /usr/local/lib/libVkLayer_umn_vgpu_identity.so > /tmp/umn-vgpu-symbols; for s in vkGetInstanceProcAddr vkGetDeviceProcAddr vkNegotiateLoaderLayerInterfaceVersion vkEnumerateInstanceLayerProperties vkEnumerateInstanceExtensionProperties vkEnumerateInstanceVersion; do grep -Eq "[[:space:]]${s}$" /tmp/umn-vgpu-symbols; done'
+          if ! timeout 45s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn umn-nexora-ci:${{ github.sha }} vulkaninfo --summary > /tmp/umn-vgpu-vulkan-summary.log 2> /tmp/umn-vgpu-vulkan-loader.log; then
             echo "::error::vulkaninfo failed; dumping loader diagnostics."
             cat /tmp/umn-vgpu-vulkan-loader.log || true
             cat /tmp/umn-vgpu-vulkan-summary.log || true
             echo "Retrying once with full Vulkan loader tracing:"
-            timeout 30s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all umn-nexora-ci:${{ github.sha }} vulkaninfo --summary || true
+            timeout 30s docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all umn-nexora-ci:${{ github.sha }} vulkaninfo --summary || true
             exit 1
           fi
           cat /tmp/umn-vgpu-vulkan-summary.log

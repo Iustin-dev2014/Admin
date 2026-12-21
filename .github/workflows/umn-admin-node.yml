@@ -1572,7 +1572,7 @@ jobs:
           # BuildKit's GHA cache is retained across ephemeral runners. Add a
           # deterministic source fingerprint so an already-present matching
           # image is reused instead of rebuilding it during repeated startups.
-          IMAGE_TAG=umn-nexora:2026.12.21-r26-vgpu-vulkan-2.6
+          IMAGE_TAG=umn-nexora:2026.12.21-r27-vgpu-vulkan-2.7
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -1591,12 +1591,12 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
-          if ! docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn "$IMAGE_TAG" vulkaninfo --summary > "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log" 2> "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; then
+          if ! docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn "$IMAGE_TAG" vulkaninfo --summary > "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log" 2> "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log"; then
             echo "::error::gVisor vulkaninfo prewarm failed; dumping loader diagnostics."
             cat "$RUNNER_TEMP/umn-vgpu-vulkan-loader.log" || true
             cat "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log" || true
             echo "Retrying once with full Vulkan loader tracing:"
-            timeout 30s docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all "$IMAGE_TAG" vulkaninfo --summary || true
+            timeout 30s docker run --rm --runtime=runsc --network=none --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_DEBUG=1 -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=all "$IMAGE_TAG" vulkaninfo --summary || true
             exit 1
           fi
           cat "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
