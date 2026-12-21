@@ -42,7 +42,7 @@ jobs:
       - name: Build and smoke-test installable driver wheel
         run: |
           python scripts/build-vgpu-driver.py
-          python -m pip install --no-deps dist/vgpu-driver/*.whl
+          python -m pip install "dist/vgpu-driver/$(basename dist/vgpu-driver/*.whl)[ai]"
           vgpu --help
           vgpu benchmark-ai --size 64 --repeats 2
       - name: Run numerical AI kernel microbenchmark
