@@ -121,6 +121,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("No AVX-512 after five consecutive runner attempts", workflow)
         self.assertNotIn("\\${{ github.token", workflow)
 
+    def test_personal_runner_start_timeout_allows_queue_and_image_build(self):
+        root = Path(__file__).resolve().parents[2]
+        hub = (root / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
+        self.assertIn("c.Spawner.start_timeout=3600", hub)
+
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
         self.assertIsInstance(spawner.port, int)

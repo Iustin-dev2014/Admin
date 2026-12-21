@@ -999,9 +999,9 @@ def configure(c):
  c.JupyterHub.authenticator_class=UMNIdentityAuthenticator
  c.JupyterHub.spawner_class="server.umn_nexora_spawner.UMNNexoraSpawner"
  c.Spawner.default_url="/lab"
- c.Spawner.start_timeout=1800
+ c.Spawner.start_timeout=3600
  c.Spawner.http_timeout=120
- c.Spawner.start_timeout=1800
+ c.Spawner.start_timeout=3600
  c.Spawner.http_timeout=120
  c.Authenticator.allow_all=True
  c.Authenticator.admin_users={"admin"}
