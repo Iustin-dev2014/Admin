@@ -1,11 +1,12 @@
 """Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
 from __future__ import annotations
-import os,pathlib,re,shutil,subprocess,time,urllib.request,resource
+import os,pathlib,re,shutil,subprocess,time,urllib.request,resource,hashlib
 from .runtime import configure,cpu_count,capabilities
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
  "qwen2.5-1.5b-instruct-q4_k_m.gguf")
 MODEL_NAME="Qwen2.5-1.5B-Instruct Q4_K_M"
+MODEL_SHA256="6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e"
 DEFAULT_PROMPT="Explain briefly how a software virtual compute device schedules CPU tensor operations safely and accurately."
 def _run(command,cwd=None,timeout=3600):
  return subprocess.run(command,cwd=str(cwd) if cwd else None,check=True,text=True,
@@ -13,7 +14,7 @@ def _run(command,cwd=None,timeout=3600):
   env={**os.environ,"CMAKE_BUILD_PARALLEL_LEVEL":str(max(1,min(cpu_count(),4)))})
 def _download(url,destination):
  destination.parent.mkdir(parents=True,exist_ok=True)
- if destination.is_file() and destination.stat().st_size>100_000_000:return
+ if destination.is_file() and destination.stat().st_size>100_000_000:\n  digest=hashlib.sha256(destination.read_bytes()).hexdigest()\n  if digest==MODEL_SHA256:return\n  destination.unlink()
  temporary=destination.with_suffix(destination.suffix+".partial")
  request=urllib.request.Request(url,headers={"User-Agent":"UMN-VGPU-Benchmark/2"})
  try:
@@ -47,7 +48,7 @@ def _prepare(cache):
  return binary,model,build_seconds,download_seconds
 def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
  tokens=max(16,min(int(tokens),256));runtime=configure()
- root=pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE_DIR",str(pathlib.Path.home()/".cache"/"umn-vgpu"))).expanduser()
+ root=pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE_DIR",str(pathlib.Path("/workspace/.cache/umn-vgpu") if pathlib.Path("/workspace").is_dir() else pathlib.Path.home()/".cache"/"umn-vgpu"))).expanduser()
  root.mkdir(parents=True,exist_ok=True)
  binary,model,build_seconds,download_seconds=_prepare(root)
  threads=max(1,min(int(runtime["effective_threads"]),cpu_count()))
