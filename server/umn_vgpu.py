@@ -170,6 +170,8 @@ def enrollment_script(token):
     root_ca_pem=ca_path.read_text(encoding="ascii")
     return f'''# UMN VGPU Phase 1 — rulează într-o celulă Python NEXORA
 import os,sys,json,platform,pathlib,urllib.request,urllib.error,ssl
+import vgpu_driver
+vgpu_driver.require_driver()
 TOKEN={token!r}
 UMN_ROOT_CA_PEM={root_ca_pem!r}
 ENDPOINT="https://{SIGNUP_HOST}/vgpu/api/enroll"
