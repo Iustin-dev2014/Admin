@@ -33,7 +33,9 @@ def avg_pool2d(x,kernel_size=2,stride=None):
     np=_np();a=as_tensor(x,dtype="float32")
     if a.ndim!=4:raise ValueError("avg_pool2d expects NCHW input.")
     kh,kw=(kernel_size,kernel_size) if isinstance(kernel_size,int) else kernel_size
-    sh,sw=(stride or kernel_size,stride or kernel_size) if isinstance(stride,int) or stride is None else stride
+    if stride is None:sh,sw=kh,kw
+    elif isinstance(stride,int):sh=sw=stride
+    else:sh,sw=stride
     n,c,h,w=a.shape;oh=(h-kh)//sh+1;ow=(w-kw)//sw+1
     if oh<1 or ow<1:raise ValueError("Pooling kernel is larger than input.")
     out=np.empty((n,c,oh,ow),dtype=np.float32)
@@ -47,18 +49,19 @@ def binary_cross_entropy(probability,target,epsilon=1e-7):
     np=_np();p=np.clip(as_tensor(probability,dtype="float32"),epsilon,1-epsilon);y=as_tensor(target,dtype="float32")
     return float(-np.mean(y*np.log(p)+(1-y)*np.log(1-p)))
 def cross_entropy(logits,target,axis=-1):
-    np=_np();p=np.clip(softmax(logits,axis=axis),1e-12,1.0);p=np.moveaxis(p,axis,-1);y=np.asarray(target)
+    np=_np();raw=as_tensor(logits,dtype="float32");p=np.clip(softmax(raw,axis=axis),1e-12,1.0);p=np.moveaxis(p,axis,-1);y=np.asarray(target)
+    if y.shape==raw.shape:y=np.moveaxis(y,axis,-1)
     if y.shape==p.shape:return float(-np.mean(np.sum(y*np.log(p),axis=-1)))
     flat=p.reshape(-1,p.shape[-1]);idx=y.astype(np.int64).reshape(-1)
     if np.any(idx<0) or np.any(idx>=flat.shape[-1]):raise ValueError("class target out of range.")
     return float(-np.log(flat[np.arange(len(idx)),idx]).mean())
 def accuracy(prediction,target):
     np=_np();p=as_tensor(prediction);y=np.asarray(target)
-    predicted=np.argmax(p,axis=-1) if p.ndim>y.ndim else (p>=.5)
+    predicted=np.argmax(p,axis=-1) if p.ndim>y.ndim or p.shape==y.shape else (p>=.5)
     expected=np.argmax(y,axis=-1) if y.shape==p.shape else y
     return float(np.mean(predicted==expected))
 def confusion_matrix(prediction,target,classes):
-    np=_np();p=np.asarray(prediction);y=np.asarray(target);pred=np.argmax(p,axis=-1) if p.ndim>y.ndim else (p>=.5).astype(np.int64)
+    np=_np();p=np.asarray(prediction);y=np.asarray(target);pred=np.argmax(p,axis=-1) if p.ndim>y.ndim or p.shape==y.shape else (p>=.5).astype(np.int64)
     if y.shape==p.shape:y=np.argmax(y,axis=-1)
     y=y.astype(np.int64)
     n=int(classes);m=np.zeros((n,n),dtype=np.int64)
