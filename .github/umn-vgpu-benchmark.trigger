@@ -1,0 +1,1 @@
+Run the one-shot CPU-only end-to-end benchmark for UMN VGPU 2.2: install the software runtime, build upstream llama.cpp, download and SHA-256 verify Qwen2.5-1.5B-Instruct Q4_K_M, execute 64-token inference, and upload the measured report. No physical or external GPU backend is permitted.
