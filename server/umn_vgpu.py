@@ -133,11 +133,11 @@ def create_instance(username,payload):
 
 def verify_driver_protocol(token, driver):
     """Fail closed unless the official driver proves the required wire protocol."""
-    if not isinstance(driver,dict): raise ValueError("VGPU_DRIVER_MISSING: instalează vgpu-driver==2.1.0 în mediul NEXORA.")
+    if not isinstance(driver,dict): raise ValueError("VGPU_DRIVER_MISSING: instalează vgpu-driver==2.2.0 în mediul NEXORA.")
     if driver.get("protocol")!="umn-vgpu/1" or driver.get("protocol_version")!=1:
         raise ValueError("VGPU_DRIVER_PROTOCOL_MISMATCH: versiunea protocolului driverului nu este compatibilă.")
     version=str(driver.get("driver_version",""))
-    if version!="2.1.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.1.0.")
+    if version!="2.2.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.2.0.")
     nonce=str(driver.get("nonce",""))
     if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",nonce): raise ValueError("VGPU_DRIVER_HANDSHAKE_INVALID: nonce invalid.")
     expected=hmac.new(str(token).encode("utf-8"),f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode("utf-8"),hashlib.sha256).hexdigest()
