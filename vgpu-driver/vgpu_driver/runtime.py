@@ -50,12 +50,12 @@ def cpu_count():
     except (OSError,ValueError,IndexError,ZeroDivisionError):pass
     return max(1,n)
 def configure():
-    """Apply container-aware thread limits; worker pools remain passive while idle."""
-    try:threads=min(cpu_count(),max(1,int(os.environ.get("OMP_NUM_THREADS",cpu_count()))))
-    except (ValueError,TypeError):threads=cpu_count()
-    if os.environ.get("UMN_VGPU_PRIORITY_POLICY","normal")=="low":threads=max(1,threads//2)
+    """Apply the selected profile's CPU budget without creating idle workers."""
+    try:base_threads=min(cpu_count(),max(1,int(os.environ.get("OMP_NUM_THREADS",cpu_count()))))
+    except (ValueError,TypeError):base_threads=cpu_count()
+    threads=_thread_budget()
     for key in ("OMP_NUM_THREADS","MKL_NUM_THREADS","OPENBLAS_NUM_THREADS","NUMEXPR_NUM_THREADS","VECLIB_MAXIMUM_THREADS"):
-        os.environ[key]=str(threads)
+        os.environ[key]=str(base_threads)
     limited=[]
     try:
         from threadpoolctl import threadpool_limits
@@ -65,7 +65,9 @@ def configure():
         import torch
         torch.set_num_threads(threads);limited.append("pytorch")
     except ImportError:pass
-    return {"logical_cpus":threads,"thread_limits":limited,"wait_policy":"passive","idle_workers":0}
+    return {"logical_cpus":cpu_count(),"configured_threads":base_threads,"effective_threads":threads,
+            "profile":os.environ.get("UMN_VGPU_PROFILE","balanced"),"thread_limits":limited,
+            "wait_policy":"passive","idle_workers":0}
 def _np():
     try:import numpy as np;return np
     except ImportError as e:raise RuntimeError("AI tensor kernels require numpy; install numpy in the same environment.") from e
