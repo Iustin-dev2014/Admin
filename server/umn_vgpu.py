@@ -333,7 +333,10 @@ class PairDevice(Base):
             d.execute("DELETE FROM pairings WHERE expires<? OR used=1",(now,))
             d.execute("INSERT INTO pairings(codehash,instance_id,username,expires) VALUES(?,?,?,?)",(hashlib.sha256(code.encode()).hexdigest(),iid,user,now+600))
             d.execute("INSERT INTO audit(username,action,detail,created) VALUES(?,?,?,?)",(user,"pair_code_created",iid,now))
-        command="pip install vGPU-driver && vgpu pair --code "+code
+        package_host=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
+        if not package_host:
+            self.set_status(503);self.show("Package index indisponibil","<div class=notice error>Serverul privat UMN PyPI nu este configurat pentru această sesiune.</div>");return
+        command="python -m pip install --index-url http://"+package_host+":8083/simple --trusted-host "+package_host+" vGPU-driver && vgpu pair --code "+code+" --server https://"+SIGNUP_HOST
         body="<section class=hero><p class=eyebrow>PAIR CODE CREATED · EXPIRES IN 10 MINUTES</p><h1>Dispozitivul este gata de <span class=gradient>asociere</span>.</h1><p class=lead>Instalează driverul, apoi rulează comanda de mai jos. Codul poate fi folosit o singură dată.</p></section><section class=panel><label>Comandă de instalare și asociere</label><textarea id=paircmd readonly style='width:100%;min-height:100px;font:14px monospace'>"+html.escape(command)+"</textarea><button type=button id=copy>Copiează comanda</button><p class=muted>Nu distribui codul. După asociere, credentialul dispozitivului este stocat local cu permisiuni restrictive.</p></section><script>document.getElementById('copy').onclick=()=>navigator.clipboard.writeText(document.getElementById('paircmd').value).then(()=>document.getElementById('copy').textContent='Copiat!')</script>"
         self.show("Pair Device",body)
 
