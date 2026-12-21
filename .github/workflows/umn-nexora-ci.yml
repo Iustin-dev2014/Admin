@@ -78,6 +78,8 @@ jobs:
             grep -q "Settings > Accelerator" /tmp/umn-vgpu-cpu-prompt.log
           fi
           docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} vgpu info
+          docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} vulkaninfo --summary | tee /tmp/umn-vgpu-vulkan-summary.log
+          grep -Eiq 'llvmpipe|lavapipe' /tmp/umn-vgpu-vulkan-summary.log
           docker run --rm -e UMN_VGPU_MODE=vgpu umn-nexora-ci:${{ github.sha }} python -c 'import numpy as np, vgpu_driver as v; assert v.__version__ == "2.2.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["vendor"] == "Iustin" + chr(39) + "s Corporation"; assert v.device_info()["device"] == "vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.tensor.matmul([[1,2]], [[3],[4]]).tolist() == [[11.0]]; assert v.image.resize_bilinear(np.zeros((2,2),dtype=np.float32),4,4).shape == (4,4); assert v.nn.mse_loss([1,2],[1,3]) == 0.5; assert v.profiling.profile(lambda: 1, repeats=2)["runs"] == 2; assert v.nn.max_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.avg_pool2d(np.ones((1,1,4,4))).shape == (1,1,2,2); assert v.nn.cross_entropy([[2.,1.]],[0]) > 0'
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
         run: python -m pytest server/tests/test_umn_vgpu.py -q && python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_pages_runtime -v
