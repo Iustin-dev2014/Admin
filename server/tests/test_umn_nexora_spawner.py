@@ -38,7 +38,18 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 8091" in line for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 3128" in line for line in lines))
+        self.assertTrue(any(line.startswith("iptables -A NX") and "--dport 443" in line for line in lines))
         self.assertTrue(any(line.startswith("iptables -A NX") and line.endswith("-j DROP") for line in lines))
+
+    def test_private_um_n_service_hostnames_are_pinned_to_current_admin_ip(self):
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            args = spawner_module.private_host_args()
+        self.assertEqual(args, [
+            "--add-host", "pypi.api.umn.internal:100.99.238.119",
+            "--add-host", "signup.api.umn.internal:100.99.238.119",
+        ])
+        source = Path(spawner_module.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("*private_host_args()"), 2)
 
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
