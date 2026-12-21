@@ -38,7 +38,13 @@ jobs:
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 pytest build wheel tornado PyYAML
           python -m pip install --disable-pip-version-check --retries 5 --timeout 30 'numpy>=1.26' 'threadpoolctl>=3.1'
       - name: Validate Admin workflow YAML after vGPU prewarm changes
-        run: python -c "import yaml; yaml.safe_load(open('.github/workflows/umn-admin-node.yml', encoding='utf-8')); print('Admin workflow YAML: PASS')"
+        run: |
+          python - <<'PY'
+          import yaml
+          with open('.github/workflows/umn-admin-node.yml', encoding='utf-8') as workflow:
+              yaml.safe_load(workflow)
+          print("Admin workflow YAML: PASS")
+          PY
       - name: Compile driver modules
         run: python -m compileall -q vgpu-driver/vgpu_driver
       - name: Run driver and hybrid runtime tests
