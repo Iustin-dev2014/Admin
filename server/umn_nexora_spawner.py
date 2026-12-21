@@ -1,6 +1,6 @@
 """NEXORA gVisor spawner and ephemeral One-Shot executor."""
 from __future__ import annotations
-import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, subprocess, time
+import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, subprocess, time, sqlite3
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
@@ -591,20 +591,38 @@ def singleuser_environment(spawner):
   "NEXORA_JOBS_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/jobs",
   "NEXORA_PAGES_API_URL":f"http://{ADMIN_IP}:8091/hub/nexora/api/pages",
   "UMN_ROOT_CA_B64":base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""})
- # Accelerator selection is persistent per NEXORA identity and is applied only
- # to the next container spawn. Missing settings default safely to CPU.
+ # Accelerator selection is persistent per NEXORA identity and applied only
+ # to the next container spawn. Missing schema defaults to CPU; a selected
+ # VGPU instance is revalidated and any inconsistency aborts the spawn.
  try:
   from server.umn_nexora_hub import connect
   with connect() as db:
    row=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
     (spawner.user.name,)).fetchone()
-  if row:
-   env["UMN_VGPU_MODE"]=str(row["mode"])
-   env["UMN_VGPU_INSTANCE_ID"]=str(row["instance_id"] or "")
-   env["UMN_VGPU_PROFILE"]=str(row["profile"] or "balanced")
-  else:env["UMN_VGPU_MODE"]="cpu"
- except Exception:
+ except sqlite3.OperationalError as exc:
+  if "no such table" not in str(exc).lower():raise RuntimeError("Could not read the NEXORA accelerator selection; refusing an unsafe fallback.") from exc
+  row=None
+ if not row or str(row["mode"])=="cpu":
   env["UMN_VGPU_MODE"]="cpu"
+ elif str(row["mode"])=="vgpu":
+  instance_id=str(row["instance_id"] or "")
+  if not instance_id:raise RuntimeError("VGPU was selected without an instance ID.")
+  from server import umn_vgpu
+  with umn_vgpu.db_connect() as db:
+   linked=db.execute("SELECT a.email,a.verified,i.state FROM instances i JOIN accounts a ON a.username=i.username COLLATE NOCASE WHERE i.id=?",
+    (instance_id,)).fetchone()
+  with connect() as db:
+   identity=db.execute("SELECT email,email_verified_at FROM accounts WHERE username=? COLLATE NOCASE",
+    (spawner.user.name,)).fetchone()
+  if (not linked or linked["state"]!="online" or int(linked["verified"] or 0)<=0 or not identity
+      or int(identity["email_verified_at"] or 0)<=0
+      or str(linked["email"]).casefold()!=str(identity["email"]).casefold()):
+   raise RuntimeError("Selected VGPU instance is offline or no longer linked to this verified NEXORA identity; refusing to start.")
+  env["UMN_VGPU_MODE"]="vgpu"
+  env["UMN_VGPU_INSTANCE_ID"]=instance_id
+  env["UMN_VGPU_PROFILE"]=str(row["profile"] or "balanced")
+ else:
+  raise RuntimeError("Unknown NEXORA accelerator mode; refusing to start.")
  return env
 
 def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,subnet=None,container_ip=None,logger=None):
