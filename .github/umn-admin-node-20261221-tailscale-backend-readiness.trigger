@@ -1,1 +1,1 @@
-Run Admin with strict restored Tailscale backend health gate after correcting preflight state validation.
+Restart Admin after allowing the healthy initial Tailscale NoState enrollment path.
