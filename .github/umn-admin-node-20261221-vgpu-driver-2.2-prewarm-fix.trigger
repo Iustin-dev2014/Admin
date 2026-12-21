@@ -1,0 +1,1 @@
+Retry deployment after fixing the proven NEXORA prewarm wheel-build failure: setuptools was writing build/lib in a non-writable inherited working directory. Builder now normalizes permissions, builds from its isolated temporary source directory, and NEXORA CI verifies the exact 2.2.0 wheel and PEP 503 index. Deploy latest main, rebuild image r19, and verify NEXORA readiness.
