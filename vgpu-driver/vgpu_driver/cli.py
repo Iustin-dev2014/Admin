@@ -39,10 +39,13 @@ def status(args):
       "device_secret":data["device_secret"],"machine":_machine()},_ssl_context(args.ca_file))
     if not result.get("ok"):raise SystemExit("VGPU device unauthorized: "+str(result.get("error","unknown")))
     print(json.dumps(result,indent=2))
+def benchmark(args):
+    from .runtime import benchmark_ai
+    print(json.dumps(benchmark_ai(args.size,args.repeats),indent=2))
 def main():
     parser=argparse.ArgumentParser(prog="vgpu",description="UMN VGPU software driver")
     sub=parser.add_subparsers(dest="command",required=True)
     p=sub.add_parser("pair");p.add_argument("--code");p.add_argument("--server",default=os.environ.get("UMN_VGPU_SERVER","https://signup.api.umn.internal"));p.add_argument("--ca-file");p.set_defaults(func=pair)
     s=sub.add_parser("status");s.add_argument("--ca-file");s.set_defaults(func=status)
-    args=parser.parse_args();args.func(args)
+    b=sub.add_parser("benchmark-ai");b.add_argument("--size",type=int,default=256);b.add_argument("--repeats",type=int,default=5);b.set_defaults(func=benchmark)\n    args=parser.parse_args();args.func(args)
 if __name__=="__main__":main()
