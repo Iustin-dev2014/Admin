@@ -27,7 +27,6 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
         import tempfile
         from pathlib import Path
         self._tmp=tempfile.TemporaryDirectory()
-        self._old_db=rt  # keep module import alive while patching the identity store
         from server import umn_vgpu as v
         self.v=v;self._original_db=v.DB;v.DB=Path(self._tmp.name)/"vgpu.sqlite3"
         self._sent={}
@@ -56,7 +55,7 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
         payload={"code":code,"device_secret":secret,"machine":{"python":"3.12","logical_cpus":2}}
         paired=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload).encode())
         self.assertEqual(paired.code,200);device=json.loads(paired.body)["device_id"]
-        replay=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload))
+        replay=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload).encode())
         self.assertEqual(replay.code,400)
         with self.v.db_connect() as db:
             row=db.execute("SELECT tokenhash FROM devices WHERE id=?",(device,)).fetchone()
