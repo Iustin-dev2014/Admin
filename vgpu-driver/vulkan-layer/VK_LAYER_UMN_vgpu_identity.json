@@ -10,6 +10,8 @@
     "enable_environment": {
       "UMN_VGPU_MODE": "vgpu"
     },
-    "disable_environment": {}
+    "disable_environment": {
+      "UMN_VGPU_DISABLE": "1"
+    }
   }
 }
