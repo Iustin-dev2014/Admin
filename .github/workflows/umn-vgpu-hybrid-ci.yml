@@ -6,6 +6,8 @@ name: UMN VGPU Hybrid Native Compute CI
     paths:
       - 'vgpu-driver/**'
       - '.github/workflows/umn-vgpu-hybrid-ci.yml'
+      - 'server/umn_vgpu.py'
+      - 'server/tests/test_umn_vgpu.py'
   workflow_dispatch:
 
 permissions:
@@ -47,6 +49,8 @@ jobs:
           chmod 700 "${RUNNER_TEMP}/umn-vgpu-build"
           TMPDIR="${RUNNER_TEMP}/umn-vgpu-build" python -m build --wheel --outdir "${RUNNER_TEMP}/umn-vgpu-build/dist" vgpu-driver
       - name: Inspect wheel metadata
+        env:
+          WHEEL_DIR: ${{ runner.temp }}/umn-vgpu-build/dist
         run: |
           python - <<'PY'
           from pathlib import Path
