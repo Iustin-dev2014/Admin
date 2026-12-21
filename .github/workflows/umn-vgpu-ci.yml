@@ -1,10 +1,19 @@
-name: UMN VGPU Phase 1 CI
+name: UMN VGPU Phase 2 CI
 
 'on':
   pull_request:
     branches: [main]
     paths:
       - 'server/umn_vgpu.py'
+      - 'server/umn_vgpu_runtime.py'
+      - 'vgpu-driver/**'
+      - 'scripts/build-vgpu-driver.py'
+      - 'scripts/benchmark-umn-vgpu-ai.py'
+      - 'server/tests/test_umn_vgpu_phase2.py'
+      - 'server/tests/test_umn_vgpu_graphics.py'
+      - 'server/tests/test_umn_vgpu_driver.py'
+      - 'vgpu-driver/vgpu_driver/graphics.py'
+      - 'scripts/umn-nexora-service.py'
       - 'server/umn_nexora_signup.py'
       - 'server/tests/test_umn_vgpu.py'
       - 'scripts/umn-mail-service.py'
@@ -18,15 +27,23 @@ permissions:
 jobs:
   vgpu-phase1:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install minimal test dependencies
-        run: python -m pip install --disable-pip-version-check pytest tornado
+        run: python -m pip install --disable-pip-version-check pytest tornado numpy build wheel
       - name: Compile integrated VGPU and ingress modules
-        run: python -m py_compile server/umn_vgpu.py server/umn_nexora_signup.py server/umn_api.py scripts/umn-mail-service.py
+        run: python -m py_compile server/umn_vgpu.py server/umn_vgpu_runtime.py server/umn_nexora_signup.py server/umn_api.py scripts/umn-mail-service.py scripts/umn-nexora-service.py scripts/build-vgpu-driver.py scripts/benchmark-umn-vgpu-ai.py vgpu-driver/vgpu_driver/*.py
       - name: Run isolated identity, security and enrollment tests
-        run: python -m pytest -q --import-mode=importlib server/tests/test_umn_vgpu.py
+        run: python -m pytest -q --import-mode=importlib server/tests/test_umn_vgpu.py server/tests/test_umn_vgpu_phase2.py server/tests/test_umn_vgpu_graphics.py server/tests/test_umn_vgpu_driver.py
+      - name: Build and smoke-test installable driver wheel
+        run: |
+          python scripts/build-vgpu-driver.py
+          python -m pip install "dist/vgpu-driver/$(basename dist/vgpu-driver/*.whl)[ai]"
+          vgpu --help
+          vgpu benchmark-ai --size 64 --repeats 2
+      - name: Run numerical AI kernel microbenchmark
+        run: python scripts/benchmark-umn-vgpu-ai.py --size 512 --repeats 5

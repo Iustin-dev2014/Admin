@@ -35,6 +35,9 @@ def init_db():
         CREATE TABLE IF NOT EXISTS enrollments(tokenhash TEXT PRIMARY KEY,instance_id TEXT NOT NULL,username TEXT NOT NULL COLLATE NOCASE,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0,FOREIGN KEY(instance_id) REFERENCES instances(id) ON DELETE CASCADE);
         CREATE TABLE IF NOT EXISTS limits(bucket TEXT PRIMARY KEY,started INTEGER NOT NULL,count INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,username TEXT NOT NULL,action TEXT NOT NULL,detail TEXT NOT NULL,created INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS pairings(codehash TEXT PRIMARY KEY,instance_id TEXT NOT NULL,username TEXT NOT NULL COLLATE NOCASE,expires INTEGER NOT NULL,used INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY,instance_id TEXT NOT NULL,username TEXT NOT NULL COLLATE NOCASE,tokenhash TEXT NOT NULL UNIQUE,machine TEXT NOT NULL,created INTEGER NOT NULL,last_seen INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_vgpu_devices_user ON devices(username,created);
         CREATE INDEX IF NOT EXISTS idx_vgpu_instances_user ON instances(username,created);
         """)
 
@@ -239,7 +242,7 @@ class Portal(Base):
         if user:
             with db_connect() as d: rows=d.execute("SELECT id,label,state,config FROM instances WHERE username=? COLLATE NOCASE ORDER BY created DESC",(user,)).fetchall()
             cards="".join("<article class=panel><h3>"+html.escape(r["label"])+"</h3><p class=muted>"+html.escape(r["id"])+" · "+html.escape(r["state"])+"</p><p>"+html.escape(json.loads(r["config"])["profile"].upper())+"</p></article>" for r in rows) or "<p class=muted>Nu ai creat încă nicio instanță.</p>"
-            self.show("Dashboard",f"<section class=hero><p class=eyebrow>PRIVATE COMPUTE CONTROL PLANE</p><h1>Bun venit, <span class=gradient>{html.escape(user)}</span>.</h1><p class=lead>Configurează resurse software și asociază-le unui notebook NEXORA.</p><div class=row><a class=button href='/vgpu/create'>＋ Create new vCPU</a><a class='button secondary' href='/vgpu/logout'>Deconectare</a></div></section><h2>Instanțele tale</h2><div class=grid>{cards}</div>"); return
+            self.show("Dashboard",f"<section class=hero><p class=eyebrow>PRIVATE COMPUTE CONTROL PLANE</p><h1>Bun venit, <span class=gradient>{html.escape(user)}</span>.</h1><p class=lead>Configurează resurse software și asociază-le unui notebook NEXORA.</p><div class=row><a class=button href='/vgpu/create'>＋ Create new vCPU</a><a class='button secondary' href='/vgpu/pair'>Pair Device</a><a class='button secondary' href='/vgpu/logout'>Deconectare</a></div></section><h2>Instanțele tale</h2><div class=grid>{cards}</div>"); return
         self.show("Software Virtual Compute","""<section class=hero><p class=eyebrow>UMN · SOFTWARE COMPUTE FABRIC</p><h1><span class=gradient>Mai mult decât CPU.</span><br>Un runtime. Mai multe motoare.</h1><p class=lead>UMN VGPU construiește un strat software unificat pentru calcule numerice, AI și procesare grafică, folosind resursele CPU și memoria disponibile în notebook-ul NEXORA.</p><div class=grid><article class=panel><h3>01 · AI Compute</h3><p class=muted>Operații tensoriale, GEMM, cuantizare și primitive de inferență — etapizat, cu măsurători reale.</p></article><article class=panel><h3>02 · Graphics</h3><p class=muted>Pipeline software pentru procesare de imagini, rasterizare și randare CPU.</p></article><article class=panel><h3>03 · Kernel Runtime</h3><p class=muted>Fire de execuție, SIMD disponibil, planificare și alocare controlată a memoriei.</p></article></div><div class=notice>VGPU este accelerator software. Nu creează siliciu GPU, nu apare în nvidia-smi și performanța este limitată de CPU/RAM real.</div></section><section class=grid><article class=panel><h2>Arhitectură modulară</h2><p>API Python → Runtime virtual → Scheduler → Kernel Engine → CPU/SIMD. Motoarele AI și Graphics vor folosi aceeași infrastructură de memorie și cozi.</p></article><article class=panel><h2>Izolare și confidențialitate</h2><p>Conturile, sesiunile, configurațiile și tokenurile VGPU sunt separate de identitatea NEXORA. Asocierea folosește un cod unic, temporar și de unică folosință.</p></article><article class=panel><h2>Compatibilitate realistă</h2><p>Faza 1 pregătește configurația și enrollment-ul. Adaptoarele PyTorch/ONNX/llama.cpp și API-urile grafice vor fi livrate progresiv, după validarea motoarelor.</p></article></section><section class=panel><h2>Începe cu un cont VGPU separat</h2><p class=muted>Confirmarea e-mailului este obligatorie.</p><div class=row><a class=button href=/vgpu/sign-up>Creează cont</a><a class='button secondary' href=/vgpu/login>Autentificare</a></div></section>""")
 
 class Signup(Base):
@@ -309,6 +312,83 @@ class EnrollAPI(Base):
         except Exception:
             self.set_status(500); self.finish(json.dumps({"ok":False,"error":"enrollment_internal_error"}))
 
+
+class PairDevice(Base):
+    def get(self):
+        user=self.user()
+        if not user:self.redirect("/vgpu/login");return
+        with db_connect() as d: rows=d.execute("SELECT id,label FROM instances WHERE username=? COLLATE NOCASE ORDER BY created DESC",(user,)).fetchall()
+        if not rows:self.show("Pair Device","<section class=hero><h1>Creează mai întâi o instanță.</h1><a class=button href=/vgpu/create>Create VGPU</a></section>");return
+        options="".join("<option value='"+html.escape(r["id"],quote=True)+"'>"+html.escape(r["label"])+" · "+html.escape(r["id"])+"</option>" for r in rows)
+        self.show("Pair Device","<section class=hero><p class=eyebrow>SECURE DEVICE ENROLLMENT</p><h1>Asociază un <span class=gradient>dispozitiv</span>.</h1><p class=lead>Codul este temporar, de unică folosință și legat de instanța selectată.</p></section><form class=panel method=post action=/vgpu/pair>"+self.csrf_field()+"<label>Instanță VGPU</label><select name=instance_id required>"+options+"</select><button>Generează cod Pair</button></form>")
+    def post(self):
+        user=self.user()
+        if not user:self.set_status(401);self.finish("authentication_required");return
+        if not self.csrf_ok():self.set_status(403);self.finish("csrf_failed");return
+        iid=self.get_body_argument("instance_id","")
+        code="".join(secrets.choice(ALPHABET) for _ in range(32));now=int(time.time())
+        with db_connect() as d:
+            row=d.execute("SELECT id FROM instances WHERE id=? AND username=? COLLATE NOCASE",(iid,user)).fetchone()
+            if not row:self.set_status(404);self.finish("instance_not_found");return
+            d.execute("DELETE FROM pairings WHERE expires<? OR used=1",(now,))
+            d.execute("INSERT INTO pairings(codehash,instance_id,username,expires) VALUES(?,?,?,?)",(hashlib.sha256(code.encode()).hexdigest(),iid,user,now+600))
+            d.execute("INSERT INTO audit(username,action,detail,created) VALUES(?,?,?,?)",(user,"pair_code_created",iid,now))
+        package_host=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
+        if not package_host:
+            self.set_status(503);self.show("Package index indisponibil","<div class=notice error>Serverul privat UMN PyPI nu este configurat pentru această sesiune.</div>");return
+        ca_path=Path(os.environ.get("UMN_VGPU_ROOT_CA_FILE",ROOT/"runtime"/"umn-root-ca.crt"))
+        if not ca_path.is_file():
+            self.set_status(503);self.show("Root CA indisponibil","<div class=notice error>UMN Root CA nu este disponibil; asocierea TLS nu poate fi generată în siguranță.</div>");return
+        import base64
+        ca_b64=base64.b64encode(ca_path.read_bytes()).decode("ascii")
+        command="python -m pip install --index-url http://"+package_host+":8083/simple --trusted-host "+package_host+" vGPU-driver[ai] --extra-index-url https://pypi.org/simple && UMN_VGPU_CA_PEM_B64="+ca_b64+" vgpu pair --code "+code+" --server https://"+SIGNUP_HOST
+        body="<section class=hero><p class=eyebrow>PAIR CODE CREATED · EXPIRES IN 10 MINUTES</p><h1>Dispozitivul este gata de <span class=gradient>asociere</span>.</h1><p class=lead>Instalează driverul, apoi rulează comanda de mai jos. Codul poate fi folosit o singură dată.</p></section><section class=panel><label>Comandă de instalare și asociere</label><textarea id=paircmd readonly style='width:100%;min-height:100px;font:14px monospace'>"+html.escape(command)+"</textarea><button type=button id=copy>Copiează comanda</button><p class=muted>Nu distribui codul. După asociere, credentialul dispozitivului este stocat local cu permisiuni restrictive.</p></section><script>document.getElementById('copy').onclick=()=>navigator.clipboard.writeText(document.getElementById('paircmd').value).then(()=>document.getElementById('copy').textContent='Copiat!')</script>"
+        self.show("Pair Device",body)
+
+class PairAPI(Base):
+    def post(self):
+        try:
+            if self.request.headers.get("Content-Type","").split(";")[0].lower()!="application/json":raise ValueError("content_type_required")
+            p=json.loads(self.request.body or b"{}");code=str(p.get("code",""));secret=str(p.get("device_secret",""));machine=p.get("machine",{})
+            if not re.fullmatch(r"[A-Za-z0-9]{32}",code) or len(secret)<40 or len(secret)>256 or not isinstance(machine,dict):raise ValueError("invalid_pair_request")
+            digest=hashlib.sha256(code.encode()).hexdigest();now=int(time.time())
+            safe={k:str(machine.get(k,""))[:160] for k in ("python","platform","architecture","cpu","logical_cpus","simd","container")}
+            try:safe["logical_cpus"]=max(1,min(512,int(safe["logical_cpus"])))
+            except (ValueError,TypeError):safe["logical_cpus"]=1
+            with db_connect() as d:
+                row=d.execute("SELECT * FROM pairings WHERE codehash=? AND used=0 AND expires>=?",(digest,now)).fetchone()
+                if not row:raise ValueError("pair_code_invalid_expired_or_used")
+                device="vgpu-dev-"+secrets.token_hex(10)
+                changed=d.execute("UPDATE pairings SET used=1 WHERE codehash=? AND used=0",(digest,))
+                if changed.rowcount!=1:raise ValueError("pair_code_already_used")
+                d.execute("INSERT INTO devices VALUES(?,?,?,?,?,?,?,0)",(device,row["instance_id"],row["username"],hashlib.sha256(secret.encode()).hexdigest(),json.dumps(safe,separators=(",",":")),now,now))
+                d.execute("INSERT INTO audit(username,action,detail,created) VALUES(?,?,?,?)",(row["username"],"device_paired",device,now))
+            self.set_header("Content-Type","application/json")
+            self.finish(json.dumps({"ok":True,"device_id":device,"paired_at":now,"runtime":"umn-vgpu-software-v2","execution_device":"cpu","external_gpu_providers":False}))
+        except (ValueError,json.JSONDecodeError) as e:
+            self.set_status(400);self.set_header("Content-Type","application/json");self.finish(json.dumps({"ok":False,"error":str(e)}))
+        except Exception:
+            self.set_status(500);self.set_header("Content-Type","application/json");self.finish(json.dumps({"ok":False,"error":"pair_internal_error"}))
+
+class DeviceHeartbeat(Base):
+    def post(self):
+        try:
+            p=json.loads(self.request.body or b"{}");device=str(p.get("device_id",""));secret=str(p.get("device_secret",""))
+            if not re.fullmatch(r"vgpu-dev-[a-f0-9]{20}",device) or len(secret)<40:raise ValueError("invalid_device_credentials")
+            with db_connect() as d:
+                row=d.execute("SELECT * FROM devices WHERE id=? AND revoked=0",(device,)).fetchone()
+                if not row or not hmac.compare_digest(row["tokenhash"],hashlib.sha256(secret.encode()).hexdigest()):raise ValueError("device_not_authorized")
+                now=int(time.time());d.execute("UPDATE devices SET last_seen=?,machine=? WHERE id=?",(now,json.dumps(p.get("machine",{}),separators=(",",":")),device))
+                instance=d.execute("SELECT config FROM instances WHERE id=?",(row["instance_id"],)).fetchone()
+            from server import umn_vgpu_runtime as runtime
+            self.set_header("Content-Type","application/json")
+            self.finish(json.dumps({"ok":True,"device_id":device,"state":"paired","last_seen":now,
+              "runtime":json.loads(instance["config"]) if instance else {},"runtime_status":runtime.capabilities()}))
+        except (ValueError,json.JSONDecodeError) as e:
+            self.set_status(403);self.set_header("Content-Type","application/json");self.finish(json.dumps({"ok":False,"error":str(e)}))
+        except Exception:
+            self.set_status(500);self.set_header("Content-Type","application/json");self.finish(json.dumps({"ok":False,"error":"heartbeat_internal_error"}))
+
 def routes():
     init_db()
-    return [(r"/",Portal),(r"/vgpu/?",Portal),(r"/vgpu/sign-up",Signup),(r"/vgpu/verify-email",Verify),(r"/vgpu/login",Login),(r"/vgpu/logout",Logout),(r"/vgpu/create",Create),(r"/vgpu/api/enroll",EnrollAPI)]
+    return [(r"/",Portal),(r"/vgpu/?",Portal),(r"/vgpu/sign-up",Signup),(r"/vgpu/verify-email",Verify),(r"/vgpu/login",Login),(r"/vgpu/logout",Logout),(r"/vgpu/create",Create),(r"/vgpu/pair",PairDevice),(r"/vgpu/api/enroll",EnrollAPI),(r"/vgpu/api/pair",PairAPI),(r"/vgpu/api/heartbeat",DeviceHeartbeat)]

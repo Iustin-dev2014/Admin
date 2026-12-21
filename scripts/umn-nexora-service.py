@@ -114,6 +114,24 @@ def install():
 
  timed("private NEXORA PyPI wheel/index",publish_private_pypi)
 
+ def publish_private_vgpu_driver():
+  project=ROOT/"vgpu-driver"
+  if not (project/"pyproject.toml").is_file():raise RuntimeError("UMN VGPU driver package source is missing.")
+  stage=Path(tempfile.mkdtemp(prefix="umn-vgpu-pypi-build-"));source=stage/"source";dist=stage/"dist";dist.mkdir()
+  shutil.copytree(project,source,ignore=shutil.ignore_patterns("*.egg-info","build","dist","__pycache__"))
+  run([str(VENV/"bin"/"python"),"-m","pip","wheel","--disable-pip-version-check","--no-deps","--wheel-dir",str(dist),str(source)],timeout=240)
+  wheels=sorted(dist.glob("vgpu_driver-*.whl"))
+  if len(wheels)!=1:raise RuntimeError("Expected exactly one vGPU-driver wheel.")
+  wheel=wheels[0];digest=hashlib.sha256(wheel.read_bytes()).hexdigest()
+  page=stage/"vgpu-index.html";page.write_text('<!doctype html><html><body><a href="/packages/'+wheel.name+'#sha256='+digest+'">'+wheel.name+'</a></body></html>\\n',encoding="utf-8")
+  root_page=stage/"root-index.html";root_page.write_text('<!doctype html><html><body><a href="/simple/nexora/">nexora</a><a href="/simple/vgpu-driver/">vgpu-driver</a></body></html>\\n',encoding="utf-8")
+  run(["sudo","install","-d","-m","0755","/var/lib/umn-pypi/packages","/var/lib/umn-pypi/simple/vgpu-driver"])
+  run(["sudo","install","-m","0644",str(wheel),"/var/lib/umn-pypi/packages/"+wheel.name])
+  run(["sudo","install","-m","0644",str(page),"/var/lib/umn-pypi/simple/vgpu-driver/index.html"])
+  run(["sudo","install","-m","0644",str(root_page),"/var/lib/umn-pypi/simple/index.html"])
+  print("[UMN VGPU PyPI] Published "+wheel.name+" to the private Tailscale-only index.",flush=True)
+ timed("private UMN VGPU driver wheel/index",publish_private_vgpu_driver)
+
  def configure_private_pypi_service():
   # systemd runs the HTTP server as www-data, but GitHub Actions' workspace
   # lives below /home/runner, which is intentionally not traversable by
