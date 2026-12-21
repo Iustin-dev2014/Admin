@@ -51,11 +51,11 @@ static VkResult VKAPI_CALL layer_create_instance(const VkInstanceCreateInfo *ci,
     while(chain && !(chain->sType==VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO && chain->function==VK_LAYER_LINK_INFO))chain=(VkLayerInstanceCreateInfo *)chain->pNext;
     if(!chain||!chain->u.pLayerInfo)return VK_ERROR_INITIALIZATION_FAILED;
     VkLayerInstanceLink *link=chain->u.pLayerInfo;
-    PFN_vkGetInstanceProcAddr g=link->pfnNextGetInstanceProcAddr;PFN_vkGetDeviceProcAddr d=link->pfnNextGetDeviceProcAddr;
+    PFN_vkGetInstanceProcAddr g=link->pfnNextGetInstanceProcAddr;
     chain->u.pLayerInfo=link->pNext;
     PFN_vkCreateInstance fn=(PFN_vkCreateInstance)g(VK_NULL_HANDLE,"vkCreateInstance");
     if(!fn)return VK_ERROR_INITIALIZATION_FAILED;
-    VkResult r=fn(ci,a,out);if(r==VK_SUCCESS)add_instance(*out,g,d);return r;
+    VkResult r=fn(ci,a,out);if(r==VK_SUCCESS)add_instance(*out,g,NULL);return r;
 }
 static void VKAPI_CALL layer_destroy_instance(VkInstance h,const VkAllocationCallbacks *a) {
     pthread_mutex_lock(&mutex);InstanceNode **q=&instances;while(*q&&(*q)->handle!=h)q=&(*q)->next;
