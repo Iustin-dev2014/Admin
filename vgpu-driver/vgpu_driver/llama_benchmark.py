@@ -1,6 +1,6 @@
 """Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
 from __future__ import annotations
-import os,pathlib,re,shutil,subprocess,time,urllib.request,resource,hashlib,tempfile
+import os,pathlib,re,shutil,subprocess,time,urllib.request,hashlib,tempfile
 from .runtime import configure,cpu_count,capabilities
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
