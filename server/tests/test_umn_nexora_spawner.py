@@ -56,9 +56,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         spawner.user = SimpleNamespace(name="test-user")
         with patch.object(spawner_module, "nexora_has_premium", return_value=True):
             form = spawner.options_form()
-        self.assertIn('value="auto"', form)
-        self.assertIn('value="minecraft"', form)
-        self.assertIn('value="admin"', form)
+        self.assertIn("value='auto'", form)
+        self.assertIn("value='minecraft'", form)
+        self.assertIn("value='admin'", form)
         self.assertIn('value="personal">Personal Runners', form)
         with patch.object(spawner_module, "nexora_has_premium", return_value=False):
             form = spawner.options_form()
