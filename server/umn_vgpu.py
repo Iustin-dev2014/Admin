@@ -131,7 +131,23 @@ def create_instance(username,payload):
         d.execute("INSERT INTO audit(username,action,detail,created) VALUES(?,?,?,?)",(username,"instance_created",iid,now))
     return iid,token,config
 
-def enroll(token,machine):
+def verify_driver_protocol(token, driver):
+    """Fail closed unless the official driver proves the required wire protocol."""
+    if not isinstance(driver,dict): raise ValueError("VGPU_DRIVER_MISSING: instalează vgpu-driver==2.1.0 în mediul NEXORA.")
+    if driver.get("protocol")!="umn-vgpu/1" or driver.get("protocol_version")!=1:
+        raise ValueError("VGPU_DRIVER_PROTOCOL_MISMATCH: versiunea protocolului driverului nu este compatibilă.")
+    version=str(driver.get("driver_version",""))
+    if version!="2.1.0": raise ValueError("VGPU_DRIVER_VERSION_MISMATCH: este necesar vgpu-driver 2.1.0.")
+    nonce=str(driver.get("nonce",""))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}",nonce): raise ValueError("VGPU_DRIVER_HANDSHAKE_INVALID: nonce invalid.")
+    expected=hmac.new(str(token).encode("utf-8"),f"UMN-VGPU-HANDSHAKE|1|{version}|{nonce}".encode("utf-8"),hashlib.sha256).hexdigest()
+    proof=str(driver.get("proof",""))
+    if not re.fullmatch(r"[0-9a-f]{64}",proof) or not hmac.compare_digest(expected,proof):
+        raise ValueError("VGPU_DRIVER_HANDSHAKE_FAILED: driverul nu a demonstrat protocolul UMN VGPU.")
+    return {"protocol":"umn-vgpu/1","driver_version":version,"verified":True}
+
+def enroll(token,machine,driver=None):
+    verify_driver_protocol(token,driver)
     if not isinstance(machine,dict): raise ValueError("Raportul notebook-ului este invalid.")
     safe={k:str(machine.get(k,""))[:160] for k in ("python","platform","architecture","cpu","logical_cpus","memory_bytes","simd","container")}
     for k,default,maximum in (("logical_cpus",1,512),("memory_bytes",0,2**63-1)):
@@ -145,7 +161,7 @@ def enroll(token,machine):
         d.execute("UPDATE instances SET state='online',last_seen=?,machine=? WHERE id=?",(now,json.dumps(safe,separators=(",",":")),r["instance_id"]))
         row=d.execute("SELECT config FROM instances WHERE id=?",(r["instance_id"],)).fetchone()
         d.execute("INSERT INTO audit(username,action,detail,created) VALUES(?,?,?,?)",(r["username"],"notebook_enrolled",r["instance_id"],now))
-    return {"instance_id":r["instance_id"],"state":"online","config":json.loads(row["config"]),"machine":safe}
+    return {"instance_id":r["instance_id"],"state":"online","config":json.loads(row["config"]),"machine":safe,"driver_protocol":"umn-vgpu/1"}
 
 def enrollment_script(token):
     ca_path=Path(os.environ.get("UMN_VGPU_ROOT_CA_FILE",ROOT/"runtime"/"umn-root-ca.crt"))
@@ -171,7 +187,7 @@ try:
         if line.lower().startswith(("flags","features")): flags=" ".join(line.split(":",1)[1].split()); break
 except Exception: pass
 machine={{"python":sys.version.split()[0],"platform":platform.platform(),"architecture":platform.machine(),"cpu":platform.processor() or platform.machine(),"logical_cpus":os.cpu_count() or 1,"memory_bytes":memory_limit(),"simd":" ".join(x for x in ("avx2","avx512f","fma","neon","sse4_2") if x in flags.split()),"container":"nexora-notebook"}}
-request=urllib.request.Request(ENDPOINT,data=json.dumps({{"token":TOKEN,"machine":machine}}).encode(),headers={{"Content-Type":"application/json"}},method="POST")
+request=urllib.request.Request(ENDPOINT,data=json.dumps({{"token":TOKEN,"machine":machine,"driver":vgpu_driver.handshake(TOKEN,machine)}}).encode(),headers={{"Content-Type":"application/json"}},method="POST")
 context=ssl.create_default_context(cadata=UMN_ROOT_CA_PEM)
 # The enrollment endpoint is private UMN infrastructure. Do not send this
 # request through NEXORA's outbound HTTPS proxy (CONNECT is rejected with 403).
@@ -363,7 +379,7 @@ class EnrollAPI(Base):
     def post(self):
         try:
             if self.request.headers.get("Content-Type","").split(";")[0].lower()!="application/json": raise ValueError("Content-Type must be application/json.")
-            p=json.loads(self.request.body or b"{}"); result=enroll(p.get("token",""),p.get("machine",{}))
+            p=json.loads(self.request.body or b"{}"); result=enroll(p.get("token",""),p.get("machine",{}),p.get("driver"))
             self.set_header("Content-Type","application/json"); self.finish(json.dumps({"ok":True,**result}))
         except (ValueError,json.JSONDecodeError) as e:
             self.set_status(400); self.finish(json.dumps({"ok":False,"error":str(e)}))
