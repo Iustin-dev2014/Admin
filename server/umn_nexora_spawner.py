@@ -282,8 +282,8 @@ def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  admin_proxy_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\n" if internet_enabled else ""
  registry_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8083 -j ACCEPT\n"
  admin_registry_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8083 -j ACCEPT\n"
- admin_enrollment_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\\n"
- enrollment_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\\n"
+ admin_enrollment_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\n"
+ enrollment_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\n"
  if on:
   s=f"""set -e
 iptables -N {chain} 2>/dev/null || iptables -F {chain}
