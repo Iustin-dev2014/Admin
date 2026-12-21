@@ -1,4 +1,4 @@
-import unittest
+import unittest,time
 from unittest import mock
 from server import umn_vgpu_runtime as rt
 class RuntimeTests(unittest.TestCase):
