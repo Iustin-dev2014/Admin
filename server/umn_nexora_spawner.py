@@ -52,6 +52,14 @@ def container_security_args(root_mode):
  else:
   args.extend(["--cap-drop=ALL","--read-only"])
  return args
+def private_host_args():
+ # Isolated Docker bridge DNS does not resolve the private UMN zone. Pin the
+ # required service names to the current Admin tailnet IP while retaining the
+ # DNS hostname in HTTPS URLs for SNI and certificate hostname verification.
+ if not ADMIN_IP:
+  raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required for private NEXORA service mappings.")
+ return ["--add-host",f"pypi.api.umn.internal:{ADMIN_IP}",
+         "--add-host",f"signup.api.umn.internal:{ADMIN_IP}"]
 def peers():
  try:
   d=json.loads(run(["tailscale","status","--json"],timeout=10).stdout)
@@ -274,6 +282,8 @@ def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  admin_proxy_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\n" if internet_enabled else ""
  registry_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8083 -j ACCEPT\n"
  admin_registry_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8083 -j ACCEPT\n"
+ admin_enrollment_rule=f"iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\n"
+ enrollment_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 443 -j ACCEPT\n"
  if on:
   s=f"""set -e
 iptables -N {chain} 2>/dev/null || iptables -F {chain}
@@ -283,7 +293,7 @@ iptables -A {chain} -i tailscale0 -s {ADMIN_IP} -d {ip} -p tcp --dport 8080 -j A
 host_bridge_ip=$(python3 -c "import ipaddress; print(ipaddress.ip_network('{subnet}').network_address+1)")
 iptables -A {chain} -o {bridge} -s "$host_bridge_ip" -d {ip} -p tcp --dport 8080 -j ACCEPT
 iptables -A {chain} -i lo -s 127.0.0.1 -d {ip} -p tcp --dport 8888 -j ACCEPT
-{proxy_rule}{registry_rule}# The single-user process calls HubAuth with Tornado, which does not consume
+{proxy_rule}{registry_rule}{enrollment_rule}# The single-user process calls HubAuth with Tornado, which does not consume
 # HTTP(S)_PROXY. Permit only the private Tailscale Hub API listener as well.
 iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
 iptables -A {chain} -j DROP
@@ -294,7 +304,7 @@ iptables -C DOCKER-USER -o {bridge} -j {chain} 2>/dev/null || iptables -I DOCKER
 iptables -N {chain}I 2>/dev/null || iptables -F {chain}I
 iptables -A {chain}I -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A {chain}I -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport 8091 -j ACCEPT
-{admin_proxy_rule}{admin_registry_rule}iptables -A {chain}I -j DROP
+{admin_proxy_rule}{admin_registry_rule}{admin_enrollment_rule}iptables -A {chain}I -j DROP
 iptables -C INPUT -i {bridge} -j {chain}I 2>/dev/null || iptables -I INPUT 1 -i {bridge} -j {chain}I"""
  else:
   s=f"""set +e
@@ -725,7 +735,7 @@ class UMNNexoraSpawner(Spawner):
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--publish",f"{bind}::8080",
-   "--add-host",f"pypi.api.umn.internal:{ADMIN_IP}","--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
+   *private_host_args(),"--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
    *container_security_args(self.root_mode),
    "--user","0:0" if self.root_mode else "1000:1000",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
@@ -946,7 +956,7 @@ async def run_oneshot(username,code):
    "--pids-limit","128","--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
    "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid=1000,gid=1000",
    "--tmpfs","/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000",
-   "--add-host",f"pypi.api.umn.internal:{ADMIN_IP}",
+   *private_host_args(),
    "-e",f"HTTP_PROXY=http://{ADMIN_IP}:{PROXY_PORT}","-e",f"HTTPS_PROXY=http://{ADMIN_IP}:{PROXY_PORT}",
    "-e","UMN_NEXORA_PYPI_URL=http://pypi.api.umn.internal:8083/simple",
    "-e","UMN_NEXORA_PUBLIC_PYPI_URL=https://pypi.org/simple",
