@@ -7,9 +7,11 @@ COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
 COPY vgpu-driver/vulkan-layer/umn_vgpu_identity.c /tmp/umn_vgpu_identity.c
 COPY vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json /tmp/VK_LAYER_UMN_vgpu_identity.json
+COPY vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c /tmp/vgpu_vulkan_smoke.c
 RUN gcc -shared -fPIC -O2 -Wall -Wextra -Werror -o /usr/local/lib/libVkLayer_umn_vgpu_identity.so /tmp/umn_vgpu_identity.c -lpthread && \
+    gcc -O2 -Wall -Wextra -Werror -o /usr/local/bin/umn-vgpu-vulkan-smoke /tmp/vgpu_vulkan_smoke.c -lvulkan && \
     install -D -m 0644 /tmp/VK_LAYER_UMN_vgpu_identity.json /usr/share/vulkan/implicit_layer.d/VK_LAYER_UMN_vgpu_identity.json && \
-    rm -f /tmp/umn_vgpu_identity.c /tmp/VK_LAYER_UMN_vgpu_identity.json
+    rm -f /tmp/umn_vgpu_identity.c /tmp/VK_LAYER_UMN_vgpu_identity.json /tmp/vgpu_vulkan_smoke.c
 COPY vgpu-command /usr/local/bin/vgpu
 RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
