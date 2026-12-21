@@ -10,8 +10,8 @@ def require_driver():
     return result
 
 from .runtime import capabilities, configure, gemm, softmax, attention, quantize_int8, benchmark_ai, AdaptiveExecutor
-from .graphics import rasterize_triangles, resize_image, normalize_image
+from .graphics import rasterize_triangle, resize_nearest
 
 __all__ = ["PROTOCOL_NAME", "PROTOCOL_VERSION", "handshake", "healthcheck", "require_driver",
            "capabilities", "configure", "gemm", "softmax", "attention", "quantize_int8",
-           "benchmark_ai", "AdaptiveExecutor", "rasterize_triangles", "resize_image", "normalize_image"]
+           "benchmark_ai", "AdaptiveExecutor", "rasterize_triangle", "resize_nearest"]
