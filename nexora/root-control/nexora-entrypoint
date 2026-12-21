@@ -5,7 +5,14 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
   # only after the user explicitly selects VGPU and JupyterHub respawns the
   # isolated container. This local, dependency-free install needs no PyPI access.
   if ! python -c 'import importlib.util; raise SystemExit(0 if importlib.util.find_spec("vgpu_driver") else 1)'; then
-    python -m pip install --user --no-cache-dir --no-build-isolation --no-deps /opt/umn-vgpu-driver
+    # /opt is intentionally root-owned and read-only to the notebook user.
+    # setuptools writes build/lib beside its source tree, so build from a
+    # private writable copy instead of trying to mutate /opt in-place.
+    VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
+    cp -a /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
+    chmod -R u+rwX "$VGPU_BUILD_DIR"
+    python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR"
+    rm -rf "$VGPU_BUILD_DIR"
   fi
   export PATH="$HOME/.local/bin:$PATH"
   python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "2.2.0"'
