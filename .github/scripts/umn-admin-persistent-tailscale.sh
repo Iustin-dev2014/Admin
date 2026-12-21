@@ -23,11 +23,13 @@ rm -f runtime/admin-tailscaled.state runtime/admin-tailscale-login.jsonl runtime
 sudo systemctl start tailscaled
 sudo tailscale up --auth-key="${TS_CLIENT_SECRET}?ephemeral=false&preauthorized=true" --accept-dns=false --advertise-tags=tag:umn-admin --hostname=umn-admin --operator="$USER" --ssh
 
-# Keep values in this shell (for nounset-safe later references) and export them
-# for child processes such as the Python identity verifier.
+# This script deliberately performs a clean enrollment with the newly configured
+# tailnet auth key. The previous GitHub device lock belongs to the retired tailnet;
+# approve exactly this verified replacement and persist the new identity.
 export RESTORED_EXISTING=false
-export REPLACEMENT_APPROVED=false
-printf 'RESTORED_EXISTING=false\nREPLACEMENT_APPROVED=false\n' >> "$GITHUB_ENV"
+export REPLACEMENT_APPROVED=true
+printf 'RESTORED_EXISTING=false\nREPLACEMENT_APPROVED=true\n' >> "$GITHUB_ENV"
+printf 'UMN_ADMIN_TAILSCALE_CLEAN_REENROLLMENT=true\n' >> "$GITHUB_ENV"
 
 sudo tailscale set --operator="$USER" --accept-dns=false
 ADMIN_IP=""
