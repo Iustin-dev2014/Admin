@@ -165,12 +165,14 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         spawner_module.ensure_image(runner)
         script = mocked_host.call_args.args[1]
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
+        self.assertIn("nexora/vgpu-command", script)
+        self.assertIn("device.py llama_benchmark.py", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)
         self.assertIn("nexora/root-control/src/index.js", script)
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
         self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
-        self.assertIn("docker build -t umn-nexora:2026.12.21-r18-vgpu-driver-2.1", script)
+        self.assertRegex(script, r"docker build -t umn-nexora:2026\\.12\\.21-r\\d+-vgpu-driver-2\\.2")
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
         runner = {"id": "admin-node", "kind": "admin"}
