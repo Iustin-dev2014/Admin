@@ -51,6 +51,42 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = Path(spawner_module.__file__).read_text(encoding="utf-8")
         self.assertEqual(source.count("*private_host_args()"), 2)
 
+    def test_spawn_form_offers_all_runner_targets_and_marks_premium_access(self):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        with patch.object(spawner_module, "nexora_has_premium", return_value=True):
+            form = spawner.options_form()
+        self.assertIn('value="auto"', form)
+        self.assertIn('value="minecraft"', form)
+        self.assertIn('value="admin"', form)
+        self.assertIn('value="personal">Personal Runners', form)
+        with patch.object(spawner_module, "nexora_has_premium", return_value=False):
+            form = spawner.options_form()
+        self.assertIn('value="personal" disabled', form)
+
+    def test_personal_runner_option_is_server_side_premium_gated(self):
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        with patch.object(spawner_module, "nexora_has_premium", return_value=False):
+            with self.assertRaisesRegex(ValueError, "Premium sau MAX activ"):
+                spawner.options_from_form({"runner_target": ["personal"]})
+        with patch.object(spawner_module, "nexora_has_premium", return_value=True):
+            self.assertEqual(spawner.options_from_form({"runner_target": ["personal"]}), {"runner_target": "personal"})
+        self.assertEqual(spawner.options_from_form({"runner_target": ["admin"]}), {"runner_target": "admin"})
+
+    @patch("server.umn_nexora_spawner.ensure_workspace_swap")
+    @patch("server.umn_nexora_spawner.capacity", side_effect=[0.8,0.7])
+    @patch("server.umn_nexora_spawner.peers", return_value={"100.64.0.25":{"Online":True,"Tags":["tag:umn-personal-runner"],"HostName":"umn-personal-runner"}})
+    def test_select_runner_discovers_online_tagged_personal_runner(self, mocked_peers, mocked_capacity, mocked_swap):
+        runner = spawner_module.select_runner(target="personal")
+        self.assertEqual(runner["kind"], "personal")
+        self.assertEqual(runner["ip"], "100.64.0.25")
+        mocked_swap.assert_called_once()
+
+    def test_select_runner_rejects_unknown_target(self):
+        with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
+            spawner_module.select_runner(target="unknown")
+
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
         self.assertIsInstance(spawner.port, int)
@@ -166,6 +202,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         script = mocked_host.call_args.args[1]
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/vgpu-command", script)
+        self.assertIn("vgpu-driver/vgpu_driver/backend.py|vgpu-driver/vgpu_driver/backend.py", script)
+        self.assertIn("vgpu-driver/vgpu_driver/backend.py", script)
+        self.assertIn("Existing image is stale", script)
+        self.assertIn('if [ "$IMAGE_SOURCE_SHA" = "$SOURCE_SHA" ]; then', script)
+        self.assertNotIn('Reusing already-prewarmed immutable image', script)
         self.assertIn("vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py", script)
         self.assertIn("vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py", script)
         self.assertIn("nexora/root-control/nexora-poweroff", script)

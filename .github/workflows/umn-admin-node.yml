@@ -1755,7 +1755,10 @@ jobs:
         id: umn-nexora-service
         shell: bash
         env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          UMN_TS_INSTANCE_CLIENT_ID: ${{ vars.UMN_TS_INSTANCE_CLIENT_ID }}
+          UMN_TS_INSTANCE_AUDIENCE: ${{ vars.UMN_TS_INSTANCE_AUDIENCE }}
           UMN_DASHBOARD_PASSWORD: ${{ env.UMN_DASHBOARD_PASSWORD }}
           UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
           UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
