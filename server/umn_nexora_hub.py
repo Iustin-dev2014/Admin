@@ -826,12 +826,12 @@ class NexoraAcceleratorHandler(BaseHandler):
   except Exception:data={}
   ready=probe.returncode==0 and data.get("source_ready") is True
   installed=data.get("installed") is True
-  valid=installed and data.get("valid") is True and data.get("protocol")=="umn-vgpu/1" and data.get("driver_version")=="2.1.0"
+  valid=installed and data.get("valid") is True and data.get("protocol")=="umn-vgpu/1" and data.get("driver_version")=="2.2.0"
   return {"ok":ready and (not installed or valid),"installed":valid,
    "protocol":data.get("protocol"),"driver_version":data.get("driver_version"),
    "code":None if ready and (not installed or valid) else "VGPU_DRIVER_SOURCE_MISSING_OR_INCOMPATIBLE",
    "message":("Driver VGPU disponibil; se instalează doar când alegi VGPU." if ready and not installed else
-    "Driver vgpu-driver 2.1.0 instalat și protocol verificat." if valid else
+    "Driver vgpu-driver 2.2.0 instalat și protocol verificat." if valid else
     "Imaginea NEXORA nu conține sursa validă a driverului VGPU.")}
 
  def _linked_vgpu_user(self):
