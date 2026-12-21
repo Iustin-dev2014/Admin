@@ -8,7 +8,7 @@ version = "2.0.0"
 description = "UMN VGPU software runtime client and secure device pairing"
 requires-python = ">=3.10"
 dependencies = []
-license = {text = "Proprietary"}
+license = "LicenseRef-Proprietary"
 authors = [{name = "UMN"}]
 
 [project.optional-dependencies]
