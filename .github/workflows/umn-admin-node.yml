@@ -92,9 +92,9 @@ jobs:
       - name: First-step CPU admission — AVX-512, model and AMX
         shell: bash
         env:
-          GH_TOKEN: \${{ github.token }}
-          AVX512_RETRY_COUNT: \${{ inputs.avx512_retry_count || '0' }}
-          ADMIN_SERVICE_MINUTES: \${{ inputs.service_minutes || '340' }}
+          GH_TOKEN: ${{ github.token }}
+          AVX512_RETRY_COUNT: ${{ inputs.avx512_retry_count || '0' }}
+          ADMIN_SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
         run: |
           set -Eeuo pipefail
           python3 - <<'PY'
