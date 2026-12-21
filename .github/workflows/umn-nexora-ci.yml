@@ -63,6 +63,10 @@ jobs:
           python scripts/build-vgpu-driver.py
           test -s "$UMN_NEXORA_PYPI_ROOT/simple/vgpu-driver/index.html"
           find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-2.2.0-*.whl' -print -quit | grep -q .
+      - name: Expose GitHub runtime for persistent BuildKit cache
+        uses: crazy-max/ghaction-github-runtime@v4
+      - name: Verify BuildKit cache credentials are available
+        run: test -n "$ACTIONS_CACHE_URL" && test -n "$ACTIONS_RUNTIME_TOKEN"
       - name: Initialize persistent NEXORA BuildKit cache
         uses: docker/setup-buildx-action@v3
       - name: Build the complete NEXORA image and verify installed Lab extension
@@ -74,7 +78,7 @@ jobs:
           cp -a vgpu-driver nexora/vgpu-driver
           PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'"
           python -c 'import json; f=json.load(open("vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"))["layer"]["pre_instance_functions"]; assert f["vkEnumerateInstanceLayerProperties"] == "vkEnumerateInstanceLayerProperties"; assert f["vkEnumerateInstanceExtensionProperties"] == "vkEnumerateInstanceExtensionProperties"; assert f["vkEnumerateInstanceVersion"] == "vkEnumerateInstanceVersion"'
-          docker buildx build --pull --load --progress=plain --cache-from type=gha,scope=umn-nexora-ci --cache-to type=gha,scope=umn-nexora-ci,mode=max -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
+          docker buildx build --pull --load --progress=plain --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
           docker run --rm --entrypoint python umn-nexora-ci:${{ github.sha }} -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 umn-nexora-ci:${{ github.sha }} python -c 'import os,stat; p=os.environ["XDG_RUNTIME_DIR"]; s=os.stat(p); assert s.st_uid == os.getuid(); assert stat.S_IMODE(s.st_mode) == 0o700; print("XDG_RUNTIME_DIR tmpfs ownership/mode: PASS")'
           if docker run --rm --entrypoint /usr/local/bin/vgpu umn-nexora-ci:${{ github.sha }} benchmark-ai >/tmp/umn-vgpu-cpu-prompt.log 2>&1; then

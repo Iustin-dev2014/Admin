@@ -59,3 +59,4 @@ Deploy XDG Vulkan runtime and bounded prewarm Vulkan smoke with loader diagnosti
 NEXORA Vulkan loader manifest exports, permanent source-context cache, parallel downloads and BuildKit package caches 2026-12-21T17:05+02:00
 NEXORA runtime tmpfs XDG_RUNTIME_DIR ownership/mode verification and Vulkan prewarm through actual container entrypoint 2026-12-21T17:10+02:00
 NEXORA Debian Vulkan loader pre-instance enumeration trampolines, strict symbol checks and clean loader log prewarm verification 2026-12-21T17:18+02:00
+BuildKit GHA runtime token exposure, shared permanent NEXORA image cache scope and source-cache regression path fix 2026-12-21T17:25+02:00

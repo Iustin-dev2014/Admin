@@ -1517,6 +1517,10 @@ jobs:
               echo "[UMN NEXORA] Removed obsolete version-tagged image cache $cache_id."
             done
 
+      - name: Expose GitHub runtime for persistent BuildKit cache
+        uses: crazy-max/ghaction-github-runtime@v4
+      - name: Verify BuildKit cache credentials are available
+        run: test -n "$ACTIONS_CACHE_URL" && test -n "$ACTIONS_RUNTIME_TOKEN"
       - name: Initialize reusable Docker BuildKit cache
         uses: docker/setup-buildx-action@v3
 

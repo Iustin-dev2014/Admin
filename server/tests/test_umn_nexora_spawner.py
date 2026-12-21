@@ -173,7 +173,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/python-sdk/pyproject.toml", script)
         self.assertIn("nexora/python-sdk/nexora/__init__.py", script)
         self.assertIn("nexora/python-sdk/nexora/cli.py", script)
-        self.assertIn("/var/cache/umn-nexora/contexts", script)
+        self.assertIn("$HOME/.cache/umn-nexora/contexts", script)
         self.assertIn("api.github.com/repos/Iustin-dev2014/Admin/commits/main", script)
         self.assertIn("pids[@]", script)
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
