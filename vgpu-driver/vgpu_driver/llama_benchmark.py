@@ -1,0 +1,73 @@
+"""Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
+from __future__ import annotations
+import os,pathlib,re,shutil,subprocess,time,urllib.request,resource
+from .runtime import configure,cpu_count,capabilities
+LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
+MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
+ "qwen2.5-1.5b-instruct-q4_k_m.gguf")
+MODEL_NAME="Qwen2.5-1.5B-Instruct Q4_K_M"
+DEFAULT_PROMPT="Explain briefly how a software virtual compute device schedules CPU tensor operations safely and accurately."
+def _run(command,cwd=None,timeout=3600):
+ return subprocess.run(command,cwd=str(cwd) if cwd else None,check=True,text=True,
+  stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=timeout,
+  env={**os.environ,"CMAKE_BUILD_PARALLEL_LEVEL":str(max(1,min(cpu_count(),4)))})
+def _download(url,destination):
+ destination.parent.mkdir(parents=True,exist_ok=True)
+ if destination.is_file() and destination.stat().st_size>100_000_000:return
+ temporary=destination.with_suffix(destination.suffix+".partial")
+ request=urllib.request.Request(url,headers={"User-Agent":"UMN-VGPU-Benchmark/2"})
+ try:
+  with urllib.request.urlopen(request,timeout=60) as response,temporary.open("wb") as out:
+   total=int(response.headers.get("Content-Length","0") or 0);written=0
+   while True:
+    block=response.read(8*1024*1024)
+    if not block:break
+    out.write(block);written+=len(block)
+    if total and written>total+1024*1024:raise RuntimeError("Model download exceeded advertised content length.")
+  if temporary.stat().st_size<100_000_000:raise RuntimeError("Downloaded GGUF file is unexpectedly small.")
+  temporary.replace(destination)
+ except Exception:
+  temporary.unlink(missing_ok=True);raise
+def _prepare(cache):
+ source=cache/"llama.cpp";model=cache/"models"/"qwen2.5-1.5b-instruct-q4_k_m.gguf"
+ build=source/"build";binary=build/"bin"/"llama-cli";started=time.perf_counter()
+ if not binary.is_file():
+  missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
+  if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
+  if not source.is_dir():
+   source.parent.mkdir(parents=True,exist_ok=True)
+   _run(["git","clone","--depth","1",LLAMA_REPO,str(source)],timeout=900)
+  _run(["cmake","-S",str(source),"-B",str(build),"-DGGML_NATIVE=ON","-DGGML_OPENMP=ON",
+   "-DGGML_BLAS=ON","-DGGML_BLAS_VENDOR=OpenBLAS","-DLLAMA_BUILD_TESTS=OFF",
+   "-DLLAMA_BUILD_EXAMPLES=ON","-DLLAMA_BUILD_SERVER=OFF"],timeout=900)
+  _run(["cmake","--build",str(build),"--target","llama-cli","-j",str(max(1,min(cpu_count(),4)))],timeout=2400)
+  if not binary.is_file():raise RuntimeError("llama.cpp build produced no build/bin/llama-cli binary.")
+ build_seconds=time.perf_counter()-started;download_started=time.perf_counter()
+ _download(MODEL_URL,model);download_seconds=time.perf_counter()-download_started
+ return binary,model,build_seconds,download_seconds
+def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
+ tokens=max(16,min(int(tokens),256));runtime=configure()
+ root=pathlib.Path(cache_dir or os.environ.get("UMN_VGPU_CACHE_DIR",str(pathlib.Path.home()/".cache"/"umn-vgpu"))).expanduser()
+ root.mkdir(parents=True,exist_ok=True)
+ binary,model,build_seconds,download_seconds=_prepare(root)
+ threads=max(1,min(int(runtime["effective_threads"]),cpu_count()))
+ command=[str(binary),"-m",str(model),"-p",prompt,"-n",str(tokens),"-t",str(threads),
+  "-ngl","0","-c","1024","--temp","0","--simple-io","--no-display-prompt"]
+ started=time.perf_counter();result=_run(command,timeout=900);elapsed=time.perf_counter()-started
+ output=result.stdout or ""
+ eval_match=re.search(r"eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*runs?\s*\(\s*([0-9.]+)\s*ms per token,\s*([0-9.]+)\s*tokens per second",output,re.I)
+ load_match=re.search(r"load time\s*=\s*([0-9.]+)\s*ms",output,re.I)
+ rss_kib=int(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
+ return {"benchmark":"umn-vgpu-llama.cpp-real-inference","device":"Iustin's Corporation vGPU MTX 2080",
+  "device_type":"software-virtual-device","execution_backend":"llama.cpp CPU (VGPU-managed CPU budget)",
+  "physical_gpu":False,"model":MODEL_NAME,"model_file":model.name,"model_bytes":model.stat().st_size,
+  "requested_generation_tokens":tokens,"measured_generation_tokens":int(eval_match.group(2)) if eval_match else None,
+  "generation_tokens_per_second":float(eval_match.group(4)) if eval_match else None,
+  "generation_ms_per_token":float(eval_match.group(3)) if eval_match else None,
+  "model_load_ms":float(load_match.group(1)) if load_match else None,"wall_seconds":round(elapsed,3),
+  "llama_cpp_build_seconds":round(build_seconds,3),"model_download_seconds":round(download_seconds,3),
+  "peak_child_rss_mib":round(rss_kib/1024,1),"threads":threads,"runtime":runtime,
+  "api_support":capabilities()["device"]["api_support"],
+  "raw_performance_lines":[x.strip() for x in output.splitlines() if "load time" in x.lower() or "eval time" in x.lower()],
+  "success":bool(eval_match and int(eval_match.group(2))>0),
+  "note":"Real GGUF inference with llama.cpp CPU backend. UMN VGPU applies its CPU thread budget; not CUDA, Vulkan, OpenCL or physical-GPU acceleration."}
