@@ -10,6 +10,8 @@ name: UMN VGPU Phase 2 CI
       - 'scripts/build-vgpu-driver.py'
       - 'scripts/benchmark-umn-vgpu-ai.py'
       - 'server/tests/test_umn_vgpu_phase2.py'
+      - 'server/tests/test_umn_vgpu_graphics.py'
+      - 'vgpu-driver/vgpu_driver/graphics.py'
       - 'scripts/umn-nexora-service.py'
       - 'server/umn_nexora_signup.py'
       - 'server/tests/test_umn_vgpu.py'
@@ -35,7 +37,7 @@ jobs:
       - name: Compile integrated VGPU and ingress modules
         run: python -m py_compile server/umn_vgpu.py server/umn_vgpu_runtime.py server/umn_nexora_signup.py server/umn_api.py scripts/umn-mail-service.py scripts/umn-nexora-service.py scripts/build-vgpu-driver.py scripts/benchmark-umn-vgpu-ai.py vgpu-driver/vgpu_driver/*.py
       - name: Run isolated identity, security and enrollment tests
-        run: python -m pytest -q --import-mode=importlib server/tests/test_umn_vgpu.py server/tests/test_umn_vgpu_phase2.py
+        run: python -m pytest -q --import-mode=importlib server/tests/test_umn_vgpu.py server/tests/test_umn_vgpu_phase2.py server/tests/test_umn_vgpu_graphics.py
       - name: Build and smoke-test installable driver wheel
         run: |
           python scripts/build-vgpu-driver.py
