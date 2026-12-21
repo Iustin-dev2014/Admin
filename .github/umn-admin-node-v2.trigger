@@ -57,3 +57,4 @@ Deploy corrected XDG_RUNTIME_DIR and Vulkan layer manifest; verify Vulkan discov
 
 Deploy XDG Vulkan runtime and bounded prewarm Vulkan smoke with loader diagnostics 2026-12-21T14:35Z
 NEXORA Vulkan loader manifest exports, permanent source-context cache, parallel downloads and BuildKit package caches 2026-12-21T17:05+02:00
+NEXORA runtime tmpfs XDG_RUNTIME_DIR ownership/mode verification and Vulkan prewarm through actual container entrypoint 2026-12-21T17:10+02:00

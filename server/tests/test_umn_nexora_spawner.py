@@ -178,7 +178,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("pids[@]", script)
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
         self.assertIn("umn.nexora.source-sha", script)
-        self.assertRegex(script, r"docker build --progress=plain --label.*umn-nexora:2026\.12\.21-r\d+-vgpu-vulkan-2\.4")
+        self.assertRegex(script, r"docker build --progress=plain --label.*umn-nexora:2026\.12\.21-r\d+-vgpu-vulkan-2\.5")
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
         runner = {"id": "admin-node", "kind": "admin"}
