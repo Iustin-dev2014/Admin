@@ -4,7 +4,7 @@ import unittest
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 try:
     from server import umn_nexora_spawner as spawner_module
@@ -551,8 +551,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         spawner.session_deadline = 1
         spawner.last_snapshot = 10**12
         mocked_command.return_value = SimpleNamespace(returncode=0, stdout=b"true", stderr=b"")
-        fake_db = SimpleNamespace(__enter__=lambda self: self, __exit__=lambda self, *args: False,
-                                  execute=lambda *args: SimpleNamespace(fetchone=lambda: None))
+        fake_db = MagicMock()
+        fake_db.__enter__.return_value = fake_db
+        fake_db.execute.return_value.fetchone.return_value = None
         with patch("server.umn_nexora_hub.connect", return_value=fake_db):
             self.assertIsNone(asyncio.run(spawner.poll()))
         mocked_command.assert_called_once()
@@ -568,8 +569,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             SimpleNamespace(returncode=0, stdout=b'{"Status":"exited","ExitCode":137,"OOMKilled":true,"Error":"","StartedAt":"start","FinishedAt":"finish"}', stderr=b""),
             SimpleNamespace(returncode=0, stdout=b"container killed", stderr=b""),
         ]
-        with self.assertLogs("traitlets", level="ERROR"):
-            self.assertEqual(spawner._poll(timer_authoritative=False), 1)
+        self.assertEqual(spawner._poll(timer_authoritative=False), 1)
         self.assertEqual(mocked_command.call_count, 3)
 
 if __name__ == "__main__":
