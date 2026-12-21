@@ -255,6 +255,7 @@ def ensure_image(r):
 if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
  mkdir -p /tmp/umn-nexora-build/root-control/src /tmp/umn-nexora-build/python-sdk/nexora /tmp/umn-nexora-build/vgpu-driver/vgpu_driver
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
+ curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/vgpu-command -o /tmp/umn-nexora-build/vgpu-command
  curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/pyproject.toml -o /tmp/umn-nexora-build/vgpu-driver/pyproject.toml
  for file in __init__.py protocol.py runtime.py graphics.py cli.py tensor.py profiling.py image.py nn.py device.py llama_benchmark.py; do
    curl -fsSL "https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vgpu_driver/$file" -o "/tmp/umn-nexora-build/vgpu-driver/vgpu_driver/$file"
