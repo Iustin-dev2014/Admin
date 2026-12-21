@@ -49,12 +49,12 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
         import json,re,secrets
         cookies=f"umn_vgpu_session={self.session}; umn_vgpu_csrf={self.csrf}"
         response=self.fetch("/vgpu/pair",method="POST",headers={"Cookie":cookies,"Content-Type":"application/x-www-form-urlencoded"},
-            body=urlencode({"_csrf":self.csrf,"instance_id":self.instance}))
+            body=urlencode({"_csrf":self.csrf,"instance_id":self.instance}).encode())
         self.assertEqual(response.code,200)
         match=re.search(rb"vgpu pair --code ([A-Za-z0-9]{32})",response.body);self.assertIsNotNone(match)
         code=match.group(1).decode();secret=secrets.token_urlsafe(48)
         payload={"code":code,"device_secret":secret,"machine":{"python":"3.12","logical_cpus":2}}
-        paired=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload))
+        paired=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload).encode())
         self.assertEqual(paired.code,200);device=json.loads(paired.body)["device_id"]
         replay=self.fetch("/vgpu/api/pair",method="POST",headers={"Content-Type":"application/json"},body=json.dumps(payload))
         self.assertEqual(replay.code,400)
@@ -62,7 +62,7 @@ class PairingHTTPTests(__import__("tornado.testing",fromlist=["AsyncHTTPTestCase
             row=db.execute("SELECT tokenhash FROM devices WHERE id=?",(device,)).fetchone()
         self.assertEqual(row["tokenhash"],__import__("hashlib").sha256(secret.encode()).hexdigest())
         heartbeat=self.fetch("/vgpu/api/heartbeat",method="POST",headers={"Content-Type":"application/json"},
-            body=json.dumps({"device_id":device,"device_secret":secret,"machine":{}}))
+            body=json.dumps({"device_id":device,"device_secret":secret,"machine":{}}).encode())
         self.assertEqual(heartbeat.code,200);self.assertTrue(json.loads(heartbeat.body)["ok"])
 
 if __name__=="__main__":unittest.main()
