@@ -60,3 +60,4 @@ NEXORA Vulkan loader manifest exports, permanent source-context cache, parallel 
 NEXORA runtime tmpfs XDG_RUNTIME_DIR ownership/mode verification and Vulkan prewarm through actual container entrypoint 2026-12-21T17:10+02:00
 NEXORA Debian Vulkan loader pre-instance enumeration trampolines, strict symbol checks and clean loader log prewarm verification 2026-12-21T17:18+02:00
 BuildKit GHA runtime token exposure, shared permanent NEXORA image cache scope and source-cache regression path fix 2026-12-21T17:25+02:00
+Preserve fixed umn-nexora-image BuildKit cache; remove prewarm cache deletion that could erase reusable layers 2026-12-21T17:28+02:00

@@ -1504,19 +1504,7 @@ jobs:
           restore-keys: |
             umn-nexora-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Remove obsolete versioned NEXORA image caches
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" --jq '.actions_caches[] | select(.key | startswith("umn-nexora-image-")) | .id' |
-            while read -r cache_id; do
-              [ -n "$cache_id" ] || continue
-              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-              echo "[UMN NEXORA] Removed obsolete version-tagged image cache $cache_id."
-            done
-
+      # Keep the fixed umn-nexora-image BuildKit cache scope across deployments.
       - name: Expose GitHub runtime for persistent BuildKit cache
         uses: crazy-max/ghaction-github-runtime@v4
       - name: Verify BuildKit cache credentials are available
