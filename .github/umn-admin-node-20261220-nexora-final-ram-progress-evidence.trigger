@@ -1,1 +1,0 @@
-NEXORA smoke-test correction: RAM, swap and post-reserve combined capacity are now included in the persistent 88% JupyterLab startup progress event and final ready message, so the public spawn verifier receives the real evidence rather than relying on transient updates.

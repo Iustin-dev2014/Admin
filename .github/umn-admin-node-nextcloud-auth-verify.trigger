@@ -1,1 +1,0 @@
-Apply the latest Nextcloud proxy cookie preservation and canonical login-route smoke test. Also verify the Stalwart SMTP credentials and recipient acceptance over TLS for Nextcloud password reset. Do not start, stop, or modify Minecraft Hosting.

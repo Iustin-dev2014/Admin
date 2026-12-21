@@ -1,1 +1,0 @@
-Deploy NEXORA r21. The VGPU-mode entrypoint now copies the root-owned /opt/umn-vgpu-driver source to a writable per-container temporary directory before pip builds the wheel, then removes the temporary source. This fixes the second proven permission-denied path observed in the VGPU Docker smoke. Require CPU prompt, VGPU 2.2 identity/handshake and prewarm wheel smoke to pass.

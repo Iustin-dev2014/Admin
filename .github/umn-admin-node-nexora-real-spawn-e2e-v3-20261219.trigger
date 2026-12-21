@@ -1,1 +1,0 @@
-Deploy NEXORA spawn diagnostics and run the real JupyterLab spawn E2E. Cleanup uses only a short-lived JupyterHub user-role token restricted by JupyterHub to the disposable test user's own server; no elevated admin token is issued.

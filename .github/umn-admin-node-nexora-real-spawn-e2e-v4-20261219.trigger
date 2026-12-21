@@ -1,1 +1,0 @@
-Deploy NEXORA diagnostics and run the real JupyterLab spawn E2E. Confirm the disposable user's server has fully stopped (API 204) before deleting its test identity and workspace checkpoint. Use only a short-lived self-scoped token.

@@ -18,6 +18,11 @@ name: UMN Admin Node V-2.0
           - '180'
           - '300'
           - '340'
+      avx512_retry_count:
+        description: Automatic AVX-512 runner replacement attempt (managed by the workflow)
+        type: number
+        required: false
+        default: 0
 
 permissions:
   contents: write
@@ -84,6 +89,83 @@ jobs:
       UMN_AI_ENABLED: 'false'
       PYTHONUNBUFFERED: '1'
     steps:
+      - name: First-step CPU admission — AVX-512, model and AMX
+        shell: bash
+        env:
+          GH_TOKEN: \${{ github.token }}
+          AVX512_RETRY_COUNT: \${{ inputs.avx512_retry_count || '0' }}
+          ADMIN_SERVICE_MINUTES: \${{ inputs.service_minutes || '340' }}
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, platform, urllib.request
+          text = pathlib.Path("/proc/cpuinfo").read_text(errors="replace")
+          records = [block for block in text.split("\n\n") if block.strip()]
+          parsed = []
+          for block in records:
+              item = {}
+              for line in block.splitlines():
+                  if ":" in line:
+                      key, value = line.split(":", 1)
+                      item[key.strip().lower()] = value.strip()
+              if item:
+                  parsed.append(item)
+          flag_sets = [set((item.get("flags") or item.get("features") or "").lower().split()) for item in parsed]
+          flags = set.intersection(*flag_sets) if flag_sets else set()
+          models = sorted({item.get("model name") or item.get("hardware") or "unknown" for item in parsed})
+          vendors = sorted({item.get("vendor_id") or item.get("cpu implementer") or "unknown" for item in parsed})
+          model = " / ".join(models) if models else platform.processor() or "unknown"
+          vendor = " / ".join(vendors) if vendors else "unknown"
+          print("========== UMN FIRST-STEP CPU ADMISSION ==========")
+          print("CPU model:", model)
+          print("CPU vendor:", vendor)
+          print("Architecture:", platform.machine())
+          print("Logical CPUs:", len(flag_sets))
+          print("AVX512F:", "present" if "avx512f" in flags else "MISSING")
+          if "avx512f" not in flags:
+              attempt = int(os.environ.get("AVX512_RETRY_COUNT", "0"))
+              if attempt < 4:
+                  payload = {
+                      "ref": "main",
+                      "inputs": {
+                          "service_minutes": os.environ.get("ADMIN_SERVICE_MINUTES", "340"),
+                          "avx512_retry_count": str(attempt + 1),
+                      },
+                  }
+                  token = os.environ.get("GH_TOKEN", "")
+                  repo = os.environ.get("GITHUB_REPOSITORY", "")
+                  if not token or not repo:
+                      raise SystemExit("AVX-512 is unavailable and GitHub workflow-dispatch credentials are missing; refusing to start Admin services.")
+                  request = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/actions/workflows/umn-admin-node.yml/dispatches",
+                      data=json.dumps(payload).encode(),
+                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json"},
+                      method="POST",
+                  )
+                  with urllib.request.urlopen(request, timeout=20) as response:
+                      if response.status not in (201, 204):
+                          raise SystemExit(f"GitHub rejected AVX-512 replacement dispatch: HTTP {response.status}")
+                  print(f"::error::Runner has no AVX-512. Replacement run {attempt + 2}/5 has been dispatched; this run will not start Admin services.")
+                  raise SystemExit(78)
+              print("::warning::No AVX-512 after five consecutive runner attempts. Continuing in compatibility mode as requested.")
+              raise SystemExit(0)
+          expected = ["avx512f", "avx512dq", "avx512ifma", "avx512cd", "avx512bw", "avx512vl", "avx512vbmi", "avx512_vbmi2", "avx512_vnni", "avx512_bf16", "avx512_bitalg", "avx512_vpopcntdq", "avx512_fp16"]
+          missing = [feature for feature in expected if feature not in flags]
+          print("AVX-512 extensions detected:", ", ".join(feature for feature in expected if feature in flags) or "none")
+          if missing:
+              print("::warning::AVX-512 is present but incomplete. Missing extensions: " + ", ".join(missing))
+          else:
+              print("::notice::Full configured AVX-512 extension set detected.")
+          amx = ["amx_tile", "amx_int8", "amx_bf16"]
+          missing_amx = [feature for feature in amx if feature not in flags]
+          if missing_amx:
+              print("::warning::AMX is not fully exposed. Missing: " + ", ".join(missing_amx))
+          elif any("Intel" in item or "GenuineIntel" in item for item in vendors):
+              print("::notice::EXCELLENT: Intel CPU exposes AVX-512 and all checked AMX flags.")
+          else:
+              print("::notice::AVX-512 and AMX flags are present; vendor is not identified as Intel.")
+          print("==================================================")
+          PY
       - name: Checkout official Admin main branch
         uses: actions/checkout@v4
         with:

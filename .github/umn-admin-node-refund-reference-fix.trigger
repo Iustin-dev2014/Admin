@@ -1,2 +1,0 @@
-restart=umn-subscription-refund-reference-fix
-commit=b32e5694f205f99aeac1bc562a2eb3231a72dec0

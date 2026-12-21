@@ -1,1 +1,0 @@
-Deploy NEXORA image r20 from the latest main tree, including current llama.cpp unified llama-app/llama-cli compatibility, Qwen2.5-1.5B Q4_K_M pinned SHA-256, measured process RSS, VGPU 2.2 device identity and activation prompt. The previous run is superseded so this run can validate the final source and prewarm wheel fix.

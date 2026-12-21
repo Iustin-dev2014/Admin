@@ -1,1 +1,0 @@
-Deploy the Tailscale-private JupyterHub API endpoint fix. The integration test now asserts the dynamic Admin Tailscale bind/connect URL rather than the previous loopback-only listener. Verify the actual browser-initiated JupyterLab spawn through the JupyterHub progress API; preserve real accounts and workspaces.

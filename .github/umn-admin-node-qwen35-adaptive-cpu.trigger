@@ -1,1 +1,0 @@
-Restart UMN Admin API to load Qwen3.5 model registry, Premium token gate and MAX Secret Chat support. Hosting workers provide the Qwen3.5 inference endpoint; preserve existing Admin services and persistent AI cache. 2026-12-13T12:45Z

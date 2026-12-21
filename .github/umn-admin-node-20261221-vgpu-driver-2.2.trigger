@@ -1,1 +1,0 @@
-Deploy UMN VGPU 2.2 software device identity, real Qwen 1.5B llama.cpp benchmark, CPU-mode activation CLI, NEXORA r19 image, and hardened prewarm diagnostics/wheel selection. Verify the full Admin node startup and NEXORA service after prewarm.

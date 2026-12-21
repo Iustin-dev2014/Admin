@@ -1,1 +1,0 @@
-Deploy NEXORA diagnostics and run the authenticated browser-initiated spawn E2E. Read the actual JupyterHub 5.3 progress stream from /hub/api/users/<user>/server/progress, then capture the complete exception and clean up only the disposable CI identity/workspace.

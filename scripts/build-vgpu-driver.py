@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build and atomically publish the UMN VGPU driver to the private PEP 503 index."""
 from __future__ import annotations
-import hashlib, html, os, shutil, subprocess, sys, tempfile, tomllib
+import hashlib, html, os, shutil, subprocess, sys, tempfile, tomllib, zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -37,6 +37,17 @@ def main():
         wheel=wheels[0]
         if not wheel.name.lower().startswith(f"vgpu_driver-{version.lower().replace('-','_')}-"):
             raise RuntimeError("Built VGPU wheel version does not match pyproject metadata.")
+        package_dir=src/"vgpu_driver"
+        if not (package_dir/"backend.py").is_file():
+            raise RuntimeError("VGPU source package is incomplete: vgpu_driver/backend.py is missing before wheel build.")
+        expected={f"vgpu_driver/{item.name}" for item in package_dir.glob("*.py") if item.is_file()}
+        with zipfile.ZipFile(wheel) as archive:
+            actual=set(archive.namelist())
+        missing=sorted(expected-actual)
+        if missing:
+            raise RuntimeError("Refusing to publish incomplete VGPU wheel; missing modules: "+", ".join(missing))
+        if "vgpu_driver/backend.py" not in actual:
+            raise RuntimeError("Refusing to publish VGPU wheel without vgpu_driver/backend.py.")
         staged=PACKAGES/(wheel.name+".tmp")
         shutil.copyfile(wheel,staged); os.chmod(staged,0o644); os.replace(staged,PACKAGES/wheel.name)
     entries=[]

@@ -16,11 +16,14 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     # setuptools writes build/lib beside its source tree, so build from a
     # private writable copy instead of trying to mutate /opt in-place.
     VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
+    [ -s /opt/umn-vgpu-driver/vgpu_driver/backend.py ] || { echo "NEXORA VGPU source is incomplete: /opt/umn-vgpu-driver/vgpu_driver/backend.py is missing." >&2; exit 1; }
     cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
+    [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] || { echo "NEXORA VGPU build copy is incomplete: backend.py was not copied." >&2; exit 1; }
     # Keep stdout machine-readable for `vgpu info` and `vgpu benchmark-kernels`;
     # pip installation diagnostics belong on stderr.
     python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
+    python -c 'import vgpu_driver.backend as backend; assert callable(backend.discover_backends)' || { echo "NEXORA VGPU install is incomplete: vgpu_driver.backend cannot be imported." >&2; exit 1; }
     rm -rf "$VGPU_BUILD_DIR"
   fi
   export PATH="$HOME/.local/bin:$PATH"

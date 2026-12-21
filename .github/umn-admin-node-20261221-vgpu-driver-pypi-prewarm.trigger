@@ -1,1 +1,0 @@
-Deploy the UMN VGPU software runtime wheel, private PEP 503 index publication, NEXORA pip defaults, and measured source-aware prewarm optimizations. This does not claim physical GPU acceleration; validate the real backend separately.

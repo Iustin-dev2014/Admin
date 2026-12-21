@@ -1,1 +1,0 @@
-Apply the Nextcloud authentication and password-reset mail configuration from the workflow. Verify the trusted proxy/HTTPS/session settings, trust the UMN Mail CA, configure authenticated SMTP through Stalwart, and confirm the system sender credentials are available. Keep Admin running for normal verification. Do not start, stop, or modify Minecraft Hosting.

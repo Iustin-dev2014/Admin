@@ -1,1 +1,0 @@
-Restart the UMN Admin Node from the latest validated main branch to deploy the NEXORA isolated root-mode restart control, authenticated Hub endpoint, and JupyterLab toolbar extension. Preserve all Admin persistent state and caches. NEXORA image tag: umn-nexora:2026.12.19-r4. CI image build and 42 NEXORA regression tests passed.

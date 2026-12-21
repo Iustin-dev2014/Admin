@@ -72,6 +72,16 @@ jobs:
           python scripts/build-vgpu-driver.py
           test -s "$UMN_NEXORA_PYPI_ROOT/simple/vgpu-driver/index.html"
           find "$UMN_NEXORA_PYPI_ROOT/packages" -maxdepth 1 -type f -name 'vgpu_driver-3.0.0-*.whl' -print -quit | grep -q .
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          wheels=list(Path("$UMN_NEXORA_PYPI_ROOT/packages").glob("vgpu_driver-3.0.0-*.whl"))
+          assert len(wheels)==1, f"expected one VGPU wheel, found {len(wheels)}"
+          with ZipFile(wheels[0]) as wheel:
+              members=set(wheel.namelist())
+          assert "vgpu_driver/backend.py" in members, "published VGPU wheel omits backend.py"
+          print("[UMN VGPU] Wheel contains backend.py and passed the package-content gate.")
+          PY
       - name: Expose GitHub runtime for persistent BuildKit cache
         uses: crazy-max/ghaction-github-runtime@v4
       - name: Verify BuildKit cache credentials are available

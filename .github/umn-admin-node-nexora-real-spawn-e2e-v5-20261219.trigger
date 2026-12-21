@@ -1,1 +1,0 @@
-Deploy NEXORA container exit diagnostics and execute the real JupyterHub spawn API E2E. Capture the full spawn progress event stream, including the complete underlying exception, then stop and clean up only the disposable CI identity/workspace using its self-scoped short-lived token.

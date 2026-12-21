@@ -1,1 +1,0 @@
-Final NEXORA accelerator fix: do not persist VGPU opt-in until JupyterHub confirms restart admission; CPU preference saves without restarting; VGPU opt-in installs the local package with --user and --no-build-isolation, then verifies protocol before JupyterLab starts. Deploy latest main.

@@ -1,2 +1,0 @@
-UMN Admin Tailscale fresh enrollment
-Previous encrypted Admin device identity was removed. Re-register Admin as a new persistent tag:umn-admin device using the configured fresh auth key. Preserve all non-Tailscale application data.

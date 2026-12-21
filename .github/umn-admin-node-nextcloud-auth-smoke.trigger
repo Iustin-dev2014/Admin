@@ -1,1 +1,0 @@
-Run the new Nextcloud login CSRF/session smoke test through cloud.umn.internal HTTPS after applying the persisted session and SMTP settings. It uses a deliberately nonexistent account and confirms the fresh CSRF token is accepted. Do not start, stop, or modify Minecraft Hosting.

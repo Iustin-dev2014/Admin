@@ -1,1 +1,0 @@
-Deploy latest main after the confirmed NEXORA prewarm wheel permission fix, VGPU 2.2.0 runtime/enrollment version alignment, CPU-mode vgpu command bootstrap, Qwen benchmark syntax and SHA-256 verification. Rebuild NEXORA r19 image and require prewarm, VGPU wheel, gVisor smoke and full service readiness checks to pass.

@@ -1,1 +1,0 @@
-VGPU driver 2.1.0, fail-closed protocol enforcement, expanded tensor/image/NN/profiling API, NEXORA Accelerator Settings API and JupyterLab UI. Source commit: d8bed5654fa575b53c897f3aebc1ed773484895c. Rebuild and prewarm the VGPU-enabled NEXORA image.

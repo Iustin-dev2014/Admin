@@ -1,1 +1,0 @@
-Deploy UMN VGPU Phase 1 after CI success. Main commit: 1e141ad2a4ebe00f2021cf55bef457969be1e41a. PR: #23.

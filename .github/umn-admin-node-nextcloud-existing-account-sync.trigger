@@ -1,1 +1,0 @@
-Deploy the explicit signup.api Nextcloud synchronization portal for existing UMN accounts. It verifies existing UMN credentials, provisions or synchronizes the classic local Nextcloud account with the same email/password, and redirects to the native Nextcloud login. Keep OIDC removed. Do not modify or restart Minecraft Hosting.

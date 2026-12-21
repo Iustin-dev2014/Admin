@@ -1,1 +1,0 @@
-Deploy NEXORA diagnostics and run the authenticated browser redirect flow, then attach to that exact existing spawn via JupyterHub's progress API. Do not issue a duplicate spawn. Capture the full container failure event and clean up only the disposable CI identity/workspace.
