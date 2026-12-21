@@ -172,11 +172,10 @@ static void VKAPI_CALL layer_destroy_instance(VkInstance h,const VkAllocationCal
     if(n){if(n->destroy_instance)n->destroy_instance(h,a);free(n);}
 }
 static VkResult VKAPI_CALL layer_create_device(VkPhysicalDevice physical,const VkDeviceCreateInfo *ci,const VkAllocationCallbacks *a,VkDevice *out) {
-    VkInstance instance=VK_NULL_HANDLE;PFN_vkCreateDevice fn=NULL;
+    PFN_vkCreateDevice fn=NULL;
     pthread_mutex_lock(&mutex);
     for(PhysicalNode *p=physicals;p;p=p->next)if(p->handle==physical){
-        instance=p->instance;
-        InstanceNode *n=instance_node(instance);
+        InstanceNode *n=instance_node(p->instance);
         if(n)fn=n->create_device;
         break;
     }
