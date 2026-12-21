@@ -1524,7 +1524,8 @@ jobs:
         id: nexora-prewarm
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::NEXORA prewarm failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
           PREWARM_STARTED=$SECONDS
           prewarm_mark() {
             local label="$1" started="$2"
@@ -1589,11 +1590,15 @@ jobs:
             echo "[NEXORA prewarm] Reusing exact source-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA)."
           else
             echo "[NEXORA prewarm] Building image; source fingerprint changed or image is absent."
-            docker buildx build --load --progress=plain \
+            if ! docker buildx build --load --progress=plain \
               --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
               --cache-from type=gha,scope=umn-nexora-image \
               --cache-to type=gha,scope=umn-nexora-image,mode=max \
-              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora; then
+              echo "::warning::BuildKit GHA cache export/import failed; retrying the same deterministic image build without remote cache."
+              docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
+                -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            fi
           fi
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
@@ -1624,10 +1629,11 @@ jobs:
             echo "[NEXORA prewarm] Reusing source-matched private UMN VGPU driver wheel."
           fi
           test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html
-          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -print -quit)"
-          test -n "$VGPU_WHEEL"
+          VGPU_VERSION="$(python -c 'import tomllib; print(tomllib.loads(open("vgpu-driver/pyproject.toml","rb").read().decode())["project"]["version"])')"
+          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-*.whl" -print -quit)"
+          test -n "$VGPU_WHEEL" || { echo "::error::No VGPU wheel matching source version $VGPU_VERSION was published."; find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -printf '%f\\n'; exit 1; }
           python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
-          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'from vgpu_driver.runtime import cpu_features, configure; print("UMN VGPU driver import passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
+          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "2.2.0"; assert vgpu_driver.device_info()["device"] == "vGPU MTX 2080"; print("UMN VGPU 2.2.0 import/device identity passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
           prewarm_mark "Private UMN VGPU driver build/reuse + wheel smoke test" "$VGPU_STARTED"
           GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
