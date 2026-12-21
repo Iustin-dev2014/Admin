@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq '.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' |
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq '.workflow_runs[] | select((.event == "push" or .event == "workflow_dispatch") and .id < ${GITHUB_RUN_ID} and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' |
             while read -r run_id; do
               [ -n "${run_id}" ] || continue
               [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
@@ -55,17 +55,26 @@ jobs:
               gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
             done
 
-          # Do not restore an older cache snapshot while the cancelled run is still
-          # executing its always()-guarded SQLite checkpoint and actions/cache/save.
+          # Only wait for an older Admin service job which actually started.
+          # Older coordinator-only runs can otherwise deadlock one another while
+          # each waits for the other's cancel_previous job to finish.
           for attempt in $(seq 1 300); do
-            active_old="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" \
-              --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id != ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id" | wc -l)"
-            if [ "$active_old" -eq 0 ]; then
-              echo "[UMN Admin] Previous run has fully stopped; its final cache save can no longer race this restore."
+            active_old_admin=0
+            old_run_ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" \
+              --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id < ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id")"
+            for old_run_id in $old_run_ids; do
+              admin_job="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${old_run_id}/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "admin-node" and .status == "in_progress") | .id' | head -n1)"
+              if [ -n "$admin_job" ]; then
+                active_old_admin=$((active_old_admin + 1))
+              fi
+            done
+            if [ "$active_old_admin" -eq 0 ]; then
+              echo "[UMN Admin] No older Admin service job is still running; coordinator-only runs cannot race the persistent cache."
               break
             fi
             if [ "$attempt" -eq 300 ]; then
-              echo "::error::Previous Admin run did not finish its cache checkpoint within 600 seconds; refusing to restore a stale AI memory cache."
+              echo "::error::An older Admin service job did not finish its cache checkpoint within 600 seconds; refusing to restore a stale AI memory cache."
               exit 1
             fi
             sleep 2
