@@ -1,6 +1,6 @@
 """Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
 from __future__ import annotations
-import os,pathlib,re,shutil,subprocess,time,urllib.request,resource,hashlib
+import os,pathlib,re,shutil,subprocess,time,urllib.request,resource,hashlib,tempfile
 from .runtime import configure,cpu_count,capabilities
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
@@ -17,6 +17,25 @@ def _sha256(path):
  with path.open("rb") as stream:
   for block in iter(lambda:stream.read(8*1024*1024),b""):digest.update(block)
  return digest.hexdigest()
+def _run_inference(command,timeout=900):
+ started=time.perf_counter();peak_kib=0
+ with tempfile.TemporaryFile(mode="w+t",encoding="utf-8") as output:
+  process=subprocess.Popen(command,stdout=output,stderr=subprocess.STDOUT,text=True)
+  deadline=time.monotonic()+timeout
+  while process.poll() is None:
+   try:
+    for line in pathlib.Path(f"/proc/{process.pid}/status").read_text().splitlines():
+     if line.startswith("VmHWM:"):
+      peak_kib=max(peak_kib,int(line.split()[1]));break
+   except (OSError,ValueError,IndexError):pass
+   if time.monotonic()>=deadline:
+    process.kill();process.wait()
+    raise subprocess.TimeoutExpired(command,timeout)
+   time.sleep(.1)
+  output.seek(0);stdout=output.read()
+  if process.returncode:
+   raise subprocess.CalledProcessError(process.returncode,command,output=stdout)
+ return stdout,time.perf_counter()-started,round(peak_kib/1024,1) if peak_kib else None
 def _download(url,destination):
  destination.parent.mkdir(parents=True,exist_ok=True)
  if destination.is_file() and destination.stat().st_size>100_000_000:
@@ -73,11 +92,9 @@ def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
  threads=max(1,min(int(runtime["effective_threads"]),cpu_count()))
  command=[str(binary)]+(["cli"] if binary.name=="llama" else [])+["-m",str(model),"-p",prompt,"-n",str(tokens),"-t",str(threads),
   "-ngl","0","-c","1024","--temp","0","--simple-io","--no-display-prompt"]
- started=time.perf_counter();result=_run(command,timeout=900);elapsed=time.perf_counter()-started
- output=result.stdout or ""
+ output,elapsed,peak_rss_mib=_run_inference(command,timeout=900)
  eval_match=re.search(r"eval time\s*=\s*([0-9.]+)\s*ms\s*/\s*(\d+)\s*runs?\s*\(\s*([0-9.]+)\s*ms per token,\s*([0-9.]+)\s*tokens per second",output,re.I)
  load_match=re.search(r"load time\s*=\s*([0-9.]+)\s*ms",output,re.I)
- rss_kib=int(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)
  return {"benchmark":"umn-vgpu-llama.cpp-real-inference","device":"Iustin's Corporation vGPU MTX 2080",
   "device_type":"software-virtual-device","execution_backend":"llama.cpp CPU (VGPU-managed CPU budget)",
   "physical_gpu":False,"model":MODEL_NAME,"model_file":model.name,"model_bytes":model.stat().st_size,"llama_cpp_commit":llama_commit,
@@ -86,7 +103,7 @@ def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
   "generation_ms_per_token":float(eval_match.group(3)) if eval_match else None,
   "model_load_ms":float(load_match.group(1)) if load_match else None,"wall_seconds":round(elapsed,3),
   "llama_cpp_build_seconds":round(build_seconds,3),"model_download_seconds":round(download_seconds,3),
-  "peak_child_rss_mib":round(rss_kib/1024,1),"threads":threads,"runtime":runtime,
+  "peak_process_rss_mib":peak_rss_mib,"threads":threads,"runtime":runtime,
   "api_support":capabilities()["device"]["api_support"],
   "raw_performance_lines":[x.strip() for x in output.splitlines() if "load time" in x.lower() or "eval time" in x.lower()],
   "success":bool(eval_match and int(eval_match.group(2))>0),
