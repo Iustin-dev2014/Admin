@@ -18,6 +18,35 @@ static PhysicalNode *physicals;
 static DeviceNode *devices;
 static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
+/*
+ * Debian Bookworm's Vulkan loader calls these implicit-layer pre-instance
+ * hooks while enumerating instance layers/extensions/version. Chain directly
+ * to the next loader entry so UMN adds no synthetic layer/extension entries.
+ */
+VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceLayerProperties(
+    const VkEnumerateInstanceLayerPropertiesChain *chain,
+    uint32_t *property_count,
+    VkLayerProperties *properties) {
+    if (chain == NULL || chain->pfnNextLayer == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    return chain->pfnNextLayer(chain->pNextLink, property_count, properties);
+}
+
+VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceExtensionProperties(
+    const VkEnumerateInstanceExtensionPropertiesChain *chain,
+    const char *layer_name,
+    uint32_t *property_count,
+    VkExtensionProperties *properties) {
+    if (chain == NULL || chain->pfnNextLayer == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    return chain->pfnNextLayer(chain->pNextLink, layer_name, property_count, properties);
+}
+
+VK_LAYER_EXPORT VKAPI_ATTR VkResult VKAPI_CALL vkEnumerateInstanceVersion(
+    const VkEnumerateInstanceVersionChain *chain,
+    uint32_t *api_version) {
+    if (chain == NULL || chain->pfnNextLayer == NULL) return VK_ERROR_INITIALIZATION_FAILED;
+    return chain->pfnNextLayer(chain->pNextLink, api_version);
+}
+
 static InstanceNode *instance_node(VkInstance h) { for (InstanceNode *n=instances;n;n=n->next) if(n->handle==h)return n; return NULL; }
 static void add_instance(VkInstance h, PFN_vkGetInstanceProcAddr g, PFN_vkGetDeviceProcAddr d) {
     InstanceNode *n=calloc(1,sizeof(*n)); if(!n)return; n->handle=h;n->gipa=g;n->gdpa=d;
