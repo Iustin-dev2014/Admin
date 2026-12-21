@@ -56,3 +56,4 @@ Repair Vulkan implicit-layer manifest: provide required UMN_VGPU_DISABLE variabl
 Deploy corrected XDG_RUNTIME_DIR and Vulkan layer manifest; verify Vulkan discovery and compute queue under gVisor 2026-12-21T14:32Z
 
 Deploy XDG Vulkan runtime and bounded prewarm Vulkan smoke with loader diagnostics 2026-12-21T14:35Z
+NEXORA Vulkan loader manifest exports, permanent source-context cache, parallel downloads and BuildKit package caches 2026-12-21T17:05+02:00

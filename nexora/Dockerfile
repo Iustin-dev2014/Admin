@@ -1,8 +1,9 @@
+# syntax=docker/dockerfile:1.7
 FROM python:3.12-slim-bookworm
-ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3 MKL_NUM_THREADS=3 NUMEXPR_NUM_THREADS=3 NUMEXPR_MAX_THREADS=3 VECLIB_MAXIMUM_THREADS=3 BLIS_NUM_THREADS=3 OMP_DYNAMIC=TRUE MALLOC_ARENA_MAX=2 container=oci
-RUN apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git cmake build-essential gcc g++ gfortran libopenblas-dev libffi-dev libssl-dev libgomp1 procps iproute2 tini libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs && rm -rf /var/lib/apt/lists/*
-RUN python -m pip install --no-cache-dir setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
+ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_CACHE_DIR=/root/.cache/pip OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3 MKL_NUM_THREADS=3 NUMEXPR_NUM_THREADS=3 NUMEXPR_MAX_THREADS=3 VECLIB_MAXIMUM_THREADS=3 BLIS_NUM_THREADS=3 OMP_DYNAMIC=TRUE MALLOC_ARENA_MAX=2 container=oci
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git cmake build-essential gcc g++ gfortran libopenblas-dev libffi-dev libssl-dev libgomp1 procps iproute2 tini libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
 COPY vgpu-driver/vulkan-layer/umn_vgpu_identity.c /tmp/umn_vgpu_identity.c
@@ -16,7 +17,7 @@ COPY vgpu-command /usr/local/bin/vgpu
 RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
-RUN cd /opt/umn-nexora-root-control && jlpm install
+RUN --mount=type=cache,target=/root/.cache/yarn,sharing=locked cd /opt/umn-nexora-root-control && jlpm install
 COPY root-control/src/index.js /opt/umn-nexora-root-control/src/index.js
 RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
     mkdir -p /usr/local/share/jupyter/labextensions/@umn/nexora-root-control && \

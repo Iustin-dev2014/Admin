@@ -8,7 +8,7 @@ from jupyterhub.spawner import Spawner
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
 NEXORA_ROOT=Path(os.environ.get("UMN_NEXORA_DATA_DIR",ROOT/"runtime"/"umn-cloud-data"/"nexora"))
-IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.21-r23-vgpu-vulkan-2.3")
+IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.21-r24-vgpu-vulkan-2.4")
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
@@ -251,29 +251,81 @@ def ensure_workspace_swap(r):
  """
  host(r,s,timeout=600)
 def ensure_image(r):
- s=f"""set -euo pipefail
-if ! docker image inspect {shlex.quote(IMAGE)} >/dev/null 2>&1; then
- mkdir -p /tmp/umn-nexora-build/root-control/src /tmp/umn-nexora-build/python-sdk/nexora /tmp/umn-nexora-build/vgpu-driver/vgpu_driver /tmp/umn-nexora-build/vgpu-driver/vulkan-layer
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/Dockerfile -o /tmp/umn-nexora-build/Dockerfile
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/vgpu-command -o /tmp/umn-nexora-build/vgpu-command
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/pyproject.toml -o /tmp/umn-nexora-build/vgpu-driver/pyproject.toml
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vulkan-layer/umn_vgpu_identity.c -o /tmp/umn-nexora-build/vgpu-driver/vulkan-layer/umn_vgpu_identity.c
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json -o /tmp/umn-nexora-build/vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c -o /tmp/umn-nexora-build/vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c
- for file in __init__.py protocol.py runtime.py graphics.py cli.py tensor.py profiling.py image.py nn.py device.py llama_benchmark.py; do
-   curl -fsSL "https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/vgpu-driver/vgpu_driver/$file" -o "/tmp/umn-nexora-build/vgpu-driver/vgpu_driver/$file"
+ image_ref=shlex.quote(IMAGE)
+ s=f"""set -Eeuo pipefail
+CACHE_ROOT=/var/cache/umn-nexora
+mkdir -p "$CACHE_ROOT/contexts"
+SOURCE_SHA="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit SHA: $SOURCE_SHA"; exit 1; }}
+IMAGE_SOURCE_SHA="$(docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' 2>/dev/null || true)"
+if [ "$IMAGE_SOURCE_SHA" = "$SOURCE_SHA" ]; then
+ echo "[NEXORA image cache] Reusing exact source-matched image {image_ref} ($SOURCE_SHA)."
+ exit 0
+fi
+CONTEXT="$CACHE_ROOT/contexts/$SOURCE_SHA"
+if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.umn-source-sha"; then
+ TMP="$CACHE_ROOT/.context-$SOURCE_SHA-$$"
+ rm -rf "$TMP"
+ mkdir -p "$TMP/root-control/src" "$TMP/python-sdk/nexora" "$TMP/vgpu-driver/vgpu_driver" "$TMP/vgpu-driver/vulkan-layer"
+ RAW_BASE="https://raw.githubusercontent.com/Iustin-dev2014/Admin/$SOURCE_SHA"
+ download_one() {{
+  local source="$1" destination="$2"
+  mkdir -p "$TMP/$(dirname "$destination")"
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 "$RAW_BASE/$source" -o "$TMP/$destination"
+  test -s "$TMP/$destination"
+ }}
+ FILES=(
+  "nexora/Dockerfile|Dockerfile"
+  "nexora/vgpu-command|vgpu-command"
+  "vgpu-driver/pyproject.toml|vgpu-driver/pyproject.toml"
+  "vgpu-driver/vulkan-layer/umn_vgpu_identity.c|vgpu-driver/vulkan-layer/umn_vgpu_identity.c"
+  "vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json|vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"
+  "vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c|vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c"
+  "vgpu-driver/vgpu_driver/__init__.py|vgpu-driver/vgpu_driver/__init__.py"
+  "vgpu-driver/vgpu_driver/protocol.py|vgpu-driver/vgpu_driver/protocol.py"
+  "vgpu-driver/vgpu_driver/runtime.py|vgpu-driver/vgpu_driver/runtime.py"
+  "vgpu-driver/vgpu_driver/graphics.py|vgpu-driver/vgpu_driver/graphics.py"
+  "vgpu-driver/vgpu_driver/cli.py|vgpu-driver/vgpu_driver/cli.py"
+  "vgpu-driver/vgpu_driver/tensor.py|vgpu-driver/vgpu_driver/tensor.py"
+  "vgpu-driver/vgpu_driver/profiling.py|vgpu-driver/vgpu_driver/profiling.py"
+  "vgpu-driver/vgpu_driver/image.py|vgpu-driver/vgpu_driver/image.py"
+  "vgpu-driver/vgpu_driver/nn.py|vgpu-driver/vgpu_driver/nn.py"
+  "vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py"
+  "vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py"
+  "nexora/python-sdk/pyproject.toml|python-sdk/pyproject.toml"
+  "nexora/python-sdk/nexora/__init__.py|python-sdk/nexora/__init__.py"
+  "nexora/python-sdk/nexora/toolkit.py|python-sdk/nexora/toolkit.py"
+  "nexora/python-sdk/nexora/cli.py|python-sdk/nexora/cli.py"
+  "nexora/root-control/package.json|root-control/package.json"
+  "nexora/root-control/.yarnrc.yml|root-control/.yarnrc.yml"
+  "nexora/root-control/src/index.js|root-control/src/index.js"
+  "nexora/root-control/nexora-entrypoint|root-control/nexora-entrypoint"
+  "nexora/root-control/nexora-poweroff|root-control/nexora-poweroff"
+ )
+ pids=()
+ for item in "${{FILES[@]}}"; do
+  source="${{item%%|*}}"; destination="${{item#*|}}"
+  download_one "$source" "$destination" &
+  pids+=("$!")
+  if [ "${{#pids[@]}}" -ge 8 ]; then
+   for pid in "${{pids[@]}}"; do wait "$pid"; done
+   pids=()
+  fi
  done
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/pyproject.toml -o /tmp/umn-nexora-build/python-sdk/pyproject.toml
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/nexora/__init__.py -o /tmp/umn-nexora-build/python-sdk/nexora/__init__.py
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/nexora/toolkit.py -o /tmp/umn-nexora-build/python-sdk/nexora/toolkit.py
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/python-sdk/nexora/cli.py -o /tmp/umn-nexora-build/python-sdk/nexora/cli.py
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/package.json -o /tmp/umn-nexora-build/root-control/package.json
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/.yarnrc.yml -o /tmp/umn-nexora-build/root-control/.yarnrc.yml
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/src/index.js -o /tmp/umn-nexora-build/root-control/src/index.js
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/nexora-entrypoint -o /tmp/umn-nexora-build/root-control/nexora-entrypoint
- curl -fsSL https://raw.githubusercontent.com/Iustin-dev2014/Admin/main/nexora/root-control/nexora-poweroff -o /tmp/umn-nexora-build/root-control/nexora-poweroff
- docker build -t {shlex.quote(IMAGE)} -f /tmp/umn-nexora-build/Dockerfile /tmp/umn-nexora-build
-fi"""
+ for pid in "${{pids[@]}}"; do wait "$pid"; done
+ printf '%s\\n' "$SOURCE_SHA" > "$TMP/.umn-source-sha"
+ rm -rf "$CONTEXT"
+ mv "$TMP" "$CONTEXT"
+ echo "[NEXORA source cache] Downloaded and atomically saved $(find "$CONTEXT" -type f | wc -l) source files for $SOURCE_SHA."
+else
+ echo "[NEXORA source cache] Reusing permanent source context for $SOURCE_SHA."
+fi
+for required in Dockerfile vgpu-command root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
+ test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
+done
+DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$SOURCE_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
+docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$SOURCE_SHA"
+"""
  host(r,s,timeout=1800)
 def network(r,user):
  name="nx-"+hashlib.sha256(user.encode()).hexdigest()[:10]; bridge="brnx"+hashlib.sha256(user.encode()).hexdigest()[:8]

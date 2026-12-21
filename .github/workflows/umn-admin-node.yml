@@ -1580,7 +1580,7 @@ jobs:
           # BuildKit's GHA cache is retained across ephemeral runners. Add a
           # deterministic source fingerprint so an already-present matching
           # image is reused instead of rebuilding it during repeated startups.
-          IMAGE_TAG=umn-nexora:2026.12.21-r23-vgpu-vulkan-2.3
+          IMAGE_TAG=umn-nexora:2026.12.21-r24-vgpu-vulkan-2.4
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           IMAGE_SOURCE_SHA="$(find nexora -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
@@ -1590,20 +1590,19 @@ jobs:
             echo "[NEXORA prewarm] Reusing exact source-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA)."
           else
             echo "[NEXORA prewarm] Building image; source fingerprint changed or image is absent."
-            if ! docker buildx build --load --progress=plain \
+            docker buildx build --load --progress=plain \
               --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
               --cache-from type=gha,scope=umn-nexora-image \
               --cache-to type=gha,scope=umn-nexora-image,mode=max \
-              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora; then
-              echo "::warning::BuildKit GHA cache export/import failed; retrying the same deterministic image build without remote cache."
-              docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
-                -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
-            fi
+              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
           fi
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
-          timeout 45s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu -e VK_LOADER_DEBUG=error,warn --entrypoint /usr/local/bin/umn-vgpu-vulkan-smoke "$IMAGE_TAG"
+          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn --entrypoint vulkaninfo "$IMAGE_TAG" --summary | tee "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
+          grep -Fq 'vGPU MTX 2080' "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
+          grep -Eiq 'PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU|deviceType.*VIRTUAL_GPU' "$RUNNER_TEMP/umn-vgpu-vulkan-summary.log"
+          timeout 45s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu -e NODEVICE_SELECT=1 -e VK_LOADER_DEBUG=error,warn --entrypoint /usr/local/bin/umn-vgpu-vulkan-smoke "$IMAGE_TAG"
           docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           if docker run --rm --runtime=runsc --network=none "$IMAGE_TAG" vgpu benchmark-ai >"$RUNNER_TEMP/umn-vgpu-cpu-prompt.log" 2>&1; then
             echo "::error::CPU-mode NEXORA image unexpectedly started a VGPU benchmark without activation."
