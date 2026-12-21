@@ -9,7 +9,7 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     # setuptools writes build/lib beside its source tree, so build from a
     # private writable copy instead of trying to mutate /opt in-place.
     VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
-    cp -a /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
+    cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
     python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR"
     rm -rf "$VGPU_BUILD_DIR"
