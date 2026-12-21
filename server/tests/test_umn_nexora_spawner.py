@@ -87,6 +87,40 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
             spawner_module.select_runner(target="unknown")
 
+    def test_personal_runner_queue_dispatches_and_waits_for_live_tagged_peer(self):
+        peer = {"id": "100.64.0.25", "kind": "personal", "ip": "100.64.0.25"}
+        with patch.object(spawner_module, "peers", return_value={}), \
+             patch.object(spawner_module, "_personal_runner_peers", side_effect=[[], [peer]]), \
+             patch.object(spawner_module, "_dispatch_personal_runner", return_value=("app-token", "0123456789abcdef")) as dispatch, \
+             patch.object(spawner_module, "capacity", side_effect=[0.8, 0.7]), \
+             patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
+            stages = []
+            selected = spawner_module.select_runner(target="personal",
+                status_callback=lambda *args: stages.append(args))
+        dispatch.assert_called_once()
+        ensure_swap.assert_called_once_with(peer)
+        self.assertEqual(selected, peer)
+        self.assertTrue(any("Personal Runner" in item[1] for item in stages))
+
+    def test_personal_runner_dispatch_dependencies_and_systemd_environment_are_persisted(self):
+        root = Path(__file__).resolve().parents[2]
+        service = (root / "scripts" / "umn-nexora-service.py").read_text(encoding="utf-8")
+        self.assertIn("import jupyterhub, cryptography, jwt, requests", service)
+        self.assertIn('"PyJWT","requests"', service)
+        self.assertIn('"UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID","")', service)
+        self.assertIn('"UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID","")', service)
+        self.assertIn('"UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE","")', service)
+
+    def test_admin_node_cpu_admission_is_first_admin_job_step_and_retries_five_times(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn("First-step CPU admission — AVX-512, model and AMX", workflow)
+        self.assertIn("AVX512_RETRY_COUNT", workflow)
+        self.assertIn("if attempt < 4:", workflow)
+        self.assertIn("Replacement run {attempt + 2}/5", workflow)
+        self.assertIn("No AVX-512 after five consecutive runner attempts", workflow)
+        self.assertNotIn("\\${{ github.token", workflow)
+
     def test_new_spawner_keeps_integer_port_trait(self):
         spawner = UMNNexoraSpawner()
         self.assertIsInstance(spawner.port, int)
