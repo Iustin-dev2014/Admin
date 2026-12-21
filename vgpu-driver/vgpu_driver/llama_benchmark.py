@@ -1,6 +1,6 @@
 """Real llama.cpp CPU inference benchmark managed by the UMN VGPU runtime."""
 from __future__ import annotations
-import os,pathlib,re,shutil,subprocess,time,urllib.request,hashlib,tempfile
+import os,pathlib,re,shutil,subprocess,time,urllib.request,hashlib,tempfile,sys
 from .runtime import configure,cpu_count,capabilities
 LLAMA_REPO="https://github.com/ggml-org/llama.cpp.git"
 MODEL_URL=("https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/"
@@ -18,6 +18,7 @@ def _sha256(path):
   for block in iter(lambda:stream.read(8*1024*1024),b""):digest.update(block)
  return digest.hexdigest()
 def _run_inference(command,timeout=900):
+ print("[UMN VGPU] Running real Qwen inference on the VGPU-managed CPU backend...",file=sys.stderr,flush=True)
  started=time.perf_counter();peak_kib=0
  with tempfile.TemporaryFile(mode="w+t",encoding="utf-8") as output:
   process=subprocess.Popen(command,stdout=output,stderr=subprocess.STDOUT,text=True)
@@ -65,10 +66,12 @@ def _prepare(cache):
   missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
   if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
   source.parent.mkdir(parents=True,exist_ok=True)
+  print("[UMN VGPU] Downloading llama.cpp source...",file=sys.stderr,flush=True)
   _run(["git","clone","--depth","1",LLAMA_REPO,str(source)],timeout=900)
  if (build/"bin"/"llama").is_file():binary=build/"bin"/"llama"
  elif (build/"bin"/"llama-cli").is_file():binary=build/"bin"/"llama-cli"
  if binary is None:
+  print("[UMN VGPU] Building the llama.cpp CPU backend; first run can take several minutes...",file=sys.stderr,flush=True)
   missing=[x for x in ("git","cmake","c++") if not shutil.which(x)]
   if missing:raise RuntimeError("Missing benchmark build tools: "+", ".join(missing)+". Install them and retry.")
   _run(["cmake","-S",str(source),"-B",str(build),"-DGGML_NATIVE=ON","-DGGML_OPENMP=ON",
@@ -82,6 +85,10 @@ def _prepare(cache):
   if binary is None:raise RuntimeError("llama.cpp build produced neither build/bin/llama nor build/bin/llama-cli.")
  commit=_run(["git","rev-parse","HEAD"],cwd=source,timeout=30).stdout.strip()
  build_seconds=time.perf_counter()-started;download_started=time.perf_counter()
+ if model.is_file() and model.stat().st_size>100_000_000:
+  print("[UMN VGPU] Verifying cached Qwen GGUF model...",file=sys.stderr,flush=True)
+ else:
+  print("[UMN VGPU] Downloading official Qwen2.5-1.5B Q4_K_M model (about 1.12 GB)...",file=sys.stderr,flush=True)
  _download(MODEL_URL,model);download_seconds=time.perf_counter()-download_started
  return binary,model,build_seconds,download_seconds,commit
 def benchmark_llama(tokens=64,prompt=DEFAULT_PROMPT,cache_dir=None):
