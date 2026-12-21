@@ -1619,8 +1619,11 @@ jobs:
             echo "[NEXORA prewarm] Reusing source-matched private UMN VGPU driver wheel."
           fi
           test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html
-          find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -print -quit | grep -q .
-          prewarm_mark "Private UMN VGPU driver build/reuse" "$VGPU_STARTED"
+          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -print -quit)"
+          test -n "$VGPU_WHEEL"
+          python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
+          PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'from vgpu_driver.runtime import cpu_features, configure; print("UMN VGPU driver import passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
+          prewarm_mark "Private UMN VGPU driver build/reuse + wheel smoke test" "$VGPU_STARTED"
           GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
           find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'nexora-*.whl' -print -quit | grep -q .
@@ -1662,7 +1665,7 @@ jobs:
           UMN_NEXORA_APT_CACHE_DIR: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
         run: |
           set -euo pipefail
-          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py server/umn_vgpu.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
+          python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py server/umn_vgpu.py server/umn_vgpu_runtime.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
           python scripts/umn-nexora-service.py install
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; full regression suites run in the final post-start test stage."
 
