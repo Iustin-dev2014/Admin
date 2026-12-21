@@ -1,1 +1,1 @@
-Restart Admin after allowing the healthy initial Tailscale NoState enrollment path.
+One-time owner-approved clean migration to the newly configured Tailscale account. [tailscale-clean-reenroll]
