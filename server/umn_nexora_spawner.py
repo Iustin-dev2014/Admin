@@ -126,24 +126,169 @@ def spawn_capacity_evidence(r,allocated_gib):
          f"capacitate combinată după rezerva hostului: {int(r.get('combined_available_mib',0))} MiB")
 
 
-def select_runner(exclude_ids=None,_wait_started=None):
+def nexora_has_premium(username):
+ """Resolve Personal Runners entitlement from the authoritative UMN Bank subscription DB."""
+ try:
+  from server.umn_nexora_hub import account
+  identity=account(username)
+  if not identity or int(identity["email_verified_at"] or 0)<=0:return False
+  from server.umn_cloud import BANK_DB_PATH
+  if not BANK_DB_PATH.is_file():return False
+  email=str(identity["email"] or "").strip()
+  owners=[str(identity["username"] or "").strip(),email,email.split("@",1)[0].strip()]
+  with sqlite3.connect(str(BANK_DB_PATH),timeout=3) as db:
+   tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+   if "subscriptions" not in tables:return False
+   for owner in dict.fromkeys(x for x in owners if x):
+    row=db.execute("SELECT plan FROM subscriptions WHERE lower(owner)=lower(?) AND upper(status)='ACTIVE' AND period_end>? ORDER BY CASE WHEN lower(plan) LIKE 'max_%' THEN 0 ELSE 1 END,created_at DESC LIMIT 1",(owner,int(time.time()))).fetchone()
+    if row:
+     plan=str(row[0] or "").lower()
+     if plan.startswith("max") or plan in {"monthly","annual"} or plan.startswith("premium_"):return True
+  return False
+ except Exception:
+  logging.getLogger("umn-nexora").exception("Could not verify Premium entitlement for NEXORA user %s.",username)
+  return False
+
+
+def _personal_runner_github_token():
+ """Mint a short-lived GitHub App token scoped only to Admin-Runners Actions."""
+ app_id=str(os.environ.get("UMN_GH_APP_ID","")).strip()
+ if not app_id.isdigit() or len(GH_KEY.encode())<64:
+  raise RuntimeError("UMN GitHub App credentials are unavailable for Personal Runner dispatch.")
+ try:
+  import jwt,requests
+ except ImportError as exc:
+  raise RuntimeError("Personal Runner dispatch requires the configured PyJWT and requests runtime dependencies.") from exc
+ now=int(time.time())
+ app_jwt=jwt.encode({"iat":now-60,"exp":now+540,"iss":app_id},GH_KEY,algorithm="RS256")
+ if isinstance(app_jwt,bytes):app_jwt=app_jwt.decode("ascii")
+ headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+app_jwt,"X-GitHub-Api-Version":"2022-11-28"}
+ repository="Iustin-dev2014/Admin-Runners"
+ installation=requests.get(f"https://api.github.com/repos/{repository}/installation",headers=headers,timeout=20)
+ if installation.status_code!=200:
+  raise RuntimeError(f"UMN GitHub App is not installed on {repository} or installation lookup failed (HTTP {installation.status_code}).")
+ response=requests.post(
+  f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
+  headers=headers,json={"repositories":["Admin-Runners"],"permissions":{"actions":"write"}},timeout=20)
+ if response.status_code!=201:
+  raise RuntimeError(f"UMN GitHub App cannot dispatch Personal Runner workflows (HTTP {response.status_code}); grant Actions write on Admin-Runners.")
+ return response.json()["token"]
+
+
+def _dispatch_personal_runner():
+ """Start one independent, correlated Personal Runner workflow without repo secrets."""
+ import requests
+ client_id=str(os.environ.get("UMN_TS_INSTANCE_CLIENT_ID","")).strip()
+ audience=str(os.environ.get("UMN_TS_INSTANCE_AUDIENCE","")).strip()
+ if not client_id or not audience or not ADMIN_IP:
+  raise RuntimeError("Personal Runners need the configured Tailscale federated client ID, audience and current Admin Tailscale IP.")
+ token=_personal_runner_github_token()
+ request_id=secrets.token_hex(8)
+ payload={"ref":"main","inputs":{
+  "request_id":request_id,"tailscale_client_id":client_id,"tailscale_audience":audience,
+  "admin_tailscale_ip":ADMIN_IP,"run_minutes":"340"}}
+ response=requests.post(
+  "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/dispatches",
+  headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+   "X-GitHub-Api-Version":"2022-11-28"},
+  json=payload,timeout=25)
+ if response.status_code!=204:
+  detail=(response.text or "")[:400]
+  raise RuntimeError(f"GitHub rejected Personal Runner dispatch (HTTP {response.status_code}): {detail}")
+ return token,request_id
+
+
+def _personal_runner_run_status(token,request_id):
+ import requests
+ response=requests.get(
+  "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/runs",
+  headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+   "X-GitHub-Api-Version":"2022-11-28"},
+  params={"per_page":30},timeout=20)
+ if response.status_code!=200:
+  raise RuntimeError(f"Could not inspect Personal Runner workflow status (HTTP {response.status_code}).")
+ for item in response.json().get("workflow_runs",[]):
+  title=str(item.get("display_title") or item.get("name") or "")
+  if request_id in title:return item
+ return None
+
+
+def _cancel_personal_runner(token,run_id):
+ import requests
+ try:
+  requests.post(
+   f"https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/runs/{int(run_id)}/cancel",
+   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+    "X-GitHub-Api-Version":"2022-11-28"},timeout=15)
+ except Exception:
+  logging.getLogger("umn-nexora").exception("Could not cancel expired Personal Runner workflow %s.",run_id)
+
+
+def _personal_runner_peers():
+ found=[]
+ for ip,peer in peers().items():
+  tags=set(peer.get("Tags") or [])
+  if peer.get("Online") is True and "tag:umn-personal-runner" in tags:
+   found.append({"id":ip,"kind":"personal","ip":ip,"hostname":str(peer.get("HostName") or "")})
+ return found
+
+
+def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None):
  excluded=set(exclude_ids or ())
- wait_started=_wait_started if _wait_started is not None else time.monotonic()
+ if target not in {"auto","admin","minecraft","personal"}:
+  raise ValueError("Unknown NEXORA runner target.")
  candidates=[]
- if ADMIN_IP:candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
+ if target in {"auto","admin"} and ADMIN_IP:
+  candidates.append({"id":"admin-node","kind":"admin","ip":ADMIN_IP})
  p=peers()
- try:d=json.loads(REGISTRY.read_text())
- except Exception:d={}
- from datetime import datetime,timezone
- for iid,x in (d.get("instances") or {}).items():
-  if not isinstance(x,dict) or str(x.get("repository","")).lower()!="iustin-dev2014/minecraft-hosting":continue
-  if x.get("revoked") or x.get("resetted") or x.get("unregistered") or x.get("status") not in {"online","starting"}:continue
-  ip=str(x.get("tailscale_ip",""))
-  try:
-   age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00"))).total_seconds()
-   if age>45 or ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10") or p.get(ip,{}).get("Online") is not True:continue
-  except Exception:continue
-  candidates.append({"id":iid,"kind":"minecraft","ip":ip})
+ if target in {"auto","minecraft"}:
+  try:d=json.loads(REGISTRY.read_text())
+  except Exception:d={}
+  from datetime import datetime,timezone
+  for iid,x in (d.get("instances") or {}).items():
+   if not isinstance(x,dict) or str(x.get("repository","")).lower()!="iustin-dev2014/minecraft-hosting":continue
+   if x.get("revoked") or x.get("resetted") or x.get("unregistered") or x.get("status") not in {"online","starting"}:continue
+   ip=str(x.get("tailscale_ip",""))
+   try:
+    age=(datetime.now(timezone.utc)-datetime.fromisoformat(x["last_seen"].replace("Z","+00:00"))).total_seconds()
+    if age>45 or ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10") or p.get(ip,{}).get("Online") is not True:continue
+   except Exception:continue
+   candidates.append({"id":iid,"kind":"minecraft","ip":ip})
+ if target=="personal":
+  candidates=_personal_runner_peers()
+  if not candidates:
+   if status_callback:status_callback("coadă Personal Runners","PREMIUM · Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
+   token,request_id=_dispatch_personal_runner()
+   started=time.monotonic();deadline=started+600;last_report=0;run_id=None
+   while time.monotonic()<deadline:
+    candidates=_personal_runner_peers()
+    if candidates:
+     if status_callback:status_callback("runner Personal Runners conectat","Personal Runner conectat la Tailscale. Verific SSH, CPU, RAM și Docker înainte de alocare…",25)
+     break
+    run_state=None
+    try:
+     run_state=_personal_runner_run_status(token,request_id)
+     if run_state:
+      run_id=run_state.get("id") or run_id
+      if run_state.get("status")=="completed":
+       raise RuntimeError("Personal Runner workflow completed before registering an online Tailnet peer; conclusion="+str(run_state.get("conclusion") or "unknown"))
+    except RuntimeError:
+     raise
+    except Exception as exc:
+     logging.getLogger("umn-nexora").warning("Personal Runner status poll failed: %s",exc)
+    elapsed=int(time.monotonic()-started)
+    if status_callback and elapsed-last_report>=5:
+     state=str((run_state or {}).get("status") or "queued")
+     if state=="queued":
+      message=f"PREMIUM · Workflow #{request_id} este în coada GitHub Actions. Timp real de așteptare: {elapsed}s."
+     else:
+      message=f"PREMIUM · Workflow #{request_id} rulează; se conectează la Tailscale și activează SSH. Timp real: {elapsed}s."
+     status_callback("coadă Personal Runners",message,min(23,9+elapsed//45))
+     last_report=elapsed
+    time.sleep(5)
+   if not candidates:
+    if run_id:_cancel_personal_runner(token,run_id)
+    raise RuntimeError("Personal Runner nu a devenit online în 10 minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică federarea OIDC și politica Tailscale SSH.")
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
@@ -163,7 +308,9 @@ def select_runner(exclude_ids=None,_wait_started=None):
    failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
  if selected is not None:return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
- raise RuntimeError("No online UMN runner can preserve the 2.5 GiB physical host reserve and provide the NEXORA runtime. "+detail)
+ label={"auto":"UMN","admin":"Admin Node","minecraft":"Minecraft Hosting","personal":"Personal Runners"}[target]
+ raise RuntimeError(f"No online {label} runner can preserve the 2.5 GiB physical host reserve and provide the NEXORA runtime. "+detail)
+
 def ensure_runtime(r):
  s=r"""
 set -euo pipefail
@@ -721,6 +868,28 @@ def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,s
  if network_name:command(r,["docker","network","rm",network_name],timeout=30,check=False)
 
 class UMNNexoraSpawner(Spawner):
+ def options_form(self):
+  premium=nexora_has_premium(getattr(getattr(self,"user",None),"name",""))
+  personal=('<option value="personal">Personal Runners · PREMIUM</option>' if premium else
+   '<option value="personal" disabled>Personal Runners · PREMIUM (necesită abonament activ)</option>')
+  return ("<fieldset style='max-width:680px;padding:18px;border:1px solid #456;border-radius:12px'>"
+   "<legend><strong>Unde vrei să rulezi NEXORA?</strong></legend>"
+   "<label for='runner_target'>Alege runnerul pentru această sesiune</label>"
+   "<select id='runner_target' name='runner_target' style='display:block;width:100%;padding:12px;margin:10px 0;background:#102238;color:#fff;border:1px solid #456;border-radius:8px'>"
+   "<option value='auto' selected>UMN Auto · selectare după capacitate</option>"
+   "<option value='minecraft'>Minecraft Hosting Runner</option>"
+   "<option value='admin'>Admin Node</option>"+personal+
+   "</select><small>Personal Runners pornește un runner efemer și afișează progresul real al conectării.</small></fieldset>")
+
+ def options_from_form(self,formdata):
+  raw=formdata.get("runner_target",["auto"])
+  target=raw[0] if isinstance(raw,(list,tuple)) and raw else str(raw or "auto")
+  target=str(target).strip().lower()
+  if target not in {"auto","admin","minecraft","personal"}:raise ValueError("Selectează un runner NEXORA valid.")
+  if target=="personal" and not nexora_has_premium(getattr(getattr(self,"user",None),"name","")):
+   raise ValueError("Personal Runners este disponibil numai pentru un abonament UMN Premium sau MAX activ.")
+  return {"runner_target":target}
+
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
@@ -804,7 +973,10 @@ class UMNNexoraSpawner(Spawner):
    cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
   self.container_id=None;self.container_name="umn-nexora-"+safe(user,28)
   self.network=self.bridge=self.subnet=self.container_ip=None
-  self.runner=select_runner();r=self.runner
+  target=str((getattr(self,"user_options",{}) or {}).get("runner_target","auto")).strip().lower()
+  if target=="personal" and not nexora_has_premium(user):
+   raise RuntimeError("Personal Runners necesită un abonament UMN Premium sau MAX activ.")
+  self.runner=select_runner(target=target,status_callback=self._publish_stage);r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
