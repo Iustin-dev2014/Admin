@@ -819,8 +819,7 @@ class NexoraAcceleratorHandler(BaseHandler):
     "message":"Imaginea NEXORA nu este activă; driverul va fi instalat numai după alegerea VGPU."}
   from server.umn_nexora_spawner import command
   probe=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
-   "import importlib.util,json,pathlib; p=pathlib.Path('/opt/umn-vgpu-driver/pyproject.toml'); s=importlib.util.find_spec('vgpu_driver'); d={ 'source_ready':p.is_file(), 'installed':bool(s) }; "
-   "exec('import vgpu_driver; h=vgpu_driver.healthcheck(); d.update(protocol=h.get(\\'protocol\\'),driver_version=h.get(\\'driver_version\\'),valid=h.get(\\'ok\\') is True)') if s else None; print(json.dumps(d))"],
+   "import importlib.util,json,pathlib; p=pathlib.Path('/opt/umn-vgpu-driver/pyproject.toml'); s=importlib.util.find_spec('vgpu_driver'); v=__import__('vgpu_driver') if s else None; h=v.healthcheck() if v else {}; print(json.dumps({'source_ready':p.is_file(),'installed':bool(s),'protocol':h.get('protocol'),'driver_version':h.get('driver_version'),'valid':h.get('ok') is True}))"],
    timeout=20,check=False)
   raw=(probe.stdout or b"").decode("utf-8","replace").strip()
   try:data=json.loads(raw.splitlines()[-1])
