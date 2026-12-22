@@ -77,18 +77,23 @@ def quantize_dequantize_int8(x):
     from .runtime import quantize_int8
     q,scale=quantize_int8(x);return q.astype("float32")*scale,{"dtype":"int8","scale":scale}
 def conv2d_nchw(x,weight,bias=None,stride=1,padding=0):
+    """NCHW convolution lowered to one optimized BLAS-backed contraction."""
     np=_np();a=as_tensor(x,dtype="float32");w=as_tensor(weight,dtype="float32")
     if a.ndim!=4 or w.ndim!=4:raise ValueError("conv2d expects NCHW input and OIHW weights.")
     sh,sw=(stride,stride) if isinstance(stride,int) else stride
     ph,pw=(padding,padding) if isinstance(padding,int) else padding
+    sh,sw,ph,pw=map(int,(sh,sw,ph,pw))
+    if sh<1 or sw<1 or ph<0 or pw<0:raise ValueError("stride must be positive and padding non-negative.")
     n,ci,h,ww=a.shape;co,wci,kh,kw=w.shape
     if ci!=wci:raise ValueError("Input and kernel channel counts differ.")
-    padded=np.pad(a,((0,0),(0,0),(ph,ph),(pw,pw)))
-    oh=(padded.shape[2]-kh)//sh+1;ow=(padded.shape[3]-kw)//sw+1
-    out=np.zeros((n,co,oh,ow),dtype=np.float32)
-    for iy in range(kh):
-        for ix in range(kw):
-            patch=padded[:,:,iy:iy+oh*sh:sh,ix:ix+ow*sw:sw]
-            out+=np.einsum("nchw,oc->nohw",patch,w[:,:,iy,ix],optimize=True)
+    if kh<1 or kw<1:raise ValueError("Convolution kernel dimensions must be positive.")
+    padded=np.pad(a,((0,0),(0,0),(ph,ph),(pw,pw))) if ph or pw else a
+    if padded.shape[2]<kh or padded.shape[3]<kw:raise ValueError("Convolution kernel is larger than input.")
+    # sliding_window_view creates a view, not an im2col copy. einsum's
+    # optimized contraction delegates the channel/kernel reduction to BLAS
+    # where possible and removes the Python loop over every kernel element.
+    windows=np.lib.stride_tricks.sliding_window_view(padded,(kh,kw),axis=(2,3))
+    windows=windows[:,:,::sh,::sw,:,:]
+    out=np.einsum("ncyxkl,ockl->noyx",windows,w,optimize=True)
     if bias is not None:out+=as_tensor(bias,dtype="float32")[None,:,None,None]
-    return out
+    return np.asarray(out,dtype=np.float32)
