@@ -29,3 +29,15 @@ def test_generation_bounds_are_checked_before_model_load(monkeypatch):
  with pytest.raises(ValueError,match="frames"):umn_video_generate("test",frames=10)
  monkeypatch.setattr(generation,"_memory_limit_gib",lambda:0.5)
  with pytest.raises(RuntimeError,match="requires at least"):umn_video_generate("valid prompt")
+
+def test_fastwan_templates_are_cpu_only_and_three_step(monkeypatch,tmp_path):
+ monkeypatch.setenv("UMN_VGPU_MODEL","mtx3060")
+ values={"model_path":str(tmp_path/"fastwan.gguf"),"text_path":str(tmp_path/"umt5.gguf"),
+  "vae_path":str(tmp_path/"wan-vae.safetensors"),"output_path":str(tmp_path/"clip_%05d.avi"),
+  "prompt":"A photorealistic test","seed":7,"rng_type":"cpu","width":832,"height":480,"frames":81,"fps":16}
+ source=generation._render_dgl("wan2-2-ti2v-5b-fastwan-txt2video.dgl",values)
+ assert 'rng_type = "cpu"' in source
+ assert 'params_backend = "cpu"' in source
+ assert 'method = "lcm"' in source
+ assert '[1.0, 0.757, 0.522, 0.0]' in source
+ assert "832" in source and "480" in source

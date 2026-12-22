@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 _MODELS={
  "mtx2080":{"name":"UMN vGPU MTX 2080","virtual_device_id":"0x2080","generation":False,"compute_tier":"compute-extreme","capabilities":["tensor","scientific","image-processing","software-graphics"]},
- "mtx3060":{"name":"UMN vGPU MTX 3060","virtual_device_id":"0x3060","generation":True,"compute_tier":"compute-extreme-generative","capabilities":["tensor","scientific","image-processing","software-graphics","text-to-image","image-to-image","text-to-video","image-to-video","video-extension","video-upscaling"]}}
+ "mtx3060":{"name":"UMN vGPU MTX 3060","virtual_device_id":"0x3060","generation":True,"compute_tier":"compute-extreme-generative","capabilities":["tensor","scientific","image-processing","software-graphics","text-to-image","text-to-video","image-to-video","video-extension","video-upscaling"]}}
 def current_model()->str:
  model=os.environ.get("UMN_VGPU_MODEL","mtx2080").strip().lower()
  if model not in _MODELS: raise RuntimeError(f"Unknown UMN vGPU model {model!r}; choose mtx2080 or mtx3060.")

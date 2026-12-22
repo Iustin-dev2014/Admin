@@ -84,7 +84,7 @@ def _render_dgl(template_name,values):
  if not template.is_file():raise RuntimeError(f"Bundled DGL template is missing: {template_name}")
  source=template.read_text()
  for key,value in values.items():
-  pattern=re.compile(rf"(^\\s*{re.escape(key)}\\s*=\\s*).*$",re.MULTILINE)
+  pattern=re.compile(rf"(^\s*{re.escape(key)}\s*=\s*).*$",re.MULTILINE)
   source,count=pattern.subn(lambda m:m.group(1)+_dgl_value(value),source,count=1)
   if count!=1:raise RuntimeError(f"Could not configure DGL template variable: {key}")
  return source
