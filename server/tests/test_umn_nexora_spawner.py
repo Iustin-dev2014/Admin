@@ -457,6 +457,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(env["NEXORA_JOBS_API_URL"], "http://100.99.238.119:8091/hub/nexora/api/jobs")
         self.assertEqual(env["NEXORA_PAGES_API_URL"], "http://100.99.238.119:8091/hub/nexora/api/pages")
         self.assertIn("100.99.238.119", env["NO_PROXY"])
+        self.assertIn("admin.umn.internal", env["NO_PROXY"])
+        self.assertIn("nexora.umn.internal", env["NO_PROXY"])
         self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
         self.assertEqual(env["UMN_VGPU_MODE"], "cpu")
 
