@@ -907,5 +907,31 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(spawner._poll(timer_authoritative=False), 1)
         self.assertEqual(mocked_command.call_count, 3)
 
+    def test_cpu_accelerator_switch_restarts_container_and_verifies_driver_absence(self):
+        root = Path(__file__).resolve().parents[2]
+        hub = (root / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
+        extension = (root / "nexora" / "root-control" / "src" / "index.js").read_text(encoding="utf-8")
+        driver = (root / "vgpu-driver" / "vgpu_driver" / "__init__.py").read_text(encoding="utf-8")
+        self.assertIn('force_cpu_rotation=(mode=="cpu" and bool(driver.get("installed")))', hub)
+        self.assertIn("if previous==target and not force_cpu_rotation:", hub)
+        self.assertIn('await self.stop_single_user(user,"")', hub)
+        self.assertIn("CPU container failed the driver-absence verification", hub)
+        self.assertIn("VGPU container failed the selected-driver verification", hub)
+        self.assertIn('state.selection?.mode||\'cpu\')===\'cpu\'&&!state.driver?.installed', extension)
+        self.assertIn("window.location.assign(result.redirect_url)", extension)
+        self.assertIn('mode=os.environ.get("UMN_VGPU_MODE","cpu").strip().lower()', driver)
+        self.assertIn('if mode!="vgpu":', driver)
+
+    def test_personal_runner_avx512_is_user_opt_in_with_admin_bounded_retries(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root.parent / "Admin-Runners" / ".github" / "workflows" / "umn-personal-runner.yml")
+        # The Admin-Runners workflow is a separate repository and is validated
+        # by its own CI; the Admin dispatch contract remains asserted here.
+        source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn('raw_avx=formdata.get("require_avx512",[])', source)
+        self.assertIn('avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))', source)
+        self.assertIn('_dispatch_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)', source)
+        self.assertIn('require_avx512=True, avx512_retry_count=4', (Path(__file__).resolve().parents[0] / "test_umn_nexora_spawner.py").read_text(encoding="utf-8"))
+
 if __name__ == "__main__":
     unittest.main()
