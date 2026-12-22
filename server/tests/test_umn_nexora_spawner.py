@@ -36,19 +36,27 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("online în 60 de minute", source)
 
     @patch.object(spawner_module, "run")
-    def test_remote_runner_ssh_uses_actions_account_and_noninteractive_sudo(self, mocked_run):
-        runner = {"id": "100.64.0.25", "kind": "personal"}
+    def test_remote_runner_ssh_uses_tailnet_authorized_root_account(self, mocked_run):
+        # The Actions Unix account is not the Tailscale SSH identity. The
+        # tailnet policy authorizes root for these tagged ephemeral runners.
+        runner = {"id": "100.64.0.25", "kind": "personal", "ssh_user": "runner"}
         spawner_module.host(runner, "id -u", timeout=17)
         args = mocked_run.call_args.args[0]
-        self.assertEqual(args[:3], ["tailscale", "ssh", "runner@100.64.0.25"])
-        self.assertEqual(args[3:7], ["sudo", "-n", "bash", "-lc"])
-        self.assertEqual(args[7], "id -u")
+        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", "id -u"])
         self.assertEqual(mocked_run.call_args.args[2], 17)
 
-    def test_remote_runner_ssh_rejects_unsafe_account_override(self):
-        runner = {"id": "100.64.0.25", "kind": "minecraft", "ssh_user": "runner;id"}
-        with self.assertRaisesRegex(RuntimeError, "invalid Tailscale SSH account"):
-            spawner_module.host(runner, "id -u")
+    def test_failed_spawn_returns_retryable_503_instead_of_unhandled_500(self):
+        from tornado.web import HTTPError
+        spawner = UMNNexoraSpawner()
+        spawner.user = SimpleNamespace(name="test-user")
+        with patch.object(spawner, "_start", side_effect=RuntimeError("capacity probe failed")):
+            with patch("server.umn_nexora_spawner.cleanup_user_resources"):
+                with self.assertRaises(HTTPError) as raised:
+                    asyncio.run(spawner.start())
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("capacity probe failed", str(raised.exception))
+        self.assertTrue(spawner.spawn_complete)
+        self.assertEqual(spawner.port, 0)
 
     def test_subprocess_environment_restores_home_and_xdg_when_systemd_strips_them(self):
         with patch.dict(os.environ, {"HOME": "", "XDG_CONFIG_HOME": "", "XDG_CACHE_HOME": ""}):
