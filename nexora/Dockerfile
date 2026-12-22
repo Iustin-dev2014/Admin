@@ -8,17 +8,15 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip inst
 # changing Python driver, SDK, CLI and notebook integration sources. A change
 # to vgpu_driver/*.py must not invalidate this compiler layer.
 COPY vgpu-driver/build-sd-engine.sh /opt/umn-vgpu-driver/build-sd-engine.sh
-COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/
-COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/
 ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
 LABEL umn.vgpu.cpu-build-signature=$UMN_VGPU_CPU_BUILD_SIGNATURE
-RUN echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh
+RUN echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" UMN_VGPU_SKIP_TEMPLATE_CHECK=1 bash /opt/umn-vgpu-driver/build-sd-engine.sh
 # Runtime sources are copied only after the stable native engine is built.
 # Python-only edits therefore reuse the already-built sd-cli layer.
 COPY vgpu-driver /opt/umn-vgpu-driver
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-command /usr/local/bin/vgpu
-RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
+RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && /usr/local/bin/sd-cli -M dgl --script /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl --check && /usr/local/bin/sd-cli -M dgl --script /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl --check && python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
 RUN --mount=type=cache,target=/root/.cache/yarn,sharing=locked cd /opt/umn-nexora-root-control && jlpm install
