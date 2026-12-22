@@ -3,6 +3,10 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#define UMN_X86_SIMD 1
+#endif
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -86,6 +90,64 @@ static int reflect_index(int i, int n) {
     while (i < 0 || i >= n) { if (i < 0) i=-i; if (i >= n) i=2*n-2-i; }
     return i;
 }
+
+#if defined(UMN_X86_SIMD) && (defined(__GNUC__) || defined(__clang__))
+/* Runtime-dispatched AVX2/FMA kernels: the wheel remains safe on older CPUs. */
+__attribute__((target("avx2,fma")))
+static void gaussian_horizontal_avx2_row(const float *src,float *dst,int width,int channels,int radius,const float *kernel) {
+    int row_count=width*channels;
+    memset(dst,0,(size_t)row_count*sizeof(float));
+    int left_end=radius<width?radius:width;
+    int right_start=width-radius;
+    if(right_start<left_end)right_start=left_end;
+    for(int x=0;x<left_end;x++)for(int ch=0;ch<channels;ch++){
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++)acc+=src[reflect_index(x+k,width)*channels+ch]*kernel[k+radius];
+        dst[x*channels+ch]=acc;
+    }
+    for(int x=right_start;x<width;x++)for(int ch=0;ch<channels;ch++){
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++)acc+=src[reflect_index(x+k,width)*channels+ch]*kernel[k+radius];
+        dst[x*channels+ch]=acc;
+    }
+    int start=radius*channels,end=(width-radius)*channels,i=start;
+    for(;i+8<=end;i+=8){
+        __m256 acc=_mm256_setzero_ps();
+        for(int k=-radius;k<=radius;k++){
+            __m256 values=_mm256_loadu_ps(src+i+k*channels);
+            acc=_mm256_fmadd_ps(values,_mm256_set1_ps(kernel[k+radius]),acc);
+        }
+        _mm256_storeu_ps(dst+i,acc);
+    }
+    for(;i<end;i++){
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++)acc+=src[i+k*channels]*kernel[k+radius];
+        dst[i]=acc;
+    }
+}
+
+__attribute__((target("avx2,fma")))
+static void gaussian_vertical_avx2_row(const float *src,float *dst,int height,int row_count,int y,int radius,const float *kernel) {
+    int i=0;
+    for(;i+8<=row_count;i+=8){
+        __m256 acc=_mm256_setzero_ps();
+        for(int k=-radius;k<=radius;k++){
+            int yy=reflect_index(y+k,height);
+            __m256 values=_mm256_loadu_ps(src+(Py_ssize_t)yy*row_count+i);
+            acc=_mm256_fmadd_ps(values,_mm256_set1_ps(kernel[k+radius]),acc);
+        }
+        _mm256_storeu_ps(dst+(Py_ssize_t)y*row_count+i,acc);
+    }
+    for(;i<row_count;i++){
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++){
+            int yy=reflect_index(y+k,height);
+            acc+=src[(Py_ssize_t)yy*row_count+i]*kernel[k+radius];
+        }
+        dst[(Py_ssize_t)y*row_count+i]=acc;
+    }
+}
+#endif
 
 static PyObject *native_rasterize_triangle_zbuffer(PyObject *self, PyObject *args) {
     PyObject *vertices,*depths,*color,*canvas,*zbuffer;
@@ -186,18 +248,37 @@ static PyObject *native_gaussian_blur(PyObject *self, PyObject *args) {
     double sum=0.0;
     for(int k=-radius;k<=radius;k++){double v=exp(-((double)k*k)/(2.0*sigma*sigma));kernel[k+radius]=(float)v;sum+=v;}
     for(int k=0;k<ksize;k++)kernel[k]=(float)(kernel[k]/sum);
+    int row_count=width*channels;
+#if defined(UMN_X86_SIMD) && (defined(__GNUC__) || defined(__clang__))
+    __builtin_cpu_init();
+    int use_avx2=__builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
+#else
+    int use_avx2=0;
+#endif
     Py_BEGIN_ALLOW_THREADS
-    #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
-    for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
-        float acc=0.0f;
-        for(int k=-radius;k<=radius;k++){int xx=reflect_index(x+k,width);acc+=in[((Py_ssize_t)y*width+xx)*channels+ch]*kernel[k+radius];}
-        tmp[((Py_ssize_t)y*width+x)*channels+ch]=(float)acc;
-    }
-    #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
-    for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
-        float acc=0.0f;
-        for(int k=-radius;k<=radius;k++){int yy=reflect_index(y+k,height);acc+=tmp[((Py_ssize_t)yy*width+x)*channels+ch]*kernel[k+radius];}
-        out[((Py_ssize_t)y*width+x)*channels+ch]=(float)acc;
+#if defined(UMN_X86_SIMD) && (defined(__GNUC__) || defined(__clang__))
+    if(use_avx2){
+        #pragma omp parallel for schedule(static) if(height*row_count > 100000)
+        for(int y=0;y<height;y++)
+            gaussian_horizontal_avx2_row(in+(Py_ssize_t)y*row_count,tmp+(Py_ssize_t)y*row_count,width,channels,radius,kernel);
+        #pragma omp parallel for schedule(static) if(height*row_count > 100000)
+        for(int y=0;y<height;y++)
+            gaussian_vertical_avx2_row(tmp,out,height,row_count,y,radius,kernel);
+    }else
+#endif
+    {
+        #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
+            float acc=0.0f;
+            for(int k=-radius;k<=radius;k++){int xx=reflect_index(x+k,width);acc+=in[((Py_ssize_t)y*width+xx)*channels+ch]*kernel[k+radius];}
+            tmp[((Py_ssize_t)y*width+x)*channels+ch]=acc;
+        }
+        #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
+        for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
+            float acc=0.0f;
+            for(int k=-radius;k<=radius;k++){int yy=reflect_index(y+k,height);acc+=tmp[((Py_ssize_t)yy*width+x)*channels+ch]*kernel[k+radius];}
+            out[((Py_ssize_t)y*width+x)*channels+ch]=acc;
+        }
     }
     Py_END_ALLOW_THREADS
     free(kernel);free(tmp);PyBuffer_Release(&src);PyBuffer_Release(&dst);Py_RETURN_NONE;
