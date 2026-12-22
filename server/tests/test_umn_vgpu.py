@@ -100,9 +100,11 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
     assert "urllib.request.ProxyHandler({})" in script
     assert "opener.open(request,timeout=20)" in script
     assert "urllib.request.urlopen(request" not in script
-    assert "import vgpu_driver" in script
-    assert "vgpu_driver.require_driver()" in script
-    assert "vgpu_driver.handshake(TOKEN,machine)" in script
+    assert "hashlib,hmac,secrets" in script
+    assert "UMN-VGPU-HANDSHAKE|1|" in script
+    assert '"driver":driver' in script
+    assert "import vgpu_driver" not in script
+    assert "vgpu_driver.require_driver()" not in script
     assert "TOKEN=None" in script
 
 def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
