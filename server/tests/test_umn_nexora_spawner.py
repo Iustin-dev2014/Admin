@@ -108,6 +108,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('"UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID","")', service)
         self.assertIn('"UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID","")', service)
         self.assertIn('"UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE","")', service)
+        self.assertIn('"UMN_TS_ADMIN_CLIENT_ID":os.environ.get("UMN_TS_ADMIN_CLIENT_ID","")', service)
+        self.assertIn('"UMN_TS_ADMIN_CLIENT_SECRET":os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET","")', service)
+        spawner_source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("_personal_runner_publish_authkey", spawner_source)
+        self.assertIn('target_tag="tag:umn-personal-runner"', spawner_source)
+        gpu_source = (root / "server" / "umn_gpu_manager.py").read_text(encoding="utf-8")
+        self.assertIn("def _make_tailscale_authkey(provider: str, target_tag: str | None = None)", gpu_source)
 
     def test_admin_node_cpu_admission_is_first_admin_job_step_and_retries_five_times(self):
         root = Path(__file__).resolve().parents[2]
