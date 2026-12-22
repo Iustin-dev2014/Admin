@@ -81,7 +81,9 @@ jobs:
           with ZipFile(wheels[0]) as wheel:
               members=set(wheel.namelist())
           assert "vgpu_driver/backend.py" in members, "published VGPU wheel omits backend.py"
-          print("[UMN VGPU] Wheel contains backend.py and passed the package-content gate.")
+          native=[name for name in members if name.startswith("vgpu_driver/_graphics_ext.") and name.endswith(".so")]
+          assert native, "published VGPU wheel omits the compiled native graphics/OpenMP extension"
+          print("[UMN VGPU] Wheel contains backend.py and the compiled native graphics/OpenMP extension.")
           PY
       - name: Expose GitHub runtime for persistent BuildKit cache
         uses: crazy-max/ghaction-github-runtime@v4
