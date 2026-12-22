@@ -357,15 +357,20 @@ const plugin = {
         q('nx-acc-cpu').addEventListener('click',async()=>{
           if(busy)return;
           if(!state){status('Nu am putut citi setarea curentă. Apasă Refresh status și încearcă din nou.');return;}
-          if((state.selection?.mode||'cpu')==='cpu'){closeDialog();return;}
-          busy=true;q('nx-acc-cpu').disabled=true;
+          if((state.selection?.mode||'cpu')==='cpu'&&!state.driver?.installed){closeDialog();return;}
+          busy=true;q('nx-acc-cpu').disabled=true;q('nx-acc-select').disabled=true;q('nx-acc-create').disabled=true;
+          status('Se activează CPU… Se salvează workspace-ul, se elimină containerul curent și se verifică absența completă a driverului VGPU.');
           try{
-            await request('POST',{mode:'cpu'});
-            status('✓ CPU selectat cu succes. Preferința a fost salvată.',true);
-            await showDialog({title:'CPU activat',body:'Acceleratorul CPU a fost selectat cu succes.',buttons:[Dialog.okButton({label:'OK'})]});
+            const result=await request('POST',{mode:'cpu'});
+            if(result.redirect_url){
+              status('✓ CPU activat. Containerul nou a fost verificat fără driverul VGPU; se redeschide JupyterLab…',true);
+              window.location.assign(result.redirect_url);
+              return;
+            }
+            status(result.message||'CPU salvat pentru următoarea pornire.',true);
+            await showDialog({title:'CPU activat',body:result.message||'Acceleratorul CPU a fost selectat cu succes.',buttons:[Dialog.okButton({label:'OK'})]});
             closeDialog();
-          }catch(e){status(String(e.message||e));}
-          finally{busy=false;q('nx-acc-cpu').disabled=false;}
+          }catch(e){status(String(e.message||e));busy=false;q('nx-acc-select').disabled=false;q('nx-acc-create').disabled=false;q('nx-acc-cpu').disabled=false;}
         });
         q('nx-acc-select').addEventListener('click',async()=>{
           if(busy)return;
