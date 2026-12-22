@@ -4,7 +4,8 @@ import pytest
 sys.path.insert(0, "vgpu-driver")
 
 from vgpu_driver.backend import cpu_count, cpu_features, discover_backends
-from vgpu_driver.runtime import AdaptiveExecutor, benchmark_ai, configure, gemm
+from vgpu_driver.runtime import AdaptiveExecutor, benchmark_ai, configure, gemm, softmax
+from vgpu_driver.tensor import conv2d_nchw
 
 
 def test_backend_discovery_is_bounded_and_truthful():
@@ -51,3 +52,38 @@ def test_adaptive_executor_runs_and_closes():
     executor.close()
     with pytest.raises(RuntimeError, match="closed"):
         executor.submit(lambda: None)
+
+
+def test_softmax_is_stable_and_normalized_without_changing_input():
+    values = np.array([[1000.0, 1001.0, 999.0], [-1000.0, -999.0, -1001.0]], dtype=np.float32)
+    original = values.copy()
+    result = softmax(values, axis=-1)
+    assert np.all(np.isfinite(result))
+    assert np.allclose(result.sum(axis=-1), 1.0)
+    assert np.array_equal(values, original)
+
+
+def test_conv2d_nchw_vectorized_contraction_matches_reference():
+    rng = np.random.default_rng(20261222)
+    x = rng.normal(size=(2, 3, 9, 8)).astype(np.float32)
+    weight = rng.normal(size=(4, 3, 3, 2)).astype(np.float32)
+    bias = rng.normal(size=(4,)).astype(np.float32)
+    actual = conv2d_nchw(x, weight, bias=bias, stride=(2, 1), padding=(1, 0))
+    padded = np.pad(x, ((0, 0), (0, 0), (1, 1), (0, 0)))
+    expected = np.empty((2, 4, 5, 7), dtype=np.float32)
+    for n in range(2):
+        for o in range(4):
+            for y in range(5):
+                for z in range(7):
+                    expected[n, o, y, z] = np.sum(
+                        padded[n, :, y * 2:y * 2 + 3, z:z + 2] * weight[o]
+                    ) + bias[o]
+    assert actual.shape == expected.shape
+    assert np.allclose(actual, expected, rtol=2e-5, atol=2e-5)
+
+
+def test_conv2d_rejects_invalid_stride_and_channel_shapes():
+    with pytest.raises(ValueError, match="stride must be positive"):
+        conv2d_nchw(np.ones((1, 1, 5, 5)), np.ones((1, 1, 3, 3)), stride=0)
+    with pytest.raises(ValueError, match="channel counts differ"):
+        conv2d_nchw(np.ones((1, 2, 5, 5)), np.ones((1, 1, 3, 3)))
