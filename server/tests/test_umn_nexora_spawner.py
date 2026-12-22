@@ -119,6 +119,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("value='admin'", form)
         self.assertIn('value="personal">Personal Runners · Gratuit', form)
         self.assertIn('name=\'require_avx512\'', form)
+        self.assertIn("onchange=\\\"document.getElementById('avx512-option')", form)
+        self.assertIn("id='avx512-option' style='display:none", form)
         self.assertIn('Solicită CPU cu AVX-512', form)
         self.assertNotIn('value="personal" disabled', form)
 
