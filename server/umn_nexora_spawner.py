@@ -14,6 +14,7 @@ PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
 DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
+MIN_PERSONAL_RUNNER_CPUS=float(os.environ.get("UMN_NEXORA_MIN_PERSONAL_RUNNER_CPUS","2"))
 DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","16g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
@@ -137,8 +138,10 @@ def capacity(r,provisional=False):
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
   swap_free=int(stats.get("swap_free_kib",0))//1024
   swap_total=int(stats.get("swap_total_kib",0))//1024
-  if cores<DEFAULT_CPUS:
-   r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA Free requires {DEFAULT_CPUS:g} vCPU"
+  minimum_cores=MIN_PERSONAL_RUNNER_CPUS if r.get("kind")=="personal" else DEFAULT_CPUS
+  if cores<minimum_cores:
+   requirement=f"{minimum_cores:g} vCPU" if r.get("kind")=="personal" else f"{DEFAULT_CPUS:g} vCPU"
+   r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA requires at least {requirement}"
    return -1
   if available<HOST_RESERVE_MIB or total<HOST_RESERVE_MIB:
    r["capacity_error"]=f"runner cannot preserve the 2.5 GiB physical host reserve; MemAvailable={available} MiB"
@@ -151,7 +154,8 @@ def capacity(r,provisional=False):
   # Docker's 16 GiB limit is a ceiling, not a reservation. Allow sessions to
   # share/overcommit that ceiling; rank the least pressured runner using actual
   # available RAM, swap and CPU. The physical host reserve remains mandatory.
-  r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
+  r["total_cores"]=cores
+  r["cpu_limit"]=min(DEFAULT_CPUS,float(cores)) if r.get("kind")=="personal" else DEFAULT_CPUS
   r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
   r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free;r["swap_total_mib"]=swap_total
   r["combined_available_mib"]=safe_available_mib;r["total_memory_mib"]=total
@@ -360,7 +364,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    except Exception:continue
    candidates.append({"id":iid,"kind":"minecraft","ip":ip})
  if target=="personal":
-  candidates=[] if _force_new else _personal_runner_peers()
+  candidates=[] if _force_new else [x for x in _personal_runner_peers() if str(x.get("id")) not in excluded]
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
@@ -419,11 +423,8 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
  if selected is not None:return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
- if target=="personal" and not _force_new:
-  old_ids={str(x.get("id")) for x in candidates}
-  if status_callback:
-   status_callback("înlocuire Personal Runner","Runnerul existent este online, dar verificarea de capacitate a eșuat. Pornesc un runner nou și reiau verificarea…",28)
-  return select_runner(exclude_ids=excluded|old_ids,target="personal",status_callback=status_callback,_force_new=True)
+ if target=="personal" and failures:
+  raise RuntimeError("Personal Runner conectat, dar respins la verificarea de admitere: "+detail)
  label={"auto":"UMN","admin":"Admin Node","minecraft":"Minecraft Hosting","personal":"Personal Runners"}[target]
  raise RuntimeError(f"No online {label} runner can preserve the 2.5 GiB physical host reserve and provide the NEXORA runtime. "+detail)
 
@@ -1131,7 +1132,7 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
-  self.spawn_status=f"Runner selectat: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
+  self.spawn_status=f"Runner selectat: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   excluded=set()
   while True:
@@ -1144,7 +1145,7 @@ class UMNNexoraSpawner(Spawner):
     self.spawn_status=f"Runnerul {r['id']} nu poate asigura 10 GiB de backing storage după pregătirea imaginii; se caută alt runner UMN…"
     self.log.warning("NEXORA SPAWN runner=%s cannot provide workspace swap backing: %s",r["id"],exc)
     self.spawn_stage="selectare runner alternativ"
-    self.runner=select_runner(exclude_ids=excluded);r=self.runner
+    self.runner=select_runner(exclude_ids=excluded,target=target);r=self.runner
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
@@ -1154,9 +1155,9 @@ class UMNNexoraSpawner(Spawner):
    self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 16 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
    self.spawn_stage="selectare runner alternativ"
-   self.runner=select_runner(exclude_ids=excluded);r=self.runner
+   self.runner=select_runner(exclude_ids=excluded,target=target);r=self.runner
    cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self.spawn_status=f"Runner activ: {r['id']} ({'Admin' if r['kind']=='admin' else 'Minecraft Hosting'}). RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB; swap liber înainte de lansare: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
+  self.spawn_status=f"Runner activ: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB; swap liber înainte de lansare: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
   self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   self.container_name="umn-nexora-"+safe(user,28)
   self._publish_stage("creare rețea izolată","Etapa 8/14 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
