@@ -203,26 +203,32 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             self.assertEqual(runner["cpu_limit"], 2.0)
             self.assertEqual(runner["memory_limit"], "16g")
 
-    def test_personal_runner_requires_ten_gib_existing_host_swap_without_provisioning(self):
-        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":10240}
+    def test_personal_runner_provisions_missing_swap_to_five_gib(self):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":3071}
         with patch.object(spawner_module, "host") as host_mock:
             spawner_module.ensure_workspace_swap(runner)
         host_mock.assert_called_once()
-        self.assertEqual(host_mock.call_args.kwargs["timeout"], 30)
-        self.assertEqual(runner["workspace_swap_mode"], "host-provided")
-        self.assertEqual(spawner_module.container_memory_swap_limit(runner, "16g"), "26g")
+        script = host_mock.call_args.args[1]
+        self.assertIn("MIN_SWAP_KIB=$((5*1024*1024))", script)
+        self.assertIn("fallocate -l", script)
+        self.assertIn("swapon", script)
+        self.assertIn("ACTUAL_SWAP_KIB", script)
+        self.assertEqual(host_mock.call_args.kwargs["timeout"], 600)
+        self.assertEqual(runner["workspace_swap_mode"], "provisioned-host-swap")
 
-    def test_personal_runner_with_insufficient_host_swap_is_rejected(self):
-        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":2048}
-        with patch.object(spawner_module, "host", side_effect=RuntimeError("Personal Runner exposes only 2048 MiB swap; NEXORA requires 10240 MiB.")):
-            with self.assertRaisesRegex(RuntimeError, "requires 10240 MiB"):
+    def test_personal_runner_swap_provisioning_failure_is_reported(self):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":3071}
+        with patch.object(spawner_module, "host", side_effect=RuntimeError("swapon: Operation not permitted")):
+            with self.assertRaisesRegex(RuntimeError, "Could not provision the required 5 GiB"):
                 spawner_module.ensure_workspace_swap(runner)
 
-    def test_container_memory_swap_limit_uses_only_real_host_swap(self):
+    def test_container_memory_swap_limit_uses_maximum_five_gib_real_swap(self):
         self.assertEqual(spawner_module.container_memory_swap_limit(
             {"kind":"personal","swap_total_mib":0}, "16g"), "16g")
         self.assertEqual(spawner_module.container_memory_swap_limit(
-            {"kind":"personal","swap_total_mib":10240}, "16g"), "26g")
+            {"kind":"personal","swap_total_mib":5120}, "16g"), "21g")
+        self.assertEqual(spawner_module.container_memory_swap_limit(
+            {"kind":"personal","swap_total_mib":10240}, "16g"), "21g")
 
     def test_select_runner_rejects_unknown_target(self):
         with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
