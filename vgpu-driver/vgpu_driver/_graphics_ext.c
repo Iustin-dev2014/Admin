@@ -50,9 +50,12 @@ static PyObject *native_rasterize_triangle(PyObject *self, PyObject *args) {
     unsigned char *dst=(unsigned char *)view.buf;
     double area=(vx[1]-vx[0])*(vy[2]-vy[0])-(vy[1]-vy[0])*(vx[2]-vx[0]);
     if (fabs(area) < 1e-12) { PyBuffer_Release(&view); Py_RETURN_NONE; }
-    int y0=(int)floor(fmin(vy[0],fmin(vy[1],vy[2])));
-    int y1=(int)ceil(fmax(vy[0],fmax(vy[1],vy[2])))-1;
-    if (y0<0)y0=0; if(y1>=height)y1=height-1;
+    if (!isfinite(area)) { PyBuffer_Release(&view); PyErr_SetString(PyExc_ValueError, "triangle area overflowed"); return NULL; }
+    double miny=fmin(vy[0],fmin(vy[1],vy[2]));
+    double maxy=fmax(vy[0],fmax(vy[1],vy[2]));
+    if (maxy<=0.0 || miny>=(double)height) { PyBuffer_Release(&view); Py_RETURN_NONE; }
+    int y0=(int)fmax(0.0,floor(miny));
+    int y1=(int)fmin((double)(height-1),ceil(maxy)-1.0);
     for (int y=y0; y<=y1; y++) {
         double py=(double)y+0.5, intersections[3]; int count=0;
         for (int e=0;e<3;e++) {
@@ -62,9 +65,10 @@ static PyObject *native_rasterize_triangle(PyObject *self, PyObject *args) {
         }
         if (count<2) continue;
         if (intersections[0]>intersections[1]) { double t=intersections[0]; intersections[0]=intersections[1]; intersections[1]=t; }
-        int x0=(int)ceil(intersections[0]-0.5);
-        int x1=(int)floor(intersections[1]-0.5);
-        if (x0<0)x0=0; if(x1>=width)x1=width-1;
+        double x0d=ceil(intersections[0]-0.5), x1d=floor(intersections[1]-0.5);
+        if (x1d<0.0 || x0d>=(double)width) continue;
+        int x0=(int)fmax(0.0,x0d);
+        int x1=(int)fmin((double)(width-1),x1d);
         if (x0<=x1) {
             unsigned char *row=dst+((Py_ssize_t)y*width+x0)*3;
             for (int x=x0;x<=x1;x++,row+=3) { row[0]=rgb[0]; row[1]=rgb[1]; row[2]=rgb[2]; }
@@ -78,6 +82,80 @@ static int reflect_index(int i, int n) {
     if (n <= 1) return 0;
     while (i < 0 || i >= n) { if (i < 0) i=-i; if (i >= n) i=2*n-2-i; }
     return i;
+}
+
+static PyObject *native_rasterize_triangle_zbuffer(PyObject *self, PyObject *args) {
+    PyObject *vertices,*depths,*color,*canvas,*zbuffer;
+    int width,height;
+    if(!PyArg_ParseTuple(args,"OOOOOii",&vertices,&depths,&color,&canvas,&zbuffer,&width,&height))return NULL;
+    if(width<1||height<1){PyErr_SetString(PyExc_ValueError,"width and height must be positive");return NULL;}
+    PyObject *vs=PySequence_Fast(vertices,"vertices must contain three points");
+    PyObject *ds=PySequence_Fast(depths,"depths must contain three values");
+    PyObject *cs=PySequence_Fast(color,"color must contain three channels");
+    if(!vs||!ds||!cs){Py_XDECREF(vs);Py_XDECREF(ds);Py_XDECREF(cs);return NULL;}
+    if(PySequence_Fast_GET_SIZE(vs)!=3||PySequence_Fast_GET_SIZE(ds)!=3||PySequence_Fast_GET_SIZE(cs)!=3){
+        Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);PyErr_SetString(PyExc_ValueError,"z-buffer triangle requires 3 vertices, depths and RGB channels");return NULL;
+    }
+    double vx[3],vy[3],z[3];
+    for(int i=0;i<3;i++){
+        if(!read_vec2(PySequence_Fast_GET_ITEM(vs,i),&vx[i],&vy[i])){Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);return NULL;}
+        z[i]=PyFloat_AsDouble(PySequence_Fast_GET_ITEM(ds,i));
+        if(PyErr_Occurred()){Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);return NULL;}
+        if(!isfinite(vx[i])||!isfinite(vy[i])||!isfinite(z[i])){Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);PyErr_SetString(PyExc_ValueError,"vertices and depths must be finite");return NULL;}
+    }
+    unsigned char rgb[3];
+    for(int i=0;i<3;i++){long v=PyLong_AsLong(PySequence_Fast_GET_ITEM(cs,i));if(PyErr_Occurred()){Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);return NULL;}if(v<0)v=0;if(v>255)v=255;rgb[i]=(unsigned char)v;}
+    Py_DECREF(vs);Py_DECREF(ds);Py_DECREF(cs);
+    Py_buffer cv,zv;
+    if(PyObject_GetBuffer(canvas,&cv,PyBUF_WRITABLE|PyBUF_C_CONTIGUOUS)<0)return NULL;
+    if(PyObject_GetBuffer(zbuffer,&zv,PyBUF_WRITABLE|PyBUF_C_CONTIGUOUS)<0){PyBuffer_Release(&cv);return NULL;}
+    Py_ssize_t pixels=(Py_ssize_t)width*height;
+    if(cv.len<pixels*3||zv.len<pixels*(Py_ssize_t)sizeof(float)){PyBuffer_Release(&cv);PyBuffer_Release(&zv);PyErr_SetString(PyExc_ValueError,"canvas or z-buffer is smaller than the requested frame");return NULL;}
+    double area=(vx[1]-vx[0])*(vy[2]-vy[0])-(vy[1]-vy[0])*(vx[2]-vx[0]);
+    if(fabs(area)<1e-12){PyBuffer_Release(&cv);PyBuffer_Release(&zv);Py_RETURN_NONE;}
+    if(!isfinite(area)){PyBuffer_Release(&cv);PyBuffer_Release(&zv);PyErr_SetString(PyExc_ValueError,"triangle area overflowed");return NULL;}
+    double minx=fmin(vx[0],fmin(vx[1],vx[2])),maxx=fmax(vx[0],fmax(vx[1],vx[2]));
+    double miny=fmin(vy[0],fmin(vy[1],vy[2])),maxy=fmax(vy[0],fmax(vy[1],vy[2]));
+    if(maxx<0||minx>=width||maxy<0||miny>=height){PyBuffer_Release(&cv);PyBuffer_Release(&zv);Py_RETURN_NONE;}
+    int x0=(int)fmax(0.0,floor(minx)),x1=(int)fmin((double)(width-1),ceil(maxx));
+    int y0=(int)fmax(0.0,floor(miny)),y1=(int)fmin((double)(height-1),ceil(maxy));
+    unsigned char *dst=(unsigned char *)cv.buf;float *zb=(float *)zv.buf;
+    for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
+        double px=x+0.5,py=y+0.5;
+        double w0=((vx[1]-px)*(vy[2]-py)-(vy[1]-py)*(vx[2]-px))/area;
+        double w1=((vx[2]-px)*(vy[0]-py)-(vy[2]-py)*(vx[0]-px))/area;
+        double w2=1.0-w0-w1;
+        if(w0 < -1e-12 || w1 < -1e-12 || w2 < -1e-12)continue;
+        float depth=(float)(w0*z[0]+w1*z[1]+w2*z[2]);
+        Py_ssize_t index=(Py_ssize_t)y*width+x;
+        if(depth<zb[index]){zb[index]=depth;dst[index*3]=rgb[0];dst[index*3+1]=rgb[1];dst[index*3+2]=rgb[2];}
+    }
+    PyBuffer_Release(&cv);PyBuffer_Release(&zv);Py_RETURN_NONE;
+}
+
+static PyObject *native_sobel_edges(PyObject *self, PyObject *args) {
+    PyObject *source,*destination;int height,width;
+    if(!PyArg_ParseTuple(args,"OOii",&source,&destination,&height,&width))return NULL;
+    if(height<1||width<1){PyErr_SetString(PyExc_ValueError,"Sobel image dimensions must be positive");return NULL;}
+    Py_buffer src,dst;
+    if(PyObject_GetBuffer(source,&src,PyBUF_CONTIG_RO)<0)return NULL;
+    if(PyObject_GetBuffer(destination,&dst,PyBUF_WRITABLE|PyBUF_C_CONTIGUOUS)<0){PyBuffer_Release(&src);return NULL;}
+    Py_ssize_t count=(Py_ssize_t)height*width,bytes=count*(Py_ssize_t)sizeof(float);
+    if(src.len<bytes||dst.len<bytes){PyBuffer_Release(&src);PyBuffer_Release(&dst);PyErr_SetString(PyExc_ValueError,"Sobel float32 buffers are too small");return NULL;}
+    float *in=(float *)src.buf,*out=(float *)dst.buf;
+    Py_BEGIN_ALLOW_THREADS
+    #pragma omp parallel for schedule(static) if(height*width > 100000)
+    for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+        int ym=y>0?y-1:y,yp=y+1<height?y+1:y,xm=x>0?x-1:x,xp=x+1<width?x+1:x;
+        float gx=-in[(Py_ssize_t)ym*width+xm]+in[(Py_ssize_t)ym*width+xp]
+                 -2.0f*in[(Py_ssize_t)y*width+xm]+2.0f*in[(Py_ssize_t)y*width+xp]
+                 -in[(Py_ssize_t)yp*width+xm]+in[(Py_ssize_t)yp*width+xp];
+        float gy=-in[(Py_ssize_t)ym*width+xm]-2.0f*in[(Py_ssize_t)ym*width+x]-in[(Py_ssize_t)ym*width+xp]
+                 +in[(Py_ssize_t)yp*width+xm]+2.0f*in[(Py_ssize_t)yp*width+x]+in[(Py_ssize_t)yp*width+xp];
+        out[(Py_ssize_t)y*width+x]=sqrtf(gx*gx+gy*gy);
+    }
+    Py_END_ALLOW_THREADS
+    PyBuffer_Release(&src);PyBuffer_Release(&dst);Py_RETURN_NONE;
 }
 
 static PyObject *native_gaussian_blur(PyObject *self, PyObject *args) {
@@ -119,7 +197,9 @@ static PyObject *native_gaussian_blur(PyObject *self, PyObject *args) {
 
 static PyMethodDef methods[]={
     {"rasterize_triangle",native_rasterize_triangle,METH_VARARGS,"Native clipped scanline triangle rasterizer."},
+    {"rasterize_triangle_zbuffer",native_rasterize_triangle_zbuffer,METH_VARARGS,"Native depth-tested 3D triangle rasterizer."},
     {"gaussian_blur",native_gaussian_blur,METH_VARARGS,"Native separable Gaussian blur with OpenMP."},
+    {"sobel_edges",native_sobel_edges,METH_VARARGS,"Native Sobel edge detector with OpenMP."},
     {NULL,NULL,0,NULL}
 };
 static struct PyModuleDef module={PyModuleDef_HEAD_INIT,"_graphics_ext",NULL,-1,methods};
