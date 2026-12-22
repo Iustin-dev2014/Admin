@@ -1,4 +1,7 @@
+import os
 import sys
+
+os.environ.setdefault("UMN_VGPU_MODE", "vgpu")
 import numpy as np
 import pytest
 
