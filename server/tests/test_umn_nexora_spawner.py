@@ -296,6 +296,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("import jupyterhub, cryptography, jwt, requests", service)
         self.assertIn('"PyJWT","requests"', service)
         self.assertIn('"UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID","")', service)
+        self.assertIn('"UMN_GITHUB_SOURCE_TOKEN":os.environ.get("UMN_GITHUB_SOURCE_TOKEN","")', service)
         self.assertIn('"UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID","")', service)
         self.assertIn('"UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE","")', service)
         self.assertIn('"UMN_TS_ADMIN_CLIENT_ID":os.environ.get("UMN_TS_ADMIN_CLIENT_ID","")', service)
@@ -310,6 +311,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         self.assertIn("First-step CPU admission — AVX-512, model and AMX", workflow)
+        self.assertIn("UMN_GITHUB_SOURCE_TOKEN: ${{ github.token }}", workflow)
         self.assertIn("AVX512_RETRY_COUNT", workflow)
         self.assertIn('retries_remaining = int(os.environ.get("AVX512_RETRY_COUNT", "0"))', workflow)
         self.assertIn("next_remaining = retries_remaining - 1", workflow)
