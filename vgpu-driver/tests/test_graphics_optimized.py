@@ -4,8 +4,8 @@ import pytest
 
 sys.path.insert(0, "vgpu-driver")
 
-from vgpu_driver.graphics import rasterize_triangle
-from vgpu_driver.image import gaussian_blur
+from vgpu_driver.graphics import rasterize_triangle, rasterize_triangle_zbuffer
+from vgpu_driver.image import gaussian_blur, sobel_edges
 
 
 def test_scanline_triangle_is_clipped_and_draws_in_place():
@@ -66,3 +66,28 @@ def test_gaussian_blur_radius_zero_returns_copy():
     result = gaussian_blur(image, radius=0)
     assert np.array_equal(result, image)
     assert result is not image
+
+
+def test_zbuffer_keeps_nearest_triangle_and_updates_color_in_place():
+    canvas = np.zeros((24, 24, 3), dtype=np.uint8)
+    depth = np.full((24, 24), np.inf, dtype=np.float32)
+    vertices = [[2, 2], [20, 2], [2, 20]]
+    image, z = rasterize_triangle_zbuffer(vertices, [0.2, 0.2, 0.2], 24, 24,
+                                          color=(255, 0, 0), out=canvas, zbuffer=depth)
+    assert image is canvas and z is depth
+    rasterize_triangle_zbuffer(vertices, [0.8, 0.8, 0.8], 24, 24,
+                               color=(0, 0, 255), out=canvas, zbuffer=depth)
+    assert tuple(canvas[5, 5]) == (255, 0, 0)
+    rasterize_triangle_zbuffer(vertices, [0.1, 0.1, 0.1], 24, 24,
+                               color=(0, 255, 0), out=canvas, zbuffer=depth)
+    assert tuple(canvas[5, 5]) == (0, 255, 0)
+    assert np.isclose(depth[5, 5], 0.1)
+
+
+def test_sobel_edges_preserves_shape_and_detects_step():
+    image = np.zeros((20, 20), dtype=np.float32)
+    image[:, 10:] = 1.0
+    edges = sobel_edges(image)
+    assert edges.shape == image.shape
+    assert np.isfinite(edges).all()
+    assert edges[:, 9:11].max() > edges[:, :5].max()
