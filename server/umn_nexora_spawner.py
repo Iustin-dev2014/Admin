@@ -455,7 +455,7 @@ if [ -z "$INSTALLED_VERSION" ] || [ ! -d "$RUNSC_DIR/gvisor-bin" ]; then
  OLD_RUNSC="$(command -v runsc || true)"
  if [ "$OLD_RUNSC" = "/usr/local/bin/runsc" ]; then rm -f "$OLD_RUNSC"; fi
  apt-get update -qq
- CANDIDATE="$(apt-cache policy runsc | awk '/Candidate:/ {print $2; exit}')"
+ CANDIDATE="$(apt-cache policy runsc | awk '/Candidate:/ {candidate=$2} END {print candidate}')"
  if [ -z "$CANDIDATE" ] || [ "$CANDIDATE" = "(none)" ]; then
   echo "Signed gVisor repository has no installable runsc candidate for this runner architecture."
   apt-cache policy runsc || true
