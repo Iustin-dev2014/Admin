@@ -538,8 +538,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertRegex(script, r"DOCKER_BUILDKIT=1 docker build --build-arg.*--label.*umn-nexora:2026\\.12\\.21-r29-vgpu-hybrid-3\\.0")
         self.assertIn("UMN_IMAGE_TRANSFER_REQUIRED", script)
         self.assertIn("ADMIN_IMAGE_CPU_SIGNATURE", script)
-        self.assertIn("docker save", spawner_module.ensure_image.__code__.co_consts.__str__() if False else script)
-        self.assertIn("same CPU build signature", spawner_module.ensure_image.__doc__ or "same CPU build signature")
+        implementation = Path(spawner_module.__file__).read_text(encoding="utf-8")
+        self.assertIn('subprocess.Popen(["docker","save",IMAGE]', implementation)
+        self.assertIn('host_popen(r,"docker load")', implementation)
+        self.assertIn("same CPU build signature", implementation)
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
         runner = {"id": "admin-node", "kind": "admin"}
