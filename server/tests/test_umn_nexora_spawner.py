@@ -1042,5 +1042,18 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("umn.vgpu.cpu-build-signature", source)
         self.assertIn("timeout=3600", source)
 
+    def test_nexora_image_uses_portable_cpu_profile_for_cross_runner_transfer(self):
+        root = Path(__file__).resolve().parents[2]
+        spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        builder = (root / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8")
+        self.assertIn('CPU_BUILD_SIGNATURE="$(uname -m)-generic"', spawner)
+        self.assertIn('CPU_BUILD_SIGNATURE="$(uname -m)-generic"', workflow)
+        self.assertIn('UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh', dockerfile)
+        self.assertIn('CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"', builder)
+        self.assertIn('-DGGML_NATIVE="$NATIVE_FLAG"', builder)
+        self.assertIn('if [[ "$CPU_PROFILE" != "generic" ]]; then', builder)
+
 if __name__ == "__main__":
     unittest.main()
