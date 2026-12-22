@@ -300,6 +300,13 @@ const plugin = {
                 <button id="nx-acc-select" class="nx-acc-button nx-acc-primary">Activate VGPU</button>
               </div>
               <div class="nx-acc-row">
+                <select id="nx-acc-model" class="nx-acc-field" aria-label="VGPU model for new instance">
+                  <option value="mtx2080">vGPU MTX 2080 · Compute Extreme · FREE</option>
+                  <option value="mtx3060">vGPU MTX 3060 · Compute + Image + Video · FREE</option>
+                </select>
+              </div>
+              <p class="nx-acc-muted">Ambele modele sunt virtuale, rulează exclusiv pe CPU și sunt gratuite. MTX 3060 adaugă generare de imagini și videoclipuri.</p>
+              <div class="nx-acc-row">
                 <input id="nx-acc-label" class="nx-acc-field" maxlength="48" value="NEXORA VGPU instance" aria-label="Instance name">
                 <button id="nx-acc-create" class="nx-acc-button">Create instance</button>
                 <button id="nx-acc-refresh" class="nx-acc-button">Refresh status</button>
@@ -342,14 +349,14 @@ const plugin = {
             q('nx-acc-portal').href=state.portal_url;
             q('nx-acc-instance').replaceChildren(new Option('Selectează instanța VGPU',''));
             for(const item of state.instances||[]){
-              const option=new Option(item.label+' · '+item.profile+' · '+item.state,item.id);
+              const option=new Option(item.label+' · '+(item.accelerator_model||'mtx2080').toUpperCase()+' · '+item.profile+' · '+item.state,item.id);
               option.disabled=item.state!=='online';q('nx-acc-instance').add(option);
             }
             if(state.selection?.instance_id)q('nx-acc-instance').value=state.selection.instance_id;
             q('nx-acc-profile').value=state.selection?.profile||'balanced';
             q('nx-acc-select').disabled=!d.ok||!state.vgpu_linked;
             q('nx-acc-create').disabled=!d.ok||!state.vgpu_linked;
-            status('Accelerator curent: '+(state.selection?.mode||'cpu').toUpperCase()+'.');
+            status('Accelerator curent: '+(state.selection?.mode||'cpu').toUpperCase()+(state.selection?.accelerator_model?' · '+state.selection.accelerator_model.toUpperCase():'')+'.');
           } catch(error) { status(String(error.message||error)); }
           finally {q('nx-acc-refresh').disabled=false;}
         };
@@ -388,9 +395,13 @@ const plugin = {
           if(busy)return;
           q('nx-acc-create').disabled=true;
           try{
-            const result=await request('POST',{action:'create',config:{label:q('nx-acc-label').value,profile:q('nx-acc-profile').value,
-              purposes:q('nx-acc-profile').value==='graphics'?['graphics','image','python']:['ai','scientific','python'],
-              precision:'auto',priority:'normal',threads:'auto'}});
+            const model=q('nx-acc-model').value;
+            const profile=q('nx-acc-profile').value;
+            const purposes=model==='mtx3060'
+              ? (profile==='graphics'?['graphics','image','video','python']:['ai','scientific','image','video','python'])
+              : (profile==='graphics'?['graphics','python']:['ai','scientific','python']);
+            const result=await request('POST',{action:'create',config:{accelerator_model:model,label:q('nx-acc-label').value,profile,
+              purposes,precision:'auto',priority:'normal',threads:'auto'}});
             q('nx-acc-script').value=result.enrollment_script;q('nx-acc-script').hidden=false;q('nx-acc-copy').hidden=false;
             status('Instanță creată: '+result.instance_id+'. Rulează scriptul într-o celulă Python, apoi Refresh status.',true);
             await refresh();
