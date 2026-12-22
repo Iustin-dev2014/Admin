@@ -495,6 +495,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch("server.umn_nexora_spawner.host")
     def test_remote_runner_image_build_downloads_all_root_entrypoint_assets(self, mocked_host):
         runner = {"id": "runner-42", "kind": "minecraft", "ip": "100.99.238.120"}
+        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
         spawner_module.ensure_image(runner)
         script = mocked_host.call_args.args[1]
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
