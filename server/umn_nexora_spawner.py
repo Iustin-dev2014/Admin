@@ -1510,7 +1510,7 @@ class UMNNexoraSpawner(Spawner):
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
   # A listening TCP socket is not enough: verify the private Hub API path
   # and the single-user server token before publishing the session as ready.
-  self._publish_stage("verificare autentificare Hub","Etapa 14/14 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
+  self._publish_stage("verificare autentificare Hub","Etapa 13/14 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
   hub_probe_code = (
    "import json,os,sys,urllib.request,urllib.error\\n"
    "base=os.environ.get('JUPYTERHUB_API_URL','').rstrip('/')\\n"
