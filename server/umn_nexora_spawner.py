@@ -540,7 +540,7 @@ def container_memory_swap_limit(r,memory_limit):
  # Docker expects MemorySwap to be the combined RAM+swap ceiling. On hosted
  # Personal Runners without host swap, set it equal to Memory (swap disabled).
  memory_gib=int(str(memory_limit).lower().removesuffix("g"))
- host_swap_gib=min(10,max(0,int(r.get("swap_total_mib",0))//1024))
+ host_swap_gib=min(5,max(0,int(r.get("swap_total_mib",0))//1024))
  return f"{memory_gib+host_swap_gib}g"
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
@@ -1215,7 +1215,7 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("verificare securitate și limite",f"Etapa 11/14 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.",75)
   if self.allocated_memory_bytes!=16*1024**3:raise RuntimeError(f"Docker applied {self.allocated_memory_bytes} bytes; NEXORA requires an exact 16 GiB memory limit.")
   host_config=json.loads(command(r,["docker","inspect","-f","{{json .HostConfig}}",self.container_id],timeout=20).stdout.decode())
-  if int(host_config.get("MemorySwap") or 0)!=26*1024**3:raise RuntimeError(f"Docker applied MemorySwap={host_config.get('MemorySwap')}; NEXORA requires 16 GiB RAM plus 10 GiB swap backing.")
+  if int(host_config.get("MemorySwap") or 0)!=21*1024**3:raise RuntimeError(f"Docker applied MemorySwap={host_config.get('MemorySwap')}; NEXORA requires 16 GiB RAM plus 5 GiB swap backing.")
   actual_user=command(r,["docker","inspect","-f","{{.Config.User}}",self.container_id],timeout=20).stdout.decode().strip()
   expected_user="0:0" if self.root_mode else "1000:1000"
   if actual_user!=expected_user:raise RuntimeError(f"NEXORA container UID mismatch: expected {expected_user}, got {actual_user!r}.")
