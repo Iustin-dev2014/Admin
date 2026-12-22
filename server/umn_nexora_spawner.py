@@ -341,7 +341,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
-   started=time.monotonic();deadline=started+1800;last_report=0;run_id=None;auth_branch=None
+   started=time.monotonic();deadline=started+3600;last_report=0;run_id=None;auth_branch=None
    while time.monotonic()<deadline:
     candidates=_personal_runner_peers()
     if candidates:
@@ -376,7 +376,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    if not candidates:
     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
     if run_id:_cancel_personal_runner(token,run_id)
-    raise RuntimeError("Personal Runner nu a devenit online în 30 de minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
+    raise RuntimeError("Personal Runner nu a devenit online în 60 de minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
@@ -579,14 +579,35 @@ docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora
 """
  host(r,s,timeout=1800)
 def network(r,user):
- name="nx-"+hashlib.sha256(user.encode()).hexdigest()[:10]; bridge="brnx"+hashlib.sha256(user.encode()).hexdigest()[:8]
- s=f"""set -e
-docker network inspect {name} >/dev/null 2>&1 || docker network create --driver bridge --opt com.docker.network.bridge.name={bridge} --opt com.docker.network.bridge.enable_icc=false {name} >/dev/null
-docker network inspect -f '{{{{(index .IPAM.Config 0).Subnet}}}} {{{{index .Options "com.docker.network.bridge.name"}}}}' {name}"""
- a=host(r,s,timeout=30).stdout.decode().split()
- if len(a)!=2:raise RuntimeError("NEXORA isolated network could not be inspected.")
- subnet,bridge=a; ip=str(ipaddress.ip_network(subnet).network_address+10)
- return name,bridge,subnet,ip
+ digest=hashlib.sha256(user.encode()).hexdigest()
+ name="nx-"+digest[:10]; bridge="brnx"+digest[:8]
+ # A user can submit two spawn requests close together. Serialize the
+ # inspect/create/inspect sequence on the runner so Docker's name check
+ # cannot race and turn a harmless existing network into HTTP 500.
+ s=f"""set -euo pipefail
+mkdir -p /run/lock
+exec 9>/run/lock/umn-nexora-network-{digest[:16]}.lock
+flock -w 60 9
+if ! docker network inspect {name} >/dev/null 2>&1; then
+ docker network create --driver bridge --opt com.docker.network.bridge.name={bridge} --opt com.docker.network.bridge.enable_icc=false --label umn.nexora.managed=true --label umn.nexora.user-hash={digest[:16]} {name} >/dev/null || {{
+  # Another process may have created the same network between inspect and
+  # create. Re-inspect under the lock and reuse it only if it is valid.
+  docker network inspect {name} >/dev/null 2>&1 || exit 1
+ }}
+fi
+docker network inspect -f '{{{{.Driver}}}}|{{{{index .Options "com.docker.network.bridge.name"}}}}|{{{{index .Options "com.docker.network.bridge.enable_icc"}}}}|{{{{(index .IPAM.Config 0).Subnet}}}}' {name}"""
+ raw=host(r,s,timeout=60).stdout.decode("utf-8","replace").strip()
+ fields=raw.split("|")
+ if len(fields)!=4:raise RuntimeError("NEXORA isolated network could not be inspected.")
+ driver,actual_bridge,icc,subnet=fields
+ if driver!="bridge" or actual_bridge!=bridge or icc.lower() not in {"false","0"}:
+  raise RuntimeError("An existing Docker network uses the NEXORA network name but does not match the required isolated bridge configuration; it was preserved.")
+ try:network_cidr=ipaddress.ip_network(subnet,strict=True)
+ except ValueError as exc:raise RuntimeError("NEXORA isolated network returned an invalid subnet.") from exc
+ ip=str(network_cidr.network_address+10)
+ if ipaddress.ip_address(ip) not in network_cidr:
+  raise RuntimeError("NEXORA isolated network subnet is too small for its dedicated container address.")
+ return name,actual_bridge,str(network_cidr),ip
 def firewall(r,user,bridge,subnet,ip,on=True,internet_enabled=True):
  tag=hashlib.sha256(user.encode()).hexdigest()[:8].upper(); chain="NX"+tag
  proxy_rule=f"iptables -A {chain} -i {bridge} -s {subnet} -d {ADMIN_IP} -p tcp --dport {PROXY_PORT} -j ACCEPT\n" if internet_enabled else ""
