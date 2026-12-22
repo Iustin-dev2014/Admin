@@ -1738,14 +1738,15 @@ jobs:
           VGPU_MARKER=/var/lib/umn-pypi/.vgpu-driver-source-sha
           VGPU_SOURCE_SHA="$(find vgpu-driver -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)"
           if [ ! -s /var/lib/umn-pypi/simple/vgpu-driver/index.html ] || [ ! -s "$VGPU_MARKER" ] || [ "$(cat "$VGPU_MARKER")" != "$VGPU_SOURCE_SHA" ]; then
-            sudo python scripts/build-vgpu-driver.py
+            sudo "$(command -v python)" scripts/build-vgpu-driver.py
             echo "$VGPU_SOURCE_SHA" | sudo tee "$VGPU_MARKER" >/dev/null
           else
             echo "[NEXORA prewarm] Reusing source-matched private UMN VGPU driver wheel."
           fi
           test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html
           VGPU_VERSION="$(python -c 'import tomllib; print(tomllib.loads(open("vgpu-driver/pyproject.toml","rb").read().decode())["project"]["version"])')"
-          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-*.whl" -print -quit)"
+          PY_TAG="$(python -c 'import sys; print(f"cp{sys.version_info.major}{sys.version_info.minor}")')"
+          VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-${PY_TAG}-${PY_TAG}-*.whl" -print -quit)"
           test -n "$VGPU_WHEEL" || { echo "::error::No VGPU wheel matching source version $VGPU_VERSION was published."; find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -printf '%f\\n'; exit 1; }
           python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
           PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "3.0.0"; assert vgpu_driver.device_info()["device"] == "UMN vGPU MTX 2080"; print("UMN VGPU 3.0.0 native CPU backend passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
