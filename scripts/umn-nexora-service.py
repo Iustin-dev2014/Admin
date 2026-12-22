@@ -281,6 +281,8 @@ access_log stdio:/var/log/squid/access.log
  values={
   "UMN_ADMIN_TAILSCALE_IP":ADMIN_IP,
   "UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID",""),
+  # GitHub Actions token is job-scoped and stored only in this root-only env file.
+  "UMN_GITHUB_SOURCE_TOKEN":os.environ.get("UMN_GITHUB_SOURCE_TOKEN",""),
   "UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID",""),
   "UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE",""),
   # The NEXORA service is the Admin-side issuer; credentials stay in its root-only systemd EnvironmentFile.
