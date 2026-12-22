@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy threadpoolctl pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow 'imageio>=2.34' 'imageio-ffmpeg>=0.5'
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
-COPY scripts/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models
+COPY vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models
 ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
 LABEL umn.vgpu.cpu-build-signature=$UMN_VGPU_CPU_BUILD_SIGNATURE
 RUN chmod 0755 /usr/local/bin/umn-vgpu-prepare-models && echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && bash /opt/umn-vgpu-driver/build-sd-engine.sh
