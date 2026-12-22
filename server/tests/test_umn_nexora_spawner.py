@@ -138,14 +138,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         gpu_source = (root / "server" / "umn_gpu_manager.py").read_text(encoding="utf-8")
         self.assertIn("def _make_tailscale_authkey(provider: str, target_tag: str | None = None)", gpu_source)
 
-    def test_admin_node_cpu_admission_is_first_admin_job_step_and_retries_five_times(self):
+    def test_admin_node_cpu_admission_uses_bounded_retry_budget(self):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         self.assertIn("First-step CPU admission — AVX-512, model and AMX", workflow)
         self.assertIn("AVX512_RETRY_COUNT", workflow)
-        self.assertIn("if attempt < 4:", workflow)
-        self.assertIn("Replacement run {attempt + 2}/5", workflow)
-        self.assertIn("No AVX-512 after five consecutive runner attempts", workflow)
+        self.assertIn('retries_remaining = int(os.environ.get("AVX512_RETRY_COUNT", "0"))', workflow)
+        self.assertIn("next_remaining = retries_remaining - 1", workflow)
+        self.assertIn("if retries_remaining > 10:", workflow)
+        self.assertIn('"avx512_retry_count": str(next_remaining)', workflow)
+        self.assertIn("This run will not start Admin services.", workflow)
+        self.assertNotIn("if attempt < 4:", workflow)
         self.assertNotIn("\\${{ github.token", workflow)
 
     def test_personal_runner_start_timeout_allows_queue_and_image_build(self):
