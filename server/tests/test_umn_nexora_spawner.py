@@ -286,6 +286,22 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("if attempt < 4:", workflow)
         self.assertNotIn("\\${{ github.token", workflow)
 
+    @patch("requests.post")
+    @patch.object(spawner_module, "_personal_runner_github_token", return_value="short-lived-app-token")
+    def test_personal_runner_dispatch_passes_admin_retry_budget_and_user_opt_in(self, token, post):
+        response = MagicMock(status_code=204, text="")
+        post.return_value = response
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            result_token, request_id = spawner_module._dispatch_personal_runner(
+                require_avx512=True, avx512_retry_count=4
+            )
+        self.assertEqual(result_token, "short-lived-app-token")
+        self.assertRegex(request_id, r"^[a-f0-9]{16}$")
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["inputs"]["require_avx512"], "true")
+        self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "4")
+        self.assertEqual(payload["inputs"]["admin_tailscale_ip"], "100.99.238.119")
+
     def test_avx512_opt_in_filters_unverified_online_personal_runners(self):
         compatible = {"id":"100.64.0.26","kind":"personal","ip":"100.64.0.26","hostname":"umn-personal-runner-26-avx512"}
         with patch.object(spawner_module, "_personal_runner_peers", return_value=[compatible]), \
