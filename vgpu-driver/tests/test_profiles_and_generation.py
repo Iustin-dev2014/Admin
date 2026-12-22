@@ -5,6 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 import pytest
 from vgpu_driver.profiles import current_model,profile_info
 from vgpu_driver.generation import generation_capabilities,umn_image_generate,umn_video_generate
+import vgpu_driver.generation as generation
 def test_virtual_skus_are_distinct_and_cpu_only(monkeypatch):
  monkeypatch.setenv("UMN_VGPU_MODEL","mtx2080");a=profile_info()
  assert a["name"]=="UMN vGPU MTX 2080" and not a["physical_gpu"] and not a["generation"]
@@ -26,3 +27,5 @@ def test_generation_bounds_are_checked_before_model_load(monkeypatch):
  monkeypatch.setenv("UMN_VGPU_MODEL","mtx3060")
  with pytest.raises(ValueError,match="dimensions"):umn_image_generate("test",width=8192,height=8192)
  with pytest.raises(ValueError,match="frames"):umn_video_generate("test",frames=10)
+ monkeypatch.setattr(generation,"_memory_limit_gib",lambda:0.5)
+ with pytest.raises(RuntimeError,match="requires at least"):umn_video_generate("valid prompt")
