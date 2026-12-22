@@ -502,7 +502,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("vgpu-driver/vgpu_driver/backend.py|vgpu-driver/vgpu_driver/backend.py", script)
         self.assertIn("vgpu-driver/vgpu_driver/backend.py", script)
         self.assertIn("Existing image is stale", script)
-        self.assertIn('if [ "$IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ]; then', script)
+        self.assertIn("IMAGE_CPU_SIGNATURE", script)
         self.assertIn('git/trees/$ROOT_TREE_SHA', script)
         self.assertIn('e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"]', script)
         self.assertNotIn('Reusing already-prewarmed immutable image', script)
@@ -956,7 +956,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("which starts the default server when no options form is configured", admin_workflow)
         self.assertIn('NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"', admin_workflow)
         self.assertIn('VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"', admin_workflow)
-        self.assertIn('IMAGE_SOURCE_SHA="$(printf \'%s:%s\' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" | sha256sum | awk \'{print $1}\')"', admin_workflow)
+        self.assertIn("CPU_BUILD_SIGNATURE", admin_workflow)
 
     def test_cpu_accelerator_switch_restarts_container_and_verifies_driver_absence(self):
         root = Path(__file__).resolve().parents[2]
@@ -983,6 +983,47 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))', source)
         self.assertIn('_dispatch_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)', source)
         self.assertIn('require_avx512=True, avx512_retry_count=4', (Path(__file__).resolve().parents[0] / "test_umn_nexora_spawner.py").read_text(encoding="utf-8"))
+
+
+    def test_mtx3060_model_cache_is_a_read_only_mount_and_mtx2080_has_none(self):
+        with patch.object(spawner_module, "VGPU_MODEL_CACHE_ROOT", Path("/var/lib/umn-nexora/vgpu-models")):
+            self.assertEqual(spawner_module.vgpu_model_mount_args("mtx2080"), [])
+            self.assertEqual(
+                spawner_module.vgpu_model_mount_args("mtx3060"),
+                ["--mount", "type=bind,source=/var/lib/umn-nexora/vgpu-models,target=/opt/umn-vgpu/models,readonly"],
+            )
+
+    @patch.object(spawner_module, "host")
+    def test_mtx2080_does_not_prepare_generative_model_cache(self, mocked_host):
+        spawner_module.ensure_vgpu_models({"id":"admin-node","kind":"admin"}, "mtx2080")
+        mocked_host.assert_not_called()
+
+    @patch.object(spawner_module, "host")
+    def test_mtx3060_prepares_a_verified_persistent_model_cache(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"cache ready", stderr=b"")
+        runner = {"id":"admin-node","kind":"admin"}
+        with patch.object(spawner_module, "ROOT_CA_PATH", Path("/path/that/does/not/exist")), patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), patch.object(spawner_module, "PROXY_PORT", 3128):
+            spawner_module.ensure_vgpu_models(runner, "mtx3060")
+        script = mocked_host.call_args.args[1]
+        self.assertIn("flock -w 7200", script)
+        self.assertIn("sha256sum -c .umn-vgpu-models.sha256", script)
+        self.assertIn("UMN_VGPU_MODELS_DIR=/models", script)
+        self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", script)
+        self.assertIn("--network host", script)
+        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 7200)
+        self.assertFalse(mocked_host.call_args.kwargs["check"])
+
+    @patch.object(spawner_module, "host")
+    def test_mtx3060_runner_with_insufficient_persistent_disk_is_rejected(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(returncode=42, stdout=b"", stderr=b"insufficient disk")
+        with self.assertRaises(spawner_module.RunnerIneligibleError):
+            spawner_module.ensure_vgpu_models({"id":"personal-runner","kind":"personal"}, "mtx3060")
+
+    def test_spawner_image_fingerprint_includes_cpu_build_signature(self):
+        source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("CPU_BUILD_SIGNATURE", source)
+        self.assertIn("umn.vgpu.cpu-build-signature", source)
+        self.assertIn("timeout=3600", source)
 
 if __name__ == "__main__":
     unittest.main()

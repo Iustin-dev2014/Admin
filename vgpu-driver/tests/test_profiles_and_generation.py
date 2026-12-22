@@ -41,3 +41,29 @@ def test_fastwan_templates_are_cpu_only_and_three_step(monkeypatch,tmp_path):
  assert 'method = "lcm"' in source
  assert '[1.0, 0.757, 0.522, 0.0]' in source
  assert "832" in source and "480" in source
+
+
+def test_model_defaults_use_fast_quantized_cpu_weights(monkeypatch, tmp_path):
+ monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
+ files=generation._models()
+ assert files["image"].name=="realvisxl-v5.0-lightning-Q4_K.gguf"
+ assert files["video_diffusion"].name=="fastwan_ti2v_5b_q6_k.gguf"
+
+
+def test_generation_thread_budget_is_clamped_to_cgroup_cpu_quota(monkeypatch):
+ monkeypatch.setenv("UMN_VGPU_THREADS","99")
+ monkeypatch.setattr(generation,"cpu_count",lambda:3)
+ env=generation._environment()
+ assert env["OMP_NUM_THREADS"]=="3"
+ assert env["OPENBLAS_NUM_THREADS"]=="3"
+ assert env["OMP_MAX_ACTIVE_LEVELS"]=="1"
+ assert env["OMP_DYNAMIC"]=="FALSE"
+
+
+def test_native_engine_build_enables_openblas_and_disables_physical_gpu_backends():
+ script=(Path(__file__).resolve().parents[1]/"build-sd-engine.sh").read_text(encoding="utf-8")
+ assert "-DGGML_BLAS=ON" in script
+ assert "-DGGML_BLAS_VENDOR=OpenBLAS" in script
+ assert "GGML_OPENBLAS" not in script
+ assert "-DGGML_CUDA=OFF" in script and "-DGGML_VULKAN=OFF" in script
+ assert "-DGGML_NATIVE=ON" in script and "--check" in script

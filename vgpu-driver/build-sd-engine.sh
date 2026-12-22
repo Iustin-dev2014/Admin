@@ -1,19 +1,45 @@
 #!/usr/bin/env bash
-set -euo pipefail
-PREFIX="${UMN_VGPU_ENGINE_PREFIX:-/usr/local}"
-WORK="${UMN_VGPU_ENGINE_BUILD_DIR:-/tmp/umn-stable-diffusion.cpp}"
+set -Eeuo pipefail
+REPOSITORY="https://github.com/leejet/stable-diffusion.cpp"
 COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
-command -v cmake >/dev/null 2>&1 || { echo "CMake is required to build the CPU generative engine." >&2; exit 2; }
-command -v git >/dev/null 2>&1 || { echo "Git is required to fetch the pinned CPU engine source." >&2; exit 2; }
+WORK="${UMN_VGPU_SD_WORKDIR:-/tmp/umn-stable-diffusion.cpp}"
+PREFIX="${UMN_VGPU_PREFIX:-/usr/local}"
+BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-4}"
+TEMPLATE_DIR="${UMN_VGPU_DGL_TEMPLATE_DIR:-/opt/umn-vgpu-driver/vgpu_driver/dgl_templates}"
+command -v git >/dev/null 2>&1
+command -v cmake >/dev/null 2>&1
+command -v c++ >/dev/null 2>&1
 if [[ ! -d "$WORK/.git" ]]; then
-  git clone --recursive --depth 1 https://github.com/leejet/stable-diffusion.cpp "$WORK"
+  if [[ -e "$WORK" ]]; then echo "Refusing non-git engine directory: $WORK" >&2; exit 1; fi
+  git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$WORK"
 fi
-git -C "$WORK" fetch --depth 1 origin "$COMMIT"
-git -C "$WORK" checkout --detach "$COMMIT"
-git -C "$WORK" submodule update --init --recursive
-cmake -S "$WORK" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_NATIVE=ON -DGGML_OPENBLAS=ON -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
-cmake --build "$WORK/build" --config Release --target sd-cli --parallel "${UMN_VGPU_BUILD_JOBS:-4}"
-install -d "$PREFIX/bin"
+git -C "$WORK" fetch --no-tags --depth 1 origin "$COMMIT"
+git -C "$WORK" checkout --force --detach "$COMMIT"
+git -C "$WORK" submodule sync -- ggml
+git -C "$WORK" submodule update --init --depth 1 ggml
+CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ { print; exit }' /proc/cpuinfo | tr ' ' '\n')"
+has_flag() { grep -Fxq "$1" <<<"$CPU_FLAGS"; }
+CMAKE_ARGS=(
+  -S "$WORK" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
+  -DGGML_NATIVE=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
+  -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
+  -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
+)
+if has_flag avx512f; then CMAKE_ARGS+=(-DGGML_AVX512=ON); fi
+if has_flag avx512_vbmi; then CMAKE_ARGS+=(-DGGML_AVX512_VBMI=ON); fi
+if has_flag avx512_vnni; then CMAKE_ARGS+=(-DGGML_AVX512_VNNI=ON); fi
+if has_flag avx512_bf16; then CMAKE_ARGS+=(-DGGML_AVX512_BF16=ON); fi
+if has_flag avx_vnni; then CMAKE_ARGS+=(-DGGML_AVX_VNNI=ON); fi
+echo "[UMN vGPU] Building pinned stable-diffusion.cpp $COMMIT for CPU-only execution."
+echo "[UMN vGPU] CPU flags detected: $(printf '%s' "$CPU_FLAGS" | tr '\n' ' ')"
+echo "[UMN vGPU] OpenBLAS + OpenMP enabled; physical GPU backends disabled."
+cmake "${CMAKE_ARGS[@]}"
+cmake --build "$WORK/build" --target sd-cli --parallel "$BUILD_JOBS"
+mkdir -p "$PREFIX/bin"
 install -m 0755 "$WORK/build/bin/sd-cli" "$PREFIX/bin/sd-cli"
-"$PREFIX/bin/sd-cli" -h >/dev/null 2>&1
+"$PREFIX/bin/sd-cli" -h >/dev/null
+for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
+  [[ -s "$TEMPLATE_DIR/$template" ]] || { echo "Missing DGL template: $TEMPLATE_DIR/$template" >&2; exit 1; }
+  "$PREFIX/bin/sd-cli" -M dgl --script "$TEMPLATE_DIR/$template" --check
+done
+echo "[UMN vGPU] CPU-only generative engine and FastWan DGL templates verified."

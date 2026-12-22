@@ -1,7 +1,7 @@
 # version: 0.0.0
 # CPU-only UMN vGPU adaptation of the upstream FastWan three-step T2V preset.
 var {
-    model_path = "models/diffusion_models/fastwan_ti2v_5b_q8_0.gguf"
+    model_path = "models/diffusion_models/fastwan_ti2v_5b_q6_k.gguf"
     text_path = "models/text_encoders/umt5-xxl-encoder-Q4_K_M.gguf"
     vae_path = "models/vae/wan2.2_vae.safetensors"
     lora_paths = []

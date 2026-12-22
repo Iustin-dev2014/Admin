@@ -22,7 +22,7 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/build-sd-engine.sh" ] || { echo "NEXORA VGPU build copy is incomplete: required runtime modules were not copied." >&2; exit 1; }
     # Keep stdout machine-readable for `vgpu info` and `vgpu benchmark-kernels`;
     # pip installation diagnostics belong on stderr.
-    python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
+    UMN_VGPU_NATIVE_BUILD=1 python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
     python -c 'import vgpu_driver.backend as backend; assert callable(backend.discover_backends)' || { echo "NEXORA VGPU install is incomplete: vgpu_driver.backend cannot be imported." >&2; exit 1; }
     rm -rf "$VGPU_BUILD_DIR"
   fi

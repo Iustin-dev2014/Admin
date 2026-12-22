@@ -28,6 +28,11 @@ GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replac
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
 ROOT_CA_PATH=Path(os.environ.get("UMN_ROOT_CA_CERT_PATH",ROOT/"runtime"/"umn-root-ca.crt"))
+VGPU_MODEL_CACHE_ROOT=Path(os.environ.get("UMN_NEXORA_VGPU_MODELS_CACHE","/var/lib/umn-nexora/vgpu-models"))
+VGPU_MODEL_REQUIRED_FREE_KIB=15_000_000
+
+class RunnerIneligibleError(RuntimeError):
+ pass
 
 def safe(v,n=40): return re.sub(r"[^a-zA-Z0-9_.-]","-",str(v or "user"))[:n] or "user"
 def _subprocess_env():
@@ -601,13 +606,17 @@ ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ && "$ROOT_TREE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit/tree SHA."; exit 1; }}
 ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
 TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={{x["path"]:x for x in json.load(sys.stdin).get("tree",[])}}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
-IMAGE_BUILD_SHA="$(printf '%s' "$TREE_PAIR" | sha256sum | awk '{{print $1}}')"
+CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vbmi|avx512_vnni|avx512_bf16|avx_vnni|avx2|fma' | sort -u | paste -sd, -)"
+if [[ "$CPU_BUILD_SIGNATURE" == *- ]]; then CPU_BUILD_SIGNATURE="generic"; fi
+IMAGE_BUILD_SHA="$(printf '%s:%s' "$TREE_PAIR" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{{print $1}}')"
 [[ "$IMAGE_BUILD_SHA" =~ ^[0-9a-f]{{64}}$ ]] || {{ echo "Invalid NEXORA image source fingerprint."; exit 1; }}
 IMAGE_SOURCE_SHA=""
+IMAGE_CPU_SIGNATURE=""
 if docker image inspect {image_ref} >/dev/null 2>&1; then
  IMAGE_SOURCE_SHA="$(docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' 2>/dev/null || true)"
+ IMAGE_CPU_SIGNATURE="$(docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}' 2>/dev/null || true)"
 fi
-if [ "$IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ]; then
+if [ "$IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ] && [ "$IMAGE_CPU_SIGNATURE" = "$CPU_BUILD_SIGNATURE" ]; then
  echo "[NEXORA image cache] Reusing exact image-source-matched image {image_ref} ($IMAGE_BUILD_SHA)."
  exit 0
 fi
@@ -687,13 +696,69 @@ fi
 for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl vgpu-driver/build-sd-engine.sh vgpu-driver/prepare-vgpu-generative-models.sh scripts/prepare-vgpu-generative-models.sh vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
-CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vnni|avx2|fma' | sort -u | tr '\\n' '-')"
-if [ -z "$CPU_BUILD_SIGNATURE" ]; then CPU_BUILD_SIGNATURE="generic"; fi
 DOCKER_BUILDKIT=1 docker build --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$IMAGE_BUILD_SHA"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
 """
- host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=1800)
+ host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=3600)
+def vgpu_model_mount_args(model):
+ if str(model or "").strip().lower()!="mtx3060":return []
+ root=str(VGPU_MODEL_CACHE_ROOT)
+ if not root.startswith("/") or "," in root:
+  raise RuntimeError("UMN_NEXORA_VGPU_MODELS_CACHE must be an absolute path without commas.")
+ return ["--mount",f"type=bind,source={root},target=/opt/umn-vgpu/models,readonly"]
+
+def ensure_vgpu_models(r,model):
+ if str(model or "").strip().lower()!="mtx3060":return
+ root=str(VGPU_MODEL_CACHE_ROOT)
+ if not root.startswith("/") or "," in root:
+  raise RuntimeError("UMN_NEXORA_VGPU_MODELS_CACHE must be an absolute path without commas.")
+ root_q=shlex.quote(root)
+ image_q=shlex.quote(IMAGE)
+ proxy_args=""
+ if ADMIN_IP:
+  proxy_url=shlex.quote(f"http://{ADMIN_IP}:{PROXY_PORT}")
+  no_proxy=shlex.quote(f"127.0.0.1,localhost,{ADMIN_IP}")
+  proxy_args=f"-e HTTP_PROXY={proxy_url} -e HTTPS_PROXY={proxy_url} -e NO_PROXY={no_proxy}"
+ ca_args=""
+ try:
+  root_ca_b64=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode("ascii")
+ except OSError:
+  root_ca_b64=""
+ if root_ca_b64:
+  ca_args=f"-e UMN_ROOT_CA_B64={shlex.quote(root_ca_b64)}"
+ script=f"""set -Eeuo pipefail
+ROOT={root_q}
+if [ -L "$ROOT" ]; then echo "Refusing symlink model cache root: $ROOT" >&2; exit 43; fi
+mkdir -p "$ROOT" /run/lock
+chmod 0755 "$ROOT"
+exec 9>/run/lock/umn-nexora-vgpu-models.lock
+flock -w 7200 9
+if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+ echo "UMN vGPU model cache is already verified."
+ chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
+ chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
+ exit 0
+fi
+AVAILABLE_KIB="$(df -Pk "$ROOT" | awk 'NR==2 {{print $4}}')"
+if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt {VGPU_MODEL_REQUIRED_FREE_KIB} ]; then
+ echo "MTX 3060 requires at least 15 GiB free persistent runner disk; available KiB: $AVAILABLE_KIB" >&2
+ exit 42
+fi
+docker run --rm --network host --user 0:0 --memory=1g --memory-swap=1g --cpus=1 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=512m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
+(cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
+chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
+chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
+echo "UMN vGPU MTX 3060 persistent model cache is ready."
+"""
+ result=host(r,script,timeout=7200,check=False)
+ if result.returncode==42:
+  detail=(result.stderr or result.stdout or b"insufficient persistent disk").decode("utf-8","replace")[-2000:]
+  raise RunnerIneligibleError(detail)
+ if result.returncode:
+  detail=(result.stderr or result.stdout or b"model cache preparation failed").decode("utf-8","replace")[-5000:]
+  raise RuntimeError("UMN vGPU MTX 3060 model cache preparation failed: "+detail)
+
 def network(r,user):
  digest=hashlib.sha256(user.encode()).hexdigest()
  name="nx-"+digest[:10]; bridge="brnx"+digest[:8]
@@ -1081,7 +1146,7 @@ def singleuser_environment(spawner):
   env["UMN_VGPU_PRECISION_POLICY"]=precision
   env["UMN_VGPU_PRIORITY_POLICY"]=priority
   env["UMN_VGPU_PURPOSES"]=",".join(instance_config.get("purposes",[]))
-  env["UMN_VGPU_MODELS_DIR"]="/workspace/.umn-vgpu/models"
+  env["UMN_VGPU_MODELS_DIR"]="/opt/umn-vgpu/models"
   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
   env["UMN_VGPU_INSTANCE_ID"]=instance_id
   env["UMN_VGPU_PROFILE"]=str(row["profile"] or instance_config.get("profile") or "balanced")
@@ -1238,6 +1303,8 @@ class UMNNexoraSpawner(Spawner):
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
+  preview_env=singleuser_environment(self)
+  selected_vgpu_model=preview_env.get("UMN_VGPU_MODEL") if preview_env.get("UMN_VGPU_MODE")=="vgpu" else ""
   excluded=set()
   while True:
    self._publish_stage("verificare runtime gVisor","Etapa 4/14 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
@@ -1253,8 +1320,21 @@ class UMNNexoraSpawner(Spawner):
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
-    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului…",47)
-    break
+    if selected_vgpu_model=="mtx3060":
+     self._publish_stage("pregătire cache modele AI","Etapa 7/14 · Pregătire cache persistent read-only pentru RealVisXL și FastWan (prima utilizare descarcă aproximativ 12 GiB)…",44)
+     try:
+      ensure_vgpu_models(r,selected_vgpu_model)
+     except RunnerIneligibleError as exc:
+      excluded.add(r["id"])
+      self.spawn_status=f"Runnerul {r['id']} nu are suficient spațiu persistent pentru cache-ul MTX 3060; se caută alt runner UMN…"
+      self.log.warning("NEXORA SPAWN runner=%s lacks persistent MTX 3060 model cache capacity: %s",r["id"],exc)
+      self.spawn_stage="selectare runner alternativ"
+      self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
+      cleanup_user_resources(r,user,self.container_name,logger=self.log)
+      continue
+    if capacity(r)>=0:
+     self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului…",47)
+     break
    excluded.add(r["id"])
    self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 16 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
@@ -1284,8 +1364,9 @@ class UMNNexoraSpawner(Spawner):
    "--tmpfs",f"/home/nexora:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/tmp:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/run:rw,nosuid,nodev,size=64m,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}"]
-  for k,v in env.items():
-   if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
+   args.extend(vgpu_model_mount_args(env.get("UMN_VGPU_MODEL")))
+   for k,v in env.items():
+    if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
   if self.root_mode:
    # The image entrypoint launches JupyterLab directly with allow_root=True.
    # Do not start systemd: gVisor does not expose writable cgroups.
@@ -1310,7 +1391,14 @@ class UMNNexoraSpawner(Spawner):
   expected_user="0:0" if self.root_mode else "1000:1000"
   if actual_user!=expected_user:raise RuntimeError(f"NEXORA container UID mismatch: expected {expected_user}, got {actual_user!r}.")
   if host_config.get("Runtime")!="runsc":raise RuntimeError(f"NEXORA container is not using gVisor runsc: {host_config.get('Runtime')!r}.")
-  if host_config.get("Privileged") or host_config.get("Binds"):raise RuntimeError("NEXORA container must never be privileged or receive host bind mounts.")
+  if host_config.get("Privileged") or host_config.get("Binds"):raise RuntimeError("NEXORA container must never be privileged or receive legacy -v bind mounts.")
+  actual_mounts=json.loads(command(r,["docker","inspect","-f","{{json .Mounts}}",self.container_id],timeout=20).stdout.decode() or "[]") or []
+  actual_binds=[{"Type":m.get("Type"),"Source":m.get("Source"),"Destination":m.get("Destination"),"RW":bool(m.get("RW"))} for m in actual_mounts if m.get("Type")=="bind"]
+  expected_binds=[]
+  if env.get("UMN_VGPU_MODEL")=="mtx3060":
+   expected_binds=[{"Type":"bind","Source":str(VGPU_MODEL_CACHE_ROOT),"Destination":"/opt/umn-vgpu/models","RW":False}]
+  if actual_binds!=expected_binds:raise RuntimeError(f"NEXORA container host bind-mount allowlist mismatch: {actual_binds!r}.")
+  if any(m.get("Type") not in {"tmpfs","bind"} for m in actual_mounts):raise RuntimeError("NEXORA container received an unapproved non-tmpfs mount.")
   security_opts=host_config.get("SecurityOpt") or []
   if not any("no-new-privileges" in str(x).lower() for x in security_opts):raise RuntimeError("NEXORA container lost its no-new-privileges protection.")
   if bool(host_config.get("ReadonlyRootfs"))==bool(self.root_mode):raise RuntimeError("NEXORA root filesystem read-only policy does not match the selected user mode.")

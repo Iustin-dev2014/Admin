@@ -3,6 +3,7 @@ from __future__ import annotations
 import glob,importlib.util,json,os,pathlib,re,shutil,subprocess,uuid
 from . import require_driver
 from .profiles import current_model,require_mtx3060
+from .backend import cpu_count
 require_driver()
 _MAX_IMAGE_PIXELS=8_388_608
 _MAX_VIDEO_PIXELS=1_000_000
@@ -23,8 +24,8 @@ def _binary():
 def _models():
  root=_root()
  return {
-  "image":pathlib.Path(os.environ.get("UMN_VGPU_IMAGE_MODEL",root/"image/realvisxl-v5.0-lightning-Q8_0.gguf")).expanduser().resolve(),
-  "video_diffusion":pathlib.Path(os.environ.get("UMN_VGPU_VIDEO_DIFFUSION_MODEL",root/"video/fastwan_ti2v_5b_q8_0.gguf")).expanduser().resolve(),
+  "image":pathlib.Path(os.environ.get("UMN_VGPU_IMAGE_MODEL",root/"image/realvisxl-v5.0-lightning-Q4_K.gguf")).expanduser().resolve(),
+  "video_diffusion":pathlib.Path(os.environ.get("UMN_VGPU_VIDEO_DIFFUSION_MODEL",root/"video/fastwan_ti2v_5b_q6_k.gguf")).expanduser().resolve(),
   "video_text":pathlib.Path(os.environ.get("UMN_VGPU_VIDEO_TEXT_ENCODER",root/"video/umt5-xxl-encoder-Q4_K_M.gguf")).expanduser().resolve(),
   "video_vae":pathlib.Path(os.environ.get("UMN_VGPU_VIDEO_VAE",root/"video/wan2.2_vae.safetensors")).expanduser().resolve(),
  }
@@ -47,22 +48,29 @@ def generation_capabilities():
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
  files=_models();video_keys=("video_diffusion","video_text","video_vae")
  video_files=all(files[k].is_file() for k in video_keys)
+ template_dir=pathlib.Path(__file__).with_name("dgl_templates")
+ video_templates=all((template_dir/name).is_file() for name in (
+  "wan2-2-ti2v-5b-fastwan-txt2video.dgl","wan2-2-ti2v-5b-fastwan-img2video.dgl"))
  min_video=float(os.environ.get("UMN_VGPU_VIDEO_MIN_MEMORY_GIB","16"))
  memory=_memory_limit_gib()
  return {"enabled":model,"execution_device":"CPU","physical_gpu":False,"runtime":"stable-diffusion.cpp / GGML native CPU",
   "runtime_installed":installed,"cpu_memory_limit_gib":round(memory,2),
   "image":{"available":model and installed and files["image"].is_file(),"model":str(files["image"])},
-  "video":{"available":model and installed and video_files and memory>=min_video,"model":str(files["video_diffusion"]),
-           "model_files_present":video_files,"minimum_memory_gib":min_video,"memory_sufficient":memory>=min_video},
-  "model_root":str(_root()),"note":"CPU-only build; RealVisXL Lightning image model and FastWan 2.2 TI2V 5B three-step video model. No physical GPU backend is compiled."}
+  "video":{"available":model and installed and video_files and video_templates and memory>=min_video,"model":str(files["video_diffusion"]),
+           "model_files_present":video_files,"templates_present":video_templates,"minimum_memory_gib":min_video,"memory_sufficient":memory>=min_video},
+  "model_root":str(_root()),"note":"CPU-only build; RealVisXL Lightning Q4 image model and FastWan 2.2 TI2V 5B Q6 three-step video model. No physical GPU backend is compiled."}
 def _prompt(value):
  if not isinstance(value,str) or not value.strip() or len(value)>8000:raise ValueError("prompt must contain 1–8000 characters")
  return value.strip()
 def _environment():
  env=os.environ.copy()
  for key in ("CUDA_VISIBLE_DEVICES","HIP_VISIBLE_DEVICES","ROCR_VISIBLE_DEVICES","GGML_VK_VISIBLE_DEVICES"):env[key]=""
- threads=max(1,int(env.get("UMN_VGPU_THREADS",3)))
+ available=max(1,int(cpu_count()))
+ try:requested=max(1,int(env.get("UMN_VGPU_THREADS",available)))
+ except (TypeError,ValueError):requested=available
+ threads=max(1,min(requested,available))
  env["OMP_NUM_THREADS"]=str(threads);env["OPENBLAS_NUM_THREADS"]=str(threads);env["OMP_PROC_BIND"]="close";env["OMP_PLACES"]="cores"
+ env["OMP_DYNAMIC"]="FALSE";env["OMP_MAX_ACTIVE_LEVELS"]="1"
  try:
   import imageio_ffmpeg
   env["SD_FFMPEG_PATH"]=imageio_ffmpeg.get_ffmpeg_exe()
@@ -117,7 +125,7 @@ def umn_image_generate(prompt,*,width=1024,height=1024,steps=6,guidance_scale=1.
  if not 1<=steps<=30:raise ValueError("steps must be between 1 and 30")
  if not 0<=float(guidance_scale)<=20:raise ValueError("guidance_scale must be between 0 and 20")
  model=_models()["image"]
- if not model.is_file():raise RuntimeError(f"RealVisXL Lightning model is missing: {model}. Run /usr/local/bin/umn-vgpu-prepare-models.")
+ if not model.is_file():raise RuntimeError(f"RealVisXL Lightning model is missing: {model}. The Admin-managed MTX 3060 model cache must be provisioned on this runner before generation can start.")
  out=_output()/f"umn-image-{uuid.uuid4().hex}.png"
  return _run(["-M","img_gen","-m",model,"-p",prompt,"-W",width,"-H",height,"--steps",steps,
   "--cfg-scale",guidance_scale,"--sampling-method","euler","--seed",seed,"-o",out],out)
@@ -138,7 +146,7 @@ def umn_image_upscale(image_path,*,scale=2):
 def _video_model_values(prompt,width,height,frames,fps,seed,output_pattern,first_frame=None):
  m=_models()
  missing=[str(m[k]) for k in ("video_diffusion","video_text","video_vae") if not m[k].is_file()]
- if missing:raise RuntimeError("FastWan model files are missing: "+", ".join(missing)+". Run /usr/local/bin/umn-vgpu-prepare-models.")
+ if missing:raise RuntimeError("FastWan model files are missing: "+", ".join(missing)+". The Admin-managed MTX 3060 model cache must be provisioned on this runner before generation can start.")
  values={"model_path":str(m["video_diffusion"]),"text_path":str(m["video_text"]),"vae_path":str(m["video_vae"]),
   "output_path":str(output_pattern),"prompt":prompt,"seed":int(seed),"rng_type":"cpu",
   "width":int(width),"height":int(height),"frames":int(frames),"fps":int(fps)}

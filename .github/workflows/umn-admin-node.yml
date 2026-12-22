@@ -1700,20 +1700,21 @@ jobs:
           IMAGE_TAG=umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0
           NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"
           VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"
-          IMAGE_SOURCE_SHA="$(printf '%s:%s' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" | sha256sum | awk '{print $1}')"
+          CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vbmi|avx512_vnni|avx512_bf16|avx_vnni|avx2|fma' | sort -u | paste -sd, -)"
+          if [[ "$CPU_BUILD_SIGNATURE" == *- ]]; then CPU_BUILD_SIGNATURE="generic"; fi
+          IMAGE_SOURCE_SHA="$(printf '%s:%s:%s' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{print $1}')"
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           CACHED_SOURCE_SHA="$(docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' 2>/dev/null || true)"
+          CACHED_CPU_SIGNATURE="$(docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' 2>/dev/null || true)"
           IMAGE_STARTED=$SECONDS
-          if [ "$CACHED_SOURCE_SHA" = "$IMAGE_SOURCE_SHA" ]; then
-            echo "[NEXORA prewarm] Reusing exact source-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA)."
+          if [ "$CACHED_SOURCE_SHA" = "$IMAGE_SOURCE_SHA" ] && [ "$CACHED_CPU_SIGNATURE" = "$CPU_BUILD_SIGNATURE" ]; then
+            echo "[NEXORA prewarm] Reusing exact source/CPU-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA; $CPU_BUILD_SIGNATURE)."
           else
-            echo "[NEXORA prewarm] Building image; source fingerprint changed or image is absent."
-            docker buildx build --load --progress=plain \
-              --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" \
-              --cache-from type=gha,scope=umn-nexora-image \
-              --cache-to type=gha,scope=umn-nexora-image,mode=max \
-              -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            echo "[NEXORA prewarm] Building image; source or CPU fingerprint changed or image is absent."
+            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' | grep -Fxq "$IMAGE_SOURCE_SHA"
+            docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
           fi
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null

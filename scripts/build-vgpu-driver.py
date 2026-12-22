@@ -48,6 +48,13 @@ def main():
             raise RuntimeError("Refusing to publish incomplete VGPU wheel; missing modules: "+", ".join(missing))
         if "vgpu_driver/backend.py" not in actual:
             raise RuntimeError("Refusing to publish VGPU wheel without vgpu_driver/backend.py.")
+        required_data = {
+            "vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl",
+            "vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl",
+        }
+        missing_data = sorted(required_data - actual)
+        if missing_data:
+            raise RuntimeError("Refusing to publish VGPU wheel without bundled FastWan DGL templates: " + ", ".join(missing_data))
         staged=PACKAGES/(wheel.name+".tmp")
         shutil.copyfile(wheel,staged); os.chmod(staged,0o644); os.replace(staged,PACKAGES/wheel.name)
     entries=[]

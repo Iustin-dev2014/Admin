@@ -98,23 +98,21 @@ the build enables the CPU backend only.
 
 ## CPU-only generative API (MTX 3060)
 
-The native engine is built into the NEXORA image. The recommended fast model
-pair is RealVisXL V5 Lightning Q8 for photorealistic images and FastWan 2.2
-TI2V 5B with the official three-step LCM DGL preset for video. Both execute on
-CPU; no CUDA, Vulkan GPU, or physical GPU is used.
+The native engine is built into the NEXORA image. The fast CPU-only model set
+uses RealVisXL V5 Lightning Q4_K for photorealistic images and FastWan 2.2
+TI2V 5B Q6_K with the official three-step LCM DGL preset for video. Pre-quantized
+weights avoid a slow on-runner conversion step. No CUDA, Vulkan GPU, or
+physical GPU is used.
 
-Provision the model weights explicitly (about 25 GiB peak free disk for
-download plus quantization):
-
-~~~bash
-export UMN_VGPU_DOWNLOAD_MODELS=1
-bash /usr/local/bin/umn-vgpu-prepare-models
-~~~
-
-The downloader supports HF_TOKEN and per-asset URL overrides. It does not
-download anything unless UMN_VGPU_DOWNLOAD_MODELS=1 is set. RealVisXL uses
-its OpenRAIL++ license; review and accept the model license before downloading.
-FastWan and the UMT5/VAE assets are separate model assets.
+Before an MTX 3060 container starts, NEXORA provisions the verified model set
+once per runner into a persistent host cache (about 12 GiB stored, with at
+least 15 GiB free disk required during provisioning). The cache is mounted
+read-only at /opt/umn-vgpu/models. It is not stored in the 10 GiB workspace
+tmpfs, is not included in workspace checkpoints, and is shared read-only
+because the model weights are public. The downloader verifies SHA-256 for
+every asset and resumes partial downloads. RealVisXL carries its OpenRAIL++
+license; FastWan and the UMT5/VAE assets have their respective upstream
+licenses.
 
 ~~~python
 from vgpu_driver import (
@@ -130,7 +128,9 @@ FastWan's default preset creates 81 frames at 16 FPS (about five seconds) at
 16 GiB of NEXORA container memory by default. Higher resolutions and longer
 clips require more memory and time. Image/video resize helpers use Lanczos
 resampling; they are not learned super-resolution models, and video resize
-helpers do not preserve source audio.
+helpers do not preserve source audio. The first MTX 3060 spawn on a runner can
+take longer while the persistent model cache is downloaded; later spawns reuse
+the verified cache.
 
 Model paths can be overridden with UMN_VGPU_IMAGE_MODEL,
 UMN_VGPU_VIDEO_DIFFUSION_MODEL, UMN_VGPU_VIDEO_TEXT_ENCODER, and
