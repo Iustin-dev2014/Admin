@@ -203,13 +203,44 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         dispatch.assert_not_called()
         ensure_swap.assert_not_called()
 
-    def test_personal_runner_with_two_cores_is_admitted_at_two_vcpu(self):
+    def test_personal_runner_with_three_cores_is_rejected_by_four_vcpu_policy(self):
         with patch("server.umn_nexora_spawner.host") as mocked_host:
-            mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":8388608,"available_kib":6291456,"load1":0.1}')
+            mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":3,"total_kib":8388608,"available_kib":6291456,"load1":0.1}')
             runner = {"id":"runner-small-cpu","kind":"personal","ip":"100.64.0.25"}
+            self.assertEqual(spawner_module.capacity(runner), -1)
+            self.assertIn("requires at least 4 vCPU", runner["capacity_error"])
+
+    def test_personal_runner_receives_exactly_four_vcpu(self):
+        with patch("server.umn_nexora_spawner.host") as mocked_host:
+            mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":8388608,"available_kib":6291456,"load1":0.1}')
+            runner = {"id":"runner-four-cpu","kind":"personal","ip":"100.64.0.25"}
             self.assertGreaterEqual(spawner_module.capacity(runner), 0)
-            self.assertEqual(runner["cpu_limit"], 2.0)
+            self.assertEqual(runner["cpu_limit"], 4.0)
             self.assertEqual(runner["memory_limit"], "16g")
+
+    def test_admin_and_minecraft_runners_remain_at_exactly_three_vcpu(self):
+        with patch("server.umn_nexora_spawner.host") as mocked_host:
+            mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
+            for kind in ("admin", "minecraft"):
+                runner = {"id":kind+"-node","kind":kind,"ip":"100.99.238.119"}
+                self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+                self.assertEqual(runner["cpu_limit"], 3.0)
+
+    @patch.object(spawner_module, "_admin_source_github_token", return_value="ghs_test_readonly")
+    @patch.object(spawner_module, "host")
+    def test_image_preparation_uses_authenticated_private_github_contents_api(self, mocked_host, mocked_token):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25"}
+        spawner_module.ensure_image(runner)
+        mocked_token.assert_called_once_with()
+        script = mocked_host.call_args.args[1]
+        self.assertIn("https://api.github.com/repos/Iustin-dev2014/Admin/commits/main", script)
+        self.assertIn("https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA", script)
+        self.assertIn("https://api.github.com/repos/Iustin-dev2014/Admin/contents", script)
+        self.assertIn("Accept: application/vnd.github.raw", script)
+        self.assertIn("AUTH_FILE=", script)
+        self.assertNotIn("raw.githubusercontent.com", script)
+        self.assertEqual(mocked_host.call_args.kwargs["input_data"], b"ghs_test_readonly\\n")
+        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 1800)
 
     def test_personal_runner_provisions_missing_swap_to_five_gib(self):
         runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":3071}
