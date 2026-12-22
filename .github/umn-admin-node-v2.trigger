@@ -70,3 +70,6 @@ Deploy NEXORA HOME-unset cache-root fix and run full authenticated JupyterHub sp
 Deploy Admin-owned ephemeral Tailscale auth-key issuer; RSA-encrypted Personal Runner handoff; remove all runner-side Tailscale secrets and OIDC; persist OAuth credentials only in root-only NEXORA service environment; CI + 114 NEXORA tests passed 2026-12-22
 
 Repair NEXORA spawn recovery: serialize per-user Docker bridge creation, reuse validated existing isolated networks after concurrent requests, and extend Personal Runner admission wait to 60 minutes with a 90-minute runner boot window. Add regression tests. 2026-12-22T08:XX+02:00
+
+
+NEXORA urgent recovery: restore Tailscale SSH root identity for Personal/Minecraft runners; failed spawn returns retryable HTTP 503 instead of unhandled 500; deploy latest main and restart Admin 2026-12-22T10:2x+02:00
