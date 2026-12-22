@@ -8,7 +8,7 @@ COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
 ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
 LABEL umn.vgpu.cpu-build-signature=$UMN_VGPU_CPU_BUILD_SIGNATURE
-RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && test -s /usr/local/bin/umn-vgpu-prepare-models && bash /opt/umn-vgpu-driver/build-sd-engine.sh
+RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && test -s /usr/local/bin/umn-vgpu-prepare-models && UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh
 COPY vgpu-command /usr/local/bin/vgpu
 RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
