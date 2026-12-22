@@ -1,0 +1,1 @@
+Rerun Admin with diagnostic capture for the failed NEXORA/gVisor prewarm. Source CI 51065716543 passed; upload NEXORA prewarm failure line, command, gVisor runtime, image label, package-index, disk and swap diagnostics if it fails again.
