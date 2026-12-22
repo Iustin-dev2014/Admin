@@ -382,6 +382,8 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    started=time.monotonic();deadline=started+3600;last_report=0;run_id=None;auth_branch=None
    while time.monotonic()<deadline:
     candidates=_personal_runner_peers()
+    if require_avx512:
+     candidates=[x for x in candidates if str(x.get("hostname","")).endswith("-avx512")]
     if candidates:
      if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
      if status_callback:status_callback("runner Personal Runners conectat","Personal Runner conectat la Tailscale. Verific SSH, CPU, RAM și Docker înainte de alocare…",25)
