@@ -1641,7 +1641,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          trap 'rc=$?; echo "::error::NEXORA prewarm failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; exit "$rc"' ERR
+          trap 'rc=$?; msg="NEXORA prewarm failed at line ${LINENO} (exit ${rc}); command: ${BASH_COMMAND}"; echo "::error::$msg"; printf "%s\\n" "$msg" > "$RUNNER_TEMP/umn-nexora-prewarm-failure.txt"; exit "$rc"' ERR
           PREWARM_STARTED=$SECONDS
           prewarm_mark() {
             local label="$1" started="$2"
@@ -1779,6 +1779,46 @@ jobs:
             fi
           fi
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
+
+      - name: Diagnose failed NEXORA prewarm
+        if: failure() && steps.nexora-prewarm.outcome == 'failure'
+        shell: bash
+        run: |
+          set +e
+          {
+            echo "=== NEXORA PREWARM FAILURE ==="
+            cat "$RUNNER_TEMP/umn-nexora-prewarm-failure.txt" 2>/dev/null || echo "No ERR trap file; inspect explicit exit in the prewarm step."
+            echo
+            echo "=== GVISOR ==="
+            command -v runsc || true
+            runsc --version 2>&1 || true
+            docker info --format '{{json .Runtimes}}' 2>&1 || true
+            apt-cache policy runsc 2>&1 || true
+            echo
+            echo "=== NEXORA IMAGE ==="
+            docker image inspect umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0 --format '{{json .Config.Labels}}' 2>&1 || true
+            docker image ls --filter reference='umn-nexora:*' --format '{{.Repository}}:{{.Tag}} {{.ID}}' 2>&1 || true
+            echo
+            echo "=== PRIVATE PACKAGE INDEX ==="
+            test -s /var/lib/umn-pypi/simple/nexora/index.html && echo "NEXORA index present" || echo "NEXORA index missing"
+            test -s /var/lib/umn-pypi/simple/vgpu-driver/index.html && echo "VGPU index present" || echo "VGPU index missing"
+            find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -printf '%f\\n' 2>&1 || true
+            echo
+            echo "=== DISK / SWAP ==="
+            df -h / /var/lib 2>&1 || true
+            df -i / /var/lib 2>&1 || true
+            swapon --show 2>&1 || true
+          } | tee "$RUNNER_TEMP/umn-nexora-prewarm-diagnostics.txt"
+      - name: Upload NEXORA prewarm failure diagnostics
+        if: failure() && steps.nexora-prewarm.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-nexora-prewarm-failure-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/umn-nexora-prewarm-failure.txt
+            ${{ runner.temp }}/umn-nexora-prewarm-diagnostics.txt
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
