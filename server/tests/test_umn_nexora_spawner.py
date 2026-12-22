@@ -35,6 +35,21 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("deadline=started+3600", source)
         self.assertIn("online în 60 de minute", source)
 
+    @patch.object(spawner_module, "run")
+    def test_remote_runner_ssh_uses_actions_account_and_noninteractive_sudo(self, mocked_run):
+        runner = {"id": "100.64.0.25", "kind": "personal"}
+        spawner_module.host(runner, "id -u", timeout=17)
+        args = mocked_run.call_args.args[0]
+        self.assertEqual(args[:3], ["tailscale", "ssh", "runner@100.64.0.25"])
+        self.assertEqual(args[3:7], ["sudo", "-n", "bash", "-lc"])
+        self.assertEqual(args[7], "id -u")
+        self.assertEqual(mocked_run.call_args.args[2], 17)
+
+    def test_remote_runner_ssh_rejects_unsafe_account_override(self):
+        runner = {"id": "100.64.0.25", "kind": "minecraft", "ssh_user": "runner;id"}
+        with self.assertRaisesRegex(RuntimeError, "invalid Tailscale SSH account"):
+            spawner_module.host(runner, "id -u")
+
     def test_subprocess_environment_restores_home_and_xdg_when_systemd_strips_them(self):
         with patch.dict(os.environ, {"HOME": "", "XDG_CONFIG_HOME": "", "XDG_CACHE_HOME": ""}):
             result = spawner_module.run([
