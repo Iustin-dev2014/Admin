@@ -81,3 +81,46 @@ separate measurements; GEMM GFLOPS must not be presented as LLM tokens/sec.
 `vgpu info` reports the CPU features, cgroup-visible CPU budget, BLAS/OpenMP
 libraries, and optional AI runtimes that were actually detected. An API is
 advertised as supported only after a real adapter and conformance tests exist.
+
+
+## Virtual accelerator SKUs
+
+Both products are software-only profiles executed by the CPU allocated to
+NEXORA. They are not physical NVIDIA devices.
+
+- `UMN_VGPU_MODEL=mtx2080`: tensor/scientific/image-processing/software-graphics compute. Generative image/video entry points are disabled.
+- `UMN_VGPU_MODEL=mtx3060`: the shared compute core plus CPU-only OpenVINO GenAI image/video pipelines.
+
+SKU names do not fabricate 2x/3x speed multipliers. Performance claims require
+same-runner, same-workload measurements.
+
+## CPU-only generative API (MTX 3060)
+
+Install the optional runtime with `pip install 'vgpu-driver[generative]'`.
+Prepare converted models once in a trusted environment:
+
+```bash
+pip install optimum-intel
+bash scripts/prepare-vgpu-generative-models.sh
+```
+
+Mount the converted model directory into NEXORA and set
+`UMN_VGPU_MODELS_DIR`, `UMN_VGPU_MODEL=mtx3060`, and `UMN_VGPU_MODE=vgpu`.
+
+```python
+from vgpu_driver import (
+    umn_image_generate, umn_image_edit, umn_image_refine, umn_image_upscale,
+    umn_video_generate, umn_video_from_image, umn_video_extend, umn_video_upscale,
+)
+image = umn_image_generate("Photorealistic alpine lake at sunrise", width=1024, height=1024)
+video = umn_video_generate("A cinematic camera move across an alpine lake", frames=49, fps=24)
+```
+
+The image pipeline uses Stable Diffusion XL INT4 OpenVINO; video uses LTX-Video
+INT8 OpenVINO. All pipelines explicitly instantiate the OpenVINO `CPU` device.
+Model weights are separate, versioned assets and are not downloaded during
+notebook startup. Image/video Lanczos upscaling is deterministic resampling,
+not AI super-resolution; video helpers do not preserve source audio.
+
+CPU-only diffusion/video generation is not a millisecond operation. Actual
+latency depends on CPU, model, precision, dimensions, steps and frames.
