@@ -112,7 +112,10 @@ def clean_config(p):
     if profile not in {"balanced","compute","ai","graphics","mixed"}: raise ValueError("Profil necunoscut.")
     purposes=p.get("purposes",["general"]); allowed={"ai","graphics","scientific","python","image","video","general"}
     if not isinstance(purposes,list) or not purposes or len(purposes)>7 or any(x not in allowed for x in purposes): raise ValueError("Scopuri invalide.")
-    accelerator_model=str(p.get("accelerator_model",p.get("model","mtx2080"))).strip().lower()\n    if accelerator_model not in {"mtx2080","mtx3060"}: raise ValueError("Modelul acceleratorului trebuie să fie MTX 2080 sau MTX 3060.")\n    if accelerator_model=="mtx2080" and any(x in purposes for x in ("image","video")): raise ValueError("Generarea AI de imagini și videoclipuri necesită vGPU MTX 3060.")\n    precision=str(p.get("precision","auto"))
+    accelerator_model=str(p.get("accelerator_model",p.get("model","mtx2080"))).strip().lower()
+    if accelerator_model not in {"mtx2080","mtx3060"}: raise ValueError("Modelul acceleratorului trebuie să fie MTX 2080 sau MTX 3060.")
+    if accelerator_model=="mtx2080" and any(x in purposes for x in ("image","video")): raise ValueError("Generarea AI de imagini și videoclipuri necesită vGPU MTX 3060.")
+    precision=str(p.get("precision","auto"))
     if precision not in {"auto","fp32","fp16","bf16","int8","int4"}: raise ValueError("Precizie invalidă.")
     priority=str(p.get("priority","normal"))
     if priority not in {"low","normal","high"}: raise ValueError("Prioritate invalidă.")

@@ -42,7 +42,11 @@ def test_configuration_is_validated_and_providerless():
     assert config["threads"] == 8
     assert config["external_gpu_providers"] is False
     assert config["driver_required"] is True
-    assert config["driver_protocol"] == "umn-vgpu/1"\n    assert config["accelerator_model"] == "mtx2080"\n    with pytest.raises(ValueError, match="MTX 3060"):\n        vgpu.clean_config({"accelerator_model":"mtx2080","purposes":["image"]})\n    assert vgpu.clean_config({"accelerator_model":"mtx3060","purposes":["image","video"]})["accelerator_model"] == "mtx3060"
+    assert config["driver_protocol"] == "umn-vgpu/1"
+    assert config["accelerator_model"] == "mtx2080"
+    with pytest.raises(ValueError, match="MTX 3060"):
+        vgpu.clean_config({"accelerator_model":"mtx2080","purposes":["image"]})
+    assert vgpu.clean_config({"accelerator_model":"mtx3060","purposes":["image","video"]})["accelerator_model"] == "mtx3060"
     with pytest.raises(ValueError):
         vgpu.clean_config({"profile": "cuda-provider", "purposes": ["ai"]})
     with pytest.raises(ValueError):
@@ -94,7 +98,8 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
     script = vgpu.enrollment_script("single-use-placeholder")
     compile(script, "umn_vgpu_enrollment.py", "exec")
     assert "https://signup.api.umn.internal/vgpu/api/enroll" in script
-    assert "UMN_VGPU_MEMORY_BUDGET_BYTES" in script\n    assert "UMN_VGPU_MODEL" in script
+    assert "UMN_VGPU_MEMORY_BUDGET_BYTES" in script
+    assert "UMN_VGPU_MODEL" in script
     assert "UMN_ROOT_CA_PEM" in script
     assert "create_default_context(cadata=UMN_ROOT_CA_PEM)" in script
     assert "urllib.request.ProxyHandler({})" in script
