@@ -51,30 +51,26 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = Path(spawner_module.__file__).read_text(encoding="utf-8")
         self.assertEqual(source.count("*private_host_args()"), 2)
 
-    def test_spawn_form_offers_all_runner_targets_and_marks_premium_access(self):
+    def test_spawn_form_offers_all_runner_targets_and_personal_is_free(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
         # Exercise the exact JupyterHub 5.3 entry point. Its get_options_form()
         # passes the spawner as an explicit callback argument to options_form().
-        with patch.object(spawner_module, "nexora_has_premium", return_value=True):
-            form = asyncio.run(spawner.get_options_form())
+        form = asyncio.run(spawner.get_options_form())
         self.assertIn("value='auto'", form)
         self.assertIn("value='minecraft'", form)
         self.assertIn("value='admin'", form)
-        self.assertIn('value="personal">Personal Runners', form)
-        with patch.object(spawner_module, "nexora_has_premium", return_value=False):
-            form = asyncio.run(spawner.get_options_form())
-        self.assertIn('value="personal" disabled', form)
+        self.assertIn('value="personal">Personal Runners · Gratuit', form)
+        self.assertNotIn('value="personal" disabled', form)
 
-    def test_personal_runner_option_is_server_side_premium_gated(self):
+    def test_personal_runner_option_has_no_subscription_requirement(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
-        with patch.object(spawner_module, "nexora_has_premium", return_value=False):
-            with self.assertRaisesRegex(ValueError, "Premium sau MAX activ"):
-                spawner.options_from_form({"runner_target": ["personal"]})
-        with patch.object(spawner_module, "nexora_has_premium", return_value=True):
-            self.assertEqual(spawner.options_from_form({"runner_target": ["personal"]}), {"runner_target": "personal"})
+        self.assertEqual(spawner.options_from_form({"runner_target": ["personal"]}), {"runner_target": "personal"})
         self.assertEqual(spawner.options_from_form({"runner_target": ["admin"]}), {"runner_target": "admin"})
+        source = Path(spawner_module.__file__).read_text(encoding="utf-8")
+        self.assertNotIn("nexora_has_premium", source)
+        self.assertNotIn("necesită un abonament UMN Premium", source)
 
     @patch("server.umn_nexora_spawner.ensure_workspace_swap")
     @patch("server.umn_nexora_spawner.capacity", side_effect=[0.8,0.7])
