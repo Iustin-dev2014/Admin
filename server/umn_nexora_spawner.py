@@ -153,7 +153,7 @@ def capacity(r,provisional=False):
   # available RAM, swap and CPU. The physical host reserve remains mandatory.
   r["total_cores"]=cores;r["cpu_limit"]=DEFAULT_CPUS
   r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
-  r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free
+  r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free;r["swap_total_mib"]=swap_total
   r["combined_available_mib"]=safe_available_mib;r["total_memory_mib"]=total
   cpu_free=max(0.0,cores-float(stats["load1"]))/cores
   return min(cpu_free,safe_available_mib/max(1,total+swap_total))
@@ -482,8 +482,14 @@ sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
 """
  host(r,s,timeout=600)
 def ensure_workspace_swap(r):
- # /workspace is a 10 GiB tmpfs. Keep physical RAM limits separate by
- # providing 10 GiB of host swap as slower backing for infrequently used pages.
+ # GitHub-hosted Personal Runners do not expose CAP_SYS_ADMIN/swapon.
+ # They use the actual host swap (often zero) and receive a matching
+ # Docker MemorySwap ceiling; never reject a healthy hosted runner for this.
+ if r.get("kind")=="personal":
+  r["workspace_swap_mode"]="host-provided"
+  return
+ # Self-managed Admin/Minecraft hosts can provision the 10 GiB backing used
+ # by the NEXORA tmpfs workspace.
  s=r"""
  set -euo pipefail
  MIN_SWAP_KIB=$((10*1024*1024))
@@ -513,6 +519,14 @@ def ensure_workspace_swap(r):
  [ "$ACTUAL_SWAP_KIB" -ge "$MIN_SWAP_KIB" ] || { echo "NEXORA workspace swap backing is below 10 GiB."; exit 1; }
  """
  host(r,s,timeout=600)
+
+
+def container_memory_swap_limit(r,memory_limit):
+ # Docker expects MemorySwap to be the combined RAM+swap ceiling. On hosted
+ # Personal Runners without host swap, set it equal to Memory (swap disabled).
+ memory_gib=int(str(memory_limit).lower().removesuffix("g"))
+ host_swap_gib=min(10,max(0,int(r.get("swap_total_mib",0))//1024))
+ return f"{memory_gib+host_swap_gib}g"
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
  s=f"""set -Eeuo pipefail
@@ -1154,7 +1168,7 @@ class UMNNexoraSpawner(Spawner):
   env["NEXORA_PAGES_API_URL"]=f"http://{ADMIN_IP}:8091/hub/nexora/api/pages"
   env["UMN_NEXORA_ROOT_MODE"]="1" if self.root_mode else "0"
   memory_limit=r.get("memory_limit",DEFAULT_MEMORY)
-  memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
+  memory_swap_limit=container_memory_swap_limit(r,memory_limit)
   args=["docker","run","-d","--name",self.container_name,"--label","umn.nexora.managed=true",
    "--label","umn.nexora.user="+user,"--runtime=runsc","--network",self.network,"--ip",self.container_ip,
    "--publish",f"{bind}::8888","--publish",f"{bind}::8080",
@@ -1391,7 +1405,7 @@ async def run_oneshot(username,code):
   await asyncio.to_thread(firewall,runner,job,bridge,subnet,ip,True)
   ca=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode() if ROOT_CA_PATH.is_file() else ""
   memory_limit=runner.get("memory_limit",DEFAULT_MEMORY)
-  memory_swap_limit=f"{int(memory_limit[:-1])+10}g"
+  memory_swap_limit=container_memory_swap_limit(r,memory_limit)
   args=["docker","run","--rm","-i","--name",container_name,"--runtime=runsc","--network",net,"--ip",ip,
    "--cpus",str(runner.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,
    "--pids-limit","128","--cap-drop=ALL","--security-opt=no-new-privileges","--read-only",
