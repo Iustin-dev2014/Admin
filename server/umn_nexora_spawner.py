@@ -57,7 +57,7 @@ def _remote_runner_ssh_args(runner,script):
  # The UMN tailnet SSH policy authorizes the root login for tagged ephemeral
  # runners. Do not substitute the GitHub Actions Unix account: Tailscale SSH
  # evaluates the requested remote user against its own SSH policy.
- return ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
+ return ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",shlex.quote(script)]
 def host(runner,script,input_data=None,timeout=240,check=True):
  if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
  return run(_remote_runner_ssh_args(runner,script),input_data,timeout,check)
