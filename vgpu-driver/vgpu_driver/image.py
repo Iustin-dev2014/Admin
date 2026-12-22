@@ -1,7 +1,11 @@
-"""CPU image-processing primitives guarded by the UMN VGPU driver."""
+"""Optimized CPU image-processing primitives for UMN vGPU."""
 from __future__ import annotations
 from . import require_driver
 require_driver()
+try:
+    from . import _graphics_ext as _native
+except ImportError:
+    _native=None
 
 def _np():
     try: import numpy as np; return np
@@ -50,16 +54,33 @@ def vertical_flip(image):return _np().flip(_np().asarray(image),axis=0).copy()
 def rotate90(image,k=1):return _np().rot90(_np().asarray(image),k=int(k)%4).copy()
 
 def gaussian_blur(image,radius=1,sigma=None):
-    np=_np();a=np.asarray(image,dtype=np.float32);r=max(1,min(int(radius),12));s=float(sigma or max(.5,r/2))
+    """Separable 1-D Gaussian; uses native OpenMP C when the extension is built."""
+    np=_np();a=np.ascontiguousarray(image,dtype=np.float32)
+    if a.ndim not in (2,3) or min(a.shape[:2])<1:raise ValueError("Image must be a non-empty HxW or HxWxC array.")
+    r=max(0,min(int(radius),32))
+    if r==0:return a.copy()
+    s=float(sigma if sigma is not None else max(.5,r/2))
+    if not np.isfinite(s) or s<=0:raise ValueError("sigma must be positive and finite.")
+    h,w=a.shape[:2];channels=1 if a.ndim==2 else a.shape[2]
+    source=a.reshape(h,w,channels);out=np.empty_like(source)
+    if _native is not None:
+        _native.gaussian_blur(source,out,h,w,channels,r,s)
+        return out.reshape(a.shape)
     x=np.arange(-r,r+1,dtype=np.float32);kernel=np.exp(-(x*x)/(2*s*s));kernel/=kernel.sum()
-    out=a.copy()
-    for axis in (0,1):
-        pad=[(0,0)]*out.ndim;pad[axis]=(r,r);p=np.pad(out,pad,mode="reflect")
-        acc=np.zeros_like(out)
-        for i,weight in enumerate(kernel):
-            sl=[slice(None)]*out.ndim;sl[axis]=slice(i,i+out.shape[axis]);acc+=p[tuple(sl)]*weight
-        out=acc
-    return out
+    tmp=np.empty_like(source)
+    # Fallback remains separable and bounded to the input image; no KxK window.
+    for k,weight in enumerate(kernel):
+        dx=k-r
+        if dx<0:tmp[:, -dx:]+=source[:, :w+dx]*weight
+        elif dx>0:tmp[:, :w-dx]+=source[:, dx:]*weight
+        else:tmp+=source*weight
+    out.fill(0)
+    for k,weight in enumerate(kernel):
+        dy=k-r
+        if dy<0:out[-dy:]+=tmp[:h+dy]*weight
+        elif dy>0:out[:h-dy]+=tmp[dy:]*weight
+        else:out+=tmp*weight
+    return out.reshape(a.shape)
 
 def sobel_edges(image):
     np=_np();g=to_grayscale(image);p=np.pad(g,1,mode="edge")
