@@ -403,7 +403,7 @@ def _load_gpu_ca_certificate() -> str:
     return _validate_gpu_ca_pem(pem)
 
 
-def _make_tailscale_authkey(provider: str) -> str:
+def _make_tailscale_authkey(provider: str, target_tag: str | None = None) -> str:
     """Mint a one-use, pre-authorized ephemeral key with the existing UMN OAuth client."""
     client_id = os.environ.get("UMN_TS_ADMIN_CLIENT_ID", "").strip()
     client_secret = os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET", "").strip()
@@ -418,7 +418,7 @@ def _make_tailscale_authkey(provider: str) -> str:
     # It may mint a distinct GPU tag only when the tailnet policy grants tag:umn-admin
     # ownership of tag:umn-gpu (or the OAuth client is explicitly allowed that tag).
     oauth_tag = os.environ.get("UMN_GPU_TAILSCALE_OAUTH_TAG", "tag:umn-admin").strip()
-    gpu_tag = os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu").strip()
+    gpu_tag = (target_tag or os.environ.get("UMN_GPU_TAILSCALE_TAG", "tag:umn-gpu")).strip()
     if not oauth_tag.startswith("tag:") or not gpu_tag.startswith("tag:"):
         raise RuntimeError(
             "UMN_GPU_TAILSCALE_OAUTH_TAG and UMN_GPU_TAILSCALE_TAG must be valid Tailscale tags."
