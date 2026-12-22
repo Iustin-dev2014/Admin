@@ -128,10 +128,14 @@ def gemm(a, b, precision="fp32"):
 
 
 def softmax(x, axis=-1):
+    """Stable in-place-on-temporary softmax with fewer full-tensor allocations."""
     np = _np()
     values = np.asarray(x, dtype=np.float32)
-    exp = np.exp(values - np.max(values, axis=axis, keepdims=True))
-    return exp / np.maximum(exp.sum(axis=axis, keepdims=True), 1e-30)
+    shifted = values - np.max(values, axis=axis, keepdims=True)
+    np.exp(shifted, out=shifted)
+    denominator = shifted.sum(axis=axis, keepdims=True)
+    np.divide(shifted, np.maximum(denominator, 1e-30), out=shifted)
+    return shifted
 
 
 def attention(q, k, v, scale=None):
