@@ -488,46 +488,53 @@ sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
   detail=str(exc).strip() or f"remote setup command failed without stdout/stderr ({type(exc).__name__})"
   raise RuntimeError(f"gVisor runtime setup failed on runner {r.get('id','unknown')}: {detail}") from exc
 def ensure_workspace_swap(r):
- # Personal Runners cannot provision host swap themselves. They may only
- # proceed when the host already exposes the full 10 GiB backing required
- # by NEXORA; otherwise the caller excludes this runner and selects another.
- if r.get("kind")=="personal":
-  s="MIN_SWAP_KIB=$((10*1024*1024)); ACTUAL_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps); [ \"$ACTUAL_SWAP_KIB\" -ge \"$MIN_SWAP_KIB\" ] || { echo \"Personal Runner exposes only $((ACTUAL_SWAP_KIB/1024)) MiB swap; NEXORA requires 10240 MiB.\"; exit 1; }"
-  host(r,s,timeout=30)
-  r["workspace_swap_mode"]="host-provided"
-  return
- # Self-managed Admin/Minecraft hosts can provision the 10 GiB backing used
- # by the NEXORA tmpfs workspace.
- s=r"""
- set -euo pipefail
- MIN_SWAP_KIB=$((10*1024*1024))
- CURRENT_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps)
- if [ "$CURRENT_SWAP_KIB" -lt "$MIN_SWAP_KIB" ]; then
-  SWAPFILE=/var/lib/umn-nexora-workspace.swap
-  mkdir -p /var/lib
-  if [ ! -f "$SWAPFILE" ] || [ "$(stat -c %s "$SWAPFILE")" -lt $((10*1024*1024*1024)) ]; then
-   if grep -Fq "$SWAPFILE" /proc/swaps; then
-    echo "Existing NEXORA swapfile is active but smaller than 10 GiB; refusing to replace it."
-    exit 1
-   fi
-   AVAILABLE_KIB=$(df -Pk /var/lib | awk 'NR==2 { print $4 }')
-   if [ "$AVAILABLE_KIB" -lt "$MIN_SWAP_KIB" ]; then
-    echo "Insufficient disk space for the 10 GiB NEXORA workspace swap backing."
+ # Every NEXORA runner must expose at least 5 GiB of real host swap.
+ # Personal Runners are ephemeral GitHub-hosted VMs, but Tailscale SSH reaches
+ # them as root. Provision a dedicated swapfile when the image's default swap
+ # is insufficient; never claim backing that is not active in /proc/swaps.
+ minimum_swap_gib=5
+ minimum_swap_kib=minimum_swap_gib*1024*1024
+ swapfile="/var/lib/umn-nexora-workspace.swap"
+ s=f"""
+set -Eeuo pipefail
+MIN_SWAP_KIB=$(({minimum_swap_gib}*1024*1024))
+SWAPFILE={shlex.quote(swapfile)}
+CURRENT_SWAP_KIB=$(awk 'NR>1 {{ total += $3 }} END {{ print total+0 }}' /proc/swaps)
+if [ "$CURRENT_SWAP_KIB" -lt "$MIN_SWAP_KIB" ]; then
+ mkdir -p /var/lib
+ if ! grep -Fq "$SWAPFILE" /proc/swaps; then
+  REQUIRED_KIB=$((MIN_SWAP_KIB-CURRENT_SWAP_KIB))
+  REQUIRED_BYTES=$((REQUIRED_KIB*1024))
+  EXISTING_BYTES=0
+  [ ! -f "$SWAPFILE" ] || EXISTING_BYTES=$(stat -c %s "$SWAPFILE")
+  if [ "$EXISTING_BYTES" -lt "$REQUIRED_BYTES" ]; then
+   AVAILABLE_KIB=$(df -Pk /var/lib | awk 'NR==2 {{ print $4 }}')
+   if [ "$AVAILABLE_KIB" -lt "$((REQUIRED_KIB/1024+256))" ]; then
+    echo "Insufficient disk space to provision the missing NEXORA swap backing: need $((REQUIRED_KIB/1024)) MiB, available $AVAILABLE_KIB KiB."
     exit 1
    fi
    rm -f "$SWAPFILE"
-   fallocate -l 10G "$SWAPFILE" || dd if=/dev/zero of="$SWAPFILE" bs=1M count=10240 status=none
-   chmod 600 "$SWAPFILE"
-   mkswap "$SWAPFILE" >/dev/null
+   fallocate -l "$REQUIRED_BYTES" "$SWAPFILE" || dd if=/dev/zero of="$SWAPFILE" bs=1M count="$(( (REQUIRED_KIB+1023)/1024 ))" status=none
   fi
-  if ! grep -Fq "$SWAPFILE" /proc/swaps; then swapon "$SWAPFILE"; fi
+  chmod 600 "$SWAPFILE"
+  mkswap "$SWAPFILE" >/dev/null
+  if ! swapon "$SWAPFILE"; then
+   echo "Could not activate the NEXORA swapfile. The runner kernel must permit swapon (CAP_SYS_ADMIN)."
+   exit 1
+  fi
  fi
- sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
- ACTUAL_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps)
- [ "$ACTUAL_SWAP_KIB" -ge "$MIN_SWAP_KIB" ] || { echo "NEXORA workspace swap backing is below 10 GiB."; exit 1; }
- """
- host(r,s,timeout=600)
-
+fi
+sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
+ACTUAL_SWAP_KIB=$(awk 'NR>1 {{ total += $3 }} END {{ print total+0 }}' /proc/swaps)
+[ "$ACTUAL_SWAP_KIB" -ge "$MIN_SWAP_KIB" ] || {{ echo "NEXORA swap backing is only $((ACTUAL_SWAP_KIB/1024)) MiB; 5120 MiB is required."; exit 1; }}
+echo "NEXORA_SWAP_READY_MIB=$((ACTUAL_SWAP_KIB/1024))"
+"""
+ try:
+  host(r,s,timeout=600)
+ except Exception as exc:
+  detail=str(exc).strip() or f"remote swap provisioning failed ({type(exc).__name__})"
+  raise RuntimeError(f"Could not provision the required 5 GiB NEXORA swap backing on runner {r.get('id','unknown')}: {detail}") from exc
+ r["workspace_swap_mode"]="provisioned-host-swap" if r.get("kind")=="personal" else "host-swap"
 
 def container_memory_swap_limit(r,memory_limit):
  # Docker expects MemorySwap to be the combined RAM+swap ceiling. On hosted
