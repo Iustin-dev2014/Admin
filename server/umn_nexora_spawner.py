@@ -648,6 +648,8 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
   "vgpu-driver/vgpu_driver/image.py|vgpu-driver/vgpu_driver/image.py"
   "vgpu-driver/vgpu_driver/nn.py|vgpu-driver/vgpu_driver/nn.py"
   "vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py"
+  "vgpu-driver/vgpu_driver/profiles.py|vgpu-driver/vgpu_driver/profiles.py"
+  "vgpu-driver/vgpu_driver/generation.py|vgpu-driver/vgpu_driver/generation.py"
   "vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py"
   "nexora/python-sdk/pyproject.toml|python-sdk/pyproject.toml"
   "nexora/python-sdk/nexora/__init__.py|python-sdk/nexora/__init__.py"
@@ -677,7 +679,7 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
 else
  echo "[NEXORA source cache] Reusing permanent source context for $SOURCE_SHA."
 fi
-for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
+for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
 DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
@@ -1043,7 +1045,7 @@ def singleuser_environment(spawner):
   if not instance_id:raise RuntimeError("VGPU was selected without an instance ID.")
   from server import umn_vgpu
   with umn_vgpu.db_connect() as db:
-   linked=db.execute("SELECT a.email,a.verified,i.state FROM instances i JOIN accounts a ON a.username=i.username COLLATE NOCASE WHERE i.id=?",
+   linked=db.execute("SELECT a.email,a.verified,i.state,i.config FROM instances i JOIN accounts a ON a.username=i.username COLLATE NOCASE WHERE i.id=?",
     (instance_id,)).fetchone()
   with connect() as db:
    identity=db.execute("SELECT email,email_verified_at FROM accounts WHERE username=? COLLATE NOCASE",
@@ -1052,7 +1054,16 @@ def singleuser_environment(spawner):
       or int(identity["email_verified_at"] or 0)<=0
       or str(linked["email"]).casefold()!=str(identity["email"]).casefold()):
    raise RuntimeError("Selected VGPU instance is offline or no longer linked to this verified NEXORA identity; refusing to start.")
+  try:
+   instance_config=json.loads(linked["config"] or "{}")
+   model=str(instance_config.get("accelerator_model","mtx2080")).strip().lower()
+  except (TypeError,ValueError) as exc:
+   raise RuntimeError("Selected VGPU instance has invalid model configuration.") from exc
+  if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected VGPU instance has an unsupported virtual model.")
   env["UMN_VGPU_MODE"]="vgpu"
+  env["UMN_VGPU_MODEL"]=model
+  env["UMN_VGPU_MODELS_DIR"]="/workspace/.umn-vgpu/models"
+  env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
   env["UMN_VGPU_INSTANCE_ID"]=instance_id
   env["UMN_VGPU_PROFILE"]=str(row["profile"] or "balanced")
  else:
