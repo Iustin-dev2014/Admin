@@ -863,8 +863,8 @@ class NexoraAcceleratorHandler(BaseHandler):
    row=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
     (self.current_user.name,)).fetchone()
   selected=dict(row) if row else {"mode":"cpu","instance_id":"","profile":"balanced"}
-   selected_instance=next((item for item in instances if item["id"]==selected.get("instance_id")),None)
-   selected["accelerator_model"]=selected_instance.get("accelerator_model") if selected_instance else None
+  selected_instance=next((item for item in instances if item["id"]==selected.get("instance_id")),None)
+  selected["accelerator_model"]=selected_instance.get("accelerator_model") if selected_instance else None
   self.finish(json_encode({"ok":True,"driver":driver,"vgpu_linked":bool(linked),
    "vgpu_username":linked["username"] if linked else None,"link_method":"matching_verified_email",
    "instances":instances,"selection":selected,"portal_url":"https://signup.api.umn.internal/vgpu/"}))
