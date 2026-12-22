@@ -19,7 +19,12 @@ name: UMN Admin Node V-2.0
           - '300'
           - '340'
       avx512_retry_count:
-        description: Maximum automatic AVX-512 runner replacements (0 = disabled; exact limit)
+        description: Maximum automatic AVX-512 runner replacements for Admin Node (0 = disabled; exact limit)
+        type: number
+        required: false
+        default: 0
+      personal_runner_avx512_retry_count:
+        description: Admin policy — maximum AVX-512 Personal Runner replacements offered when a user opts in (0–10)
         type: number
         required: false
         default: 0
@@ -96,6 +101,7 @@ jobs:
       UMN_AI_API_KEY: ${{ secrets.UMN_AI_API_KEY }}
       UMN_AI_PROVIDERS_JSON: ${{ secrets.UMN_AI_PROVIDERS_JSON }}
       UMN_AI_ENABLED: 'false'
+      UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT: ${{ inputs.personal_runner_avx512_retry_count || '0' }}
       PYTHONUNBUFFERED: '1'
     steps:
       - name: First-step CPU admission — AVX-512, model and AMX
