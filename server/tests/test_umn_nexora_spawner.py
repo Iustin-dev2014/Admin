@@ -16,6 +16,21 @@ except ImportError:
 
 @unittest.skipIf(UMNNexoraSpawner is None, "NEXORA spawner tests require JupyterHub dependencies")
 class NexoraSpawnerPortTests(unittest.TestCase):
+    def test_subprocess_environment_restores_home_and_xdg_when_systemd_strips_them(self):
+        with patch.dict(os.environ, {"HOME": "", "XDG_CONFIG_HOME": "", "XDG_CACHE_HOME": ""}):
+            result = spawner_module.run([
+                "python3", "-c",
+                "import json,os; print(json.dumps({k:os.environ.get(k) for k in ('HOME','XDG_CONFIG_HOME','XDG_CACHE_HOME')}))"
+            ])
+        import json
+        env = json.loads(result.stdout.decode("utf-8"))
+        self.assertTrue(env["HOME"])
+        self.assertTrue(Path(env["HOME"]).is_dir())
+        self.assertTrue(env["XDG_CONFIG_HOME"])
+        self.assertTrue(Path(env["XDG_CONFIG_HOME"]).is_dir())
+        self.assertTrue(env["XDG_CACHE_HOME"])
+        self.assertTrue(Path(env["XDG_CACHE_HOME"]).is_dir())
+
     @patch.object(spawner_module, "host")
     def test_command_helper_preserves_argument_boundaries(self, host_mock):
         runner = {"id": "test-runner", "kind": "admin"}
