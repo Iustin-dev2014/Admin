@@ -488,10 +488,12 @@ sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
   detail=str(exc).strip() or f"remote setup command failed without stdout/stderr ({type(exc).__name__})"
   raise RuntimeError(f"gVisor runtime setup failed on runner {r.get('id','unknown')}: {detail}") from exc
 def ensure_workspace_swap(r):
- # GitHub-hosted Personal Runners do not expose CAP_SYS_ADMIN/swapon.
- # They use the actual host swap (often zero) and receive a matching
- # Docker MemorySwap ceiling; never reject a healthy hosted runner for this.
+ # Personal Runners cannot provision host swap themselves. They may only
+ # proceed when the host already exposes the full 10 GiB backing required
+ # by NEXORA; otherwise the caller excludes this runner and selects another.
  if r.get("kind")=="personal":
+  s="MIN_SWAP_KIB=$((10*1024*1024)); ACTUAL_SWAP_KIB=$(awk 'NR>1 { total += $3 } END { print total+0 }' /proc/swaps); [ \"$ACTUAL_SWAP_KIB\" -ge \"$MIN_SWAP_KIB\" ] || { echo \"Personal Runner exposes only $((ACTUAL_SWAP_KIB/1024)) MiB swap; NEXORA requires 10240 MiB.\"; exit 1; }"
+  host(r,s,timeout=30)
   r["workspace_swap_mode"]="host-provided"
   return
  # Self-managed Admin/Minecraft hosts can provision the 10 GiB backing used
