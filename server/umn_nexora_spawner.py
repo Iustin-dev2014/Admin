@@ -868,8 +868,12 @@ def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,s
  if network_name:command(r,["docker","network","rm",network_name],timeout=30,check=False)
 
 class UMNNexoraSpawner(Spawner):
- def options_form(self):
-  premium=nexora_has_premium(getattr(getattr(self,"user",None),"name",""))
+ def options_form(self,spawner=None):
+  # JupyterHub 5.3 calls the configured form as options_form(spawner).
+  # Accept that explicit argument (and self for direct/backward-compatible calls)
+  # so GET /hub/spawn cannot fail before the user's runner selector is rendered.
+  owner=spawner if spawner is not None else self
+  premium=nexora_has_premium(getattr(getattr(owner,"user",None),"name",""))
   personal=('<option value="personal">Personal Runners · PREMIUM</option>' if premium else
    '<option value="personal" disabled>Personal Runners · PREMIUM (necesită abonament activ)</option>')
   return ("<fieldset style='max-width:680px;padding:18px;border:1px solid #456;border-radius:12px'>"
