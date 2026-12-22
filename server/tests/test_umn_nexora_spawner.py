@@ -239,7 +239,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("Accept: application/vnd.github.raw", script)
         self.assertIn("AUTH_FILE=", script)
         self.assertNotIn("raw.githubusercontent.com", script)
-        self.assertEqual(mocked_host.call_args.kwargs["input_data"], b"ghs_test_readonly\\n")
+        self.assertEqual(mocked_host.call_args.kwargs["input_data"], b"ghs_test_readonly\n")
         self.assertEqual(mocked_host.call_args.kwargs["timeout"], 1800)
 
     def test_personal_runner_provisions_missing_swap_to_five_gib(self):
@@ -491,6 +491,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_snapshot.assert_called_once()
         self.assertEqual(mocked_command.call_count, 1)
 
+    @patch.dict(os.environ, {"UMN_GITHUB_SOURCE_TOKEN":"test-runner-source-token"})
     @patch("server.umn_nexora_spawner.host")
     def test_remote_runner_image_build_downloads_all_root_entrypoint_assets(self, mocked_host):
         runner = {"id": "runner-42", "kind": "minecraft", "ip": "100.99.238.120"}
