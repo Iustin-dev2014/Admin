@@ -42,7 +42,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "100.64.0.25", "kind": "personal", "ssh_user": "runner"}
         spawner_module.host(runner, "id -u", timeout=17)
         args = mocked_run.call_args.args[0]
-        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", "id -u"])
+        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", shlex.quote("id -u")])
         self.assertEqual(mocked_run.call_args.args[2], 17)
 
     def test_failed_spawn_returns_retryable_503_instead_of_unhandled_500(self):
@@ -203,13 +203,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             self.assertEqual(runner["cpu_limit"], 2.0)
             self.assertEqual(runner["memory_limit"], "16g")
 
-    def test_personal_runner_does_not_attempt_privileged_host_swap(self):
-        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":0}
+    def test_personal_runner_requires_ten_gib_existing_host_swap_without_provisioning(self):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":10240}
         with patch.object(spawner_module, "host") as host_mock:
             spawner_module.ensure_workspace_swap(runner)
-        host_mock.assert_not_called()
+        host_mock.assert_called_once()
+        self.assertEqual(host_mock.call_args.kwargs["timeout"], 30)
         self.assertEqual(runner["workspace_swap_mode"], "host-provided")
-        self.assertEqual(spawner_module.container_memory_swap_limit(runner, "16g"), "16g")
+        self.assertEqual(spawner_module.container_memory_swap_limit(runner, "16g"), "26g")
+
+    def test_personal_runner_with_insufficient_host_swap_is_rejected(self):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":2048}
+        with patch.object(spawner_module, "host", side_effect=RuntimeError("Personal Runner exposes only 2048 MiB swap; NEXORA requires 10240 MiB.")):
+            with self.assertRaisesRegex(RuntimeError, "requires 10240 MiB"):
+                spawner_module.ensure_workspace_swap(runner)
 
     def test_container_memory_swap_limit_uses_only_real_host_swap(self):
         self.assertEqual(spawner_module.container_memory_swap_limit(
