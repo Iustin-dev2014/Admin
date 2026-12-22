@@ -210,6 +210,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         host_mock.assert_called_once()
         script = host_mock.call_args.args[1]
         self.assertIn("MIN_SWAP_KIB=$((5*1024*1024))", script)
+        self.assertIn("MARGIN_KIB=$((32*1024))", script)
+        self.assertIn("swapoff", script)
         self.assertIn("fallocate -l", script)
         self.assertIn("swapon", script)
         self.assertIn("ACTUAL_SWAP_KIB", script)
