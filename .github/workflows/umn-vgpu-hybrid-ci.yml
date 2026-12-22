@@ -50,6 +50,7 @@ jobs:
       - name: Run driver and hybrid runtime tests
         env:
           PYTHONPATH: vgpu-driver
+          UMN_VGPU_MODE: vgpu
         run: python -m pytest -q vgpu-driver/tests server/tests/test_umn_vgpu.py
       - name: Build wheel in isolated writable temporary directory
         run: |
