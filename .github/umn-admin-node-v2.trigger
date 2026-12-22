@@ -67,3 +67,4 @@ Persist BuildKit apt/pip/Yarn cache mounts through GitHub Actions cache-dance fo
 Cache next-layer Vulkan dispatch pointers during vkCreateInstance/vkCreateDevice to prevent recursive GIPA lookup 2026-12-21T17:58+02:00
 Fix NEXORA spawn 500: resolve persistent image cache home when systemd omits HOME; regression-test bash nounset 2026-12-21T18:05+02:00
 Deploy NEXORA HOME-unset cache-root fix and run full authenticated JupyterHub spawn E2E 2026-12-21T18:12+02:00
+Deploy Admin-owned ephemeral Tailscale auth-key issuer; RSA-encrypted Personal Runner handoff; remove all runner-side Tailscale secrets and OIDC; persist OAuth credentials only in root-only NEXORA service environment; CI + 114 NEXORA tests passed 2026-12-22
