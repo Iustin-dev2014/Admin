@@ -247,8 +247,13 @@ def _personal_runner_publish_authkey(token,request_id,run_id):
  body={"message":"Publish one-use encrypted UMN Personal Runner enrollment response",
   "content":base64.b64encode(json.dumps(response_payload,separators=(",",":")).encode()).decode(),
   "branch":branch}
- published=requests.put(f"https://api.github.com/repos/{repository}/contents/umn-runner-auth/"+request_id+".json",
-  headers=headers,json=body,timeout=20)
+ try:
+  published=requests.put(f"https://api.github.com/repos/{repository}/contents/umn-runner-auth/"+request_id+".json",
+   headers=headers,json=body,timeout=20)
+ except Exception as exc:
+  requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/"+branch,
+   headers=headers,timeout=15)
+  raise RuntimeError("GitHub transport failed while publishing encrypted Personal Runner auth response.") from exc
  if published.status_code not in (200,201):
   requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/"+branch,
    headers=headers,timeout=15)
@@ -333,6 +338,8 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
       if run_state.get("status")=="completed":
        raise RuntimeError("Personal Runner workflow completed before registering an online Tailnet peer; conclusion="+str(run_state.get("conclusion") or "unknown"))
     except RuntimeError:
+     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
+     if run_id:_cancel_personal_runner(token,run_id)
      raise
     except Exception as exc:
      logging.getLogger("umn-nexora").warning("Personal Runner status poll failed: %s",exc)
