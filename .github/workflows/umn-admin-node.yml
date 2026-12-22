@@ -3386,15 +3386,66 @@ jobs:
           sys.exit(1)
           PY
           then
-            echo "::error::REAL NEXORA SPAWN E2E FAILED for disposable user $TEST_USER."
-            echo "=== Complete JupyterHub spawn progress stream ==="
-            cat /tmp/umn-nexora-spawn-progress.sse 2>/dev/null || true
-            echo "=== JupyterHub journal with complete spawn exception ==="
-            sudo journalctl -u umn-nexora.service --no-pager -n 420
-            echo "=== Disposable container state/logs on the Admin runner, if selected ==="
-            sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
-            sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
-            exit 1
+            # The POST /server call can finish the spawn before this client
+            # subscribes to /progress. In that race JupyterHub returns an
+            # already-started response with no historical SSE events. Verify
+            # readiness from the authoritative Hub API and resource evidence
+            # from the saved spawner log/actual local Docker config instead.
+            echo "Progress stream did not expose the completed event; checking authoritative Hub readiness and runner resource evidence."
+            SERVER_STATE_CODE="$(curl --noproxy '*' --silent --show-error --max-time 30 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -H "Authorization: token $STOP_TOKEN" -o /tmp/umn-nexora-server-state.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server" || true)"
+            if [ "$SERVER_STATE_CODE" != "200" ]; then
+              echo "::error::REAL NEXORA SPAWN E2E FAILED: progress had no ready event and Hub server state returned HTTP $SERVER_STATE_CODE."
+              cat /tmp/umn-nexora-spawn-progress.sse 2>/dev/null || true
+              cat /tmp/umn-nexora-server-state.json 2>/dev/null || true
+              sudo journalctl -u umn-nexora.service --no-pager -n 420
+              exit 1
+            fi
+            DOCKER_LIMITS="$(sudo docker inspect -f '{{.State.Running}}|{{.HostConfig.Memory}}|{{.HostConfig.MemorySwap}}|{{.HostConfig.CpuQuota}}|{{.HostConfig.CpuPeriod}}|{{.Config.User}}' "umn-nexora-$TEST_USER" 2>/dev/null || true)"
+            SPAWN_LOG="$(sudo journalctl -u umn-nexora.service --no-pager -n 500 2>/dev/null || true)"
+            if ! DOCKER_LIMITS="$DOCKER_LIMITS" SPAWN_LOG="$SPAWN_LOG" TEST_USER="$TEST_USER" python - /tmp/umn-nexora-server-state.json <<'PY'
+          import json, os, re, sys
+          server=json.load(open(sys.argv[1],encoding="utf-8"))
+          if server.get("ready") is not True:
+              raise SystemExit("Hub API did not report the already-started notebook as ready.")
+          log=os.environ.get("SPAWN_LOG","")
+          user=re.escape(os.environ["TEST_USER"])
+          allocation=re.search(
+              rf"NEXORA SPAWN allocation confirmed user={user} runner=(\\S+) runner_kind=(\\S+) allocated_ram_bytes=(\\d+) allocated_ram_gib=([0-9.]+) available_before_launch_mib=(\\d+)",
+              log)
+          if not allocation:
+              raise SystemExit("No user-scoped NEXORA allocation evidence was found in the Hub journal.")
+          runner_id,kind,allocated_bytes,allocated_gib,available=allocation.groups()
+          capacity_lines=[line for line in log.splitlines() if f"NEXORA SPAWN refreshed capacity runner={runner_id} " in line]
+          if not capacity_lines:
+              raise SystemExit("No refreshed runner RAM/swap capacity evidence was found.")
+          capacity=re.search(r"physical_available_mib=(\\d+) swap_free_mib=(\\d+) combined_after_reserve_mib=(\\d+)",capacity_lines[-1])
+          if not capacity:
+              raise SystemExit("Refreshed runner capacity evidence could not be parsed.")
+          physical,swap,combined=map(int,capacity.groups())
+          if int(allocated_bytes)!=16*1024**3 or physical<2560 or combined<16384:
+              raise SystemExit(f"Unsafe NEXORA allocation: allocated={allocated_bytes}, physical={physical}, swap={swap}, combined={combined}.")
+          if kind=="admin":
+              fields=os.environ.get("DOCKER_LIMITS","").split("|")
+              if len(fields)!=6:
+                  raise SystemExit("Admin runner Docker limits could not be inspected.")
+              running,memory,memory_swap,cpu_quota,cpu_period,container_user=fields
+              if running!="true" or int(memory)!=16*1024**3 or int(memory_swap)!=21*1024**3 or container_user!="1000:1000":
+                  raise SystemExit(f"Admin Docker resource/security limits mismatch: {fields}.")
+              actual_cpu=float(cpu_quota)/float(cpu_period)
+              if abs(actual_cpu-3.0)>0.01:
+                  raise SystemExit(f"Admin Node must receive exactly 3 vCPU; Docker reports {actual_cpu:g}.")
+          print(f"PASS: Hub reports the server ready; runner={runner_id} kind={kind}; RAM={float(allocated_gib):.1f} GiB; physical free={physical} MiB; swap free={swap} MiB; combined={combined} MiB.")
+          if kind=="admin":
+              print("PASS: Admin Node Docker confirms 16 GiB RAM, 21 GiB RAM+swap, UID 1000 and exactly 3 vCPU.")
+          PY
+            then
+              echo "::error::REAL NEXORA SPAWN E2E FAILED: authoritative readiness/resource fallback did not validate."
+              cat /tmp/umn-nexora-spawn-progress.sse 2>/dev/null || true
+              sudo journalctl -u umn-nexora.service --no-pager -n 420
+              sudo docker inspect -f '{{json .State}}' "umn-nexora-$TEST_USER" 2>&1 || true
+              sudo docker logs --tail 260 "umn-nexora-$TEST_USER" 2>&1 || true
+              exit 1
+            fi
           fi
           echo "Exercise the authenticated NEXORA ROOT restart endpoint with the browser session and Hub-native XSRF form token."
           ROOT_XSRF_CODE="$(curl --noproxy '*' --silent --show-error --max-time 45 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt --cookie "$LOGIN_COOKIE_JAR" --cookie-jar "$LOGIN_COOKIE_JAR" -o /tmp/umn-nexora-root-xsrf.html -w '%{http_code}' https://nexora.umn.internal/hub/nexora/api/root-restart)"
