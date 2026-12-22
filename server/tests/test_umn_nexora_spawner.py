@@ -1043,6 +1043,14 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("umn.vgpu.cpu-build-signature", source)
         self.assertIn("timeout=3600", source)
 
+    def test_spawn_verifies_private_hub_api_before_marking_server_ready(self):
+        source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("verificare autentificare Hub", source)
+        self.assertIn("base+'/user'", source)
+        self.assertIn("Authorization':'token '+token", source)
+        self.assertIn("hub_user_matches", source)
+        self.assertIn("cannot authenticate to the private JupyterHub API", source)
+
     def test_nexora_image_uses_portable_cpu_profile_for_cross_runner_transfer(self):
         root = Path(__file__).resolve().parents[2]
         spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
