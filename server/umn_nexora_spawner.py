@@ -146,11 +146,11 @@ def capacity(r,provisional=False):
   if available<HOST_RESERVE_MIB or total<HOST_RESERVE_MIB:
    r["capacity_error"]=f"runner cannot preserve the 2.5 GiB physical host reserve; MemAvailable={available} MiB"
    return -1
-  # A first-time candidate may provision the standard 10 GiB swapfile before
+  # A first-time candidate may provision the standard 5 GiB swapfile before
   # the strict check. Afterwards, admission uses actual free swap, not estimates.
-  backing_mib=10*1024 if provisional else swap_free
+  backing_mib=5*1024 if provisional else swap_free
   safe_available_mib=(available-HOST_RESERVE_MIB)+backing_mib
-  safe_total_mib=(total-HOST_RESERVE_MIB)+(10*1024 if provisional else swap_total)
+  safe_total_mib=(total-HOST_RESERVE_MIB)+(5*1024 if provisional else swap_total)
   # Docker's 16 GiB limit is a ceiling, not a reservation. Allow sessions to
   # share/overcommit that ceiling; rank the least pressured runner using actual
   # available RAM, swap and CPU. The physical host reserve remains mandatory.
@@ -537,8 +537,7 @@ echo "NEXORA_SWAP_READY_MIB=$((ACTUAL_SWAP_KIB/1024))"
  r["workspace_swap_mode"]="provisioned-host-swap" if r.get("kind")=="personal" else "host-swap"
 
 def container_memory_swap_limit(r,memory_limit):
- # Docker expects MemorySwap to be the combined RAM+swap ceiling. On hosted
- # Personal Runners without host swap, set it equal to Memory (swap disabled).
+ # Docker expects MemorySwap to be the combined RAM+swap ceiling. On Personal Runners, use the actual active host swap, capped at 5 GiB.
  memory_gib=int(str(memory_limit).lower().removesuffix("g"))
  host_swap_gib=min(5,max(0,int(r.get("swap_total_mib",0))//1024))
  return f"{memory_gib+host_swap_gib}g"
