@@ -6,7 +6,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,t
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy threadpoolctl pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow 'imageio>=2.34' 'imageio-ffmpeg>=0.5'
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-driver /opt/umn-vgpu-driver
-RUN test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && bash /opt/umn-vgpu-driver/build-sd-engine.sh
+COPY scripts/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models
+ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
+LABEL umn.vgpu.cpu-build-signature=$UMN_VGPU_CPU_BUILD_SIGNATURE
+RUN chmod 0755 /usr/local/bin/umn-vgpu-prepare-models && echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && bash /opt/umn-vgpu-driver/build-sd-engine.sh
 COPY vgpu-command /usr/local/bin/vgpu
 RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
@@ -19,7 +22,7 @@ RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
     jupyter labextension list
 COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
 COPY root-control/nexora-poweroff /usr/local/sbin/umn-nexora-poweroff
-RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/vgpu /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora/runtime /tmp/nexora/data /tmp/nexora/config && chmod 0700 /tmp/nexora/runtime && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
+RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/vgpu /usr/local/bin/umn-vgpu-prepare-models /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora/runtime /tmp/nexora/data /tmp/nexora/config && chmod 0700 /tmp/nexora/runtime && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
 ENV UMN_VGPU_PROFILE=ai UMN_VGPU_THREADS=3 HOME=/home/nexora XDG_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
 USER 1000:1000
 WORKDIR /workspace
