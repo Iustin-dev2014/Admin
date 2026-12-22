@@ -19,18 +19,28 @@ git -C "$WORK" submodule sync -- ggml
 git -C "$WORK" submodule update --init --depth 1 ggml
 CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ { print; exit }' /proc/cpuinfo | tr ' ' '\n')"
 has_flag() { grep -Fxq "$1" <<<"$CPU_FLAGS"; }
+CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"
+if [[ "$CPU_PROFILE" == "generic" ]]; then
+  # Portable baseline: no compile-time host ISA assumptions. OpenBLAS keeps
+  # runtime CPU dispatch for optimized matrix kernels.
+  NATIVE_FLAG=OFF
+else
+  NATIVE_FLAG=ON
+fi
 CMAKE_ARGS=(
   -S "$WORK" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
-  -DGGML_NATIVE=ON -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
+  -DGGML_NATIVE="$NATIVE_FLAG" -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
   -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
   -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
 )
-if has_flag avx512f; then CMAKE_ARGS+=(-DGGML_AVX512=ON); fi
-if has_flag avx512_vbmi; then CMAKE_ARGS+=(-DGGML_AVX512_VBMI=ON); fi
-if has_flag avx512_vnni; then CMAKE_ARGS+=(-DGGML_AVX512_VNNI=ON); fi
-if has_flag avx512_bf16; then CMAKE_ARGS+=(-DGGML_AVX512_BF16=ON); fi
-if has_flag avx_vnni; then CMAKE_ARGS+=(-DGGML_AVX_VNNI=ON); fi
-echo "[UMN vGPU] Building pinned stable-diffusion.cpp $COMMIT for CPU-only execution."
+if [[ "$CPU_PROFILE" != "generic" ]]; then
+  if has_flag avx512f; then CMAKE_ARGS+=(-DGGML_AVX512=ON); fi
+  if has_flag avx512_vbmi; then CMAKE_ARGS+=(-DGGML_AVX512_VBMI=ON); fi
+  if has_flag avx512_vnni; then CMAKE_ARGS+=(-DGGML_AVX512_VNNI=ON); fi
+  if has_flag avx512_bf16; then CMAKE_ARGS+=(-DGGML_AVX512_BF16=ON); fi
+  if has_flag avx_vnni; then CMAKE_ARGS+=(-DGGML_AVX_VNNI=ON); fi
+fi
+echo "[UMN vGPU] Building pinned stable-diffusion.cpp $COMMIT for CPU-only execution (profile: $CPU_PROFILE)."
 echo "[UMN vGPU] CPU flags detected: $(printf '%s' "$CPU_FLAGS" | tr '\n' ' ')"
 echo "[UMN vGPU] OpenBLAS + OpenMP enabled; physical GPU backends disabled."
 cmake "${CMAKE_ARGS[@]}"
