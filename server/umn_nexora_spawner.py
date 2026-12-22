@@ -1508,6 +1508,38 @@ class UMNNexoraSpawner(Spawner):
     ],timeout=30,check=False)
    diag=diagnostics.stdout.decode("utf-8","replace")+"\n"+diagnostics.stderr.decode("utf-8","replace")
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
+  # A listening TCP socket is not enough: verify the private Hub API path
+  # and the single-user server token before publishing the session as ready.
+  self._publish_stage("verificare autentificare Hub","Etapa 14/14 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
+  hub_probe_code = (
+   "import json,os,sys,urllib.request,urllib.error\\n"
+   "base=os.environ.get('JUPYTERHUB_API_URL','').rstrip('/')\\n"
+   "token=os.environ.get('JUPYTERHUB_API_TOKEN','')\\n"
+   "expected=os.environ.get('JUPYTERHUB_USER','')\\n"
+   "if not base.endswith('/hub/api') or not token or not expected: raise SystemExit('Missing or invalid JupyterHub API environment.')\\n"
+   "req=urllib.request.Request(base+'/user',headers={'Authorization':'token '+token,'Accept':'application/json'})\\n"
+   "try:\\n"
+   " response=urllib.request.urlopen(req,timeout=10)\\n"
+   " payload=json.loads(response.read(65536))\\n"
+   " actual=str(payload.get('name') or '')\\n"
+   " print(json.dumps({'http_status':response.status,'hub_user_matches':actual.casefold()==expected.casefold(),'hub_user_present':bool(actual)}))\\n"
+   " sys.exit(0 if response.status==200 and actual.casefold()==expected.casefold() else 42)\\n"
+   "except urllib.error.HTTPError as error:\\n"
+   " print(json.dumps({'http_status':error.code,'error':'Hub rejected the single-user API token'}))\\n"
+   " sys.exit(43)\\n"
+   "except Exception as error:\\n"
+   " print(json.dumps({'error_type':type(error).__name__,'error':str(error)[:400]}))\\n"
+   " sys.exit(44)"
+  )
+  hub_probe=command(r,["docker","exec",self.container_id,"python","-c",hub_probe_code],timeout=20,check=False)
+  hub_probe_output=(hub_probe.stdout or b"").decode("utf-8","replace").strip()
+  if hub_probe.returncode!=0:
+   detail=hub_probe_output or (hub_probe.stderr or b"").decode("utf-8","replace")[-1200:]
+   raise RuntimeError("JupyterLab is listening but cannot authenticate to the private JupyterHub API. This is a direct cause of HTTP 500 after spawn. Hub API probe: "+detail[-1600:])
+  try:hub_probe_result=json.loads(hub_probe_output.splitlines()[-1])
+  except Exception as exc:raise RuntimeError("Private JupyterHub API probe returned invalid diagnostic JSON: "+hub_probe_output[-1200:]) from exc
+  if hub_probe_result.get("hub_user_matches") is not True:
+   raise RuntimeError("JupyterLab reached the Hub API, but the Hub authenticated a different user; refusing to publish this server as ready.")
   self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore_warning=restore_or_reset(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   if not self.session_started_at:
    self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
