@@ -1,6 +1,6 @@
 """NEXORA gVisor spawner and ephemeral One-Shot executor."""
 from __future__ import annotations
-import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, subprocess, time, sqlite3
+import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, subprocess, time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
@@ -126,29 +126,6 @@ def spawn_capacity_evidence(r,allocated_gib):
          f"capacitate combinată după rezerva hostului: {int(r.get('combined_available_mib',0))} MiB")
 
 
-def nexora_has_premium(username):
- """Resolve Personal Runners entitlement from the authoritative UMN Bank subscription DB."""
- try:
-  from server.umn_nexora_hub import account
-  identity=account(username)
-  if not identity or int(identity["email_verified_at"] or 0)<=0:return False
-  from server.umn_cloud import BANK_DB_PATH
-  if not BANK_DB_PATH.is_file():return False
-  email=str(identity["email"] or "").strip()
-  owners=[str(identity["username"] or "").strip(),email,email.split("@",1)[0].strip()]
-  with sqlite3.connect(str(BANK_DB_PATH),timeout=3) as db:
-   tables={row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-   if "subscriptions" not in tables:return False
-   for owner in dict.fromkeys(x for x in owners if x):
-    row=db.execute("SELECT plan FROM subscriptions WHERE lower(owner)=lower(?) AND upper(status)='ACTIVE' AND period_end>? ORDER BY CASE WHEN lower(plan) LIKE 'max_%' THEN 0 ELSE 1 END,created_at DESC LIMIT 1",(owner,int(time.time()))).fetchone()
-    if row:
-     plan=str(row[0] or "").lower()
-     if plan.startswith("max") or plan in {"monthly","annual"} or plan.startswith("premium_"):return True
-  return False
- except Exception:
-  logging.getLogger("umn-nexora").exception("Could not verify Premium entitlement for NEXORA user %s.",username)
-  return False
-
 
 def _personal_runner_github_token():
  """Mint a short-lived GitHub App token scoped only to Admin-Runners Actions."""
@@ -257,7 +234,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
  if target=="personal":
   candidates=_personal_runner_peers()
   if not candidates:
-   if status_callback:status_callback("coadă Personal Runners","PREMIUM · Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
+   if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
    started=time.monotonic();deadline=started+600;last_report=0;run_id=None
    while time.monotonic()<deadline:
@@ -280,9 +257,9 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
     if status_callback and elapsed-last_report>=5:
      state=str((run_state or {}).get("status") or "queued")
      if state=="queued":
-      message=f"PREMIUM · Workflow #{request_id} este în coada GitHub Actions. Timp real de așteptare: {elapsed}s."
+      message=f"Workflow #{request_id} este în coada GitHub Actions. Timp real de așteptare: {elapsed}s."
      else:
-      message=f"PREMIUM · Workflow #{request_id} rulează; se conectează la Tailscale și activează SSH. Timp real: {elapsed}s."
+      message=f"Workflow #{request_id} rulează; se conectează la Tailscale și activează SSH. Timp real: {elapsed}s."
      status_callback("coadă Personal Runners",message,min(23,9+elapsed//45))
      last_report=elapsed
     time.sleep(5)
@@ -872,10 +849,7 @@ class UMNNexoraSpawner(Spawner):
   # JupyterHub 5.3 calls the configured form as options_form(spawner).
   # Accept that explicit argument (and self for direct/backward-compatible calls)
   # so GET /hub/spawn cannot fail before the user's runner selector is rendered.
-  owner=spawner if spawner is not None else self
-  premium=nexora_has_premium(getattr(getattr(owner,"user",None),"name",""))
-  personal=('<option value="personal">Personal Runners · PREMIUM</option>' if premium else
-   '<option value="personal" disabled>Personal Runners · PREMIUM (necesită abonament activ)</option>')
+  personal='<option value="personal">Personal Runners · Gratuit</option>'
   return ("<fieldset style='max-width:680px;padding:18px;border:1px solid #456;border-radius:12px'>"
    "<legend><strong>Unde vrei să rulezi NEXORA?</strong></legend>"
    "<label for='runner_target'>Alege runnerul pentru această sesiune</label>"
@@ -890,8 +864,6 @@ class UMNNexoraSpawner(Spawner):
   target=raw[0] if isinstance(raw,(list,tuple)) and raw else str(raw or "auto")
   target=str(target).strip().lower()
   if target not in {"auto","admin","minecraft","personal"}:raise ValueError("Selectează un runner NEXORA valid.")
-  if target=="personal" and not nexora_has_premium(getattr(getattr(self,"user",None),"name","")):
-   raise ValueError("Personal Runners este disponibil numai pentru un abonament UMN Premium sau MAX activ.")
   return {"runner_target":target}
 
  def __init__(self,**kw):
@@ -978,8 +950,6 @@ class UMNNexoraSpawner(Spawner):
   self.container_id=None;self.container_name="umn-nexora-"+safe(user,28)
   self.network=self.bridge=self.subnet=self.container_ip=None
   target=str((getattr(self,"user_options",{}) or {}).get("runner_target","auto")).strip().lower()
-  if target=="personal" and not nexora_has_premium(user):
-   raise RuntimeError("Personal Runners necesită un abonament UMN Premium sau MAX activ.")
   self.runner=select_runner(target=target,status_callback=self._publish_stage);r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
