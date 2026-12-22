@@ -302,7 +302,7 @@ access_log stdio:/var/log/squid/access.log
   "UMN_NEXORA_CPU_STOP_SECONDS":os.environ.get("UMN_NEXORA_CPU_STOP_SECONDS","0"),
  }
  env_text="".join(k+"="+v.replace("\n","")+"\n" for k,v in values.items())
- tmp=Path("/tmp/umn-nexora.env");tmp.write_text(env_text);os.chmod(tmp,0o600);run(["sudo","install","-m","0600",str(tmp),str(ENV_FILE)]);tmp.unlink(missing_ok=True)
+ tmp=Path("/tmp/umn-nexora.env");fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_TRUNC,0o600);handle=os.fdopen(fd,"w",encoding="utf-8");handle.write(env_text);handle.close();run(["sudo","install","-m","0600",str(tmp),str(ENV_FILE)]);tmp.unlink(missing_ok=True)
  unit=f"""[Unit]
 Description=UMN NEXORA JupyterHub
 After=network-online.target tailscaled.service docker.service squid.service
