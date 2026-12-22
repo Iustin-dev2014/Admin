@@ -650,6 +650,9 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
   "vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py"
   "vgpu-driver/vgpu_driver/profiles.py|vgpu-driver/vgpu_driver/profiles.py"
   "vgpu-driver/vgpu_driver/generation.py|vgpu-driver/vgpu_driver/generation.py"
+  "vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl|vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl"
+  "vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl|vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl"
+  "scripts/prepare-vgpu-generative-models.sh|scripts/prepare-vgpu-generative-models.sh"
   "vgpu-driver/build-sd-engine.sh|vgpu-driver/build-sd-engine.sh"
   "vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py"
   "nexora/python-sdk/pyproject.toml|python-sdk/pyproject.toml"
@@ -680,11 +683,14 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
 else
  echo "[NEXORA source cache] Reusing permanent source context for $SOURCE_SHA."
 fi
-for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/build-sd-engine.sh vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
+for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl vgpu-driver/build-sd-engine.sh scripts/prepare-vgpu-generative-models.sh vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
-DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
+CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vnni|avx2|fma' | sort -u | tr '\\n' '-')"
+if [ -z "$CPU_BUILD_SIGNATURE" ]; then CPU_BUILD_SIGNATURE="generic"; fi
+DOCKER_BUILDKIT=1 docker build --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$IMAGE_BUILD_SHA"
+docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
 """
  host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=1800)
 def network(r,user):
@@ -1063,7 +1069,7 @@ def singleuser_environment(spawner):
   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected VGPU instance has an unsupported virtual model.")
   threads=instance_config.get("threads","auto")
   if str(threads).strip().isdigit() and int(threads)>0: threads=int(threads)
-  else: threads=max(1,os.cpu_count() or 1)
+  else: threads=3
   precision=str(instance_config.get("precision","auto")).strip().lower()
   priority=str(instance_config.get("priority","normal")).strip().lower()
   env["UMN_VGPU_MODE"]="vgpu"
