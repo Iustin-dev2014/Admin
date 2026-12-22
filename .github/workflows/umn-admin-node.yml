@@ -3410,7 +3410,7 @@ jobs:
           log=os.environ.get("SPAWN_LOG","")
           user=re.escape(os.environ["TEST_USER"])
           allocation=re.search(
-              rf"NEXORA SPAWN allocation confirmed user={user} runner=(\\S+) runner_kind=(\\S+) allocated_ram_bytes=(\\d+) allocated_ram_gib=([0-9.]+) available_before_launch_mib=(\\d+)",
+              rf"NEXORA SPAWN allocation confirmed user={user} runner=(\S+) runner_kind=(\S+) allocated_ram_bytes=(\d+) allocated_ram_gib=([0-9.]+) available_before_launch_mib=(\d+)",
               log)
           if not allocation:
               raise SystemExit("No user-scoped NEXORA allocation evidence was found in the Hub journal.")
@@ -3418,7 +3418,7 @@ jobs:
           capacity_lines=[line for line in log.splitlines() if f"NEXORA SPAWN refreshed capacity runner={runner_id} " in line]
           if not capacity_lines:
               raise SystemExit("No refreshed runner RAM/swap capacity evidence was found.")
-          capacity=re.search(r"physical_available_mib=(\\d+) swap_free_mib=(\\d+) combined_after_reserve_mib=(\\d+)",capacity_lines[-1])
+          capacity=re.search(r"physical_available_mib=(\d+) swap_free_mib=(\d+) combined_after_reserve_mib=(\d+)",capacity_lines[-1])
           if not capacity:
               raise SystemExit("Refreshed runner capacity evidence could not be parsed.")
           physical,swap,combined=map(int,capacity.groups())
