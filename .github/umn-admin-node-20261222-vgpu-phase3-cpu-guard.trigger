@@ -1,0 +1,1 @@
+NEXORA VGPU Phase 3 graphics/OpenMP, explicit CPU-vs-VGPU driver gate, verified CPU accelerator container rotation, CPU-safe enrollment, Personal Runner AVX-512 opt-in/retry policy. Source CI run 51059796946 passed at commit 93d36e0fae1ebc33ac702d71d17a3520ffb981b5.
