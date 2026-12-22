@@ -110,10 +110,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AVX512_RETRY_COUNT: ${{ inputs.avx512_retry_count || '0' }}
           ADMIN_SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
+          PERSONAL_RUNNER_AVX512_RETRIES: ${{ inputs.personal_runner_avx512_retry_count || '0' }}
         run: |
           set -Eeuo pipefail
           python3 - <<'PY'
           import json, os, pathlib, platform, urllib.request
+          personal_runner_retries = int(os.environ.get("PERSONAL_RUNNER_AVX512_RETRIES", "0"))
+          if personal_runner_retries < 0 or personal_runner_retries > 10:
+              raise SystemExit("personal_runner_avx512_retry_count must be between 0 and 10.")
           text = pathlib.Path("/proc/cpuinfo").read_text(errors="replace")
           records = [block for block in text.split("\n\n") if block.strip()]
           parsed = []
