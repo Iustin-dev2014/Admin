@@ -1075,7 +1075,7 @@ class UMNNexoraSpawner(Spawner):
    # JupyterHub treats ordinary exceptions from Spawner.start as an
    # unhandled HTTP 500. A retryable HTTP 503 is rendered as the normal
    # spawn form/error page and keeps the user's retry path available.
-   raise HTTPError(503, reason=self.spawn_status) from exc
+   raise HTTPError(503, self.spawn_status) from exc
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
