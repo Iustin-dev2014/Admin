@@ -153,17 +153,16 @@ def _personal_runner_github_token():
 
 
 def _dispatch_personal_runner():
- """Start one independent, correlated Personal Runner workflow without repo secrets."""
+ """Start one independent Personal Runner using the same Tailscale auth-key enrollment as Admin."""
  import requests
- client_id=str(os.environ.get("UMN_TS_INSTANCE_CLIENT_ID","")).strip()
- audience=str(os.environ.get("UMN_TS_INSTANCE_AUDIENCE","")).strip()
- if not client_id or not audience or not ADMIN_IP:
-  raise RuntimeError("Personal Runners need the configured Tailscale federated client ID, audience and current Admin Tailscale IP.")
+ if not ADMIN_IP:
+  raise RuntimeError("Personal Runner dispatch requires the current Admin Tailscale IP.")
  token=_personal_runner_github_token()
  request_id=secrets.token_hex(8)
  payload={"ref":"main","inputs":{
-  "request_id":request_id,"tailscale_client_id":client_id,"tailscale_audience":audience,
-  "admin_tailscale_ip":ADMIN_IP,"run_minutes":"340"}}
+  "request_id":request_id,
+  "admin_tailscale_ip":ADMIN_IP,
+  "run_minutes":"340"}}
  response=requests.post(
   "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/dispatches",
   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
@@ -173,7 +172,6 @@ def _dispatch_personal_runner():
   detail=(response.text or "")[:400]
   raise RuntimeError(f"GitHub rejected Personal Runner dispatch (HTTP {response.status_code}): {detail}")
  return token,request_id
-
 
 def _personal_runner_run_status(token,request_id):
  import requests
