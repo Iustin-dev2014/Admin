@@ -80,7 +80,12 @@ def gaussian_blur(image,radius=1,sigma=None):
     return out.reshape(a.shape)
 
 def sobel_edges(image):
-    np=_np();g=to_grayscale(image);p=np.pad(g,1,mode="edge")
+    np=_np();g=np.ascontiguousarray(to_grayscale(image),dtype=np.float32)
+    if _native is not None:
+        out=np.empty_like(g)
+        _native.sobel_edges(g,out,g.shape[0],g.shape[1])
+        return out
+    p=np.pad(g,1,mode="edge")
     gx=(-p[:-2,:-2]+p[:-2,2:]-2*p[1:-1,:-2]+2*p[1:-1,2:]-p[2:,:-2]+p[2:,2:])
     gy=(-p[:-2,:-2]-2*p[:-2,1:-1]-p[:-2,2:]+p[2:,:-2]+2*p[2:,1:-1]+p[2:,2:])
     return np.sqrt(gx*gx+gy*gy)
