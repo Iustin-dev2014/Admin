@@ -54,7 +54,7 @@ def capabilities() -> dict:
     return {
         "runtime": "umn-vgpu-hybrid-v3",
         "execution_device": "cpu-native",
-        "device": device_info(),
+        "device": device_info(),\n        "accelerator_profile": __import__("vgpu_driver.profiles", fromlist=["profile_info"]).profile_info(),\n        "generation": __import__("vgpu_driver.generation", fromlist=["generation_capabilities"]).generation_capabilities(),
         "compute": backend,
         "cpu": {
             "logical_cpus": cpu_count(),
@@ -175,7 +175,7 @@ def benchmark_ai(size=256, repeats=5):
     backend = discover_backends()
     return {
         "benchmark": "umn-vgpu-native-cpu-gemm-fp32",
-        "device": "UMN vGPU MTX 2080",
+        "device": __import__("vgpu_driver.device", fromlist=["device_info"]).device_info()["device"],\n        "accelerator_model": __import__("vgpu_driver.profiles", fromlist=["current_model"]).current_model(),
         "device_type": "virtual-accelerator",
         "execution_backend": backend["primary"],
         "physical_gpu": False,
