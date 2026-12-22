@@ -160,6 +160,28 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(runner["ip"], "100.64.0.25")
         mocked_swap.assert_called_once()
 
+    @patch("server.umn_nexora_spawner.host")
+    def test_capacity_probe_retries_empty_stdout_and_ignores_login_banner(self, mocked_host):
+        mocked_host.side_effect = [
+            SimpleNamespace(stdout=b"", stderr=b""),
+            SimpleNamespace(stdout=b'login banner\\n{"cores":8,"total_kib":16777216,"available_kib":12582912,"load1":0.1}\\n', stderr=b""),
+        ]
+        runner = {"id":"runner-empty-probe","kind":"personal","ip":"100.64.0.25"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(mocked_host.call_count, 2)
+
+    @patch("server.umn_nexora_spawner.select_runner")
+    @patch("server.umn_nexora_spawner.capacity", return_value=-1)
+    @patch("server.umn_nexora_spawner.peers", return_value={"100.64.0.25":{"Online":True,"Tags":["tag:umn-personal-runner"]}})
+    def test_online_personal_runner_probe_failure_dispatches_replacement(self, mocked_peers, mocked_capacity, mocked_select):
+        old = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25"}
+        mocked_select.return_value = {"id":"100.64.0.26","kind":"personal","ip":"100.64.0.26"}
+        with patch.object(spawner_module,"_personal_runner_peers",return_value=[old]):
+            selected=spawner_module.select_runner(target="personal")
+        self.assertEqual(selected["id"],"100.64.0.26")
+        self.assertTrue(mocked_select.call_args.kwargs["_force_new"])
+        self.assertIn("100.64.0.25",mocked_select.call_args.kwargs["exclude_ids"])
+
     def test_select_runner_rejects_unknown_target(self):
         with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
             spawner_module.select_runner(target="unknown")
