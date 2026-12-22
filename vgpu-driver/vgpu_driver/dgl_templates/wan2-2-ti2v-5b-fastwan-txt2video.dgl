@@ -1,0 +1,34 @@
+# version: 0.0.0
+# CPU-only UMN vGPU adaptation of the upstream FastWan three-step T2V preset.
+var {
+    model_path = "models/diffusion_models/fastwan_ti2v_5b_q8_0.gguf"
+    text_path = "models/text_encoders/umt5-xxl-encoder-Q4_K_M.gguf"
+    vae_path = "models/vae/wan2.2_vae.safetensors"
+    lora_paths = []
+    lora_strengths = []
+    output_path = "output/umn-fastwan-t2v_%05d.avi"
+    prompt = "A photorealistic cinematic landscape."
+    seed = 1024
+    rng_type = "cpu"
+    width = 832
+    height = 480
+    frames = 81
+    fps = 16
+}
+fn main() {
+    loras = load_loras(lora_paths)
+    base_model = load_dit(model_path, family = "wan2_2_ti2v", params_backend = "cpu", flash_attn_mode = "on")
+    model = apply_loras(base_model, loras, weights = lora_strengths)
+    text = load_text_encoder(text_path, family = "wan2_2_ti2v", params_backend = "cpu", t5_path = text_path, flash_attn_mode = "off")
+    vae = load_vae(vae_path, family = "wan2_2_ti2v", params_backend = "cpu", flash_attn_mode = "off")
+    base = tensor::zeros(latent_shape(vae, width = width, height = height, frames = frames))
+    positive = encode_prompt(text, prompt, width = width, height = height)
+    predict = predictor(model, positive)
+    sigmas = tensor::vector([1.0, 0.757, 0.522, 0.0])
+    rng = make_rng(rng_type, seed = seed)
+    start = add_noise(predict, base, tensor::randn_like(base, rng = rng), sigma = sigmas[0])
+    latent = sample(start, sigmas, predict = predict, method = "lcm", rng = rng)
+    output_frames = vae_decode(vae, dit_to_vae_latents(vae, latent), tiling = tiling(tile_size_w = 256, tile_size_h = 256))
+    saved_path = video::save(output_path, {frames = output_frames, fps_num = fps, fps_den = 1})
+    return {output_path = saved_path}
+}
