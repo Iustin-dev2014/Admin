@@ -18,7 +18,7 @@ def _output():
  except OSError: pass
  return p
 def _model(kind):
- env,rel={"image":("UMN_VGPU_IMAGE_MODEL_DIR","image/sdxl-int4"),"video":("UMN_VGPU_VIDEO_MODEL_DIR","video/ltx-video-int8"),"video_i2v":("UMN_VGPU_VIDEO_I2V_MODEL_DIR","video/ltx-video-i2v-int8")}[kind]
+ env,rel={"image":("UMN_VGPU_IMAGE_MODEL_DIR","image/sdxl-int4"),"video":("UMN_VGPU_VIDEO_MODEL_DIR","video/ltx-video-int8"),"video_i2v":("UMN_VGPU_VIDEO_I2V_MODEL_DIR","video/ltx-video-i2v-fp32")}[kind]
  p=pathlib.Path(os.environ.get(env,_root()/rel)).expanduser().resolve()
  if not p.is_dir(): raise RuntimeError(f"UMN vGPU {kind} model missing at {p}. Run scripts/prepare-vgpu-generative-models.sh or set {env}.")
  return p
