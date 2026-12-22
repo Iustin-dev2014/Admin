@@ -228,8 +228,8 @@ def _personal_runner_publish_authkey(token,request_id,run_id):
  pem=str(public_data.get("public_key_pem") or "").encode("ascii")
  try:public_key=serialization.load_pem_public_key(pem)
  except Exception as exc:raise RuntimeError("Personal Runner supplied an invalid public encryption key.") from exc
- from server.umn_gpu_manager import _make_tailscale_authkey
- auth_key=_make_tailscale_authkey("Personal Runner",target_tag="tag:umn-personal-runner")
+ from server.umn_tailscale_auth import make_tailscale_authkey
+ auth_key=make_tailscale_authkey("Personal Runner",target_tag="tag:umn-personal-runner")
  encrypted=public_key.encrypt(auth_key.encode("ascii"),padding.OAEP(
   mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
  auth_key=""
