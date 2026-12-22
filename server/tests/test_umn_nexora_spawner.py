@@ -16,6 +16,25 @@ except ImportError:
 
 @unittest.skipIf(UMNNexoraSpawner is None, "NEXORA spawner tests require JupyterHub dependencies")
 class NexoraSpawnerPortTests(unittest.TestCase):
+    @patch.object(spawner_module, "host")
+    def test_network_creation_is_serialized_and_reuses_an_existing_valid_network(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b"bridge|brnx12345678|false|172.20.0.0/16")
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        result = spawner_module.network(runner, "iustin")
+        self.assertEqual(result, ("nx-"+__import__("hashlib").sha256(b"iustin").hexdigest()[:10],
+                                  "brnx"+__import__("hashlib").sha256(b"iustin").hexdigest()[:8],
+                                  "172.20.0.0/16", "172.20.0.10"))
+        script = mocked_host.call_args.args[1]
+        self.assertIn("flock -w 60", script)
+        self.assertIn("docker network inspect", script)
+        self.assertIn("docker network create", script)
+        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 60)
+
+    def test_personal_runner_startup_wait_is_sixty_minutes(self):
+        source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("deadline=started+3600", source)
+        self.assertIn("online în 60 de minute", source)
+
     def test_subprocess_environment_restores_home_and_xdg_when_systemd_strips_them(self):
         with patch.dict(os.environ, {"HOME": "", "XDG_CONFIG_HOME": "", "XDG_CACHE_HOME": ""}):
             result = spawner_module.run([
