@@ -56,6 +56,8 @@ static PyObject *native_rasterize_triangle(PyObject *self, PyObject *args) {
     if (maxy<=0.0 || miny>=(double)height) { PyBuffer_Release(&view); Py_RETURN_NONE; }
     int y0=(int)fmax(0.0,floor(miny));
     int y1=(int)fmin((double)(height-1),ceil(maxy)-1.0);
+    Py_BEGIN_ALLOW_THREADS
+    #pragma omp parallel for schedule(static) if(y1-y0 > 64)
     for (int y=y0; y<=y1; y++) {
         double py=(double)y+0.5, intersections[3]; int count=0;
         for (int e=0;e<3;e++) {
@@ -74,6 +76,7 @@ static PyObject *native_rasterize_triangle(PyObject *self, PyObject *args) {
             for (int x=x0;x<=x1;x++,row+=3) { row[0]=rgb[0]; row[1]=rgb[1]; row[2]=rgb[2]; }
         }
     }
+    Py_END_ALLOW_THREADS
     PyBuffer_Release(&view);
     Py_RETURN_NONE;
 }
@@ -120,16 +123,21 @@ static PyObject *native_rasterize_triangle_zbuffer(PyObject *self, PyObject *arg
     int x0=(int)fmax(0.0,floor(minx)),x1=(int)fmin((double)(width-1),ceil(maxx));
     int y0=(int)fmax(0.0,floor(miny)),y1=(int)fmin((double)(height-1),ceil(maxy));
     unsigned char *dst=(unsigned char *)cv.buf;float *zb=(float *)zv.buf;
-    for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
-        double px=x+0.5,py=y+0.5;
-        double w0=((vx[1]-px)*(vy[2]-py)-(vy[1]-py)*(vx[2]-px))/area;
-        double w1=((vx[2]-px)*(vy[0]-py)-(vy[2]-py)*(vx[0]-px))/area;
-        double w2=1.0-w0-w1;
-        if(w0 < -1e-12 || w1 < -1e-12 || w2 < -1e-12)continue;
-        float depth=(float)(w0*z[0]+w1*z[1]+w2*z[2]);
-        Py_ssize_t index=(Py_ssize_t)y*width+x;
-        if(depth<zb[index]){zb[index]=depth;dst[index*3]=rgb[0];dst[index*3+1]=rgb[1];dst[index*3+2]=rgb[2];}
+    Py_BEGIN_ALLOW_THREADS
+    #pragma omp parallel for schedule(static) if((y1-y0)*(x1-x0) > 100000)
+    for(int y=y0;y<=y1;y++){
+        for(int x=x0;x<=x1;x++){
+            double px=x+0.5,py=y+0.5;
+            double w0=((vx[1]-px)*(vy[2]-py)-(vy[1]-py)*(vx[2]-px))/area;
+            double w1=((vx[2]-px)*(vy[0]-py)-(vy[2]-py)*(vx[0]-px))/area;
+            double w2=1.0-w0-w1;
+            if(w0 < -1e-12 || w1 < -1e-12 || w2 < -1e-12)continue;
+            float depth=(float)(w0*z[0]+w1*z[1]+w2*z[2]);
+            Py_ssize_t index=(Py_ssize_t)y*width+x;
+            if(depth<zb[index]){zb[index]=depth;dst[index*3]=rgb[0];dst[index*3+1]=rgb[1];dst[index*3+2]=rgb[2];}
+        }
     }
+    Py_END_ALLOW_THREADS
     PyBuffer_Release(&cv);PyBuffer_Release(&zv);Py_RETURN_NONE;
 }
 
@@ -181,14 +189,14 @@ static PyObject *native_gaussian_blur(PyObject *self, PyObject *args) {
     Py_BEGIN_ALLOW_THREADS
     #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
     for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
-        double acc=0.0;
-        for(int k=-radius;k<=radius;k++){int xx=reflect_index(x+k,width);acc+=(double)in[((Py_ssize_t)y*width+xx)*channels+ch]*kernel[k+radius];}
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++){int xx=reflect_index(x+k,width);acc+=in[((Py_ssize_t)y*width+xx)*channels+ch]*kernel[k+radius];}
         tmp[((Py_ssize_t)y*width+x)*channels+ch]=(float)acc;
     }
     #pragma omp parallel for schedule(static) if(height*width*channels > 100000)
     for(int y=0;y<height;y++) for(int x=0;x<width;x++) for(int ch=0;ch<channels;ch++){
-        double acc=0.0;
-        for(int k=-radius;k<=radius;k++){int yy=reflect_index(y+k,height);acc+=(double)tmp[((Py_ssize_t)yy*width+x)*channels+ch]*kernel[k+radius];}
+        float acc=0.0f;
+        for(int k=-radius;k<=radius;k++){int yy=reflect_index(y+k,height);acc+=tmp[((Py_ssize_t)yy*width+x)*channels+ch]*kernel[k+radius];}
         out[((Py_ssize_t)y*width+x)*channels+ch]=(float)acc;
     }
     Py_END_ALLOW_THREADS
