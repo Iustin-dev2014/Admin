@@ -914,6 +914,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         image_tag = "umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0"
         self.assertIn(f'IMAGE=os.environ.get("UMN_NEXORA_IMAGE","{image_tag}")', spawner)
         self.assertIn(f"IMAGE_TAG={image_tag}", admin_workflow)
+        self.assertIn('UMN_VGPU_MODE=vgpu PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c', admin_workflow)
         self.assertIn('NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"', admin_workflow)
         self.assertIn('VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"', admin_workflow)
         self.assertIn('IMAGE_SOURCE_SHA="$(printf \'%s:%s\' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" | sha256sum | awk \'{print $1}\')"', admin_workflow)
