@@ -711,7 +711,7 @@ docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.c
   if local_source.returncode==0 and local_cpu.returncode==0:
    admin_source_sha=local_source.stdout.decode("utf-8","replace").strip()
    admin_cpu_signature=local_cpu.stdout.decode("utf-8","replace").strip()
- s=s.replace('set -Eeuo pipefail', 'set -Eeuo pipefail\nADMIN_IMAGE_SOURCE_SHA=\${shlex.quote(admin_source_sha)}\nADMIN_IMAGE_CPU_SIGNATURE=\${shlex.quote(admin_cpu_signature)}',1)
+ s=s.replace('set -Eeuo pipefail', f'set -Eeuo pipefail\nADMIN_IMAGE_SOURCE_SHA={shlex.quote(admin_source_sha)}\nADMIN_IMAGE_CPU_SIGNATURE={shlex.quote(admin_cpu_signature)}',1)
  sentinel='if [ -n "$IMAGE_SOURCE_SHA" ]; then\n echo "[NEXORA image cache] Existing image is stale ($IMAGE_SOURCE_SHA); rebuilding for image sources $IMAGE_BUILD_SHA."'
  if sentinel not in s: raise RuntimeError("image stale branch not found")
  marker='if [ "$ADMIN_IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ] && [ "$ADMIN_IMAGE_CPU_SIGNATURE" = "$CPU_BUILD_SIGNATURE" ]; then\n echo "UMN_IMAGE_TRANSFER_REQUIRED"\n exit 42\nfi\n'
@@ -735,7 +735,7 @@ docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.c
   finally:
    if save.poll() is None:save.kill()
    if load.poll() is None:load.kill()
-  verify=f'docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}\' | grep -Fxq \${shlex.quote(admin_source_sha)} && docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}\' | grep -Fxq \${shlex.quote(admin_cpu_signature)}'
+  verify=f'docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}\' | grep -Fxq {shlex.quote(admin_source_sha)} && docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}\' | grep -Fxq {shlex.quote(admin_cpu_signature)}'
   host(r,verify,timeout=90)
   print(f"[NEXORA image transfer] Transferred source- and CPU-matched image from Admin to {r['id']} over Tailscale.")
  elif result.returncode:
