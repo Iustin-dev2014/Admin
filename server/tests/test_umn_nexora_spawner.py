@@ -54,7 +54,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
                 with self.assertRaises(HTTPError) as raised:
                     asyncio.run(spawner.start())
         self.assertEqual(raised.exception.status_code, 503)
-        self.assertIn("capacity probe failed", str(raised.exception))
+        self.assertIn("capacity probe failed", raised.exception.log_message)
         self.assertTrue(spawner.spawn_complete)
         self.assertEqual(spawner.port, 0)
 
