@@ -1,0 +1,1 @@
+Deploy NEXORA prewarm fix: the native VGPU wheel smoke test now explicitly sets UMN_VGPU_MODE=vgpu, matching the fail-closed driver selection contract. NEXORA CI 51068411087 passed, including image build, native 4K benchmark, driver identity and NEXORA regression tests. Unified r29 image tag/fingerprint and failure diagnostics remain enabled.
