@@ -1,5 +1,7 @@
 import os
 import sys
+import subprocess
+from pathlib import Path
 
 os.environ.setdefault("UMN_VGPU_MODE", "vgpu")
 
@@ -54,3 +56,15 @@ def test_driver_is_unusable_until_vgpu_is_explicitly_selected(monkeypatch):
         vgpu_driver.require_driver()
     monkeypatch.setenv("UMN_VGPU_MODE", "vgpu")
     assert vgpu_driver.require_driver()["protocol"] == "umn-vgpu/1"
+
+
+def test_fresh_import_is_rejected_in_cpu_mode():
+    env = os.environ.copy()
+    env["UMN_VGPU_MODE"] = "cpu"
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])
+    result = subprocess.run(
+        [sys.executable, "-c", "import vgpu_driver"],
+        env=env, capture_output=True, text=True, timeout=15
+    )
+    assert result.returncode != 0
+    assert "CPU is the selected accelerator" in result.stderr
