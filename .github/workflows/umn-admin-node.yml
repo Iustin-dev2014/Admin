@@ -27,7 +27,7 @@ name: UMN Admin Node V-2.0
         description: Admin policy — maximum AVX-512 Personal Runner replacements offered when a user opts in (0–10)
         type: number
         required: false
-        default: 0
+        default: 3
 
 permissions:
   contents: write
@@ -101,7 +101,7 @@ jobs:
       UMN_AI_API_KEY: ${{ secrets.UMN_AI_API_KEY }}
       UMN_AI_PROVIDERS_JSON: ${{ secrets.UMN_AI_PROVIDERS_JSON }}
       UMN_AI_ENABLED: 'false'
-      UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT: ${{ inputs.personal_runner_avx512_retry_count || '0' }}
+      UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT: ${{ inputs.personal_runner_avx512_retry_count || '3' }}
       PYTHONUNBUFFERED: '1'
     steps:
       - name: First-step CPU admission — AVX-512, model and AMX
@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AVX512_RETRY_COUNT: ${{ inputs.avx512_retry_count || '0' }}
           ADMIN_SERVICE_MINUTES: ${{ inputs.service_minutes || '340' }}
-          PERSONAL_RUNNER_AVX512_RETRIES: ${{ inputs.personal_runner_avx512_retry_count || '0' }}
+          PERSONAL_RUNNER_AVX512_RETRIES: ${{ inputs.personal_runner_avx512_retry_count || '3' }}
         run: |
           set -Eeuo pipefail
           python3 - <<'PY'
