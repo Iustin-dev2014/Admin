@@ -505,6 +505,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("--cap-add", normal_args)
 
     @patch("server.umn_nexora_spawner.host")
+    def test_capacity_probe_uses_a_derp_tolerant_ssh_timeout(self, mocked_host):
+        mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":8,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
+        runner = {"id": "runner-derp", "kind": "personal", "ip": "100.64.0.25"}
+        self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 90)
+
+    @patch("server.umn_nexora_spawner.host")
     def test_runner_with_fewer_than_three_cpu_cores_is_rejected(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
         runner = {"id": "runner-small-cpu", "kind": "minecraft", "ip": "100.99.238.120"}
