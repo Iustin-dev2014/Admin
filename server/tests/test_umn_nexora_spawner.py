@@ -118,6 +118,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("value='minecraft'", form)
         self.assertIn("value='admin'", form)
         self.assertIn('value="personal">Personal Runners · Gratuit', form)
+        self.assertIn('name=\'require_avx512\'', form)
+        self.assertIn('Solicită CPU cu AVX-512', form)
         self.assertNotIn('value="personal" disabled', form)
 
     @patch("server.umn_tailscale_auth.requests.post")
@@ -145,8 +147,12 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     def test_personal_runner_option_has_no_subscription_requirement(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
-        self.assertEqual(spawner.options_from_form({"runner_target": ["personal"]}), {"runner_target": "personal"})
-        self.assertEqual(spawner.options_from_form({"runner_target": ["admin"]}), {"runner_target": "admin"})
+        self.assertEqual(spawner.options_from_form({"runner_target": ["personal"]}), {"runner_target": "personal", "require_avx512": False})
+        self.assertEqual(spawner.options_from_form({"runner_target": ["admin"]}), {"runner_target": "admin", "require_avx512": False})
+        self.assertEqual(spawner.options_from_form({"runner_target": ["personal"], "require_avx512": ["1"]}),
+                         {"runner_target": "personal", "require_avx512": True})
+        with self.assertRaisesRegex(ValueError, "numai pentru Personal Runners"):
+            spawner.options_from_form({"runner_target": ["admin"], "require_avx512": ["1"]})
         source = Path(spawner_module.__file__).read_text(encoding="utf-8")
         self.assertNotIn("nexora_has_premium", source)
         self.assertNotIn("necesită un abonament UMN Premium", source)
@@ -279,6 +285,45 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("This run will not start Admin services.", workflow)
         self.assertNotIn("if attempt < 4:", workflow)
         self.assertNotIn("\\${{ github.token", workflow)
+
+    def test_avx512_opt_in_filters_unverified_online_personal_runners(self):
+        compatible = {"id":"100.64.0.26","kind":"personal","ip":"100.64.0.26","hostname":"umn-personal-runner-26-avx512"}
+        with patch.object(spawner_module, "_personal_runner_peers", return_value=[compatible]), \
+             patch.object(spawner_module, "capacity", side_effect=[0.8,0.7]), \
+             patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
+            selected = spawner_module.select_runner(target="personal", require_avx512=True)
+        self.assertEqual(selected, compatible)
+        ensure_swap.assert_called_once_with(compatible)
+
+    def test_avx512_opt_in_dispatches_with_admin_retry_budget_and_waits_for_verified_peer(self):
+        compatible = {"id":"100.64.0.27","kind":"personal","ip":"100.64.0.27","hostname":"umn-personal-runner-27-avx512"}
+        with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[],[compatible]]), \
+             patch.object(spawner_module, "peers", return_value={}), \
+             patch.object(spawner_module, "_dispatch_personal_runner", return_value=("app-token","0123456789abcdef")) as dispatch, \
+             patch.object(spawner_module, "capacity", side_effect=[0.8,0.7]), \
+             patch.object(spawner_module, "ensure_workspace_swap"):
+            selected = spawner_module.select_runner(target="personal", require_avx512=True, avx512_retry_count=4)
+        dispatch.assert_called_once_with(require_avx512=True, avx512_retry_count=4)
+        self.assertEqual(selected, compatible)
+
+    def test_personal_runner_retry_policy_is_persisted_by_admin_service(self):
+        root = Path(__file__).resolve().parents[2]
+        service = (root / "scripts" / "umn-nexora-service.py").read_text(encoding="utf-8")
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn('"UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT":os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0")', service)
+        self.assertIn("personal_runner_avx512_retry_count:", workflow)
+        self.assertIn("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT:", workflow)
+
+    def test_personal_runner_avx512_workflow_retries_before_tailnet_enrollment(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root.parent / "Admin-Runners" / ".github" / "workflows" / "umn-personal-runner.yml")
+        if not workflow.is_file():
+            self.skipTest("Admin-Runners workflow is in its own repository")
+        source = workflow.read_text(encoding="utf-8")
+        self.assertIn("First-step CPU admission", source)
+        self.assertIn("avx512_retries_remaining", source)
+        self.assertIn("never enrolled into the tailnet", source)
+        self.assertLess(source.index("First-step CPU admission"), source.index("Connect to UMN Tailnet"))
 
     def test_personal_runner_start_timeout_allows_queue_and_image_build(self):
         root = Path(__file__).resolve().parents[2]
