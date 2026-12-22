@@ -51,16 +51,24 @@ def run(args,input_data=None,timeout=180,check=True):
  r=subprocess.run(args,input=input_data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,env=_subprocess_env())
  if check and r.returncode: raise RuntimeError((r.stderr or r.stdout).decode("utf-8","replace")[-2500:])
  return r
+def _remote_runner_ssh_args(runner,script):
+ # Minecraft Hosting and Personal Runners are GitHub-hosted Ubuntu VMs.
+ # Their Tailscale SSH operator is the unprivileged Actions account (runner),
+ # not root. Escalate only the remote command through passwordless sudo.
+ user=str(runner.get("ssh_user") or "runner").strip()
+ if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}",user):
+  raise RuntimeError("NEXORA runner has an invalid Tailscale SSH account.")
+ return ["tailscale","ssh",f"{user}@{runner['id']}","sudo","-n","bash","-lc",script]
 def host(runner,script,input_data=None,timeout=240,check=True):
  if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
- return run(["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script],input_data,timeout,check)
+ return run(_remote_runner_ssh_args(runner,script),input_data,timeout,check)
 def command(runner,args,input_data=None,timeout=180,check=True):
  # Preserve argv boundaries when using the runner's existing Tailscale SSH transport.
  if isinstance(args,(str,bytes)):raise TypeError("command requires an argument list, not a shell string")
  script=" ".join(shlex.quote(str(part)) for part in args)
  return host(runner,script,input_data=input_data,timeout=timeout,check=check)
 def host_popen(runner,script):
- args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
+ args=["bash","-lc",script] if runner["kind"]=="admin" else _remote_runner_ssh_args(runner,script)
  return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=_subprocess_env())
 def container_security_args(root_mode):
  # ROOT is a UID-0 Jupyter process inside gVisor, not a nested systemd host.
@@ -1182,7 +1190,7 @@ class UMNNexoraSpawner(Spawner):
   expected_workspace_bytes=int(WORKSPACE_LIMIT[:-1])*(1024**3)
   if not workspace_size or workspace_size.group(1) not in {WORKSPACE_LIMIT.lower(),str(expected_workspace_bytes)}:raise RuntimeError("NEXORA workspace tmpfs does not have the configured storage ceiling.")
   allocated_gib=self.allocated_memory_bytes/(1024**3)
-  runner_label="Admin" if r["kind"]=="admin" else "Minecraft Hosting"
+  runner_label={"admin":"Admin","minecraft":"Minecraft Hosting","personal":"Personal Runners"}.get(r["kind"],r["kind"])
   capacity_evidence=spawn_capacity_evidence(r,allocated_gib)
   self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | {capacity_evidence}."
   self.log.info("NEXORA SPAWN allocation confirmed user=%s runner=%s runner_kind=%s allocated_ram_bytes=%s allocated_ram_gib=%.2f available_before_launch_mib=%s",user,r["id"],r["kind"],self.allocated_memory_bytes,allocated_gib,r.get("available_memory_mib","unknown"))
