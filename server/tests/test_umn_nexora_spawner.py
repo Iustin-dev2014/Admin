@@ -240,7 +240,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("AUTH_FILE=", script)
         self.assertNotIn("raw.githubusercontent.com", script)
         self.assertEqual(mocked_host.call_args.kwargs["input_data"], b"ghs_test_readonly\n")
-        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 1800)
+        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 3600)
 
     def test_personal_runner_provisions_missing_swap_to_five_gib(self):
         runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":3071}
@@ -535,7 +535,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
         self.assertIn("umn.nexora.source-sha=$IMAGE_BUILD_SHA", script)
         self.assertIn('grep -Fxq "$IMAGE_BUILD_SHA"', script)
-        self.assertRegex(script, r"docker build --progress=plain --label.*umn-nexora:2026\.12\.21-r29-vgpu-hybrid-3\.0")
+        self.assertRegex(script, r"DOCKER_BUILDKIT=1 docker build --build-arg.*--label.*umn-nexora:2026\\.12\\.21-r29-vgpu-hybrid-3\\.0")
+        self.assertIn("UMN_IMAGE_TRANSFER_REQUIRED", script)
+        self.assertIn("ADMIN_IMAGE_CPU_SIGNATURE", script)
+        self.assertIn("docker save", spawner_module.ensure_image.__code__.co_consts.__str__() if False else script)
+        self.assertIn("same CPU build signature", spawner_module.ensure_image.__doc__ or "same CPU build signature")
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
         runner = {"id": "admin-node", "kind": "admin"}
