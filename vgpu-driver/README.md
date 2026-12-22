@@ -89,23 +89,24 @@ Both products are software-only profiles executed by the CPU allocated to
 NEXORA. They are not physical NVIDIA devices.
 
 - `UMN_VGPU_MODEL=mtx2080`: tensor/scientific/image-processing/software-graphics compute. Generative image/video entry points are disabled.
-- `UMN_VGPU_MODEL=mtx3060`: the shared compute core plus CPU-only OpenVINO GenAI image/video pipelines.
+- `UMN_VGPU_MODEL=mtx3060`: shared compute core plus native stable-diffusion.cpp CPU image/video pipelines.
 
 SKU names do not fabricate 2x/3x speed multipliers. Performance claims require
-same-runner, same-workload measurements.
+same-runner, same-workload measurements. The NEXORA image compiles the pinned
+stable-diffusion.cpp source on the runner with native CPU dispatch and OpenBLAS;
+the build enables the CPU backend only.
 
 ## CPU-only generative API (MTX 3060)
 
-Install the optional runtime with `pip install 'vgpu-driver[generative]'`.
-Prepare converted models once in a trusted environment:
+The native engine is built into the NEXORA image. Put model assets in
+`/workspace/.umn-vgpu/models` or set the model path environment variables.
+Prepare/download model files with:
 
 ```bash
-pip install optimum-intel
 bash scripts/prepare-vgpu-generative-models.sh
 ```
 
-Mount the converted model directory into NEXORA and set
-`UMN_VGPU_MODELS_DIR`, `UMN_VGPU_MODEL=mtx3060`, and `UMN_VGPU_MODE=vgpu`.
+Set `UMN_VGPU_MODEL=mtx3060` and use:
 
 ```python
 from vgpu_driver import (
@@ -113,14 +114,19 @@ from vgpu_driver import (
     umn_video_generate, umn_video_from_image, umn_video_extend, umn_video_upscale,
 )
 image = umn_image_generate("Photorealistic alpine lake at sunrise", width=1024, height=1024)
-video = umn_video_generate("A cinematic camera move across an alpine lake", frames=49, fps=24)
+video = umn_video_generate("A cinematic camera move across an alpine lake", frames=33, fps=24)
 ```
 
-The image pipeline uses Stable Diffusion XL INT4 OpenVINO; video uses LTX-Video
-INT8 OpenVINO. All pipelines explicitly instantiate the OpenVINO `CPU` device.
-Model weights are separate, versioned assets and are not downloaded during
-notebook startup. Image/video Lanczos upscaling is deterministic resampling,
-not AI super-resolution; video helpers do not preserve source audio.
+The default image slot expects an SDXL Turbo-compatible checkpoint.
+Video generation uses LTX-2.3 GGUF plus its Gemma 3 text encoder, embeddings
+connectors, video VAE and audio VAE. Model paths are configurable with
+`UMN_VGPU_IMAGE_MODEL`, `UMN_VGPU_VIDEO_DIFFUSION_MODEL`,
+`UMN_VGPU_VIDEO_LLM`, `UMN_VGPU_VIDEO_CONNECTORS`,
+`UMN_VGPU_VIDEO_VAE`, and `UMN_VGPU_VIDEO_AUDIO_VAE`.
 
-CPU-only diffusion/video generation is not a millisecond operation. Actual
-latency depends on CPU, model, precision, dimensions, steps and frames.
+LTX-2.3 CPU generation requires at least 24 GiB of container memory by default;
+override `UMN_VGPU_VIDEO_MIN_MEMORY_GIB` only when using a smaller quantized
+model and after measuring its real memory use. Video generation is not a
+millisecond operation. Resolution, frame count, quantization and CPU budget
+determine latency. Image/video Lanczos upscaling is deterministic resampling,
+not AI super-resolution; video resize helpers do not preserve source audio.

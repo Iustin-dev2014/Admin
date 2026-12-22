@@ -1,20 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT="${UMN_VGPU_MODELS_DIR:-$HOME/.cache/umn-vgpu/models}"
-IMAGE_DIR="$ROOT/image/sdxl-int4"
-VIDEO_DIR="$ROOT/video/ltx-video-int8"
-I2V_DIR="$ROOT/video/ltx-video-i2v-fp32"
-command -v optimum-cli >/dev/null 2>&1 || { echo "Install optimum-intel and ensure optimum-cli is on PATH." >&2; exit 2; }
-mkdir -p "$IMAGE_DIR" "$VIDEO_DIR" "$I2V_DIR"
+ROOT="${UMN_VGPU_MODELS_DIR:-/workspace/.umn-vgpu/models}"
+mkdir -p "$ROOT/image" "$ROOT/video"
 chmod 700 "$ROOT" "$ROOT/image" "$ROOT/video"
-if [[ ! -s "$IMAGE_DIR/model_index.json" ]]; then
- optimum-cli export openvino --model stabilityai/stable-diffusion-xl-base-1.0 --weight-format int4 --trust-remote-code "$IMAGE_DIR"
-fi
-if [[ ! -s "$VIDEO_DIR/model_index.json" ]]; then
- optimum-cli export openvino --model Lightricks/LTX-Video --weight-format int8 --task text-to-video --trust-remote-code "$VIDEO_DIR"
-fi
-if [[ ! -s "$I2V_DIR/model_index.json" ]]; then
- optimum-cli export openvino --model Lightricks/LTX-Video --weight-format fp32 --task image-to-video --trust-remote-code "$I2V_DIR"
-fi
-test -s "$IMAGE_DIR/model_index.json" && test -s "$VIDEO_DIR/model_index.json" && test -s "$I2V_DIR/model_index.json"
-echo "Prepared UMN vGPU CPU generative models under $ROOT"
+
+download_if_configured() {
+  local url_var="$1" file="$2"
+  local url="${!url_var:-}"
+  if [[ -z "$url" ]]; then
+    echo "SKIP $file (set $url_var to download this model asset)"
+    return
+  fi
+  local args=(--fail --location --show-error --retry 4 --retry-delay 2 --continue-at -)
+  if [[ -n "${HF_TOKEN:-}" ]]; then args+=(--header "Authorization: Bearer $HF_TOKEN"); fi
+  curl "${args[@]}" "$url" --output "$file"
+}
+
+download_if_configured UMN_VGPU_IMAGE_MODEL_URL "$ROOT/image/sdxl-turbo.safetensors"
+download_if_configured UMN_VGPU_VIDEO_DIFFUSION_MODEL_URL "$ROOT/video/ltx-2.3-22b-dev-UD-Q4_K_M.gguf"
+download_if_configured UMN_VGPU_VIDEO_LLM_URL "$ROOT/video/gemma-3-12b-it-qat-UD-Q4_K_XL.gguf"
+download_if_configured UMN_VGPU_VIDEO_CONNECTORS_URL "$ROOT/video/ltx-2.3-22b-dev_embeddings_connectors.safetensors"
+download_if_configured UMN_VGPU_VIDEO_VAE_URL "$ROOT/video/ltx-2.3-22b-dev_video_vae.safetensors"
+download_if_configured UMN_VGPU_VIDEO_AUDIO_VAE_URL "$ROOT/video/ltx-2.3-22b-dev_audio_vae.safetensors"
+
+echo "Expected UMN vGPU model assets:"
+find "$ROOT" -maxdepth 2 -type f -printf '%p (%s bytes)\n' | sort
+echo "No weights are downloaded unless the matching *_URL environment variable is provided."
