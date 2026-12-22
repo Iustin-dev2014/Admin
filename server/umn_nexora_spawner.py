@@ -1126,8 +1126,8 @@ def singleuser_environment(spawner):
   "JUPYTERHUB_API_URL":f"http://{ADMIN_IP}:8091/hub/api","JUPYTERHUB_HOST":PUBLIC_URL,
   "HTTP_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}","HTTPS_PROXY":f"http://{ADMIN_IP}:{PROXY_PORT}",
   "http_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}","https_proxy":f"http://{ADMIN_IP}:{PROXY_PORT}",
-  "NO_PROXY":f"127.0.0.1,localhost,{ADMIN_IP},pypi.api.umn.internal",
-  "no_proxy":f"127.0.0.1,localhost,{ADMIN_IP},pypi.api.umn.internal",
+  "NO_PROXY":f"127.0.0.1,localhost,{ADMIN_IP},admin.umn.internal,nexora.umn.internal,pypi.api.umn.internal,signup.api.umn.internal",
+  "no_proxy":f"127.0.0.1,localhost,{ADMIN_IP},admin.umn.internal,nexora.umn.internal,pypi.api.umn.internal,signup.api.umn.internal",
   "UMN_NEXORA_PYPI_URL":"http://pypi.api.umn.internal:8083/simple",
   "UMN_NEXORA_PUBLIC_PYPI_URL":"https://pypi.org/simple",
   # Make plain "pip install vgpu-driver" and other private UMN packages use
