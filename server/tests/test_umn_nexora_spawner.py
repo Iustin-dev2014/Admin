@@ -403,7 +403,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("vgpu-driver/vgpu_driver/backend.py|vgpu-driver/vgpu_driver/backend.py", script)
         self.assertIn("vgpu-driver/vgpu_driver/backend.py", script)
         self.assertIn("Existing image is stale", script)
-        self.assertIn('if [ "$IMAGE_SOURCE_SHA" = "$SOURCE_SHA" ]; then', script)
+        self.assertIn('if [ "$IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ]; then', script)
+        self.assertIn('git/trees/$ROOT_TREE_SHA', script)
+        self.assertIn('e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"]', script)
         self.assertNotIn('Reusing already-prewarmed immutable image', script)
         self.assertIn("vgpu-driver/vgpu_driver/device.py|vgpu-driver/vgpu_driver/device.py", script)
         self.assertIn("vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py", script)
@@ -431,7 +433,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("api.github.com/repos/Iustin-dev2014/Admin/commits/main", script)
         self.assertIn("pids[@]", script)
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
-        self.assertIn("umn.nexora.source-sha", script)
+        self.assertIn("umn.nexora.source-sha=$IMAGE_BUILD_SHA", script)
         self.assertRegex(script, r"docker build --progress=plain --label.*umn-nexora:2026\.12\.21-r\d+-vgpu-vulkan-2\.8")
 
     def test_failed_workspace_restore_is_warning_and_does_not_abort_spawn(self):
