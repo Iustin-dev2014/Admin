@@ -430,7 +430,8 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
 
 def ensure_runtime(r):
  s=r"""
-set -euo pipefail
+set -Eeuo pipefail
+trap 'rc=$?; printf "[NEXORA_GVISOR] command failed: line=%s status=%s command=%s\\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
 KEYRING="/usr/share/keyrings/gvisor-archive-keyring.gpg"
 REPO_FILE="/etc/apt/sources.list.d/gvisor.list"
 if ! command -v gpg >/dev/null 2>&1; then
@@ -481,7 +482,11 @@ docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
 sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
 sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
 """
- host(r,s,timeout=600)
+ try:
+  host(r,s,timeout=600)
+ except Exception as exc:
+  detail=str(exc).strip() or f"remote setup command failed without stdout/stderr ({type(exc).__name__})"
+  raise RuntimeError(f"gVisor runtime setup failed on runner {r.get('id','unknown')}: {detail}") from exc
 def ensure_workspace_swap(r):
  # GitHub-hosted Personal Runners do not expose CAP_SYS_ADMIN/swapon.
  # They use the actual host swap (often zero) and receive a matching
