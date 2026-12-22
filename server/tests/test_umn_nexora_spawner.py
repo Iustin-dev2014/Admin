@@ -694,8 +694,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runtime_copy_at = dockerfile.index("COPY vgpu-driver /opt/umn-vgpu-driver")
         self.assertLess(build_at, runtime_copy_at)
         self.assertIn("COPY vgpu-driver/build-sd-engine.sh /opt/umn-vgpu-driver/build-sd-engine.sh", dockerfile)
-        self.assertIn("COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl", dockerfile)
-        self.assertIn("COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl", dockerfile)
+        self.assertIn("UMN_VGPU_SKIP_TEMPLATE_CHECK=1", dockerfile)
+        self.assertNotIn("COPY vgpu-driver/vgpu_driver/dgl_templates/", dockerfile)
+        self.assertIn("sd-cli -M dgl --script /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl --check", dockerfile)
+        self.assertIn("sd-cli -M dgl --script /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl --check", dockerfile)
+        self.assertIn('UMN_VGPU_SKIP_TEMPLATE_CHECK:-0', (root / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8"))
 
     def test_root_entrypoint_launches_jupyter_directly_without_nested_systemd(self):
         root = Path(__file__).resolve().parents[2]
