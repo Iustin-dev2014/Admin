@@ -42,7 +42,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "100.64.0.25", "kind": "personal", "ssh_user": "runner"}
         spawner_module.host(runner, "id -u", timeout=17)
         args = mocked_run.call_args.args[0]
-        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", "id -u"])
+        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", shlex.quote("id -u")])
         self.assertEqual(mocked_run.call_args.args[2], 17)
 
     def test_failed_spawn_returns_retryable_503_instead_of_unhandled_500(self):
@@ -615,7 +615,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":16777216,"available_kib":12582912,"load1":0.1}')
         runner = {"id": "runner-small-cpu", "kind": "minecraft", "ip": "100.99.238.120"}
         self.assertEqual(spawner_module.capacity(runner), -1)
-        self.assertIn("requires 3 vCPU", runner["capacity_error"])
+        self.assertIn("requires at least 3 vCPU", runner["capacity_error"])
 
     @patch("server.umn_nexora_spawner.host")
     def test_four_gib_available_still_gets_fixed_sixteen_gib_cgroup_ceiling(self, mocked_host):
