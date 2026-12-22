@@ -718,22 +718,26 @@ docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.c
  result=host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=3600,check=False)
  if result.returncode==42 and b"UMN_IMAGE_TRANSFER_REQUIRED" in (result.stdout or b""):
   save=subprocess.Popen(["docker","save",IMAGE],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
-  load=host_popen(r,"docker load")
+  compressor=subprocess.Popen(["gzip","-1"],stdin=save.stdout,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
+  save.stdout.close()
+  load=host_popen(r,"set -o pipefail; gzip -d | docker load")
   try:
    while True:
-    chunk=save.stdout.read(1024*1024)
+    chunk=compressor.stdout.read(1024*1024)
     if not chunk:break
     load.stdin.write(chunk)
    load.stdin.close()
-   save.stdout.close()
+   compressor.stdout.close()
    save_rc=save.wait(timeout=900)
+   compress_rc=compressor.wait(timeout=900)
    load_rc=load.wait(timeout=900)
    save_err=(save.stderr.read() if save.stderr else b"").decode("utf-8","replace")[-1200:]
-   if save_rc or load_rc:
-    raise RuntimeError(f"Verified Admin NEXORA image transfer failed (docker save={save_rc}, remote docker load={load_rc}): {save_err}")
+   compress_err=(compressor.stderr.read() if compressor.stderr else b"").decode("utf-8","replace")[-1200:]
+   if save_rc or compress_rc or load_rc:
+    raise RuntimeError(f"Verified Admin NEXORA image transfer failed (docker save={save_rc}, gzip={compress_rc}, remote docker load={load_rc}): {(save_err+' '+compress_err).strip()}")
   finally:
-   if save.poll() is None:save.kill()
-   if load.poll() is None:load.kill()
+   for process in (save,compressor,load):
+    if process.poll() is None:process.kill()
   verify=f'docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}\' | grep -Fxq {shlex.quote(admin_source_sha)} && docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}\' | grep -Fxq {shlex.quote(admin_cpu_signature)}'
   host(r,verify,timeout=90)
   print(f"[NEXORA image transfer] Transferred source- and CPU-matched image from Admin to {r['id']} over Tailscale.")
