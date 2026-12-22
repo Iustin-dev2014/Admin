@@ -907,6 +907,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(spawner._poll(timer_authoritative=False), 1)
         self.assertEqual(mocked_command.call_count, 3)
 
+    def test_all_nexora_prewarms_share_the_spawner_image_tag_and_tree_fingerprint(self):
+        root = Path(__file__).resolve().parents[2]
+        spawner = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        admin_workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        image_tag = "umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0"
+        self.assertIn(f'IMAGE=os.environ.get("UMN_NEXORA_IMAGE","{image_tag}")', spawner)
+        self.assertIn(f"IMAGE_TAG={image_tag}", admin_workflow)
+        self.assertIn('NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"', admin_workflow)
+        self.assertIn('VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"', admin_workflow)
+        self.assertIn('IMAGE_SOURCE_SHA="$(printf \'%s:%s\' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" | sha256sum | awk \'{print $1}\')"', admin_workflow)
+
     def test_cpu_accelerator_switch_restarts_container_and_verifies_driver_absence(self):
         root = Path(__file__).resolve().parents[2]
         hub = (root / "server" / "umn_nexora_hub.py").read_text(encoding="utf-8")
