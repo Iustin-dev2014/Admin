@@ -1,0 +1,1 @@
+Deploy NEXORA E2E smoke correction: login redirect to /hub/spawn is validated separately; the disposable test notebook is now explicitly started with the user-scoped JupyterHub API POST and default UMN Auto options before attaching to the progress stream. NEXORA CI 51073567974 passed, including image build, native 4K benchmark, driver gate and E2E test code.
