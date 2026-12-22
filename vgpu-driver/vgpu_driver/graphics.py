@@ -1,10 +1,19 @@
-"""Bounding-box scanline rasterization for the UMN vGPU CPU backend."""
+"""Clipped scanline rasterization and image geometry for UMN vGPU."""
 from __future__ import annotations
 from . import require_driver
 require_driver()
 
-def rasterize_triangle(vertices,width,height,color=(255,255,255),out=None):
-    """Draw into an RGB uint8 canvas; pass out to draw in-place."""
+try:
+    from . import _graphics_ext as _native
+except ImportError:
+    _native = None
+
+def rasterize_triangle(vertices, width, height, color=(255,255,255), out=None):
+    """Rasterize a triangle into RGB uint8; optional out draws in-place.
+
+    The implementation visits only scanlines intersecting the triangle, never
+    allocates a full-frame coordinate grid, and uses the optional native C path.
+    """
     import numpy as np
     w=max(1,min(int(width),8192)); h=max(1,min(int(height),8192))
     if out is None: image=np.zeros((h,w,3),dtype=np.uint8)
@@ -14,26 +23,24 @@ def rasterize_triangle(vertices,width,height,color=(255,255,255),out=None):
             raise ValueError("out must be a writable HxWx3 uint8 canvas matching width and height")
     v=np.asarray(vertices,dtype=np.float64)
     if v.shape!=(3,2) or not np.isfinite(v).all(): raise ValueError("vertices must be finite with shape (3,2)")
-    rgb=np.asarray(color,dtype=np.int64)
+    rgb=np.clip(np.asarray(color,dtype=np.int64),0,255)
     if rgb.shape!=(3,): raise ValueError("color must contain three channels")
-    rgb=np.clip(rgb,0,255).astype(np.uint8)
+    if _native is not None and image.flags.c_contiguous:
+        _native.rasterize_triangle(v.tolist(),w,h,rgb.tolist(),image)
+        return image
     a,b,c=v
     area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
     if abs(area)<1e-12:return image
-    xmin=max(0,int(np.floor(v[:,0].min()))); xmax=min(w-1,int(np.ceil(v[:,0].max())))
-    ymin=max(0,int(np.floor(v[:,1].min()))); ymax=min(h-1,int(np.ceil(v[:,1].max())))
-    if xmin>xmax or ymin>ymax:return image
-    orient=1.0 if area>0 else -1.0
-    xs=np.arange(xmin,xmax+1,dtype=np.float64)+0.5
-    for y in range(ymin,ymax+1):
-        py=y+0.5
-        e0=orient*((xs-a[0])*(b[1]-a[1])-(py-a[1])*(b[0]-a[0]))
-        e1=orient*((xs-b[0])*(c[1]-b[1])-(py-b[1])*(c[0]-b[0]))
-        e2=orient*((xs-c[0])*(a[1]-c[1])-(py-c[1])*(a[0]-c[0]))
-        inside=(e0>=0)&(e1>=0)&(e2>=0)
-        if inside.any():
-            ids=np.flatnonzero(inside)
-            image[y,xmin+int(ids[0]):xmin+int(ids[-1])+1]=rgb
+    y0=max(0,int(np.floor(v[:,1].min()))); y1=min(h-1,int(np.ceil(v[:,1].max()))-1)
+    for y in range(y0,y1+1):
+        py=y+0.5; intersections=[]
+        for p,q in ((a,b),(b,c),(c,a)):
+            if (p[1]<=py<q[1]) or (q[1]<=py<p[1]):
+                intersections.append(p[0]+(py-p[1])*(q[0]-p[0])/(q[1]-p[1]))
+        if len(intersections)<2:continue
+        left,right=sorted(intersections[:2])
+        x0=max(0,int(np.ceil(left-0.5))); x1=min(w-1,int(np.floor(right-0.5)))
+        if x0<=x1:image[y,x0:x1+1]=rgb.astype(np.uint8)
     return image
 
 def resize_nearest(image,width,height):
