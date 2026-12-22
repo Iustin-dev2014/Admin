@@ -1,6 +1,6 @@
 """NEXORA gVisor spawner and ephemeral One-Shot executor."""
 from __future__ import annotations
-import asyncio, base64, hashlib, ipaddress, json, logging, os, re, secrets, shlex, sqlite3, subprocess, time
+import asyncio, base64, hashlib, ipaddress, json, logging, os, pwd, re, secrets, shlex, sqlite3, subprocess, time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
@@ -27,8 +27,28 @@ if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
 ROOT_CA_PATH=Path(os.environ.get("UMN_ROOT_CA_CERT_PATH",ROOT/"runtime"/"umn-root-ca.crt"))
 
 def safe(v,n=40): return re.sub(r"[^a-zA-Z0-9_.-]","-",str(v or "user"))[:n] or "user"
+def _subprocess_env():
+ # systemd deliberately starts services with a minimal environment. Tailscale
+ # SSH still needs a resolvable home/XDG config directory even when HOME was
+ # stripped; derive the service account home instead of assuming an interactive
+ # shell environment.
+ env=os.environ.copy()
+ try: account_home=pwd.getpwuid(os.getuid()).pw_dir
+ except (KeyError, OSError): account_home=str(ROOT/"runtime"/"umn-process-home")
+ home=env.get("HOME","").strip() or account_home
+ if not home or not Path(home).is_dir():
+  home=str(ROOT/"runtime"/"umn-process-home")
+  Path(home).mkdir(parents=True,exist_ok=True,mode=0o700)
+ env["HOME"]=home
+ config=env.get("XDG_CONFIG_HOME","").strip() or str(Path(home)/".config")
+ cache=env.get("XDG_CACHE_HOME","").strip() or str(Path(home)/".cache")
+ Path(config).mkdir(parents=True,exist_ok=True,mode=0o700)
+ Path(cache).mkdir(parents=True,exist_ok=True,mode=0o700)
+ env["XDG_CONFIG_HOME"]=config
+ env["XDG_CACHE_HOME"]=cache
+ return env
 def run(args,input_data=None,timeout=180,check=True):
- r=subprocess.run(args,input=input_data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout)
+ r=subprocess.run(args,input=input_data,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,env=_subprocess_env())
  if check and r.returncode: raise RuntimeError((r.stderr or r.stdout).decode("utf-8","replace")[-2500:])
  return r
 def host(runner,script,input_data=None,timeout=240,check=True):
@@ -41,7 +61,7 @@ def command(runner,args,input_data=None,timeout=180,check=True):
  return host(runner,script,input_data=input_data,timeout=timeout,check=check)
 def host_popen(runner,script):
  args=["bash","-lc",script] if runner["kind"]=="admin" else ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
- return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+ return subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,env=_subprocess_env())
 def container_security_args(root_mode):
  # ROOT is a UID-0 Jupyter process inside gVisor, not a nested systemd host.
  # gVisor does not expose the writable cgroup controller systemd requires.
