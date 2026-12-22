@@ -987,14 +987,14 @@ class NexoraAcceleratorHandler(BaseHandler):
      if verify.returncode!=0:
       detail=(verify.stderr or verify.stdout or b"").decode("utf-8","replace")[-800:]
       raise RuntimeError("CPU container failed the driver-absence verification: "+detail)
-   else:
-    from server.umn_nexora_spawner import command
-    verify=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
-     "import os,vgpu_driver; assert os.environ.get('UMN_VGPU_MODE')=='vgpu'; vgpu_driver.require_driver()"],
-     timeout=20,check=False)
-    if verify.returncode!=0:
-     detail=(verify.stderr or verify.stdout or b"").decode("utf-8","replace")[-800:]
-     raise RuntimeError("VGPU container failed the selected-driver verification: "+detail)
+    else:
+     from server.umn_nexora_spawner import command
+     verify=command(spawner.runner,["docker","exec",spawner.container_id,"python","-c",
+      "import os,vgpu_driver; assert os.environ.get('UMN_VGPU_MODE')=='vgpu'; vgpu_driver.require_driver()"],
+      timeout=20,check=False)
+     if verify.returncode!=0:
+      detail=(verify.stderr or verify.stdout or b"").decode("utf-8","replace")[-800:]
+      raise RuntimeError("VGPU container failed the selected-driver verification: "+detail)
    except Exception as exc:
     with connect() as db:
      db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at) VALUES(?,?,?,?,?) "
