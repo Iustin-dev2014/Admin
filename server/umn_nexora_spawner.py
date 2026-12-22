@@ -609,6 +609,8 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
   "nexora/Dockerfile|Dockerfile"
   "nexora/vgpu-command|vgpu-command"
   "vgpu-driver/pyproject.toml|vgpu-driver/pyproject.toml"
+  "vgpu-driver/setup.py|vgpu-driver/setup.py"
+  "vgpu-driver/vgpu_driver/_graphics_ext.c|vgpu-driver/vgpu_driver/_graphics_ext.c"
   "vgpu-driver/vulkan-layer/umn_vgpu_identity.c|vgpu-driver/vulkan-layer/umn_vgpu_identity.c"
   "vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json|vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json"
   "vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c|vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c"
@@ -652,7 +654,7 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
 else
  echo "[NEXORA source cache] Reusing permanent source context for $SOURCE_SHA."
 fi
-for required in Dockerfile vgpu-command root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
+for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
 DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
