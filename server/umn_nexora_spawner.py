@@ -4,6 +4,7 @@ import asyncio, base64, hashlib, ipaddress, json, logging, os, pwd, re, secrets,
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
+from tornado.web import HTTPError
 
 ROOT=Path(__file__).resolve().parents[1]
 REGISTRY=Path(os.environ.get("UMN_INSTANCE_REGISTRY_PATH",ROOT/"database"/"instances.json"))
@@ -52,13 +53,10 @@ def run(args,input_data=None,timeout=180,check=True):
  if check and r.returncode: raise RuntimeError((r.stderr or r.stdout).decode("utf-8","replace")[-2500:])
  return r
 def _remote_runner_ssh_args(runner,script):
- # Minecraft Hosting and Personal Runners are GitHub-hosted Ubuntu VMs.
- # Their Tailscale SSH operator is the unprivileged Actions account (runner),
- # not root. Escalate only the remote command through passwordless sudo.
- user=str(runner.get("ssh_user") or "runner").strip()
- if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}",user):
-  raise RuntimeError("NEXORA runner has an invalid Tailscale SSH account.")
- return ["tailscale","ssh",f"{user}@{runner['id']}","sudo","-n","bash","-lc",script]
+ # The UMN tailnet SSH policy authorizes the root login for tagged ephemeral
+ # runners. Do not substitute the GitHub Actions Unix account: Tailscale SSH
+ # evaluates the requested remote user against its own SSH policy.
+ return ["tailscale","ssh",f"root@{runner['id']}","bash","-lc",script]
 def host(runner,script,input_data=None,timeout=240,check=True):
  if runner["kind"]=="admin": return run(["bash","-lc",script],input_data,timeout,check)
  return run(_remote_runner_ssh_args(runner,script),input_data,timeout,check)
@@ -1074,7 +1072,10 @@ class UMNNexoraSpawner(Spawner):
    except Exception:self.log.exception("NEXORA failed-spawn resource cleanup encountered an error.")
    self.container_id=None;self.host=None;self.port=0
    self.spawn_status=f"Pornirea NEXORA a eșuat în etapa «{stage}»: {type(exc).__name__}: {str(exc)[:12000]}";self.spawn_progress=100
-   raise RuntimeError(self.spawn_status) from exc
+   # JupyterHub treats ordinary exceptions from Spawner.start as an
+   # unhandled HTTP 500. A retryable HTTP 503 is rendered as the normal
+   # spawn form/error page and keeps the user's retry path available.
+   raise HTTPError(503, reason=self.spawn_status) from exc
   finally:self.spawn_complete=True
  def _start(self):
   user=self.user.name
