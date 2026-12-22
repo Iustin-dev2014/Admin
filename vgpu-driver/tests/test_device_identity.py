@@ -1,7 +1,11 @@
+import os
 import sys
+
+os.environ.setdefault("UMN_VGPU_MODE", "vgpu")
 
 sys.path.insert(0, "vgpu-driver")
 
+import vgpu_driver
 from vgpu_driver.device import device_info, is_software_device
 from vgpu_driver.runtime import capabilities
 from vgpu_driver import cli
@@ -41,3 +45,12 @@ def test_cpu_mode_benchmark_requests_accelerator_activation(monkeypatch, capsys)
     output = capsys.readouterr().err
     assert "Settings > Accelerator" in output
     assert "restart the notebook automatically" in output.lower() or "restart" in output.lower()
+
+
+def test_driver_is_unusable_until_vgpu_is_explicitly_selected(monkeypatch):
+    monkeypatch.setenv("UMN_VGPU_MODE", "cpu")
+    import pytest
+    with pytest.raises(RuntimeError, match="CPU is the selected accelerator"):
+        vgpu_driver.require_driver()
+    monkeypatch.setenv("UMN_VGPU_MODE", "vgpu")
+    assert vgpu_driver.require_driver()["protocol"] == "umn-vgpu/1"
