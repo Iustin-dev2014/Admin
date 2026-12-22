@@ -564,7 +564,7 @@ SOURCE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(js
 ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["tree"]["sha"])')"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ && "$ROOT_TREE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit/tree SHA."; exit 1; }}
 ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
-TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={x["path"]:x for x in json.load(sys.stdin).get("tree",[])}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
+TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={{x["path"]:x for x in json.load(sys.stdin).get("tree",[])}}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
 IMAGE_BUILD_SHA="$(printf '%s' "$TREE_PAIR" | sha256sum | awk '{print $1}')"
 [[ "$IMAGE_BUILD_SHA" =~ ^[0-9a-f]{{64}}$ ]] || {{ echo "Invalid NEXORA image source fingerprint."; exit 1; }}
 IMAGE_SOURCE_SHA=""
@@ -581,7 +581,7 @@ else
  echo "[NEXORA image cache] Existing image has no trusted source label; rebuilding for image sources $IMAGE_BUILD_SHA."
 fi
 CONTEXT="$CACHE_ROOT/contexts/$SOURCE_SHA"
-if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$IMAGE_BUILD_SHA" "$CONTEXT/.umn-source-sha"; then
+if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.umn-source-sha"; then
  TMP="$CACHE_ROOT/.context-$SOURCE_SHA-$$"
  rm -rf "$TMP"
  mkdir -p "$TMP/root-control/src" "$TMP/python-sdk/nexora" "$TMP/vgpu-driver/vgpu_driver" "$TMP/vgpu-driver/vulkan-layer"
