@@ -9,8 +9,8 @@ def require_driver():
   raise RuntimeError("UMN VGPU driver protocol is unavailable or incompatible.")
  return result
 from .runtime import capabilities,configure,gemm,softmax,attention,quantize_int8,benchmark_ai,AdaptiveExecutor
-from .graphics import rasterize_triangle,resize_nearest
+from .graphics import rasterize_triangle,rasterize_triangle_zbuffer,resize_nearest
 from . import tensor,profiling,image,nn
 __all__=["PROTOCOL_NAME","PROTOCOL_VERSION","handshake","healthcheck","require_driver","device_info","discover_backends",
  "capabilities","configure","gemm","softmax","attention","quantize_int8","benchmark_ai","AdaptiveExecutor",
- "rasterize_triangle","resize_nearest","tensor","profiling","image","nn"]
+ "rasterize_triangle","rasterize_triangle_zbuffer","resize_nearest","tensor","profiling","image","nn"]
