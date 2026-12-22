@@ -17,7 +17,11 @@ def require_driver():
  return result
 from .runtime import capabilities,configure,gemm,softmax,attention,quantize_int8,benchmark_ai,AdaptiveExecutor
 from .graphics import rasterize_triangle,rasterize_triangle_zbuffer,resize_nearest
-from . import tensor,profiling,image,nn\nfrom .profiles import current_model,profile_info\nfrom .generation import generation_capabilities,umn_image_generate,umn_image_edit,umn_image_refine,umn_image_upscale,umn_video_generate,umn_video_from_image,umn_video_extend,umn_video_upscale
+from . import tensor,profiling,image,nn
+from .profiles import current_model,profile_info
+from .generation import generation_capabilities,umn_image_generate,umn_image_edit,umn_image_refine,umn_image_upscale,umn_video_generate,umn_video_from_image,umn_video_extend,umn_video_upscale
 __all__=["PROTOCOL_NAME","PROTOCOL_VERSION","handshake","healthcheck","require_driver","device_info","discover_backends",
  "capabilities","configure","gemm","softmax","attention","quantize_int8","benchmark_ai","AdaptiveExecutor",
- "rasterize_triangle","rasterize_triangle_zbuffer","resize_nearest","tensor","profiling","image","nn",\n "current_model","profile_info","generation_capabilities","umn_image_generate","umn_image_edit","umn_image_refine","umn_image_upscale",\n "umn_video_generate","umn_video_from_image","umn_video_extend","umn_video_upscale"]
+ "rasterize_triangle","rasterize_triangle_zbuffer","resize_nearest","tensor","profiling","image","nn",
+ "current_model","profile_info","generation_capabilities","umn_image_generate","umn_image_edit","umn_image_refine","umn_image_upscale",
+ "umn_video_generate","umn_video_from_image","umn_video_extend","umn_video_upscale"]
