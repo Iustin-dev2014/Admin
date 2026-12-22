@@ -329,6 +329,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('"UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT":os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0")', service)
         self.assertIn("personal_runner_avx512_retry_count:", workflow)
         self.assertIn("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT:", workflow)
+        self.assertIn("personal_runner_retries = int(os.environ.get(\"PERSONAL_RUNNER_AVX512_RETRIES\", \"0\"))", workflow)
+        self.assertIn("personal_runner_avx512_retry_count must be between 0 and 10.", workflow)
 
     def test_personal_runner_avx512_workflow_retries_before_tailnet_enrollment(self):
         root = Path(__file__).resolve().parents[2]
