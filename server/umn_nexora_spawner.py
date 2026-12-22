@@ -559,23 +559,29 @@ if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; the
 fi
 CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
-SOURCE_SHA="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
-[[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit SHA: $SOURCE_SHA"; exit 1; }}
+COMMIT_META="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main)"
+SOURCE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["tree"]["sha"])')"
+[[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ && "$ROOT_TREE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit/tree SHA."; exit 1; }}
+ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
+TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={x["path"]:x for x in json.load(sys.stdin).get("tree",[])}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
+IMAGE_BUILD_SHA="$(printf '%s' "$TREE_PAIR" | sha256sum | awk '{print $1}')"
+[[ "$IMAGE_BUILD_SHA" =~ ^[0-9a-f]{{64}}$ ]] || {{ echo "Invalid NEXORA image source fingerprint."; exit 1; }}
 IMAGE_SOURCE_SHA=""
 if docker image inspect {image_ref} >/dev/null 2>&1; then
  IMAGE_SOURCE_SHA="$(docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' 2>/dev/null || true)"
 fi
-if [ "$IMAGE_SOURCE_SHA" = "$SOURCE_SHA" ]; then
- echo "[NEXORA image cache] Reusing exact source-matched image {image_ref} ($SOURCE_SHA)."
+if [ "$IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ]; then
+ echo "[NEXORA image cache] Reusing exact image-source-matched image {image_ref} ($IMAGE_BUILD_SHA)."
  exit 0
 fi
 if [ -n "$IMAGE_SOURCE_SHA" ]; then
- echo "[NEXORA image cache] Existing image is stale ($IMAGE_SOURCE_SHA); rebuilding for $SOURCE_SHA."
+ echo "[NEXORA image cache] Existing image is stale ($IMAGE_SOURCE_SHA); rebuilding for image sources $IMAGE_BUILD_SHA."
 else
- echo "[NEXORA image cache] Existing image has no trusted source label; rebuilding for $SOURCE_SHA."
+ echo "[NEXORA image cache] Existing image has no trusted source label; rebuilding for image sources $IMAGE_BUILD_SHA."
 fi
 CONTEXT="$CACHE_ROOT/contexts/$SOURCE_SHA"
-if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.umn-source-sha"; then
+if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$IMAGE_BUILD_SHA" "$CONTEXT/.umn-source-sha"; then
  TMP="$CACHE_ROOT/.context-$SOURCE_SHA-$$"
  rm -rf "$TMP"
  mkdir -p "$TMP/root-control/src" "$TMP/python-sdk/nexora" "$TMP/vgpu-driver/vgpu_driver" "$TMP/vgpu-driver/vulkan-layer"
@@ -636,7 +642,7 @@ fi
 for required in Dockerfile vgpu-command root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
-DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$SOURCE_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
+DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$SOURCE_SHA"
 """
  host(r,s,timeout=1800)
