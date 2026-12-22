@@ -1700,8 +1700,7 @@ jobs:
           IMAGE_TAG=umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0
           NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"
           VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"
-          CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vbmi|avx512_vnni|avx512_bf16|avx_vnni|avx2|fma' | sort -u | paste -sd, -)"
-          if [[ "$CPU_BUILD_SIGNATURE" == *- ]]; then CPU_BUILD_SIGNATURE="generic"; fi
+          CPU_BUILD_SIGNATURE="$(uname -m)-generic"
           IMAGE_SOURCE_SHA="$(printf '%s:%s:%s' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{print $1}')"
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
