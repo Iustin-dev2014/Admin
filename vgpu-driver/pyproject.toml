@@ -22,5 +22,8 @@ generative = ["numpy>=1.26", "Pillow>=10", "imageio>=2.34", "imageio-ffmpeg>=0.5
 vgpu = "vgpu_driver.cli:main"
 vgpu-driver = "vgpu_driver.cli:main"
 
+[tool.setuptools.package-data]
+vgpu_driver = ["dgl_templates/*.dgl"]
+
 [tool.setuptools]
 packages = ["vgpu_driver"]
