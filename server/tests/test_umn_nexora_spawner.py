@@ -1,5 +1,5 @@
 """Regression tests for the JupyterHub NEXORA spawner lifecycle."""
-import asyncio, io, os, subprocess
+import asyncio, hashlib, io, os, subprocess
 import unittest
 import tempfile
 from pathlib import Path
@@ -18,7 +18,7 @@ except ImportError:
 class NexoraSpawnerPortTests(unittest.TestCase):
     @patch.object(spawner_module, "host")
     def test_network_creation_is_serialized_and_reuses_an_existing_valid_network(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(stdout=b"bridge|brnx12345678|false|172.20.0.0/16")
+        mocked_host.return_value = SimpleNamespace(stdout=("bridge|brnx"+hashlib.sha256(b"iustin").hexdigest()[:8]+"|false|172.20.0.0/16").encode("utf-8"))
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         result = spawner_module.network(runner, "iustin")
         self.assertEqual(result, ("nx-"+__import__("hashlib").sha256(b"iustin").hexdigest()[:10],
