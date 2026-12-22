@@ -109,7 +109,7 @@ def capacity(r,provisional=False):
         "cores=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else (os.cpu_count() or 1); cores=min(cores,quota) if quota else cores; "
         "print(json.dumps({'cores':cores,'total_kib':total,'available_kib':avail,'swap_free_kib':swapfree,'swap_total_kib':swaptotal,'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
-  raw=host(r,"python3 -c "+shlex.quote(probe),timeout=15).stdout.decode().strip()
+  raw=host(r,"python3 -c "+shlex.quote(probe),timeout=90).stdout.decode().strip()
   stats=json.loads(raw);cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
   swap_free=int(stats.get("swap_free_kib",0))//1024
@@ -341,7 +341,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
-   started=time.monotonic();deadline=started+600;last_report=0;run_id=None;auth_branch=None
+   started=time.monotonic();deadline=started+1800;last_report=0;run_id=None;auth_branch=None
    while time.monotonic()<deadline:
     candidates=_personal_runner_peers()
     if candidates:
@@ -376,7 +376,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    if not candidates:
     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
     if run_id:_cancel_personal_runner(token,run_id)
-    raise RuntimeError("Personal Runner nu a devenit online în 10 minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
+    raise RuntimeError("Personal Runner nu a devenit online în 30 de minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
