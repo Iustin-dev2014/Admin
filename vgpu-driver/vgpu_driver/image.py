@@ -68,18 +68,15 @@ def gaussian_blur(image,radius=1,sigma=None):
         return out.reshape(a.shape)
     x=np.arange(-r,r+1,dtype=np.float32);kernel=np.exp(-(x*x)/(2*s*s));kernel/=kernel.sum()
     tmp=np.empty_like(source)
-    # Fallback remains separable and bounded to the input image; no KxK window.
+    # Correct reflect borders in the fallback too; only 1-D passes are used.
+    padded=np.pad(source,((0,0),(r,r),(0,0)),mode="reflect" if w>1 else "edge")
+    tmp.fill(0)
     for k,weight in enumerate(kernel):
-        dx=k-r
-        if dx<0:tmp[:, -dx:]+=source[:, :w+dx]*weight
-        elif dx>0:tmp[:, :w-dx]+=source[:, dx:]*weight
-        else:tmp+=source*weight
+        tmp+=padded[:,k:k+w,:]*weight
+    padded=np.pad(tmp,((r,r),(0,0),(0,0)),mode="reflect" if h>1 else "edge")
     out.fill(0)
     for k,weight in enumerate(kernel):
-        dy=k-r
-        if dy<0:out[-dy:]+=tmp[:h+dy]*weight
-        elif dy>0:out[:h-dy]+=tmp[dy:]*weight
-        else:out+=tmp*weight
+        out+=padded[k:k+h,:,:]*weight
     return out.reshape(a.shape)
 
 def sobel_edges(image):
