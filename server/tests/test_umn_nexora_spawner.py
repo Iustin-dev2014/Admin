@@ -917,6 +917,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('UMN_VGPU_MODE=vgpu PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c', admin_workflow)
         self.assertIn('SPAWN_START_CODE="$(curl', admin_workflow)
         self.assertIn('-X POST -H "Authorization: token $STOP_TOKEN"', admin_workflow)
+        self.assertIn("""--data '{"options":{"runner_target":"auto","require_avx512":false}}'""", admin_workflow)
         self.assertIn('https://nexora.umn.internal/hub/api/users/$TEST_USER/server', admin_workflow)
         self.assertNotIn("which starts the default server when no options form is configured", admin_workflow)
         self.assertIn('NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"', admin_workflow)
