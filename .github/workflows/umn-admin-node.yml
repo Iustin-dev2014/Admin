@@ -92,6 +92,7 @@ jobs:
     timeout-minutes: 355
     env:
       UMN_DOMAIN: umn.internal
+      UMN_GITHUB_SOURCE_TOKEN: ${{ github.token }}
       UMN_ADMIN_API_TAILSCALE_PORT: '8787'
       UMN_TS_USER_API_KEY: ${{ secrets.UMN_TS_USER_API_KEY }}
       # Existing OAuth client is inherited by the Admin API for private GPU auth-key minting.
