@@ -115,8 +115,25 @@ def capacity(r,provisional=False):
         "cores=len(os.sched_getaffinity(0)) if hasattr(os,'sched_getaffinity') else (os.cpu_count() or 1); cores=min(cores,quota) if quota else cores; "
         "print(json.dumps({'cores':cores,'total_kib':total,'available_kib':avail,'swap_free_kib':swapfree,'swap_total_kib':swaptotal,'load1':float(open('/proc/loadavg').read().split()[0])}))")
  try:
-  raw=host(r,"python3 -c "+shlex.quote(probe),timeout=90).stdout.decode().strip()
-  stats=json.loads(raw);cores=max(1,int(stats["cores"]))
+  stats=None;last_probe_error="empty response"
+  for attempt in range(3):
+   result=host(r,"python3 -c "+shlex.quote(probe),timeout=90)
+   raw=(result.stdout or b"").decode("utf-8","replace").strip()
+   payload=next((line.strip() for line in reversed(raw.splitlines())
+                 if line.strip().startswith("{") and line.strip().endswith("}")),"")
+   if payload:
+    try:
+     stats=json.loads(payload)
+     if not isinstance(stats,dict) or not all(k in stats for k in ("cores","total_kib","available_kib","load1")):
+      raise ValueError("capacity JSON missing required fields")
+     break
+    except Exception as exc:last_probe_error=f"{type(exc).__name__}: {exc}"
+   else:
+    stderr=(result.stderr or b"").decode("utf-8","replace").strip()[-400:]
+    last_probe_error=f"empty/non-JSON response; stdout={raw[-200:]!r}; stderr={stderr!r}"
+   if attempt<2:time.sleep(attempt+1)
+  if stats is None:raise RuntimeError("capacity probe returned no valid JSON after 3 attempts: "+last_probe_error)
+  cores=max(1,int(stats["cores"]))
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
   swap_free=int(stats.get("swap_free_kib",0))//1024
   swap_total=int(stats.get("swap_total_kib",0))//1024
