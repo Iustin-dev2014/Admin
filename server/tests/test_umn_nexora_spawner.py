@@ -54,14 +54,16 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     def test_spawn_form_offers_all_runner_targets_and_marks_premium_access(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
+        # Exercise the exact JupyterHub 5.3 entry point. Its get_options_form()
+        # passes the spawner as an explicit callback argument to options_form().
         with patch.object(spawner_module, "nexora_has_premium", return_value=True):
-            form = spawner.options_form(spawner)
+            form = asyncio.run(spawner.get_options_form())
         self.assertIn("value='auto'", form)
         self.assertIn("value='minecraft'", form)
         self.assertIn("value='admin'", form)
         self.assertIn('value="personal">Personal Runners', form)
         with patch.object(spawner_module, "nexora_has_premium", return_value=False):
-            form = spawner.options_form()
+            form = asyncio.run(spawner.get_options_form())
         self.assertIn('value="personal" disabled', form)
 
     def test_personal_runner_option_is_server_side_premium_gated(self):
