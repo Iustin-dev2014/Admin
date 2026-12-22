@@ -148,7 +148,7 @@ def umn_video_from_image(image_path,prompt,*,width=512,height=512,frames=33,fps=
  require_driver();require_mtx3060();_require_video_memory();prompt=_prompt(prompt)
  source=pathlib.Path(image_path).expanduser().resolve()
  if not source.is_file():raise FileNotFoundError(source)
- width,height,frames,fps=map(int,(width,height,fps,frames))
+ width,height,frames,fps=map(int,(width,height,frames,fps))
  if frames<9 or frames>_MAX_VIDEO_FRAMES or (frames-1)%8:raise ValueError("LTX frames must be 9–121 and satisfy (frames - 1) % 8 == 0")
  out=_output()/f"umn-image-video-{uuid.uuid4().hex}.webm"
  return _run(_video_args(prompt,width,height,frames,fps,seed,guidance_scale,out,source),out)

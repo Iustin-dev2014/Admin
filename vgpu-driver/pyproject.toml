@@ -16,7 +16,7 @@ ai = ["numpy>=1.26", "threadpoolctl>=3.1"]
 torch = ["torch>=2.2"]
 onnx = ["onnxruntime>=1.17"]
 all = ["numpy>=1.26", "threadpoolctl>=3.1", "onnxruntime>=1.17"]
-generative = ["numpy>=1.26", "openvino-genai>=2026.0", "Pillow>=10", "imageio>=2.34", "imageio-ffmpeg>=0.5"]
+generative = ["numpy>=1.26", "Pillow>=10", "imageio>=2.34", "imageio-ffmpeg>=0.5"]
 
 [project.scripts]
 vgpu = "vgpu_driver.cli:main"
