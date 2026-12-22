@@ -283,6 +283,9 @@ access_log stdio:/var/log/squid/access.log
   "UMN_GH_APP_ID":os.environ.get("UMN_GH_APP_ID",""),
   "UMN_TS_INSTANCE_CLIENT_ID":os.environ.get("UMN_TS_INSTANCE_CLIENT_ID",""),
   "UMN_TS_INSTANCE_AUDIENCE":os.environ.get("UMN_TS_INSTANCE_AUDIENCE",""),
+  # The NEXORA service is the Admin-side issuer; credentials stay in its root-only systemd EnvironmentFile.
+  "UMN_TS_ADMIN_CLIENT_ID":os.environ.get("UMN_TS_ADMIN_CLIENT_ID",""),
+  "UMN_TS_ADMIN_CLIENT_SECRET":os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET",""),
   "UMN_INSTANCE_REGISTRY_PATH":str(ROOT/"database"/"instances.json"),
   "UMN_NEXORA_DATA_DIR":str(DATA),
   "UMN_NEXORA_DB_PATH":str(DATA/"nexora.sqlite3"),
