@@ -1068,14 +1068,15 @@ class UMNNexoraSpawner(Spawner):
   return ("<fieldset style='max-width:680px;padding:18px;border:1px solid #456;border-radius:12px'>"
    "<legend><strong>Unde vrei să rulezi NEXORA?</strong></legend>"
    "<label for='runner_target'>Alege runnerul pentru această sesiune</label>"
-   "<select id='runner_target' name='runner_target' style='display:block;width:100%;padding:12px;margin:10px 0;background:#102238;color:#fff;border:1px solid #456;border-radius:8px'>"
+   "<select id='runner_target' name='runner_target' onchange=\"document.getElementById('avx512-option').style.display=this.value==='personal'?'block':'none'\" style='display:block;width:100%;padding:12px;margin:10px 0;background:#102238;color:#fff;border:1px solid #456;border-radius:8px'>"
    "<option value='auto' selected>UMN Auto · selectare după capacitate</option>"
    "<option value='minecraft'>Minecraft Hosting Runner</option>"
    "<option value='admin'>Admin Node</option>"+personal+
-   "</select><label style='display:flex;align-items:flex-start;gap:9px;margin-top:12px;line-height:1.5'>"
+   "</select><div id='avx512-option' style='display:none;margin-top:12px'>"
+   "<label style='display:flex;align-items:flex-start;gap:9px;line-height:1.5'>"
    "<input type='checkbox' name='require_avx512' value='1' style='margin-top:3px'>"
-   "<span><strong>Solicită CPU cu AVX-512</strong><br><small>Dacă alegi Personal Runners, runner-ele fără AVX-512 vor fi anulate automat și înlocuite. Numărul maxim de înlocuiri este stabilit de Admin Node.</small></span>"
-   "</label><small>Opțiunea AVX-512 se aplică numai când selectezi Personal Runners.</small></fieldset>")
+   "<span><strong>Solicită CPU cu AVX-512</strong><br><small>Runner-ele fără AVX-512 vor fi oprite înainte de conectarea la UMN și înlocuite automat, în limita configurată de Admin Node.</small></span>"
+   "</label></div><small>Alege mai întâi Personal Runners pentru a activa cerința AVX-512.</small></fieldset>")
 
  def options_from_form(self,formdata):
   raw=formdata.get("runner_target",["auto"])
