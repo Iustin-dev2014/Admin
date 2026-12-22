@@ -48,8 +48,10 @@ cmake --build "$WORK/build" --target sd-cli --parallel "$BUILD_JOBS"
 mkdir -p "$PREFIX/bin"
 install -m 0755 "$WORK/build/bin/sd-cli" "$PREFIX/bin/sd-cli"
 "$PREFIX/bin/sd-cli" -h >/dev/null
-for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
-  [[ -s "$TEMPLATE_DIR/$template" ]] || { echo "Missing DGL template: $TEMPLATE_DIR/$template" >&2; exit 1; }
-  "$PREFIX/bin/sd-cli" -M dgl --script "$TEMPLATE_DIR/$template" --check
-done
-echo "[UMN vGPU] CPU-only generative engine and FastWan DGL templates verified."
+if [[ "${UMN_VGPU_SKIP_TEMPLATE_CHECK:-0}" != "1" ]]; then
+  for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
+    [[ -s "$TEMPLATE_DIR/$template" ]] || { echo "Missing DGL template: $TEMPLATE_DIR/$template" >&2; exit 1; }
+    "$PREFIX/bin/sd-cli" -M dgl --script "$TEMPLATE_DIR/$template" --check
+  done
+fi
+echo "[UMN vGPU] CPU-only generative engine binary verified."
