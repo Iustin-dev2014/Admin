@@ -594,15 +594,16 @@ def ensure_image(r):
  # on Admin and send it over authenticated Tailscale SSH stdin, not argv.
  source_token=_admin_source_github_token()
  s=f"""set -Eeuo pipefail
+# Receive the short-lived read-only token via stdin; do not expose it in argv.
 CACHE_HOME="${{HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}}"
 if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then
  CACHE_HOME="${{TMPDIR:-/tmp}}"
 fi
 CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
-AUTH_FILE="$CACHE_ROOT/.github-auth-$"
-trap 'rm -f "$AUTH_FILE"' EXIT
 umask 077
+AUTH_FILE=$(mktemp "$CACHE_ROOT/.github-auth.XXXXXX")
+trap 'rm -f "$AUTH_FILE"' EXIT
 if ! IFS= read -r GITHUB_TOKEN; then
  echo "Missing authenticated GitHub source token on NEXORA runner." >&2
  exit 1
@@ -613,12 +614,6 @@ if [ -z "$GITHUB_TOKEN" ]; then
 fi
 printf 'Authorization: Bearer %s\\n' "$GITHUB_TOKEN" > "$AUTH_FILE"
 unset GITHUB_TOKEN
-# systemd does not guarantee HOME is exported. Resolve the service
-# account's canonical home from passwd, then fall back only when unavailable.
-# This keeps the immutable source-context cache persistent across restarts.
- Resolve the service
-# account's canonical home from passwd, then fall back only when unavailable.
-# The source cache remains persistent across restarts.
 COMMIT_META="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main)"
 SOURCE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
 ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["tree"]["sha"])')"
