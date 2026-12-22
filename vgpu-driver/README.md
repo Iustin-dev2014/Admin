@@ -98,35 +98,40 @@ the build enables the CPU backend only.
 
 ## CPU-only generative API (MTX 3060)
 
-The native engine is built into the NEXORA image. Put model assets in
-`/workspace/.umn-vgpu/models` or set the model path environment variables.
-Prepare/download model files with:
+The native engine is built into the NEXORA image. The recommended fast model
+pair is RealVisXL V5 Lightning Q8 for photorealistic images and FastWan 2.2
+TI2V 5B with the official three-step LCM DGL preset for video. Both execute on
+CPU; no CUDA, Vulkan GPU, or physical GPU is used.
 
-```bash
-bash scripts/prepare-vgpu-generative-models.sh
-```
+Provision the model weights explicitly (about 25 GiB peak free disk for
+download plus quantization):
 
-Set `UMN_VGPU_MODEL=mtx3060` and use:
+~~~bash
+export UMN_VGPU_DOWNLOAD_MODELS=1
+bash /usr/local/bin/umn-vgpu-prepare-models
+~~~
 
-```python
+The downloader supports HF_TOKEN and per-asset URL overrides. It does not
+download anything unless UMN_VGPU_DOWNLOAD_MODELS=1 is set. RealVisXL uses
+its OpenRAIL++ license; review and accept the model license before downloading.
+FastWan and the UMT5/VAE assets are separate model assets.
+
+~~~python
 from vgpu_driver import (
-    umn_image_generate, umn_image_edit, umn_image_refine, umn_image_upscale,
+    umn_image_generate, umn_image_upscale,
     umn_video_generate, umn_video_from_image, umn_video_extend, umn_video_upscale,
 )
 image = umn_image_generate("Photorealistic alpine lake at sunrise", width=1024, height=1024)
-video = umn_video_generate("A cinematic camera move across an alpine lake", frames=33, fps=24)
-```
+video = umn_video_generate("A cinematic camera move across an alpine lake", width=832, height=480, frames=81, fps=16)
+~~~
 
-The default image slot expects an SDXL Turbo-compatible checkpoint.
-Video generation uses LTX-2.3 GGUF plus its Gemma 3 text encoder, embeddings
-connectors, video VAE and audio VAE. Model paths are configurable with
-`UMN_VGPU_IMAGE_MODEL`, `UMN_VGPU_VIDEO_DIFFUSION_MODEL`,
-`UMN_VGPU_VIDEO_LLM`, `UMN_VGPU_VIDEO_CONNECTORS`,
-`UMN_VGPU_VIDEO_VAE`, and `UMN_VGPU_VIDEO_AUDIO_VAE`.
+FastWan's default preset creates 81 frames at 16 FPS (about five seconds) at
+832×480, using three denoising steps. The video engine requires at least
+16 GiB of NEXORA container memory by default. Higher resolutions and longer
+clips require more memory and time. Image/video resize helpers use Lanczos
+resampling; they are not learned super-resolution models, and video resize
+helpers do not preserve source audio.
 
-LTX-2.3 CPU generation requires at least 24 GiB of container memory by default;
-override `UMN_VGPU_VIDEO_MIN_MEMORY_GIB` only when using a smaller quantized
-model and after measuring its real memory use. Video generation is not a
-millisecond operation. Resolution, frame count, quantization and CPU budget
-determine latency. Image/video Lanczos upscaling is deterministic resampling,
-not AI super-resolution; video resize helpers do not preserve source audio.
+Model paths can be overridden with UMN_VGPU_IMAGE_MODEL,
+UMN_VGPU_VIDEO_DIFFUSION_MODEL, UMN_VGPU_VIDEO_TEXT_ENCODER, and
+UMN_VGPU_VIDEO_VAE.

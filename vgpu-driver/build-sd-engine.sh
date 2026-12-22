@@ -12,8 +12,8 @@ git -C "$WORK" fetch --depth 1 origin "$COMMIT"
 git -C "$WORK" checkout --detach "$COMMIT"
 git -C "$WORK" submodule update --init --recursive
 cmake -S "$WORK" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release \
-  -DGGML_NATIVE=ON -DGGML_OPENBLAS=ON -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=ON
+  -DGGML_NATIVE=ON -DGGML_OPENBLAS=ON -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
 cmake --build "$WORK/build" --config Release --target sd-cli --parallel "${UMN_VGPU_BUILD_JOBS:-4}"
 install -d "$PREFIX/bin"
 install -m 0755 "$WORK/build/bin/sd-cli" "$PREFIX/bin/sd-cli"
-"$PREFIX/bin/sd-cli" --version
+"$PREFIX/bin/sd-cli" -h >/dev/null 2>&1
