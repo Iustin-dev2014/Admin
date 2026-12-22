@@ -13,8 +13,9 @@ IMAGE=os.environ.get("UMN_NEXORA_IMAGE","umn-nexora:2026.12.21-r29-vgpu-hybrid-3
 PUBLIC_URL=os.environ.get("UMN_NEXORA_PUBLIC_URL","https://nexora.umn.internal").rstrip("/")
 ADMIN_IP=os.environ.get("UMN_ADMIN_TAILSCALE_IP","").strip()
 PROXY_PORT=int(os.environ.get("UMN_NEXORA_PROXY_PORT","3128"))
-DEFAULT_CPUS=float(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
-MIN_PERSONAL_RUNNER_CPUS=float(os.environ.get("UMN_NEXORA_MIN_PERSONAL_RUNNER_CPUS","2"))
+# Fixed NEXORA CPU policy by runner class.
+DEFAULT_CPUS=3.0
+PERSONAL_RUNNER_CPUS=4.0
 DEFAULT_MEMORY=os.environ.get("UMN_NEXORA_DEFAULT_MEMORY","16g")
 WORKSPACE_LIMIT=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g")
 SNAPSHOT_SECONDS=int(os.environ.get("UMN_NEXORA_SNAPSHOT_SECONDS","60"))
@@ -138,9 +139,9 @@ def capacity(r,provisional=False):
   total=int(stats["total_kib"])//1024;available=int(stats["available_kib"])//1024
   swap_free=int(stats.get("swap_free_kib",0))//1024
   swap_total=int(stats.get("swap_total_kib",0))//1024
-  minimum_cores=MIN_PERSONAL_RUNNER_CPUS if r.get("kind")=="personal" else DEFAULT_CPUS
+  minimum_cores=PERSONAL_RUNNER_CPUS if r.get("kind")=="personal" else DEFAULT_CPUS
   if cores<minimum_cores:
-   requirement=f"{minimum_cores:g} vCPU" if r.get("kind")=="personal" else f"{DEFAULT_CPUS:g} vCPU"
+   requirement=f"{minimum_cores:g} vCPU"
    r["capacity_error"]=f"runner exposes {cores} CPU cores; NEXORA requires at least {requirement}"
    return -1
   if available<HOST_RESERVE_MIB or total<HOST_RESERVE_MIB:
@@ -155,7 +156,7 @@ def capacity(r,provisional=False):
   # share/overcommit that ceiling; rank the least pressured runner using actual
   # available RAM, swap and CPU. The physical host reserve remains mandatory.
   r["total_cores"]=cores
-  r["cpu_limit"]=min(DEFAULT_CPUS,float(cores)) if r.get("kind")=="personal" else DEFAULT_CPUS
+  r["cpu_limit"]=PERSONAL_RUNNER_CPUS if r.get("kind")=="personal" else DEFAULT_CPUS
   r["memory_limit"]=f"{MIN_CONTAINER_MEMORY_GIB}g"
   r["available_memory_mib"]=available;r["swap_free_mib"]=swap_free;r["swap_total_mib"]=swap_total
   r["combined_available_mib"]=safe_available_mib;r["total_memory_mib"]=total
@@ -172,6 +173,33 @@ def spawn_capacity_evidence(r,allocated_gib):
          f"swap liber înainte de lansare: {int(r.get('swap_free_mib',0))} MiB | "
          f"capacitate combinată după rezerva hostului: {int(r.get('combined_available_mib',0))} MiB")
 
+
+
+def _admin_source_github_token():
+ """Mint a short-lived, read-only GitHub App token for the private Admin source repository."""
+ app_id=str(os.environ.get("UMN_GH_APP_ID","")).strip()
+ if not app_id.isdigit() or len(GH_KEY.encode())<64:
+  raise RuntimeError("UMN GitHub App credentials are unavailable for authenticated NEXORA image-source downloads.")
+ try:
+  import jwt,requests
+ except ImportError as exc:
+  raise RuntimeError("Authenticated NEXORA image-source downloads require PyJWT and requests.") from exc
+ now=int(time.time())
+ app_jwt=jwt.encode({"iat":now-60,"exp":now+540,"iss":app_id},GH_KEY,algorithm="RS256")
+ if isinstance(app_jwt,bytes):app_jwt=app_jwt.decode("ascii")
+ headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+app_jwt,
+          "X-GitHub-Api-Version":"2022-11-28"}
+ repository="Iustin-dev2014/Admin"
+ installation=requests.get(f"https://api.github.com/repos/{repository}/installation",
+                           headers=headers,timeout=20)
+ if installation.status_code!=200:
+  raise RuntimeError(f"UMN GitHub App is not installed on {repository} or installation lookup failed (HTTP {installation.status_code}).")
+ response=requests.post(
+  f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
+  headers=headers,json={"repositories":["Admin"],"permissions":{"contents":"read"}},timeout=20)
+ if response.status_code!=201:
+  raise RuntimeError(f"UMN GitHub App cannot read private NEXORA image sources in {repository} (HTTP {response.status_code}); grant Contents: read.")
+ return response.json()["token"]
 
 
 def _personal_runner_github_token():
@@ -562,21 +590,40 @@ def container_memory_swap_limit(r,memory_limit):
  return f"{memory_gib+host_swap_gib}g"
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
+ # The source repository is private. Mint a repository-scoped read-only token
+ # on Admin and send it over authenticated Tailscale SSH stdin, not argv.
+ source_token=_admin_source_github_token()
  s=f"""set -Eeuo pipefail
-# systemd does not guarantee HOME is exported. Resolve the service
-# account's canonical home from passwd, then fall back only when unavailable.
-# This keeps the immutable source-context cache persistent across restarts.
 CACHE_HOME="${{HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}}"
 if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then
  CACHE_HOME="${{TMPDIR:-/tmp}}"
 fi
 CACHE_ROOT="$CACHE_HOME/.cache/umn-nexora"
 mkdir -p "$CACHE_ROOT/contexts"
-COMMIT_META="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main)"
+AUTH_FILE="$CACHE_ROOT/.github-auth-$"
+trap 'rm -f "$AUTH_FILE"' EXIT
+umask 077
+if ! IFS= read -r GITHUB_TOKEN; then
+ echo "Missing authenticated GitHub source token on NEXORA runner." >&2
+ exit 1
+fi
+if [ -z "$GITHUB_TOKEN" ]; then
+ echo "Empty authenticated GitHub source token on NEXORA runner." >&2
+ exit 1
+fi
+printf 'Authorization: Bearer %s\\n' "$GITHUB_TOKEN" > "$AUTH_FILE"
+unset GITHUB_TOKEN
+# systemd does not guarantee HOME is exported. Resolve the service
+# account's canonical home from passwd, then fall back only when unavailable.
+# This keeps the immutable source-context cache persistent across restarts.
+ Resolve the service
+# account's canonical home from passwd, then fall back only when unavailable.
+# The source cache remains persistent across restarts.
+COMMIT_META="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main)"
 SOURCE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
 ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["tree"]["sha"])')"
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ && "$ROOT_TREE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit/tree SHA."; exit 1; }}
-ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
+ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
 TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={{x["path"]:x for x in json.load(sys.stdin).get("tree",[])}}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
 IMAGE_BUILD_SHA="$(printf '%s' "$TREE_PAIR" | sha256sum | awk '{{print $1}}')"
 [[ "$IMAGE_BUILD_SHA" =~ ^[0-9a-f]{{64}}$ ]] || {{ echo "Invalid NEXORA image source fingerprint."; exit 1; }}
@@ -598,11 +645,11 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
  TMP="$CACHE_ROOT/.context-$SOURCE_SHA-$$"
  rm -rf "$TMP"
  mkdir -p "$TMP/root-control/src" "$TMP/python-sdk/nexora" "$TMP/vgpu-driver/vgpu_driver" "$TMP/vgpu-driver/vulkan-layer"
- RAW_BASE="https://raw.githubusercontent.com/Iustin-dev2014/Admin/$SOURCE_SHA"
+ API_BASE="https://api.github.com/repos/Iustin-dev2014/Admin/contents"
  download_one() {{
   local source="$1" destination="$2"
   mkdir -p "$TMP/$(dirname "$destination")"
-  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 "$RAW_BASE/$source" -o "$TMP/$destination"
+  curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github.raw' "$API_BASE/$source?ref=$SOURCE_SHA" -o "$TMP/$destination"
   test -s "$TMP/$destination"
  }}
  FILES=(
@@ -660,7 +707,7 @@ done
 DOCKER_BUILDKIT=1 docker build --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$IMAGE_BUILD_SHA"
 """
- host(r,s,timeout=1800)
+ host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=1800)
 def network(r,user):
  digest=hashlib.sha256(user.encode()).hexdigest()
  name="nx-"+digest[:10]; bridge="brnx"+digest[:8]
