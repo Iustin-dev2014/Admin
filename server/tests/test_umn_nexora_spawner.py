@@ -170,20 +170,27 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertGreaterEqual(spawner_module.capacity(runner), 0)
         self.assertEqual(mocked_host.call_count, 2)
 
-    def test_online_personal_runner_probe_failure_dispatches_replacement(self):
+    def test_online_personal_runner_admission_failure_preserves_real_reason(self):
         old = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25"}
-        new = {"id":"100.64.0.26","kind":"personal","ip":"100.64.0.26"}
-        with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[old], [new]]) as peers_mock:
-            with patch.object(spawner_module, "_dispatch_personal_runner", return_value=("token", "new-request")) as dispatch:
-                with patch.object(spawner_module, "_personal_runner_run_status", return_value=None):
-                    with patch.object(spawner_module, "capacity", side_effect=[-1, 0.8, 0.7]):
-                        with patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
-                            with patch.object(spawner_module.time, "sleep"):
-                                selected = spawner_module.select_runner(target="personal")
-        dispatch.assert_called_once()
-        ensure_swap.assert_called_once_with(new)
-        self.assertEqual(selected, new)
+        def failed_capacity(runner, provisional=False):
+            runner["capacity_error"] = "capacity probe failed: PermissionError: Tailscale SSH denied root"
+            return -1
+        with patch.object(spawner_module, "_personal_runner_peers", return_value=[old]):
+            with patch.object(spawner_module, "_dispatch_personal_runner") as dispatch:
+                with patch.object(spawner_module, "capacity", side_effect=failed_capacity):
+                    with patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
+                        with self.assertRaisesRegex(RuntimeError, "Tailscale SSH denied root"):
+                            spawner_module.select_runner(target="personal")
+        dispatch.assert_not_called()
+        ensure_swap.assert_not_called()
 
+    def test_personal_runner_with_two_cores_is_admitted_at_two_vcpu(self):
+        with patch("server.umn_nexora_spawner.host") as mocked_host:
+            mocked_host.return_value = SimpleNamespace(stdout=b'{"cores":2,"total_kib":8388608,"available_kib":6291456,"load1":0.1}')
+            runner = {"id":"runner-small-cpu","kind":"personal","ip":"100.64.0.25"}
+            self.assertGreaterEqual(spawner_module.capacity(runner), 0)
+            self.assertEqual(runner["cpu_limit"], 2.0)
+            self.assertEqual(runner["memory_limit"], "16g")
 
     def test_personal_runner_does_not_attempt_privileged_host_swap(self):
         runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":0}
