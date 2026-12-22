@@ -488,40 +488,46 @@ sysctl -w vm.vfs_cache_pressure=50 >/dev/null 2>&1 || true
   detail=str(exc).strip() or f"remote setup command failed without stdout/stderr ({type(exc).__name__})"
   raise RuntimeError(f"gVisor runtime setup failed on runner {r.get('id','unknown')}: {detail}") from exc
 def ensure_workspace_swap(r):
- # Every NEXORA runner must expose at least 5 GiB of real host swap.
- # Personal Runners are ephemeral GitHub-hosted VMs, but Tailscale SSH reaches
- # them as root. Provision a dedicated swapfile when the image's default swap
- # is insufficient; never claim backing that is not active in /proc/swaps.
+ # Require 5 GiB of active host swap. Add a 32 MiB provisioning margin because
+ # mkswap metadata and /proc/swaps accounting can make an exact-size file report
+ # slightly less than its nominal size. Rebuild our own file if a prior attempt
+ # left it active but just below the threshold.
  minimum_swap_gib=5
  minimum_swap_kib=minimum_swap_gib*1024*1024
+ margin_kib=32*1024
  swapfile="/var/lib/umn-nexora-workspace.swap"
  s=f"""
 set -Eeuo pipefail
 MIN_SWAP_KIB=$(({minimum_swap_gib}*1024*1024))
+MARGIN_KIB=$(({32}*1024))
 SWAPFILE={shlex.quote(swapfile)}
-CURRENT_SWAP_KIB=$(awk 'NR>1 {{ total += $3 }} END {{ print total+0 }}' /proc/swaps)
+if grep -Fq "$SWAPFILE" /proc/swaps; then
+ if ! swapoff "$SWAPFILE"; then
+  echo "Could not safely resize the existing NEXORA swapfile; swapoff failed."
+  exit 1
+ fi
+fi
+CURRENT_SWAP_KIB=$(awk -v path="$SWAPFILE" 'NR>1 && $1 != path {{ total += $3 }} END {{ print total+0 }}' /proc/swaps)
 if [ "$CURRENT_SWAP_KIB" -lt "$MIN_SWAP_KIB" ]; then
  mkdir -p /var/lib
- if ! grep -Fq "$SWAPFILE" /proc/swaps; then
-  REQUIRED_KIB=$((MIN_SWAP_KIB-CURRENT_SWAP_KIB))
-  REQUIRED_BYTES=$((REQUIRED_KIB*1024))
-  EXISTING_BYTES=0
-  [ ! -f "$SWAPFILE" ] || EXISTING_BYTES=$(stat -c %s "$SWAPFILE")
-  if [ "$EXISTING_BYTES" -lt "$REQUIRED_BYTES" ]; then
-   AVAILABLE_KIB=$(df -Pk /var/lib | awk 'NR==2 {{ print $4 }}')
-   if [ "$AVAILABLE_KIB" -lt "$((REQUIRED_KIB/1024+256))" ]; then
-    echo "Insufficient disk space to provision the missing NEXORA swap backing: need $((REQUIRED_KIB/1024)) MiB, available $AVAILABLE_KIB KiB."
-    exit 1
-   fi
-   rm -f "$SWAPFILE"
-   fallocate -l "$REQUIRED_BYTES" "$SWAPFILE" || dd if=/dev/zero of="$SWAPFILE" bs=1M count="$(( (REQUIRED_KIB+1023)/1024 ))" status=none
-  fi
-  chmod 600 "$SWAPFILE"
-  mkswap "$SWAPFILE" >/dev/null
-  if ! swapon "$SWAPFILE"; then
-   echo "Could not activate the NEXORA swapfile. The runner kernel must permit swapon (CAP_SYS_ADMIN)."
+ REQUIRED_KIB=$((MIN_SWAP_KIB-CURRENT_SWAP_KIB+MARGIN_KIB))
+ REQUIRED_BYTES=$((REQUIRED_KIB*1024))
+ EXISTING_BYTES=0
+ [ ! -f "$SWAPFILE" ] || EXISTING_BYTES=$(stat -c %s "$SWAPFILE")
+ if [ "$EXISTING_BYTES" -lt "$REQUIRED_BYTES" ]; then
+  AVAILABLE_KIB=$(df -Pk /var/lib | awk 'NR==2 {{ print $4 }}')
+  if [ "$AVAILABLE_KIB" -lt "$((REQUIRED_KIB/1024+256))" ]; then
+   echo "Insufficient disk space to provision the NEXORA swap backing with safety margin: need $((REQUIRED_KIB/1024)) MiB, available $AVAILABLE_KIB KiB."
    exit 1
   fi
+  rm -f "$SWAPFILE"
+  fallocate -l "$REQUIRED_BYTES" "$SWAPFILE" || dd if=/dev/zero of="$SWAPFILE" bs=1M count="$(( (REQUIRED_KIB+1023)/1024 ))" status=none
+ fi
+ chmod 600 "$SWAPFILE"
+ mkswap "$SWAPFILE" >/dev/null
+ if ! swapon "$SWAPFILE"; then
+  echo "Could not activate the NEXORA swapfile. The runner kernel must permit swapon (CAP_SYS_ADMIN)."
+  exit 1
  fi
 fi
 sysctl -w vm.swappiness=10 >/dev/null 2>&1 || true
