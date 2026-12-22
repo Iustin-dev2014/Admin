@@ -3424,6 +3424,9 @@ jobs:
           physical,swap,combined=map(int,capacity.groups())
           if int(allocated_bytes)!=16*1024**3 or physical<2560 or combined<16384:
               raise SystemExit(f"Unsafe NEXORA allocation: allocated={allocated_bytes}, physical={physical}, swap={swap}, combined={combined}.")
+          if kind!="admin":
+              print(f"PASS: Hub reports the server ready on {runner_id} ({kind}); RAM={float(allocated_gib):.1f} GiB; physical free={physical} MiB; swap free={swap} MiB; combined={combined} MiB. CPU policy is covered by the per-runner regression tests.")
+              sys.exit(0)
           if kind=="admin":
               fields=os.environ.get("DOCKER_LIMITS","").split("|")
               if len(fields)!=6:
