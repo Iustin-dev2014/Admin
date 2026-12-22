@@ -1749,7 +1749,7 @@ jobs:
           VGPU_WHEEL="$(find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name "vgpu_driver-${VGPU_VERSION//-/_}-${PY_TAG}-${PY_TAG}-*.whl" -print -quit)"
           test -n "$VGPU_WHEEL" || { echo "::error::No VGPU wheel matching source version $VGPU_VERSION was published."; find /var/lib/umn-pypi/packages -maxdepth 1 -type f -name 'vgpu_driver-*.whl' -printf '%f\\n'; exit 1; }
           python -m pip install --disable-pip-version-check --no-deps --target "$RUNNER_TEMP/umn-vgpu-driver-smoke" "$VGPU_WHEEL"
-          UMN_VGPU_MODE=vgpu PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "3.0.0"; assert vgpu_driver.device_info()["device"] == "UMN vGPU MTX 2080"; print("UMN VGPU 3.0.0 native CPU backend passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
+          UMN_VGPU_MODE=vgpu UMN_VGPU_MODE=vgpu PYTHONPATH="$RUNNER_TEMP/umn-vgpu-driver-smoke" python -c 'import vgpu_driver; from vgpu_driver.runtime import cpu_features, configure; assert vgpu_driver.__version__ == "3.0.0"; assert vgpu_driver.device_info()["device"] == "UMN vGPU MTX 2080"; print("UMN VGPU 3.0.0 native CPU backend passed; CPU SIMD:", ",".join(cpu_features())); print("Runtime:", configure())'
           prewarm_mark "Private UMN VGPU driver build/reuse + wheel smoke test" "$VGPU_STARTED"
           GVISOR_STARTED=0
           test -s /var/lib/umn-pypi/simple/nexora/index.html
