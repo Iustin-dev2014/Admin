@@ -146,7 +146,7 @@ def _personal_runner_github_token():
   raise RuntimeError(f"UMN GitHub App is not installed on {repository} or installation lookup failed (HTTP {installation.status_code}).")
  response=requests.post(
   f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
-  headers=headers,json={"repositories":["Admin-Runners"],"permissions":{"actions":"write"}},timeout=20)
+  headers=headers,json={"repositories":["Admin-Runners"],"permissions":{"actions":"write","contents":"write"}},timeout=20)
  if response.status_code!=201:
   raise RuntimeError(f"UMN GitHub App cannot dispatch Personal Runner workflows (HTTP {response.status_code}); grant Actions write on Admin-Runners.")
  return response.json()["token"]
@@ -186,6 +186,88 @@ def _personal_runner_run_status(token,request_id):
   title=str(item.get("display_title") or item.get("name") or "")
   if request_id in title:return item
  return None
+
+
+
+def _personal_runner_auth_branch(request_id):
+ return "umn-runner-auth-"+request_id
+
+
+def _personal_runner_publish_authkey(token,request_id,run_id):
+ """Consume the runner's public-key artifact and publish only its encrypted auth key."""
+ import io,zipfile,requests
+ from cryptography.hazmat.primitives import hashes,serialization
+ from cryptography.hazmat.primitives.asymmetric import padding
+ repository="Iustin-dev2014/Admin-Runners"
+ headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+  "X-GitHub-Api-Version":"2022-11-28"}
+ artifacts=requests.get(
+  f"https://api.github.com/repos/{repository}/actions/runs/{int(run_id)}/artifacts",
+  headers=headers,params={"per_page":100},timeout=20)
+ if artifacts.status_code!=200:
+  raise RuntimeError(f"Could not inspect Personal Runner public-key artifacts (HTTP {artifacts.status_code}).")
+ expected="runner-public-key-"+request_id
+ artifact=next((x for x in artifacts.json().get("artifacts",[])
+  if x.get("name")==expected and not x.get("expired")
+  and int((x.get("workflow_run") or {}).get("id") or run_id)==int(run_id)),None)
+ if not artifact:return None
+ archive=requests.get(
+  f"https://api.github.com/repos/{repository}/actions/artifacts/{int(artifact['id'])}/zip",
+  headers=headers,timeout=30)
+ if archive.status_code!=200:
+  raise RuntimeError(f"Could not download Personal Runner public-key artifact (HTTP {archive.status_code}).")
+ try:
+  with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+   names=[n for n in bundle.namelist() if n.endswith("runner-public-key.json")]
+   if len(names)!=1:raise ValueError("artifact must contain exactly one runner-public-key.json")
+   public_data=json.loads(bundle.read(names[0]).decode("utf-8"))
+ except Exception as exc:
+  raise RuntimeError("Personal Runner public-key artifact is invalid or malformed.") from exc
+ if public_data.get("request_id")!=request_id or int(public_data.get("workflow_run_id") or 0)!=int(run_id):
+  raise RuntimeError("Personal Runner public-key artifact does not match the dispatched request and workflow run.")
+ pem=str(public_data.get("public_key_pem") or "").encode("ascii")
+ try:public_key=serialization.load_pem_public_key(pem)
+ except Exception as exc:raise RuntimeError("Personal Runner supplied an invalid public encryption key.") from exc
+ from server.umn_gpu_manager import _make_tailscale_authkey
+ auth_key=_make_tailscale_authkey("Personal Runner",target_tag="tag:umn-personal-runner")
+ encrypted=public_key.encrypt(auth_key.encode("ascii"),padding.OAEP(
+  mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
+ auth_key=""
+ response_payload={"request_id":request_id,"workflow_run_id":int(run_id),
+  "ciphertext_b64":base64.b64encode(encrypted).decode("ascii")}
+ branch=_personal_runner_auth_branch(request_id)
+ main_ref=requests.get(f"https://api.github.com/repos/{repository}/git/ref/heads/main",
+  headers=headers,timeout=20)
+ if main_ref.status_code!=200:
+  raise RuntimeError(f"Could not read Admin-Runners main ref for encrypted key delivery (HTTP {main_ref.status_code}).")
+ created=requests.post(f"https://api.github.com/repos/{repository}/git/refs",
+  headers=headers,json={"ref":"refs/heads/"+branch,"sha":main_ref.json()["object"]["sha"]},timeout=20)
+ if created.status_code!=201:
+  raise RuntimeError(f"Could not create one-use encrypted auth delivery ref (HTTP {created.status_code}).")
+ body={"message":"Publish one-use encrypted UMN Personal Runner enrollment response",
+  "content":base64.b64encode(json.dumps(response_payload,separators=(",",":")).encode()).decode(),
+  "branch":branch}
+ published=requests.put(f"https://api.github.com/repos/{repository}/contents/umn-runner-auth/"+request_id+".json",
+  headers=headers,json=body,timeout=20)
+ if published.status_code not in (200,201):
+  requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/"+branch,
+   headers=headers,timeout=15)
+  raise RuntimeError(f"Could not publish encrypted Personal Runner auth response (HTTP {published.status_code}).")
+ return branch
+
+
+def _personal_runner_cleanup_auth_branch(token,request_id):
+ import requests
+ repository="Iustin-dev2014/Admin-Runners"
+ try:
+  response=requests.delete(
+   f"https://api.github.com/repos/{repository}/git/refs/heads/"+_personal_runner_auth_branch(request_id),
+   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
+    "X-GitHub-Api-Version":"2022-11-28"},timeout=15)
+  if response.status_code not in (204,404):
+   logging.getLogger("umn-nexora").warning("Encrypted Personal Runner auth ref cleanup returned HTTP %s.",response.status_code)
+ except Exception:
+  logging.getLogger("umn-nexora").exception("Could not clean encrypted Personal Runner auth ref for %s.",request_id)
 
 
 def _cancel_personal_runner(token,run_id):
@@ -234,10 +316,11 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
-   started=time.monotonic();deadline=started+600;last_report=0;run_id=None
+   started=time.monotonic();deadline=started+600;last_report=0;run_id=None;auth_branch=None
    while time.monotonic()<deadline:
     candidates=_personal_runner_peers()
     if candidates:
+     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
      if status_callback:status_callback("runner Personal Runners conectat","Personal Runner conectat la Tailscale. Verific SSH, CPU, RAM și Docker înainte de alocare…",25)
      break
     run_state=None
@@ -245,6 +328,8 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
      run_state=_personal_runner_run_status(token,request_id)
      if run_state:
       run_id=run_state.get("id") or run_id
+      if run_id and auth_branch is None:
+       auth_branch=_personal_runner_publish_authkey(token,request_id,run_id)
       if run_state.get("status")=="completed":
        raise RuntimeError("Personal Runner workflow completed before registering an online Tailnet peer; conclusion="+str(run_state.get("conclusion") or "unknown"))
     except RuntimeError:
@@ -262,8 +347,9 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
      last_report=elapsed
     time.sleep(5)
    if not candidates:
+    if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
     if run_id:_cancel_personal_runner(token,run_id)
-    raise RuntimeError("Personal Runner nu a devenit online în 10 minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică federarea OIDC și politica Tailscale SSH.")
+    raise RuntimeError("Personal Runner nu a devenit online în 10 minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
