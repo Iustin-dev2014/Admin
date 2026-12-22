@@ -700,7 +700,47 @@ DOCKER_BUILDKIT=1 docker build --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BU
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}' | grep -Fxq "$IMAGE_BUILD_SHA"
 docker image inspect {image_ref} --format '{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
 """
- host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=3600)
+ # Prefer the exact image already built and verified on Admin. Only transfer when
+ # the Personal Runner exposes the same CPU build signature; otherwise retain
+ # the source-build fallback below to avoid shipping incompatible native code.
+ admin_source_sha=""
+ admin_cpu_signature=""
+ if r.get("kind")=="personal":
+  local_source=run(["docker","image","inspect",IMAGE,"--format","{{ index .Config.Labels \"umn.nexora.source-sha\" }}"],timeout=20,check=False)
+  local_cpu=run(["docker","image","inspect",IMAGE,"--format","{{ index .Config.Labels \"umn.vgpu.cpu-build-signature\" }}"],timeout=20,check=False)
+  if local_source.returncode==0 and local_cpu.returncode==0:
+   admin_source_sha=local_source.stdout.decode("utf-8","replace").strip()
+   admin_cpu_signature=local_cpu.stdout.decode("utf-8","replace").strip()
+ s=s.replace('set -Eeuo pipefail', 'set -Eeuo pipefail\nADMIN_IMAGE_SOURCE_SHA=\${shlex.quote(admin_source_sha)}\nADMIN_IMAGE_CPU_SIGNATURE=\${shlex.quote(admin_cpu_signature)}',1)
+ sentinel='if [ -n "$IMAGE_SOURCE_SHA" ]; then\n echo "[NEXORA image cache] Existing image is stale ($IMAGE_SOURCE_SHA); rebuilding for image sources $IMAGE_BUILD_SHA."'
+ if sentinel not in s: raise RuntimeError("image stale branch not found")
+ marker='if [ "$ADMIN_IMAGE_SOURCE_SHA" = "$IMAGE_BUILD_SHA" ] && [ "$ADMIN_IMAGE_CPU_SIGNATURE" = "$CPU_BUILD_SIGNATURE" ]; then\n echo "UMN_IMAGE_TRANSFER_REQUIRED"\n exit 42\nfi\n'
+ s=s.replace(sentinel,marker+sentinel,1)
+ result=host(r,s,input_data=(source_token+"\n").encode("utf-8"),timeout=3600,check=False)
+ if result.returncode==42 and b"UMN_IMAGE_TRANSFER_REQUIRED" in (result.stdout or b""):
+  save=subprocess.Popen(["docker","save",IMAGE],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
+  load=host_popen(r,"docker load")
+  try:
+   while True:
+    chunk=save.stdout.read(1024*1024)
+    if not chunk:break
+    load.stdin.write(chunk)
+   load.stdin.close()
+   save.stdout.close()
+   save_rc=save.wait(timeout=900)
+   load_rc=load.wait(timeout=900)
+   save_err=(save.stderr.read() if save.stderr else b"").decode("utf-8","replace")[-1200:]
+   if save_rc or load_rc:
+    raise RuntimeError(f"Verified Admin NEXORA image transfer failed (docker save={save_rc}, remote docker load={load_rc}): {save_err}")
+  finally:
+   if save.poll() is None:save.kill()
+   if load.poll() is None:load.kill()
+  verify=f'docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.nexora.source-sha" }}}}\' | grep -Fxq \${shlex.quote(admin_source_sha)} && docker image inspect {image_ref} --format \'{{{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}}}\' | grep -Fxq \${shlex.quote(admin_cpu_signature)}'
+  host(r,verify,timeout=90)
+  print(f"[NEXORA image transfer] Transferred source- and CPU-matched image from Admin to {r['id']} over Tailscale.")
+ elif result.returncode:
+  detail=(result.stderr or result.stdout or b"").decode("utf-8","replace")[-2500:]
+  raise RuntimeError(f"NEXORA image preparation failed on {r['id']}: {detail}")
 def vgpu_model_mount_args(model):
  if str(model or "").strip().lower()!="mtx3060":return []
  root=str(VGPU_MODEL_CACHE_ROOT)
