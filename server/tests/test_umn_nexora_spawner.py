@@ -42,7 +42,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         runner = {"id": "100.64.0.25", "kind": "personal", "ssh_user": "runner"}
         spawner_module.host(runner, "id -u", timeout=17)
         args = mocked_run.call_args.args[0]
-        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", shlex.quote("id -u")])
+        self.assertEqual(args, ["tailscale", "ssh", "root@100.64.0.25", "bash", "-lc", "id -u"])
         self.assertEqual(mocked_run.call_args.args[2], 17)
 
     def test_failed_spawn_returns_retryable_503_instead_of_unhandled_500(self):
