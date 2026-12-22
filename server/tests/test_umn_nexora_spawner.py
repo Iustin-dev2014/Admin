@@ -63,6 +63,28 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('value="personal">Personal Runners · Gratuit', form)
         self.assertNotIn('value="personal" disabled', form)
 
+    @patch("server.umn_tailscale_auth.requests.post")
+    def test_shared_tailscale_issuer_creates_one_use_personal_runner_key(self, post):
+        from server.umn_tailscale_auth import make_tailscale_authkey
+        token = MagicMock(ok=True)
+        token.json.return_value = {"access_token": "temporary-oauth-token"}
+        issued = MagicMock(ok=True)
+        issued.json.return_value = {"key": "tskey-auth-one-use"}
+        post.side_effect = [token, issued]
+        with patch.dict(os.environ, {
+            "UMN_TS_ADMIN_CLIENT_ID": "admin-client",
+            "UMN_TS_ADMIN_CLIENT_SECRET": "admin-secret",
+            "UMN_GPU_TAILSCALE_OAUTH_TAG": "tag:umn-admin",
+        }, clear=False):
+            key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-personal-runner")
+        self.assertEqual(key, "tskey-auth-one-use")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["tags"],
+                         ["tag:umn-personal-runner"])
+        self.assertFalse(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["reusable"])
+        self.assertTrue(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["ephemeral"])
+        self.assertTrue(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["preauthorized"])
+
     def test_personal_runner_option_has_no_subscription_requirement(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
