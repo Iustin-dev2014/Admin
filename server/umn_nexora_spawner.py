@@ -176,30 +176,11 @@ def spawn_capacity_evidence(r,allocated_gib):
 
 
 def _admin_source_github_token():
- """Mint a short-lived, read-only GitHub App token for the private Admin source repository."""
- app_id=str(os.environ.get("UMN_GH_APP_ID","")).strip()
- if not app_id.isdigit() or len(GH_KEY.encode())<64:
-  raise RuntimeError("UMN GitHub App credentials are unavailable for authenticated NEXORA image-source downloads.")
- try:
-  import jwt,requests
- except ImportError as exc:
-  raise RuntimeError("Authenticated NEXORA image-source downloads require PyJWT and requests.") from exc
- now=int(time.time())
- app_jwt=jwt.encode({"iat":now-60,"exp":now+540,"iss":app_id},GH_KEY,algorithm="RS256")
- if isinstance(app_jwt,bytes):app_jwt=app_jwt.decode("ascii")
- headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+app_jwt,
-          "X-GitHub-Api-Version":"2022-11-28"}
- repository="Iustin-dev2014/Admin"
- installation=requests.get(f"https://api.github.com/repos/{repository}/installation",
-                           headers=headers,timeout=20)
- if installation.status_code!=200:
-  raise RuntimeError(f"UMN GitHub App is not installed on {repository} or installation lookup failed (HTTP {installation.status_code}).")
- response=requests.post(
-  f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
-  headers=headers,json={"repositories":["Admin"],"permissions":{"contents":"read"}},timeout=20)
- if response.status_code!=201:
-  raise RuntimeError(f"UMN GitHub App cannot read private NEXORA image sources in {repository} (HTTP {response.status_code}); grant Contents: read.")
- return response.json()["token"]
+ """Return the short-lived, repository-scoped GitHub Actions token for this Admin run."""
+ token=os.environ.get("UMN_GITHUB_SOURCE_TOKEN","").strip()
+ if not token:
+  raise RuntimeError("The Admin workflow did not provide its short-lived GitHub source token to NEXORA.")
+ return token
 
 
 def _personal_runner_github_token():
@@ -590,11 +571,11 @@ def container_memory_swap_limit(r,memory_limit):
  return f"{memory_gib+host_swap_gib}g"
 def ensure_image(r):
  image_ref=shlex.quote(IMAGE)
- # The source repository is private. Mint a repository-scoped read-only token
- # on Admin and send it over authenticated Tailscale SSH stdin, not argv.
+ # Use the current Admin workflow's short-lived repository-scoped token.
+ # Send it over authenticated Tailscale SSH stdin, never in remote argv.
  source_token=_admin_source_github_token()
  s=f"""set -Eeuo pipefail
-# Receive the short-lived read-only token via stdin; do not expose it in argv.
+# Receive the short-lived GitHub Actions token via stdin; do not expose it in argv.
 CACHE_HOME="${{HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}}"
 if [ -z "$CACHE_HOME" ] || [ ! -d "$CACHE_HOME" ] || [ ! -w "$CACHE_HOME" ]; then
  CACHE_HOME="${{TMPDIR:-/tmp}}"
