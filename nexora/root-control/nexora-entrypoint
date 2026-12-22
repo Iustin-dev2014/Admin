@@ -16,10 +16,10 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     # setuptools writes build/lib beside its source tree, so build from a
     # private writable copy instead of trying to mutate /opt in-place.
     VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
-    [ -s /opt/umn-vgpu-driver/vgpu_driver/backend.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/profiles.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/generation.py ] || { echo "NEXORA VGPU source is incomplete: required runtime modules are missing." >&2; exit 1; }
+    [ -s /opt/umn-vgpu-driver/vgpu_driver/backend.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/profiles.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/generation.py ] && [ -s /opt/umn-vgpu-driver/build-sd-engine.sh ] || { echo "NEXORA VGPU source is incomplete: required runtime modules are missing." >&2; exit 1; }
     cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
-    [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] || { echo "NEXORA VGPU build copy is incomplete: required runtime modules were not copied." >&2; exit 1; }
+    [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] && [ -s "$VGPU_BUILD_DIR/build-sd-engine.sh" ] || { echo "NEXORA VGPU build copy is incomplete: required runtime modules were not copied." >&2; exit 1; }
     # Keep stdout machine-readable for `vgpu info` and `vgpu benchmark-kernels`;
     # pip installation diagnostics belong on stderr.
     python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
