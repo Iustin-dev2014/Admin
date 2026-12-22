@@ -74,6 +74,8 @@ jobs:
           print("Admin Node workflow YAML and Personal Runner retry policy: PASS")
           PY
       - name: Test VGPU 3.0 hybrid identity, native CPU backend discovery and activation prompt
+        env:
+          UMN_VGPU_MODE: vgpu
         run: python -m pytest vgpu-driver/tests -q
       - name: Build and verify the VGPU 3.0 private wheel in an isolated writable directory
         shell: bash
@@ -122,7 +124,7 @@ jobs:
         run: |
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
-          PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.__version__ == '3.0.0'; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'; assert vgpu_driver.device_info()['software_gpu_emulation'] is False"
+          UMN_VGPU_MODE=vgpu PYTHONPATH=vgpu-driver python -c "import vgpu_driver; assert vgpu_driver.__version__ == '3.0.0'; assert vgpu_driver.healthcheck()['protocol'] == 'umn-vgpu/1'; assert vgpu_driver.device_info()['software_gpu_emulation'] is False"
           docker buildx build --pull --load --progress=plain --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t umn-nexora-ci:${{ github.sha }} -f nexora/Dockerfile nexora
           docker run --rm --entrypoint python umn-nexora-ci:${{ github.sha }} -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None'
           docker run --rm --tmpfs /tmp:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 --tmpfs /run:rw,nosuid,nodev,size=64m,uid=1000,gid=1000 umn-nexora-ci:${{ github.sha }} python -c 'import os,stat; p=os.environ["XDG_RUNTIME_DIR"]; s=os.stat(p); assert s.st_uid == os.getuid(); assert stat.S_IMODE(s.st_mode) == 0o700'
