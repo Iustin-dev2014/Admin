@@ -185,6 +185,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(selected, new)
 
 
+    def test_personal_runner_does_not_attempt_privileged_host_swap(self):
+        runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","swap_total_mib":0}
+        with patch.object(spawner_module, "host") as host_mock:
+            spawner_module.ensure_workspace_swap(runner)
+        host_mock.assert_not_called()
+        self.assertEqual(runner["workspace_swap_mode"], "host-provided")
+        self.assertEqual(spawner_module.container_memory_swap_limit(runner, "16g"), "16g")
+
+    def test_container_memory_swap_limit_uses_only_real_host_swap(self):
+        self.assertEqual(spawner_module.container_memory_swap_limit(
+            {"kind":"personal","swap_total_mib":0}, "16g"), "16g")
+        self.assertEqual(spawner_module.container_memory_swap_limit(
+            {"kind":"personal","swap_total_mib":10240}, "16g"), "26g")
+
     def test_select_runner_rejects_unknown_target(self):
         with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
             spawner_module.select_runner(target="unknown")
