@@ -160,6 +160,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(runner["ip"], "100.64.0.25")
         mocked_swap.assert_called_once()
 
+    def test_remote_tailscale_ssh_quotes_entire_bash_login_command(self):
+        script = "python3 -c 'print(\\\"UMN_CAPACITY_OK\\\")'"
+        args = spawner_module._remote_runner_ssh_args(
+            {"id":"100.64.0.25","kind":"personal"}, script
+        )
+        self.assertEqual(args[:5], [
+            "tailscale", "ssh", "root@100.64.0.25", "bash", "-lc"
+        ])
+        self.assertEqual(args[5], shlex.quote(script))
+        self.assertNotEqual(args[5], script)
+
     @patch("server.umn_nexora_spawner.host")
     def test_capacity_probe_retries_empty_stdout_and_ignores_login_banner(self, mocked_host):
         mocked_host.side_effect = [
