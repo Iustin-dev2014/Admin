@@ -4,13 +4,21 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git cmake build-essential gcc g++ gfortran libopenblas-dev pkg-config libffi-dev libssl-dev libgomp1 procps iproute2 tini 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy threadpoolctl pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow 'imageio>=2.34' 'imageio-ffmpeg>=0.5'
-COPY python-sdk /opt/umn-nexora-python-sdk
-COPY vgpu-driver /opt/umn-vgpu-driver
+# Keep the expensive native C++ engine build independent from the frequently
+# changing Python driver, SDK, CLI and notebook integration sources. A change
+# to vgpu_driver/*.py must not invalidate this compiler layer.
+COPY vgpu-driver/build-sd-engine.sh /opt/umn-vgpu-driver/build-sd-engine.sh
+COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/
+COPY vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/
 ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
 LABEL umn.vgpu.cpu-build-signature=$UMN_VGPU_CPU_BUILD_SIGNATURE
-RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && test -s /usr/local/bin/umn-vgpu-prepare-models && UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh
+RUN echo "$UMN_VGPU_CPU_BUILD_SIGNATURE" >/tmp/umn-vgpu-cpu-build-signature && test -s /opt/umn-vgpu-driver/build-sd-engine.sh && UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh
+# Runtime sources are copied only after the stable native engine is built.
+# Python-only edits therefore reuse the already-built sd-cli layer.
+COPY vgpu-driver /opt/umn-vgpu-driver
+COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-command /usr/local/bin/vgpu
-RUN python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
+RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
 COPY root-control/package.json /opt/umn-nexora-root-control/package.json
 COPY root-control/.yarnrc.yml /opt/umn-nexora-root-control/.yarnrc.yml
 RUN --mount=type=cache,target=/root/.cache/yarn,sharing=locked cd /opt/umn-nexora-root-control && jlpm install
