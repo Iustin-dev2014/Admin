@@ -24,7 +24,7 @@ MAX_ARCHIVE_BYTES=11*1024*1024*1024  # 10 GiB workspace plus tar/gzip overhead; 
 HOST_RESERVE_MIB=2560
 MAX_CONTAINER_MEMORY_GIB=16
 MIN_CONTAINER_MEMORY_GIB=16
-GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\\n","\n").replace("\\n","\n")
+GH_KEY=os.environ.get("UMN_GH_APP_PRIVATE_KEY","").replace("\\r\n","\n").replace("\n","\n")
 if not GH_KEY and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
  GH_KEY=base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
 ROOT_CA_PATH=Path(os.environ.get("UMN_ROOT_CA_CERT_PATH",ROOT/"runtime"/"umn-root-ca.crt"))
@@ -458,7 +458,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
 def ensure_runtime(r):
  s=r"""
 set -Eeuo pipefail
-trap 'rc=$?; printf "[NEXORA_GVISOR] command failed: line=%s status=%s command=%s\\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
+trap 'rc=$?; printf "[NEXORA_GVISOR] command failed: line=%s status=%s command=%s\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
 KEYRING="/usr/share/keyrings/gvisor-archive-keyring.gpg"
 REPO_FILE="/etc/apt/sources.list.d/gvisor.list"
 if ! command -v gpg >/dev/null 2>&1; then
@@ -598,7 +598,7 @@ if [ -z "$GITHUB_TOKEN" ]; then
  echo "Empty authenticated GitHub source token on NEXORA runner." >&2
  exit 1
 fi
-printf 'Authorization: Bearer %s\\n' "$GITHUB_TOKEN" > "$AUTH_FILE"
+printf 'Authorization: Bearer %s\n' "$GITHUB_TOKEN" > "$AUTH_FILE"
 unset GITHUB_TOKEN
 COMMIT_META="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' https://api.github.com/repos/Iustin-dev2014/Admin/commits/main)"
 SOURCE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
@@ -685,7 +685,7 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
   fi
  done
  for pid in "${{pids[@]}}"; do wait "$pid"; done
- printf '%s\\n' "$SOURCE_SHA" > "$TMP/.umn-source-sha"
+ printf '%s\n' "$SOURCE_SHA" > "$TMP/.umn-source-sha"
  rm -rf "$CONTEXT"
  mv "$TMP" "$CONTEXT"
  echo "[NEXORA source cache] Downloaded and atomically saved $(find "$CONTEXT" -type f | wc -l) source files for $SOURCE_SHA."
@@ -1489,8 +1489,8 @@ class UMNNexoraSpawner(Spawner):
     exit_detail="docker_state_inspect_error="+(state.stderr or state.stdout).decode("utf-8","replace")[-2000:]
    if state.returncode or status!="running":
     logs=command(r,["docker","logs","--tail","220",self.container_id],timeout=20,check=False)
-    detail=logs.stdout.decode("utf-8","replace")+"\\n"+logs.stderr.decode("utf-8","replace")
-    raise RuntimeError("NEXORA container exited before JupyterLab became ready (docker state="+status+"; "+exit_detail+"). Complete container logs:\\n"+detail[-12000:])
+    detail=logs.stdout.decode("utf-8","replace")+"\n"+logs.stderr.decode("utf-8","replace")
+    raise RuntimeError("NEXORA container exited before JupyterLab became ready (docker state="+status+"; "+exit_detail+"). Complete container logs:\n"+detail[-12000:])
    probe=command(r,["docker","exec",self.container_id,"python","-c",
     "import socket; s=socket.create_connection(('127.0.0.1',8888),timeout=2); s.close()"],timeout=8,check=False)
    if probe.returncode==0:break
@@ -1512,23 +1512,23 @@ class UMNNexoraSpawner(Spawner):
   # and the single-user server token before publishing the session as ready.
   self._publish_stage("verificare autentificare Hub","Etapa 13/14 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
   hub_probe_code = (
-   "import json,os,sys,urllib.request,urllib.error\\n"
-   "base=os.environ.get('JUPYTERHUB_API_URL','').rstrip('/')\\n"
-   "token=os.environ.get('JUPYTERHUB_API_TOKEN','')\\n"
-   "expected=os.environ.get('JUPYTERHUB_USER','')\\n"
-   "if not base.endswith('/hub/api') or not token or not expected: raise SystemExit('Missing or invalid JupyterHub API environment.')\\n"
-   "req=urllib.request.Request(base+'/user',headers={'Authorization':'token '+token,'Accept':'application/json'})\\n"
-   "try:\\n"
-   " response=urllib.request.urlopen(req,timeout=10)\\n"
-   " payload=json.loads(response.read(65536))\\n"
-   " actual=str(payload.get('name') or '')\\n"
-   " print(json.dumps({'http_status':response.status,'hub_user_matches':actual.casefold()==expected.casefold(),'hub_user_present':bool(actual)}))\\n"
-   " sys.exit(0 if response.status==200 and actual.casefold()==expected.casefold() else 42)\\n"
-   "except urllib.error.HTTPError as error:\\n"
-   " print(json.dumps({'http_status':error.code,'error':'Hub rejected the single-user API token'}))\\n"
-   " sys.exit(43)\\n"
-   "except Exception as error:\\n"
-   " print(json.dumps({'error_type':type(error).__name__,'error':str(error)[:400]}))\\n"
+   "import json,os,sys,urllib.request,urllib.error\n"
+   "base=os.environ.get('JUPYTERHUB_API_URL','').rstrip('/')\n"
+   "token=os.environ.get('JUPYTERHUB_API_TOKEN','')\n"
+   "expected=os.environ.get('JUPYTERHUB_USER','')\n"
+   "if not base.endswith('/hub/api') or not token or not expected: raise SystemExit('Missing or invalid JupyterHub API environment.')\n"
+   "req=urllib.request.Request(base+'/user',headers={'Authorization':'token '+token,'Accept':'application/json'})\n"
+   "try:\n"
+   " response=urllib.request.urlopen(req,timeout=10)\n"
+   " payload=json.loads(response.read(65536))\n"
+   " actual=str(payload.get('name') or '')\n"
+   " print(json.dumps({'http_status':response.status,'hub_user_matches':actual.casefold()==expected.casefold(),'hub_user_present':bool(actual)}))\n"
+   " sys.exit(0 if response.status==200 and actual.casefold()==expected.casefold() else 42)\n"
+   "except urllib.error.HTTPError as error:\n"
+   " print(json.dumps({'http_status':error.code,'error':'Hub rejected the single-user API token'}))\n"
+   " sys.exit(43)\n"
+   "except Exception as error:\n"
+   " print(json.dumps({'error_type':type(error).__name__,'error':str(error)[:400]}))\n"
    " sys.exit(44)"
   )
   hub_probe=command(r,["docker","exec",self.container_id,"python","-c",hub_probe_code],timeout=20,check=False)
@@ -1604,7 +1604,7 @@ class UMNNexoraSpawner(Spawner):
    except Exception: state_data={}
    logs=command(self.runner,["docker","logs","--tail","120",self.container_id],timeout=20,check=False)
    log_text=(logs.stdout or b"").decode("utf-8","replace")+(logs.stderr or b"").decode("utf-8","replace")
-   self.log.error("NEXORA container exited unexpectedly user=%s runner=%s container=%s state=%s exit_code=%s oom_killed=%s error=%r started_at=%s finished_at=%s logs_tail=\\n%s",
+   self.log.error("NEXORA container exited unexpectedly user=%s runner=%s container=%s state=%s exit_code=%s oom_killed=%s error=%r started_at=%s finished_at=%s logs_tail=\n%s",
     self.user.name,self.runner.get("id"),self.container_id,raw_state,state_data.get("ExitCode"),state_data.get("OOMKilled"),state_data.get("Error"),state_data.get("StartedAt"),state_data.get("FinishedAt"),log_text[-12000:])
    return 1
   if state!="true":
