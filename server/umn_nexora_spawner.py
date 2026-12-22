@@ -199,17 +199,20 @@ def _personal_runner_github_token():
  return response.json()["token"]
 
 
-def _dispatch_personal_runner():
- """Start one independent Personal Runner using the same Tailscale auth-key enrollment as Admin."""
+def _dispatch_personal_runner(require_avx512=False,avx512_retry_count=0):
+ """Start a Personal Runner; optional AVX-512 admission and retry budget are Admin-controlled."""
  import requests
  if not ADMIN_IP:
   raise RuntimeError("Personal Runner dispatch requires the current Admin Tailscale IP.")
+ retries=max(0,min(10,int(avx512_retry_count)))
  token=_personal_runner_github_token()
  request_id=secrets.token_hex(8)
  payload={"ref":"main","inputs":{
   "request_id":request_id,
   "admin_tailscale_ip":ADMIN_IP,
-  "run_minutes":"340"}}
+  "run_minutes":"340",
+  "require_avx512":"true" if require_avx512 else "false",
+  "avx512_retries_remaining":str(retries)}}
  response=requests.post(
   "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/dispatches",
   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
@@ -342,7 +345,7 @@ def _personal_runner_peers():
  return found
 
 
-def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False):
+def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False,require_avx512=False,avx512_retry_count=0):
  excluded=set(exclude_ids or ())
  if target not in {"auto","admin","minecraft","personal"}:
   raise ValueError("Unknown NEXORA runner target.")
@@ -364,10 +367,18 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    except Exception:continue
    candidates.append({"id":iid,"kind":"minecraft","ip":ip})
  if target=="personal":
-  candidates=[] if _force_new else [x for x in _personal_runner_peers() if str(x.get("id")) not in excluded]
+  require_avx512=bool(require_avx512)
+  # Only runners that passed the opt-in first-step AVX-512 admission carry
+  # the verified hostname suffix. Legacy/unverified peers are never reused
+  # for a request that explicitly requires AVX-512.
+  candidates=[] if _force_new else [
+   x for x in _personal_runner_peers()
+   if str(x.get("id")) not in excluded
+   and (not require_avx512 or str(x.get("hostname","")).endswith("-avx512"))
+  ]
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
-   token,request_id=_dispatch_personal_runner()
+   token,request_id=_dispatch_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)
    started=time.monotonic();deadline=started+3600;last_report=0;run_id=None;auth_branch=None
    while time.monotonic()<deadline:
     candidates=_personal_runner_peers()
@@ -1057,14 +1068,20 @@ class UMNNexoraSpawner(Spawner):
    "<option value='auto' selected>UMN Auto · selectare după capacitate</option>"
    "<option value='minecraft'>Minecraft Hosting Runner</option>"
    "<option value='admin'>Admin Node</option>"+personal+
-   "</select><small>Personal Runners pornește un runner efemer și afișează progresul real al conectării.</small></fieldset>")
+   "</select><label style='display:flex;align-items:flex-start;gap:9px;margin-top:12px;line-height:1.5'>"
+   "<input type='checkbox' name='require_avx512' value='1' style='margin-top:3px'>"
+   "<span><strong>Solicită CPU cu AVX-512</strong><br><small>Dacă alegi Personal Runners, runner-ele fără AVX-512 vor fi anulate automat și înlocuite. Numărul maxim de înlocuiri este stabilit de Admin Node.</small></span>"
+   "</label><small>Opțiunea AVX-512 se aplică numai când selectezi Personal Runners.</small></fieldset>")
 
  def options_from_form(self,formdata):
   raw=formdata.get("runner_target",["auto"])
   target=raw[0] if isinstance(raw,(list,tuple)) and raw else str(raw or "auto")
   target=str(target).strip().lower()
   if target not in {"auto","admin","minecraft","personal"}:raise ValueError("Selectează un runner NEXORA valid.")
-  return {"runner_target":target}
+  raw_avx=formdata.get("require_avx512",[])
+  require_avx=bool(raw_avx) and str(raw_avx[0] if isinstance(raw_avx,(list,tuple)) else raw_avx).strip().lower() in {"1","true","on","yes"}
+  if require_avx and target!="personal":raise ValueError("Cerința AVX-512 este disponibilă numai pentru Personal Runners.")
+  return {"runner_target":target,"require_avx512":require_avx}
 
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
@@ -1152,8 +1169,12 @@ class UMNNexoraSpawner(Spawner):
    cleanup_user_resources(previous,user,self.container_name or "umn-nexora-"+safe(user,28),self.network,self.bridge,self.subnet,self.container_ip,self.log)
   self.container_id=None;self.container_name="umn-nexora-"+safe(user,28)
   self.network=self.bridge=self.subnet=self.container_ip=None
-  target=str((getattr(self,"user_options",{}) or {}).get("runner_target","auto")).strip().lower()
-  self.runner=select_runner(target=target,status_callback=self._publish_stage);r=self.runner
+  user_options=getattr(self,"user_options",{}) or {}
+  target=str(user_options.get("runner_target","auto")).strip().lower()
+  require_avx512=bool(user_options.get("require_avx512",False)) and target=="personal"
+  try:avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))
+  except (TypeError,ValueError):avx512_retry_count=0
+  self.runner=select_runner(target=target,status_callback=self._publish_stage,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
@@ -1170,7 +1191,7 @@ class UMNNexoraSpawner(Spawner):
     self.spawn_status=f"Runnerul {r['id']} nu poate asigura 10 GiB de backing storage după pregătirea imaginii; se caută alt runner UMN…"
     self.log.warning("NEXORA SPAWN runner=%s cannot provide workspace swap backing: %s",r["id"],exc)
     self.spawn_stage="selectare runner alternativ"
-    self.runner=select_runner(exclude_ids=excluded,target=target);r=self.runner
+    self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
