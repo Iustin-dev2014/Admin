@@ -4,6 +4,13 @@ from .protocol import PROTOCOL_NAME,PROTOCOL_VERSION,handshake,healthcheck
 from .device import device_info
 from .backend import discover_backends
 def require_driver():
+ # Fail closed: installing the package is not equivalent to selecting the
+ # virtual accelerator. The Hub injects this flag only after the user opts in
+ # to VGPU and the selected instance has been revalidated for this spawn.
+ import os
+ mode=os.environ.get("UMN_VGPU_MODE","cpu").strip().lower()
+ if mode!="vgpu":
+  raise RuntimeError("UMN VGPU driver is disabled: CPU is the selected accelerator. Open JupyterLab > Settings > Accelerator and explicitly select an online UMN VGPU instance; NEXORA will restart the notebook.")
  result=healthcheck()
  if not result.get("ok") or result.get("protocol")!=PROTOCOL_NAME or result.get("protocol_version")!=PROTOCOL_VERSION:
   raise RuntimeError("UMN VGPU driver protocol is unavailable or incompatible.")
