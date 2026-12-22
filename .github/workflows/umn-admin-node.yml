@@ -3315,7 +3315,7 @@ jobs:
           )"
           # GET /hub/spawn renders the form; it does not start the server. Use the
           # temporary self-scoped token to exercise the real JupyterHub start API.
-          SPAWN_START_CODE="$(curl --noproxy '*' --silent --show-error --max-time 120 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X POST -H "Authorization: token $STOP_TOKEN" -H 'Content-Type: application/json' --data '{}' -D /tmp/umn-nexora-spawn-start.headers -o /tmp/umn-nexora-spawn-start.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
+          SPAWN_START_CODE="$(curl --noproxy '*' --silent --show-error --max-time 120 --resolve "nexora.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt -X POST -H "Authorization: token $STOP_TOKEN" -H 'Content-Type: application/json' --data '{"options":{"runner_target":"auto","require_avx512":false}}' -D /tmp/umn-nexora-spawn-start.headers -o /tmp/umn-nexora-spawn-start.json -w '%{http_code}' "https://nexora.umn.internal/hub/api/users/$TEST_USER/server")"
           if [ "$SPAWN_START_CODE" != "201" ] && [ "$SPAWN_START_CODE" != "202" ] && [ "$SPAWN_START_CODE" != "200" ]; then
             echo "::error::JupyterHub start API returned HTTP $SPAWN_START_CODE for disposable user $TEST_USER."
             cat /tmp/umn-nexora-spawn-start.headers
