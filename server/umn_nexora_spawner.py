@@ -606,8 +606,7 @@ ROOT_TREE_SHA="$(printf '%s' "$COMMIT_META" | python3 -c 'import json,sys; print
 [[ "$SOURCE_SHA" =~ ^[0-9a-f]{{40}}$ && "$ROOT_TREE_SHA" =~ ^[0-9a-f]{{40}}$ ]] || {{ echo "Invalid NEXORA source commit/tree SHA."; exit 1; }}
 ROOT_TREE="$(curl -fsSL --retry 3 --retry-all-errors --connect-timeout 10 --max-time 45 -H "@$AUTH_FILE" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/Iustin-dev2014/Admin/git/trees/$ROOT_TREE_SHA")"
 TREE_PAIR="$(printf '%s' "$ROOT_TREE" | python3 -c 'import json,sys; e={{x["path"]:x for x in json.load(sys.stdin).get("tree",[])}}; required=("nexora","vgpu-driver"); assert all(k in e and e[k].get("type")=="tree" for k in required), "NEXORA image source trees are missing"; print(e["nexora"]["sha"]+":"+e["vgpu-driver"]["sha"])')"
-CPU_BUILD_SIGNATURE="$(uname -m)-$(grep -m1 '^flags' /proc/cpuinfo | grep -oE 'avx512f|avx512_vbmi|avx512_vnni|avx512_bf16|avx_vnni|avx2|fma' | sort -u | paste -sd, -)"
-if [[ "$CPU_BUILD_SIGNATURE" == *- ]]; then CPU_BUILD_SIGNATURE="generic"; fi
+CPU_BUILD_SIGNATURE="$(uname -m)-generic"
 IMAGE_BUILD_SHA="$(printf '%s:%s' "$TREE_PAIR" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{{print $1}}')"
 [[ "$IMAGE_BUILD_SHA" =~ ^[0-9a-f]{{64}}$ ]] || {{ echo "Invalid NEXORA image source fingerprint."; exit 1; }}
 IMAGE_SOURCE_SHA=""
