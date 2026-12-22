@@ -30,7 +30,11 @@ command -v sd-cli >/dev/null 2>&1 || { echo "sd-cli is missing; rebuild the NEXO
 
 download() {
   local url="$1" target="$2" expected_sha="$3"
-  if [[ -s "$target" ]]; then echo "KEEP $target"; return; fi
+  if [[ -s "$target" ]]; then
+    set -- $(sha256sum "$target")
+    if [[ -z "$expected_sha" || "$1" == "$expected_sha" ]]; then echo "KEEP $target"; return; fi
+    rm -f "$target"
+  fi
   local args=(--fail --location --show-error --retry 5 --retry-delay 2 --continue-at -)
   if [[ -n "${HF_TOKEN:-}" ]]; then args+=(--header "Authorization: Bearer $HF_TOKEN"); fi
   echo "DOWNLOAD $target"
