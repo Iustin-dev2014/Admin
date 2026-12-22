@@ -1061,12 +1061,23 @@ def singleuser_environment(spawner):
   except (TypeError,ValueError) as exc:
    raise RuntimeError("Selected VGPU instance has invalid model configuration.") from exc
   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected VGPU instance has an unsupported virtual model.")
+  threads=instance_config.get("threads","auto")
+  if str(threads).strip().isdigit() and int(threads)>0: threads=int(threads)
+  else: threads=max(1,os.cpu_count() or 1)
+  precision=str(instance_config.get("precision","auto")).strip().lower()
+  priority=str(instance_config.get("priority","normal")).strip().lower()
   env["UMN_VGPU_MODE"]="vgpu"
   env["UMN_VGPU_MODEL"]=model
+  env["UMN_VGPU_THREADS"]=str(threads)
+  env["OMP_NUM_THREADS"]=str(threads)
+  env["OPENBLAS_NUM_THREADS"]=str(threads)
+  env["UMN_VGPU_PRECISION_POLICY"]=precision
+  env["UMN_VGPU_PRIORITY_POLICY"]=priority
+  env["UMN_VGPU_PURPOSES"]=",".join(instance_config.get("purposes",[]))
   env["UMN_VGPU_MODELS_DIR"]="/workspace/.umn-vgpu/models"
   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
   env["UMN_VGPU_INSTANCE_ID"]=instance_id
-  env["UMN_VGPU_PROFILE"]=str(row["profile"] or "balanced")
+  env["UMN_VGPU_PROFILE"]=str(row["profile"] or instance_config.get("profile") or "balanced")
  else:
   raise RuntimeError("Unknown NEXORA accelerator mode; refusing to start.")
  return env
