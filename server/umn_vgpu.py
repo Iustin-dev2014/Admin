@@ -168,12 +168,15 @@ def enrollment_script(token):
     if not ca_path.is_file():
         raise RuntimeError("UMN Root CA is unavailable; refusing to generate an enrollment script without verified TLS.")
     root_ca_pem=ca_path.read_text(encoding="ascii")
-    return f'''# UMN VGPU Phase 1 — rulează într-o celulă Python NEXORA
-import os,sys,json,platform,pathlib,urllib.request,urllib.error,ssl
-import vgpu_driver
-vgpu_driver.require_driver()
+    return f'''# UMN VGPU enrollment — rulează în NEXORA chiar și când acceleratorul curent este CPU.
+# Acest script doar înregistrează instanța; nu instalează și nu activează driverul.
+import os,sys,json,platform,pathlib,urllib.request,urllib.error,ssl,hashlib,hmac,secrets
 TOKEN={token!r}
 UMN_ROOT_CA_PEM={root_ca_pem!r}
+DRIVER_VERSION="3.0.0"
+nonce=secrets.token_urlsafe(24)
+proof=hmac.new(TOKEN.encode("utf-8"),("UMN-VGPU-HANDSHAKE|1|"+DRIVER_VERSION+"|"+nonce).encode("utf-8"),hashlib.sha256).hexdigest()
+driver={{"protocol":"umn-vgpu/1","protocol_version":1,"driver_version":DRIVER_VERSION,"nonce":nonce,"proof":proof}}
 ENDPOINT="https://{SIGNUP_HOST}/vgpu/api/enroll"
 def memory_limit():
     for name in ("/sys/fs/cgroup/memory.max","/sys/fs/cgroup/memory/memory.limit_in_bytes"):
@@ -189,7 +192,7 @@ try:
         if line.lower().startswith(("flags","features")): flags=" ".join(line.split(":",1)[1].split()); break
 except Exception: pass
 machine={{"python":sys.version.split()[0],"platform":platform.platform(),"architecture":platform.machine(),"cpu":platform.processor() or platform.machine(),"logical_cpus":os.cpu_count() or 1,"memory_bytes":memory_limit(),"simd":" ".join(x for x in ("avx2","avx512f","fma","neon","sse4_2") if x in flags.split()),"container":"nexora-notebook"}}
-request=urllib.request.Request(ENDPOINT,data=json.dumps({{"token":TOKEN,"machine":machine,"driver":vgpu_driver.handshake(TOKEN,machine)}}).encode(),headers={{"Content-Type":"application/json"}},method="POST")
+request=urllib.request.Request(ENDPOINT,data=json.dumps({{"token":TOKEN,"machine":machine,"driver":driver}}).encode(),headers={{"Content-Type":"application/json"}},method="POST")
 context=ssl.create_default_context(cadata=UMN_ROOT_CA_PEM)
 # The enrollment endpoint is private UMN infrastructure. Do not send this
 # request through NEXORA's outbound HTTPS proxy (CONNECT is rejected with 403).
