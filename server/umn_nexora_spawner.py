@@ -1364,9 +1364,9 @@ class UMNNexoraSpawner(Spawner):
    "--tmpfs",f"/home/nexora:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/tmp:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/run:rw,nosuid,nodev,size=64m,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}"]
-   args.extend(vgpu_model_mount_args(env.get("UMN_VGPU_MODEL")))
-   for k,v in env.items():
-    if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
+  args.extend(vgpu_model_mount_args(env.get("UMN_VGPU_MODEL")))
+  for k,v in env.items():
+   if v is not None and isinstance(v,(str,int,float)):args.extend(["-e",f"{k}={v}"])
   if self.root_mode:
    # The image entrypoint launches JupyterLab directly with allow_root=True.
    # Do not start systemd: gVisor does not expose writable cgroups.
