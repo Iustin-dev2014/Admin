@@ -321,7 +321,7 @@ def _personal_runner_peers():
  return found
 
 
-def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None):
+def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False):
  excluded=set(exclude_ids or ())
  if target not in {"auto","admin","minecraft","personal"}:
   raise ValueError("Unknown NEXORA runner target.")
@@ -343,7 +343,7 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    except Exception:continue
    candidates.append({"id":iid,"kind":"minecraft","ip":ip})
  if target=="personal":
-  candidates=_personal_runner_peers()
+  candidates=[] if _force_new else _personal_runner_peers()
   if not candidates:
    if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
    token,request_id=_dispatch_personal_runner()
@@ -402,6 +402,11 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
  if selected is not None:return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
+ if target=="personal" and not _force_new:
+  old_ids={str(x.get("id")) for x in candidates}
+  if status_callback:
+   status_callback("înlocuire Personal Runner","Runnerul existent este online, dar verificarea de capacitate a eșuat. Pornesc un runner nou și reiau verificarea…",28)
+  return select_runner(exclude_ids=excluded|old_ids,target="personal",status_callback=status_callback,_force_new=True)
  label={"auto":"UMN","admin":"Admin Node","minecraft":"Minecraft Hosting","personal":"Personal Runners"}[target]
  raise RuntimeError(f"No online {label} runner can preserve the 2.5 GiB physical host reserve and provide the NEXORA runtime. "+detail)
 
