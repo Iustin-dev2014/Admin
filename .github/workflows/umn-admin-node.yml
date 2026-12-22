@@ -19,7 +19,7 @@ name: UMN Admin Node V-2.0
           - '300'
           - '340'
       avx512_retry_count:
-        description: Automatic AVX-512 runner replacement attempt (managed by the workflow)
+        description: Maximum automatic AVX-512 runner replacements (0 = disabled; exact limit)
         type: number
         required: false
         default: 0
@@ -132,13 +132,20 @@ jobs:
           print("Logical CPUs:", len(flag_sets))
           print("AVX512F:", "present" if "avx512f" in flags else "MISSING")
           if "avx512f" not in flags:
-              attempt = int(os.environ.get("AVX512_RETRY_COUNT", "0"))
-              if attempt < 4:
+              # This input is a RETRY BUDGET, not an attempt counter. Each
+              # replacement receives the remaining budget minus one.
+              retries_remaining = int(os.environ.get("AVX512_RETRY_COUNT", "0"))
+              if retries_remaining < 0:
+                  raise SystemExit("avx512_retry_count must be zero or greater.")
+              if retries_remaining > 10:
+                  raise SystemExit("avx512_retry_count is limited to 10 to prevent unbounded runner replacement.")
+              if retries_remaining > 0:
+                  next_remaining = retries_remaining - 1
                   payload = {
                       "ref": "main",
                       "inputs": {
                           "service_minutes": os.environ.get("ADMIN_SERVICE_MINUTES", "340"),
-                          "avx512_retry_count": str(attempt + 1),
+                          "avx512_retry_count": str(next_remaining),
                       },
                   }
                   token = os.environ.get("GH_TOKEN", "")
@@ -154,9 +161,9 @@ jobs:
                   with urllib.request.urlopen(request, timeout=20) as response:
                       if response.status not in (201, 204):
                           raise SystemExit(f"GitHub rejected AVX-512 replacement dispatch: HTTP {response.status}")
-                  print(f"::error::Runner has no AVX-512. Replacement run {attempt + 2}/5 has been dispatched; this run will not start Admin services.")
+                  print(f"::notice::AVX-512 missing. Exactly one replacement has been dispatched; remaining replacement budget: {next_remaining}. This run will not start Admin services.")
                   raise SystemExit(78)
-              print("::warning::No AVX-512 after five consecutive runner attempts. Continuing in compatibility mode as requested.")
+              print("::error::AVX-512 is missing and the configured replacement budget is exhausted (0 remaining). Continuing this same run in compatibility mode; no replacement will be dispatched.")
               raise SystemExit(0)
           expected = ["avx512f", "avx512dq", "avx512ifma", "avx512cd", "avx512bw", "avx512vl", "avx512vbmi", "avx512_vbmi2", "avx512_vnni", "avx512_bf16", "avx512_bitalg", "avx512_vpopcntdq", "avx512_fp16"]
           missing = [feature for feature in expected if feature not in flags]
