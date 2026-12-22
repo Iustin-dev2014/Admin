@@ -500,6 +500,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("nexora/root-control/nexora-entrypoint", script)
         self.assertIn("nexora/vgpu-command", script)
         self.assertIn("vgpu-driver/vgpu_driver/backend.py|vgpu-driver/vgpu_driver/backend.py", script)
+        self.assertIn("vgpu-driver/prepare-vgpu-generative-models.sh|vgpu-driver/prepare-vgpu-generative-models.sh", script)
         self.assertIn("vgpu-driver/vgpu_driver/backend.py", script)
         self.assertIn("Existing image is stale", script)
         self.assertIn("IMAGE_CPU_SIGNATURE", script)
@@ -671,6 +672,15 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("await wait_for_server(False)", handler)
         self.assertIn("await wait_for_server(True)", handler)
         self.assertIn("recovered user=", handler)
+    def test_vgpu_model_helper_is_installed_from_the_already_copied_driver_tree(self):
+        root = Path(__file__).resolve().parents[2]
+        dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
+        helper = root / "vgpu-driver" / "prepare-vgpu-generative-models.sh"
+        self.assertTrue(helper.is_file())
+        self.assertIn("COPY vgpu-driver /opt/umn-vgpu-driver", dockerfile)
+        self.assertIn("install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models", dockerfile)
+        self.assertNotIn("COPY vgpu-driver/prepare-vgpu-generative-models.sh", dockerfile)
+
     def test_root_entrypoint_launches_jupyter_directly_without_nested_systemd(self):
         root = Path(__file__).resolve().parents[2]
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
