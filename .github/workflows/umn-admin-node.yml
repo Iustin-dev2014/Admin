@@ -1767,8 +1767,15 @@ jobs:
           }
           print(json.dumps(payload))
           PY
-          if ! timeout 120s docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" - < "$RUNNER_TEMP/umn-native-gemm.py" > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
-            echo "::error::NEXORA native CPU/BLAS GEMM benchmark process failed."
+          test -s "$RUNNER_TEMP/umn-native-gemm.py" || { echo "::error::NEXORA GEMM benchmark source file is missing or empty."; exit 1; }
+          # Do not feed the benchmark over stdin: execute a read-only mounted
+          # script by absolute path so runsc cannot silently drop piped stdin.
+          if ! timeout 120s docker run --rm --runtime=runsc --network=none \
+            --mount "type=bind,src=$RUNNER_TEMP/umn-native-gemm.py,dst=/tmp/umn-native-gemm.py,readonly" \
+            --env PYTHONUNBUFFERED=1 --entrypoint python "$IMAGE_TAG" /tmp/umn-native-gemm.py \
+            > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
+            rc=$?
+            echo "::error::NEXORA native CPU/BLAS GEMM benchmark process failed (docker/runsc/python exit=$rc)."
             cat "$GEMM_STDERR" || true
             exit 1
           fi
