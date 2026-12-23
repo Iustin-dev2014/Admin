@@ -19,7 +19,7 @@ def _binary():
  configured=os.environ.get("UMN_VGPU_SD_CLI")
  path=pathlib.Path(configured).expanduser() if configured else pathlib.Path(shutil.which("sd-cli") or "/usr/local/bin/sd-cli")
  if not path.is_file() or not os.access(path,os.X_OK):
-  raise RuntimeError("stable-diffusion.cpp CPU engine is not installed. Rebuild the NEXORA image with the UMN vGPU native CPU engine.")
+  raise RuntimeError("stable-diffusion.cpp CPU engine is an optional external artifact and is not included in the fast NEXORA spawn image. Image/video generation is unavailable until the matching UMN engine binary is provisioned.")
  return str(path.resolve())
 def _models():
  root=_root()
