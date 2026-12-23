@@ -229,6 +229,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch.object(spawner_module, "_admin_source_github_token", return_value="ghs_test_readonly")
     @patch.object(spawner_module, "host")
     def test_image_preparation_uses_authenticated_private_github_contents_api(self, mocked_host, mocked_token):
+        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
         runner = {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25"}
         spawner_module.ensure_image(runner)
         mocked_token.assert_called_once_with()
