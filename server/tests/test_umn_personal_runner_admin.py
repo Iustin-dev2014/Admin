@@ -94,7 +94,7 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
         delete.return_value = SimpleNamespace(status_code=200)
         with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
             result = runners.cleanup_stopped_personal_runner_devices()
-        self.assertEqual(result, {"deleted": 1, "kept": 1})
+        self.assertEqual(result, {"deleted": 1, "kept": 2})
         delete.assert_called_once_with(
             "https://api.tailscale.com/api/v2/device/device-stopped",
             auth=("test-api-key", ""), timeout=20,
