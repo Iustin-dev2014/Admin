@@ -16,14 +16,17 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     # setuptools writes build/lib beside its source tree, so build from a
     # private writable copy instead of trying to mutate /opt in-place.
     VGPU_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/umn-vgpu-install.XXXXXX")"
-    [ -s /opt/umn-vgpu-driver/vgpu_driver/backend.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/profiles.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/generation.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl ] && [ -s /opt/umn-vgpu-driver/build-sd-engine.sh ] && [ -x /usr/local/bin/umn-vgpu-prepare-models ] && command -v sd-cli >/dev/null 2>&1 || { echo "NEXORA VGPU source is incomplete: required runtime modules are missing." >&2; exit 1; }
+    [ -s /opt/umn-vgpu-driver/vgpu_driver/backend.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/profiles.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/generation.py ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl ] && [ -s /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl ] && [ -x /usr/local/bin/umn-vgpu-prepare-models ] || { echo "NEXORA VGPU source is incomplete: required runtime modules are missing." >&2; exit 1; }
     cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
-    [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/build-sd-engine.sh" ] || { echo "NEXORA VGPU build copy is incomplete: required runtime modules were not copied." >&2; exit 1; }
+    [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ] || { echo "NEXORA VGPU runtime copy is incomplete: required modules were not copied." >&2; exit 1; }
     # Keep stdout machine-readable for `vgpu info` and `vgpu benchmark-kernels`;
     # pip installation diagnostics belong on stderr.
     UMN_VGPU_NATIVE_BUILD=1 python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
     python -c 'import vgpu_driver.backend as backend; assert callable(backend.discover_backends)' || { echo "NEXORA VGPU install is incomplete: vgpu_driver.backend cannot be imported." >&2; exit 1; }
+    if ! command -v sd-cli >/dev/null 2>&1; then
+      echo "NEXORA VGPU driver is ready; optional stable-diffusion.cpp image/video generation engine is not bundled in the fast spawn image."
+    fi
     rm -rf "$VGPU_BUILD_DIR"
   fi
   export PATH="$HOME/.local/bin:$PATH"
