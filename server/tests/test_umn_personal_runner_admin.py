@@ -48,7 +48,10 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
     @patch.object(runners, "github_app_token", return_value="app-token")
     @patch.object(runners.requests, "post")
     @patch.object(runners.subprocess, "run")
-    def test_stop_signals_online_runner_and_cancels_its_workflow(self, run, post, token):
+    @patch.object(runners, "_get_workflow_id", return_value=462857156)
+    @patch.object(runners.requests, "get")
+    def test_stop_signals_online_runner_and_cancels_its_workflow(self, get, workflow_id, run, post, token):
+        get.return_value = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "in_progress"})
         run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
         post.return_value = SimpleNamespace(status_code=202, text="")
         snapshot = {"Peer": {"a": {
