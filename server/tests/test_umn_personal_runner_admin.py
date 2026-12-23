@@ -104,6 +104,22 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
         )
         self.assertEqual(get.call_count, 3)
 
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "post")
+    @patch.object(runners.subprocess, "run")
+    @patch.object(runners, "_get_workflow_id", return_value=462857156)
+    @patch.object(runners.requests, "get")
+    def test_stop_refuses_to_cancel_non_personal_runner_workflow(self, get, workflow_id, run, post, token):
+        get.return_value = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 999999, "status": "in_progress"})
+        snapshot = {"Peer": {"a": {
+            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+            "TailscaleIPs": ["100.101.113.97"], "Online": True,
+        }}}
+        with self.assertRaisesRegex(ValueError, "official UMN Personal Runner workflow"):
+            runners.stop_personal_runner("12345678", snapshot)
+        run.assert_not_called()
+        post.assert_not_called()
+
     def test_utc_parser_rejects_missing_timestamp(self):
         self.assertIsNone(runners._parse_utc(None))
         self.assertLess(runners._parse_utc("2020-01-01T00:00:00Z"), datetime.now(timezone.utc))
