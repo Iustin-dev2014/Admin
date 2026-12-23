@@ -65,6 +65,7 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
             "tailscale", "ssh", "root@100.101.113.97", "touch", "/run/umn-personal-runner.stop"
         ])
         self.assertIn("/actions/runs/12345678/cancel", post.call_args.args[0])
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
 
 class PersonalRunnerCleanupTests(unittest.TestCase):
