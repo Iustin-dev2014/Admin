@@ -1719,12 +1719,55 @@ jobs:
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
-          # Invoke the benchmark API directly instead of the installed "vgpu"
-          # console script. This avoids entrypoint/CLI wrappers swallowing stdout
-          # and guarantees that the file consumed below contains the JSON payload.
+          # The production NEXORA CPU image deliberately excludes vgpu_driver;
+          # benchmark the exact NumPy/BLAS stack installed in that image directly.
+          # This validates CPU compute without importing the optional VGPU package.
           GEMM_JSON="$RUNNER_TEMP/umn-vgpu-native-gemm.json"
           GEMM_STDERR="$RUNNER_TEMP/umn-vgpu-native-gemm.stderr"
-          if ! timeout 120s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu --entrypoint python "$IMAGE_TAG" -c 'import json; from vgpu_driver.runtime import benchmark_ai; print(json.dumps(benchmark_ai(1024, 5)))' > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
+          cat > "$RUNNER_TEMP/umn-native-gemm.py" <<'PY'
+          import json, os, pathlib, time
+          import numpy as np
+          try:
+              from threadpoolctl import threadpool_info, threadpool_limits
+              threadpool_limits(limits=3)
+              pools = threadpool_info()
+          except ImportError:
+              pools = []
+          size, repeats = 1024, 5
+          rng = np.random.default_rng(20261223)
+          a = rng.standard_normal((size, size), dtype=np.float32)
+          b = rng.standard_normal((size, size), dtype=np.float32)
+          np.matmul(a, b)
+          timings = []
+          for _ in range(repeats):
+              started = time.perf_counter()
+              result = np.matmul(a, b)
+              timings.append(time.perf_counter() - started)
+          elapsed = sum(timings)
+          blas = [p for p in pools if p.get("user_api") in ("blas", "openmp")]
+          flags = set()
+          try:
+              for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
+                  if line.lower().startswith(("flags", "features")) and ":" in line:
+                      flags.update(line.split(":", 1)[1].lower().split())
+          except OSError:
+              pass
+          payload = {
+              "benchmark": "umn-nexora-native-cpu-gemm-fp32",
+              "matrix": f"{size}x{size}",
+              "repeats": repeats,
+              "seconds": round(elapsed, 6),
+              "gflops": round(2 * size**3 * repeats / max(elapsed, 1e-12) / 1e9, 3),
+              "execution_backend": "numpy-blas" if blas else "numpy",
+              "blas_libraries": [{"internal_api": p.get("internal_api"), "version": p.get("version")} for p in blas],
+              "physical_gpu": False,
+              "software_gpu_emulation": False,
+              "cpu_features": [x for x in ("avx2", "avx512f", "fma", "neon", "amx_tile") if x in flags],
+              "max_abs_result": round(float(np.max(np.abs(result))), 5),
+          }
+          print(json.dumps(payload))
+          PY
+          if ! timeout 120s docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" - < "$RUNNER_TEMP/umn-native-gemm.py" > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
             echo "::error::NEXORA native CPU/BLAS GEMM benchmark process failed."
             cat "$GEMM_STDERR" || true
             exit 1
