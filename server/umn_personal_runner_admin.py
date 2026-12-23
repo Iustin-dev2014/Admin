@@ -155,7 +155,7 @@ def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) ->
         try:
             signal_result = subprocess.run(
                 ["tailscale", "ssh", f"root@{peer['ip']}", "touch", "/run/umn-personal-runner.stop"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False,
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5, check=False,
             )
             stop_signal_sent = signal_result.returncode == 0
             if not stop_signal_sent:
