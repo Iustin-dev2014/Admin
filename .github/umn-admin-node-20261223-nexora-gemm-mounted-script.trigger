@@ -1,0 +1,1 @@
+Fix NEXORA native CPU/BLAS GEMM benchmark: execute the script from a read-only bind mount inside gVisor instead of stdin; preserve exact container exit status.
