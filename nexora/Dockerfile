@@ -21,6 +21,10 @@ COPY root-control/src/index.js /opt/umn-nexora-root-control/src/index.js
 RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
     mkdir -p /usr/local/share/jupyter/labextensions/@umn/nexora-root-control && \
     cp -a /opt/umn-nexora-root-control/labextension/. /usr/local/share/jupyter/labextensions/@umn/nexora-root-control/ && \
+    find /usr/local/share/jupyter/labextensions/@umn/nexora-root-control -type d -exec chmod 0755 {} + && \
+    find /usr/local/share/jupyter/labextensions/@umn/nexora-root-control -type f -exec chmod 0644 {} + && \
+    chmod 0755 /usr/local/share/jupyter/labextensions /usr/local/share/jupyter/labextensions/@umn && \
+    test -r /usr/local/share/jupyter/labextensions/@umn/nexora-root-control/package.json && \
     jupyter labextension list
 COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
 COPY root-control/nexora-poweroff /usr/local/sbin/umn-nexora-poweroff
