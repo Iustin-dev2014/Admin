@@ -1719,8 +1719,34 @@ jobs:
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
-          timeout 120s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu benchmark-kernels --size 1024 --repeats 5 | tee "$RUNNER_TEMP/umn-vgpu-native-gemm.json"
-          python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["gflops"] > 0; assert d["physical_gpu"] is False; assert d["software_gpu_emulation"] is False; assert d["execution_backend"] in ("numpy-blas","numpy"); print("NEXORA gVisor native CPU/BLAS GEMM:",d["gflops"],"GFLOPS; backend:",d["execution_backend"])' "$RUNNER_TEMP/umn-vgpu-native-gemm.json"
+          # Invoke the benchmark API directly instead of the installed "vgpu"
+          # console script. This avoids entrypoint/CLI wrappers swallowing stdout
+          # and guarantees that the file consumed below contains the JSON payload.
+          GEMM_JSON="$RUNNER_TEMP/umn-vgpu-native-gemm.json"
+          GEMM_STDERR="$RUNNER_TEMP/umn-vgpu-native-gemm.stderr"
+          if ! timeout 120s docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu --entrypoint python "$IMAGE_TAG" -c 'import json; from vgpu_driver.runtime import benchmark_ai; print(json.dumps(benchmark_ai(1024, 5)))' > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
+            echo "::error::NEXORA native CPU/BLAS GEMM benchmark process failed."
+            cat "$GEMM_STDERR" || true
+            exit 1
+          fi
+          if [ ! -s "$GEMM_JSON" ]; then
+            echo "::error::NEXORA native CPU/BLAS GEMM benchmark returned empty stdout."
+            cat "$GEMM_STDERR" || true
+            exit 1
+          fi
+          python - "$GEMM_JSON" <<'PY'
+          import json, math, pathlib, sys
+          path=pathlib.Path(sys.argv[1])
+          try:
+              data=json.loads(path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              raise SystemExit(f"NEXORA GEMM benchmark emitted invalid JSON: {exc}; output={path.read_text(errors='replace')[:1000]!r}")
+          assert math.isfinite(float(data.get("gflops", 0))) and data["gflops"] > 0, "native GEMM GFLOPS must be positive and finite"
+          assert data.get("physical_gpu") is False, "benchmark must not claim a physical GPU"
+          assert data.get("software_gpu_emulation") is False, "software GPU emulation is not an accepted native backend"
+          assert data.get("execution_backend") in ("numpy-blas", "numpy"), f"unexpected execution backend: {data.get('execution_backend')!r}"
+          print("NEXORA gVisor native CPU/BLAS GEMM:", data["gflops"], "GFLOPS; backend:", data["execution_backend"])
+          PY
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "3.0.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["device"] == "UMN vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.device_info()["software_gpu_emulation"] is False; assert v.capabilities()["compute"]["cpu_native"] is True'
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
