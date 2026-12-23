@@ -138,6 +138,16 @@ def _get_workflow_id(token: str) -> int:
 def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     if not re.fullmatch(r"\d{6,20}", str(run_id)):
         raise ValueError("Invalid Personal Runner workflow run ID.")
+    token = github_app_token()
+    workflow_id = _get_workflow_id(token)
+    run_response = requests.get(f"{RUN_API}/{int(run_id)}", headers=_github_headers(token), timeout=15)
+    if run_response.status_code != 200:
+        raise RuntimeError(f"Could not verify Personal Runner workflow run {run_id} (HTTP {run_response.status_code}).")
+    run = run_response.json()
+    if int(run.get("workflow_id") or 0) != workflow_id:
+        raise ValueError("The selected run does not belong to the official UMN Personal Runner workflow.")
+    if run.get("status") == "completed":
+        return {"run_id": str(run_id), "stop_signal_sent": False, "cancel_requested": False, "already_completed": True}
     peers = personal_runner_peers(snapshot if snapshot is not None else tailscale_peer_snapshot())
     peer = next((item for item in peers if item["run_id"] == str(run_id) and item["online"]), None)
     stop_signal_sent = False
@@ -152,13 +162,12 @@ def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) ->
                 LOGGER.warning("Graceful stop signal could not reach Personal Runner workflow %s.", run_id)
         except Exception:
             LOGGER.exception("Graceful stop signal failed for Personal Runner workflow %s.", run_id)
-    token = github_app_token()
     response = requests.post(
         f"{RUN_API}/{int(run_id)}/cancel", headers=_github_headers(token), timeout=15,
     )
     if response.status_code not in (202, 409):
         raise RuntimeError(f"GitHub rejected the Personal Runner stop request (HTTP {response.status_code}).")
-    return {"run_id": str(run_id), "stop_signal_sent": stop_signal_sent, "cancel_requested": response.status_code == 202}
+    return {"run_id": str(run_id), "stop_signal_sent": stop_signal_sent, "cancel_requested": response.status_code == 202, "already_completed": False}
 
 
 def _parse_utc(value: Any) -> datetime | None:
