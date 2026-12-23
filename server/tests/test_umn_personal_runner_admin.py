@@ -1,0 +1,110 @@
+"""Tests for safe Personal Runner SSH and ephemeral Tailscale lifecycle controls."""
+import os
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from server import umn_personal_runner_admin as runners
+
+
+class PersonalRunnerInventoryTests(unittest.TestCase):
+    def test_inventory_accepts_only_exact_tagged_runner_hostname_and_tailnet_ip(self):
+        snapshot = {"Peer": {
+            "a": {"HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+                  "TailscaleIPs": ["100.101.113.97"], "Online": True, "ID": "node-a"},
+            "b": {"HostName": "umn-personal-runner-12345679", "Tags": ["tag:umn-instance"],
+                  "TailscaleIPs": ["100.101.113.98"], "Online": True},
+            "c": {"HostName": "other-device", "Tags": ["tag:umn-personal-runner"],
+                  "TailscaleIPs": ["100.101.113.99"], "Online": True},
+            "d": {"HostName": "umn-personal-runner-not-a-run-id", "Tags": ["tag:umn-personal-runner"],
+                  "TailscaleIPs": ["100.101.113.100"], "Online": True},
+        }}
+        result = runners.personal_runner_peers(snapshot)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["run_id"], "12345678")
+        self.assertEqual(result[0]["ip"], "100.101.113.97")
+        self.assertTrue(result[0]["online"])
+
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "post")
+    def test_start_dispatches_official_workflow_with_admin_ip_and_safe_defaults(self, post, token):
+        post.return_value = SimpleNamespace(status_code=204, text="")
+        with patch.dict(os.environ, {}, clear=False):
+            result = runners.start_personal_runner("100.99.238.119")
+        self.assertRegex(result["request_id"], r"^[a-f0-9]{16}$")
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["inputs"]["admin_tailscale_ip"], "100.99.238.119")
+        self.assertEqual(payload["inputs"]["run_minutes"], "340")
+        self.assertEqual(payload["inputs"]["require_avx512"], "false")
+        self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "0")
+
+    def test_start_rejects_non_tailnet_admin_address_before_dispatch(self):
+        with patch.object(runners, "github_app_token") as token:
+            with self.assertRaisesRegex(RuntimeError, "outside the Tailscale CGNAT range"):
+                runners.start_personal_runner("192.168.1.10")
+        token.assert_not_called()
+
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "post")
+    @patch.object(runners.subprocess, "run")
+    def test_stop_signals_online_runner_and_cancels_its_workflow(self, run, post, token):
+        run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
+        post.return_value = SimpleNamespace(status_code=202, text="")
+        snapshot = {"Peer": {"a": {
+            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+            "TailscaleIPs": ["100.101.113.97"], "Online": True,
+        }}}
+        result = runners.stop_personal_runner("12345678", snapshot)
+        self.assertTrue(result["stop_signal_sent"])
+        self.assertTrue(result["cancel_requested"])
+        self.assertEqual(run.call_args.args[0], [
+            "tailscale", "ssh", "root@100.101.113.97", "touch", "/run/umn-personal-runner.stop"
+        ])
+        self.assertIn("/actions/runs/12345678/cancel", post.call_args.args[0])
+
+
+class PersonalRunnerCleanupTests(unittest.TestCase):
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners, "_get_workflow_id", return_value=462857156)
+    @patch.object(runners, "tailscale_peer_snapshot")
+    @patch.object(runners.requests, "get")
+    @patch.object(runners.requests, "delete")
+    def test_cleanup_deletes_only_offline_tagged_devices_with_completed_official_workflow(
+        self, delete, get, peer_snapshot, workflow_id, token
+    ):
+        old = "2020-01-01T00:00:00Z"
+        devices = [
+            {"id": "device-stopped", "hostname": "umn-personal-runner-12345678",
+             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+            {"id": "device-other-tag", "hostname": "umn-personal-runner-12345679",
+             "tags": ["tag:umn-instance"], "lastSeen": old},
+            {"id": "device-active", "hostname": "umn-personal-runner-12345680",
+             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+            {"id": "device-running", "hostname": "umn-personal-runner-12345681",
+             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+        ]
+        peer_snapshot.return_value = {"Peer": {
+            "active": {"HostName": "umn-personal-runner-12345680", "Online": True}
+        }}
+        inventory_response = SimpleNamespace(status_code=200, json=lambda: {"devices": devices})
+        completed = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "completed"})
+        in_progress = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "in_progress"})
+        get.side_effect = [inventory_response, completed, in_progress]
+        delete.return_value = SimpleNamespace(status_code=200)
+        with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
+            result = runners.cleanup_stopped_personal_runner_devices()
+        self.assertEqual(result, {"deleted": 1, "kept": 1})
+        delete.assert_called_once_with(
+            "https://api.tailscale.com/api/v2/device/device-stopped",
+            auth=("test-api-key", ""), timeout=20,
+        )
+        self.assertEqual(get.call_count, 3)
+
+    def test_utc_parser_rejects_missing_timestamp(self):
+        self.assertIsNone(runners._parse_utc(None))
+        self.assertLess(runners._parse_utc("2020-01-01T00:00:00Z"), datetime.now(timezone.utc))
+
+
+if __name__ == "__main__":
+    unittest.main()
