@@ -48,6 +48,13 @@ from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
 from umn_cloud import register_cloud_routes as _umn_register_cloud_routes
+from umn_personal_runner_admin import (
+    personal_runner_peers as _personal_runner_peers,
+    tailscale_peer_snapshot as _personal_runner_tailscale_snapshot,
+    start_personal_runner as _start_personal_runner,
+    stop_personal_runner as _stop_personal_runner,
+    personal_runner_cleanup_worker as _personal_runner_cleanup_worker,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "database" / "instances.json"
@@ -6635,7 +6642,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="dangerzone"><h3>⚠ Master reset</h3><p>Preserve every registered instance, mark it RESETTED, clear stale commands and lock policies, and safely end active workflows. START remains available. Private Owner credentials, the active UMN Root CA record and its encrypted signing key, and Git history are preserved. Nuclear Purge is the separate operation that clears the Root CA.</p><button class="danger" onclick="resetAllRunners()">Reset all runner registrations + state</button><button class="danger" onclick="nuclearPurge()">NUCLEAR PURGE · ERASE ADMIN + VAULT HISTORY</button></div>
 </section>
 <section id="page-ssh" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">SECURE REMOTE ACCESS</div><h1>SSH Management</h1><p class="sub">Tailscale-only root terminals. Hosting nodes are selectable only while their live heartbeat is online.</p></div><button class="ghost" onclick="load(true);renderSshManagement()">↻ Refresh nodes</button></div>
+<div class="pagehead"><div><div class="eyebrow">SECURE REMOTE ACCESS</div><h1>SSH Management</h1><p class="sub">Tailscale-only ROOT terminals for Admin Node, Minecraft Hosting and ephemeral Personal Runners.</p></div><div class="actions"><button class="success" onclick="startPersonalRunner()">＋ Start Personal Runner</button><button class="ghost" onclick="load(true);renderSshManagement()">↻ Refresh nodes</button></div></div>
 <div class="notice">⚠ ROOT ACCESS · Commands run with full administrator privileges on the selected runner. Sessions are private to this Admin login, expire after 15 minutes of inactivity, and are never exposed through a public SSH port.</div>
 <div id="sshNodes" class="ssh-grid"><div class="empty">Loading Tailscale nodes…</div></div>
 <div id="sshSessionTabs" class="actions" style="margin-top:16px"></div><div id="sshTerminal" class="ssh-terminal hidden"><div class="ssh-terminal-head"><span id="sshTerminalTitle">Connecting…</span><button class="danger" onclick="closeSshTerminal()">Close this session</button></div><pre id="sshTerminalOutput"></pre><div class="ssh-terminal-input"><input id="sshTerminalCommand" autocomplete="off" spellcheck="false" placeholder="root shell command (Enter to send)"><button onclick="sendSshCommand()">Send</button></div></div>
@@ -7192,11 +7199,24 @@ function refreshManagementStates(){
 
 function renderSshManagement(){
  const root=document.getElementById('sshNodes');if(!root)return;root.replaceChildren();
- const addNode=(id,name,online,detail,isAdmin=false)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':'Connect as root');button.disabled=!online;button.onclick=()=>connectSsh(id,name);card.append(button);root.append(card);};
+ const addNode=(id,name,online,detail,isAdmin=false,stopRunId=null)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const actions=node('div','actions');const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':'Connect as root');button.disabled=!online;button.onclick=()=>connectSsh(id,name);actions.append(button);if(stopRunId){const stop=node('button','danger','Stop runner');stop.onclick=()=>stopPersonalRunner(stopRunId);actions.append(stop);}card.append(actions);root.append(card);};
  addNode('admin-node','UMN Admin Node',true,'Local Admin runner · sudo root shell',true);
  const instances=[...snapshot.instances].sort((a,b)=>(a.instance_id||'').localeCompare(b.instance_id||''));
  if(!instances.length)root.append(node('div','empty','No Minecraft Hosting instances are registered.'));
  for(const x of instances){const online=!!x.online&&!x.revoked&&!x.resetted&&!x.unregistered;addNode(x.instance_id,x.instance_id,online,online?'Live Admin heartbeat · Tailscale peer will be verified before connecting':(x.revoked?'Access revoked':(x.resetted?'Reset / re-registration required':'Runner offline · connection disabled')));}
+ const personal=[...(snapshot.personal_runners||[])].sort((a,b)=>Number(b.run_id)-Number(a.run_id));
+ if(!personal.length)root.append(node('div','empty','No Personal Runner devices are currently visible in Tailscale.'));
+ for(const x of personal){addNode('personal-runner-'+x.run_id,'Personal Runner #'+x.run_id,!!x.online,(x.online?'Live Tailscale peer · ephemeral GitHub Actions runner':'Offline Tailscale peer · cleanup awaits workflow-stop confirmation'),false,x.run_id);}
+}
+async function startPersonalRunner(){
+ if(!confirm('Start a new ephemeral UMN Personal Runner?'))return;
+ try{const result=await api('/dashboard/ssh/personal/start',{});toast('Personal Runner dispatched · request '+result.request_id);await load(true);renderSshManagement();}
+ catch(e){toast('Personal Runner start failed: '+e.message,true);}
+}
+async function stopPersonalRunner(runId){
+ if(!confirm('Stop Personal Runner workflow #'+runId+' now? The runner will be retired and its Tailscale device removed after GitHub confirms completion.'))return;
+ try{const result=await api('/dashboard/ssh/personal/'+encodeURIComponent(runId)+'/stop',{});toast(result.stop_signal_sent?'Stop signal sent · workflow cancellation requested':'Workflow cancellation requested · remote stop signal unavailable');await load(true);renderSshManagement();}
+ catch(e){toast('Personal Runner stop failed: '+e.message,true);}
 }
 function cleanSshOutput(value){
  return String(value)
@@ -8704,13 +8724,53 @@ def dashboard_data():
             item["runner_connected"] = False
             item["online"] = False
     commands = load_commands().get("commands", [])[-25:]
+    try:
+        personal_runners = _personal_runner_peers(_personal_runner_tailscale_snapshot())
+    except Exception as exc:
+        app.logger.warning("Unable to refresh Personal Runner inventory for DASHBIRD SSH: %s", exc)
+        personal_runners = []
     return jsonify(ok=True, total=len(items),
                    online=sum(1 for x in items if x["online"]),
                    connected=sum(1 for x in items if x["runner_connected"]),
                    updated_at=registry.get("updated_at"),
                    registration_epoch=int(registry.get("registration_epoch", 1)),
-                   instances=items, commands=commands)
+                   instances=items, commands=commands, personal_runners=personal_runners)
 
+
+
+@app.post("/dashboard/ssh/personal/start")
+def dashboard_ssh_personal_start():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        result = _start_personal_runner(ADMIN_IP)
+    except Exception as exc:
+        app.logger.exception("DASHBIRD could not start a Personal Runner.")
+        return jsonify(ok=False, error=f"Personal Runner start failed: {type(exc).__name__}: {str(exc)[:240]}"), 503
+    app.logger.warning("DASHBIRD dispatched a new Personal Runner request %s.", result["request_id"])
+    return jsonify(ok=True, request_id=result["request_id"], message="Personal Runner workflow dispatched."), 202
+
+
+@app.post("/dashboard/ssh/personal/<run_id>/stop")
+def dashboard_ssh_personal_stop(run_id):
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        snapshot = _personal_runner_tailscale_snapshot()
+        result = _stop_personal_runner(run_id, snapshot)
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    except Exception as exc:
+        app.logger.exception("DASHBIRD could not stop Personal Runner workflow %s.", run_id)
+        return jsonify(ok=False, error=f"Personal Runner stop failed: {type(exc).__name__}: {str(exc)[:240]}"), 503
+    app.logger.warning("DASHBIRD requested stop for Personal Runner workflow %s (remote stop signal=%s).", run_id, result["stop_signal_sent"])
+    return jsonify(ok=True, **result), 202
 
 
 @app.post("/dashboard/ssh/connect")
@@ -8733,6 +8793,18 @@ def dashboard_ssh_connect():
             return jsonify(ok=False, error=f"Unable to verify Admin Tailscale state: {type(exc).__name__}."), 503
         command = ["sudo", "-n", "-i"] if os.geteuid() != 0 else ["/bin/bash", "-l"]
         label = "UMN Admin Node"
+    elif re.fullmatch(r"personal-runner-\d{6,20}", target_id):
+        run_id = target_id.removeprefix("personal-runner-")
+        try:
+            runner_snapshot = _personal_runner_tailscale_snapshot()
+            runner = next((item for item in _personal_runner_peers(runner_snapshot)
+                           if item["run_id"] == run_id and item["online"]), None)
+        except Exception as exc:
+            return jsonify(ok=False, error=f"Unable to verify Personal Runner Tailscale identity: {type(exc).__name__}."), 503
+        if not runner:
+            return jsonify(ok=False, error="This Personal Runner is not online in Tailscale; SSH was not attempted."), 409
+        command = ["tailscale", "ssh", f"root@{runner['ip']}"]
+        label = f"UMN Personal Runner #{run_id}"
     else:
         if not INSTANCE_ID_RE.fullmatch(target_id):
             return jsonify(ok=False, error="Invalid SSH target."), 400
@@ -11629,6 +11701,7 @@ def main():
                          name="umn-reset-resume").start()
     threading.Thread(target=stale_instance_sweeper, daemon=True).start()
     threading.Thread(target=ssh_session_sweeper, daemon=True, name="umn-ssh-session-sweeper").start()
+    threading.Thread(target=_personal_runner_cleanup_worker, daemon=True, name="umn-personal-runner-tailscale-cleanup").start()
     try:
         write_hosts(load_registry())
     except Exception:
