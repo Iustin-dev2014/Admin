@@ -1,6 +1,7 @@
 """Admin-side lifecycle controls for ephemeral UMN Personal Runners."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
@@ -99,15 +100,12 @@ def personal_runner_peers(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
 
 def start_personal_runner(admin_ip: str | None = None) -> dict[str, str]:
     address = str(admin_ip or os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
-    if not re.fullmatch(r"100\.(?:[6-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}", address):
-        # The stricter IP/network validation is performed below without accepting non-CGNAT values.
-        import ipaddress
-        try:
-            parsed = ipaddress.ip_address(address)
-        except ValueError as exc:
-            raise RuntimeError("Current Admin Tailscale IPv4 address is unavailable.") from exc
-        if parsed.version != 4 or parsed not in ipaddress.ip_network("100.64.0.0/10"):
-            raise RuntimeError("Current Admin Tailscale IPv4 address is outside the Tailscale CGNAT range.")
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError as exc:
+        raise RuntimeError("Current Admin Tailscale IPv4 address is unavailable.") from exc
+    if parsed.version != 4 or parsed not in ipaddress.ip_network("100.64.0.0/10"):
+        raise RuntimeError("Current Admin Tailscale IPv4 address is outside the Tailscale CGNAT range.")
     request_id = secrets.token_hex(8)
     token = github_app_token()
     response = requests.post(
