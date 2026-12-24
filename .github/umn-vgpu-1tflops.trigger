@@ -1,0 +1,1 @@
+Run the dedicated UMN vGPU sustained 1 TFLOPS benchmark now. Require the vGPU driver to be installed and MTX 3060 explicitly selected. Keep physical GPU and CPU-native vGPU results clearly distinguished; never count a CPU fallback or unverified kernel dispatch. Preserve the 1.0 sustained TFLOPS gate and upload complete benchmark reports.
