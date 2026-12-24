@@ -8239,14 +8239,30 @@ def ensure_admin_mailbox():
             "imap_port": 993,
             "smtp_port": 465,
         }
-        bulwark_password_file = Path("/var/lib/umn-bulwark-admin-password")
-        try:
-            if bulwark_password_file.is_file():
-                bulwark_admin_password = bulwark_password_file.read_text(encoding="utf-8").strip()
-                if len(bulwark_admin_password) >= 32:
-                    result["webmail_admin_password"] = bulwark_admin_password
-        except OSError:
-            pass
+        # The credential files are root-owned (0600). Read them through a
+        # fixed, non-interactive sudo command instead of silently omitting the
+        # console password when the API service runs as the unprivileged runner.
+        password_file = "/var/lib/umn-bulwark-admin-password"
+        password_result = subprocess.run(
+            ["sudo", "-n", "cat", password_file],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            text=True, timeout=5, check=False,
+        )
+        bulwark_admin_password = password_result.stdout.strip() if password_result.returncode == 0 else ""
+        if len(bulwark_admin_password) < 32:
+            env_result = subprocess.run(
+                ["sudo", "-n", "cat", "/etc/umn-bulwark.env"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, timeout=5, check=False,
+            )
+            if env_result.returncode == 0:
+                for line in env_result.stdout.splitlines():
+                    if line.startswith("ADMIN_PASSWORD="):
+                        bulwark_admin_password = line.split("=", 1)[1].strip()
+                        break
+        if len(bulwark_admin_password) < 32:
+            raise RuntimeError("Bulwark Admin Console password is not provisioned or cannot be read from its protected root-owned credential file.")
+        result["webmail_admin_password"] = bulwark_admin_password
         return result
 
 
