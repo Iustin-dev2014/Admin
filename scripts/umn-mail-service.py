@@ -631,6 +631,18 @@ def install_bulwark_full(admin_ip):
              str(temporary_config), str(admin_config)])
         temporary_config.unlink(missing_ok=True)
 
+    # Bulwark reads ADMIN_PASSWORD only on first launch, then stores its
+    # hash in admin.json. Reset only that hash on each controlled deployment
+    # so the password returned by DASHBIRD is always the credential that the
+    # freshly-started console actually accepts. Preserve config.json, policy,
+    # plugins, themes, audit data and every mailbox.
+    admin_password_state = BULWARK_DATA_DIR / "admin" / "admin.json"
+    if run(["sudo", "test", "-L", str(admin_password_state)], check=False).returncode == 0:
+        raise RuntimeError("Bulwark admin.json is unexpectedly a symlink; refusing to reset it.")
+    if run(["sudo", "test", "-f", str(admin_password_state)], check=False).returncode == 0:
+        run(["sudo", "rm", "-f", "--", str(admin_password_state)])
+        print("[UMN Mail] Reset only Bulwark's admin password hash; the dashboard bootstrap password will be applied on container start.", flush=True)
+
     nginx_config = f"""# SNI router for every private UMN HTTPS hostname.
 # mail.umn.internal is served by Bulwark; all other UMN web/API hosts
 # are forwarded to the existing Admin Flask TLS listener on 8443.
