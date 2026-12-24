@@ -2264,12 +2264,13 @@ jobs:
             docker exec -u www-data \
               -e NC_DB_PASS="${NC_DB[2]}" \
               -e NC_BOOTSTRAP_ADMIN_PASSWORD="$NC_BOOTSTRAP_ADMIN_PASSWORD" \
-              umn-nextcloud php occ maintenance:install --no-interaction \
+              -e NC_DB_NAME="${NC_DB[0]}" -e NC_DB_USER="${NC_DB[1]}" \
+              umn-nextcloud bash -lc 'php occ maintenance:install --no-interaction \
                 --database pgsql --database-host 127.0.0.1 \
-                --database-name "${NC_DB[0]}" --database-user "${NC_DB[1]}" \
+                --database-name "$NC_DB_NAME" --database-user "$NC_DB_USER" \
                 --database-pass "$NC_DB_PASS" \
                 --admin-user umn-system-admin --admin-pass "$NC_BOOTSTRAP_ADMIN_PASSWORD" \
-                --data-dir /var/www/html/data
+                --data-dir /var/www/html/data'
             unset NC_BOOTSTRAP_ADMIN_PASSWORD
             echo "[Nextcloud] First install completed against the empty PostgreSQL database; the private UMN system-admin account is not a user-facing UMN identity."
           fi
