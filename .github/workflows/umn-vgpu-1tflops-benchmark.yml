@@ -342,10 +342,6 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          if [ -z "$GPU_RUNNER_LABEL" ]; then
-            echo "::error::1 TFLOPS target remains OPEN: configure a GitHub GPU runner and set repository variable UMN_GPU_RUNNER_LABEL to its exact runner label."
-            exit 1
-          fi
           if [ "$GPU_JOB_RESULT" = "success" ]; then
             echo "Real GPU FP32 throughput target passed."
             exit 0
@@ -353,6 +349,10 @@ jobs:
           if [ "$CPU_AMX_JOB_RESULT" = "success" ] && [ "$CPU_AMX_TARGET_MET" = "true" ]; then
             echo "1 TFLOPS BF16 GEMM target passed on verified Intel AMX; this is not an FP32 or all-operations claim."
             exit 0
+          fi
+          if [ -z "$GPU_RUNNER_LABEL" ]; then
+            echo "::error::1 TFLOPS target remains OPEN: no configured GitHub GPU runner and this run did not expose a qualifying Intel AMX CPU."
+            exit 1
           fi
           echo "::error::1 TFLOPS target remains OPEN: GPU result=$GPU_JOB_RESULT; Intel AMX BF16 result=$CPU_AMX_JOB_RESULT."
           exit 1
