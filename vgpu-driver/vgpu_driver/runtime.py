@@ -25,13 +25,17 @@ def cpu_pressure() -> float:
     return 0.0
 
 
-def _thread_budget() -> int:
+def _thread_budget(precision=None) -> int:
     count = cpu_count()
+    requested_raw = os.environ.get("UMN_VGPU_THREADS", os.environ.get("OMP_NUM_THREADS", "auto"))
     try:
-        requested = int(os.environ.get("UMN_VGPU_THREADS", os.environ.get("OMP_NUM_THREADS", count)))
+        requested = int(requested_raw)
         count = min(count, max(1, requested))
     except (ValueError, TypeError):
-        pass
+        # AMX BF16 reaches peak throughput with fewer worker threads on the
+        # validated AMX runner; AVX-512 BF16 keeps the full cgroup CPU budget.
+        if str(requested_raw).strip().lower() in {"auto", ""} and precision in {"bf16", "bfloat16"} and "amx_bf16" in cpu_features():
+            count = min(count, 2)
     if os.environ.get("UMN_VGPU_PRIORITY_POLICY", "normal") == "low":
         count = max(1, count // 2)
     if cpu_pressure() >= 20.0:
@@ -39,10 +43,10 @@ def _thread_budget() -> int:
     return max(1, count)
 
 
-def _thread_context():
+def _thread_context(threads=None):
     try:
         from threadpoolctl import threadpool_limits
-        return threadpool_limits(limits=_thread_budget())
+        return threadpool_limits(limits=threads or _thread_budget())
     except ImportError:
         return contextlib.nullcontext()
 
@@ -129,9 +133,9 @@ def gemm(a, b, precision="fp32"):
             import torch
         except ImportError as exc:
             raise RuntimeError("BF16 GEMM requires the optional PyTorch CPU backend; install vgpu-driver[torch].") from exc
-        threads = _thread_budget()
+        threads = _thread_budget(precision)
         torch.set_num_threads(threads)
-        with _thread_context():
+        with _thread_context(threads):
             left = torch.as_tensor(a, dtype=torch.bfloat16)
             right = torch.as_tensor(b, dtype=torch.bfloat16)
             # Return a NumPy FP32 array for a stable public API across precisions.
