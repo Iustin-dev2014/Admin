@@ -21,6 +21,24 @@ REQUIRED = {
 data = yaml.load(WORKFLOW.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 steps = data["jobs"]["admin-node"]["steps"]
 by_name = {step.get("name"): step for step in steps}
+# Service startup is deliberately isolated: a NEXORA failure must not
+# short-circuit independent Cloud services or the final full regression suite.
+expected_conditions = {
+    "Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files":
+        "${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}",
+    "Verify UMN Mail and shared HTTPS ingress after Nextcloud":
+        "${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}",
+    "Run all Admin, Cloud and NEXORA regression tests after every service is started":
+        "${{ always() && !cancelled() }}",
+}
+for name, condition in expected_conditions.items():
+    actual = by_name[name].get("if", "")
+    if actual != condition:
+        raise SystemExit(
+            "Independent service/test stage has an unsafe condition: "
+            + repr(name) + " expected " + repr(condition) + " got " + repr(actual)
+        )
+
 missing = REQUIRED - set(by_name)
 if missing:
     raise SystemExit("Admin workflow is missing required UMN Cloud steps: " + repr(sorted(missing)))
