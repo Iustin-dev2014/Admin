@@ -1093,6 +1093,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("UMN_VGPU_CPU_BUILD_SIGNATURE=generic", workflow)
         self.assertIn("actions/cache/save@v4", workflow)
         self.assertIn("engine/libstable-diffusion.so", workflow)
+        self.assertIn("restore-keys: |", workflow)
+        self.assertIn("Preserving SHA-256 verified 12 GiB model weights", workflow)
         self.assertIn("models-${{ runner.os }}-${{ runner.arch }}-v3", workflow)
         self.assertIn("engine/libstable-diffusion.so", keepalive)
         self.assertIn("UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models", workflow)
