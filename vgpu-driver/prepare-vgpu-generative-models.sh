@@ -42,7 +42,7 @@ VIDEO_SHA="219b7707993aab360e4b187e2a652a67831bab396f4c6e053a0dfaf40cce172f"
 TEXT_SHA="17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40"
 VAE_SHA="e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
 download() {
-  local url="$1" target="$2" expected="$3" part="2.part" actual rc
+  local url="$1" target="$2" expected="$3" part="${target}.part" actual rc
   if [[ -s "$target" ]]; then
     actual="$(sha256sum "$target" | awk '{print $1}')"
     if [[ "$actual" == "$expected" ]]; then echo "VERIFIED $target"; return; fi
