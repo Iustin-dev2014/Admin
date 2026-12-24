@@ -46,14 +46,16 @@ class NexoraOnboardingTests(unittest.TestCase):
     def test_welcome_html_explains_free_limits_and_security(self):
         page = hub.render_onboarding_email_html("welcomeuser", "welcome@example.invalid")
         self.assertIn("2", page)
-        self.assertIn("12 GB RAM per sesiune", page)
+        self.assertIn("16 GB RAM per sesiune", page)
         self.assertIn("10 GiB swap", page)
         self.assertIn("2,5 GiB RAM fizică", page)
         self.assertIn("3 vCPU", page)
         self.assertIn("10 GB", page)
         self.assertIn("WORKSPACE", page)
         self.assertIn("GPU", page)
-        self.assertIn("TPU", page)
+        self.assertIn("MTX 2080", page)
+        self.assertIn("MTX 3060", page)
+        self.assertIn("Personal Runner", page)
         self.assertIn("runner", page.lower())
         self.assertIn("gVisor", page)
         self.assertIn("welcomeuser", page)
@@ -99,13 +101,13 @@ class NexoraOnboardingTests(unittest.TestCase):
         self.assertEqual(second["sent"], 0)
         send_again.assert_not_called()
 
-    def test_backfill_sends_edition_four_once_to_existing_edition_three_users(self):
+    def test_backfill_sends_edition_five_once_to_existing_edition_four_users(self):
         username, email = self.create_verified("legacywelcome", "legacy@example.invalid")
         with hub.connect() as db:
             db.execute(
                 """INSERT INTO onboarding_emails
                    (username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
-                   VALUES(?,?, 'sent',1,1,1,'<welcome-v2@umn.internal>','',2)""",
+                   VALUES(?,?, 'sent',1,1,1,'<welcome-v4@umn.internal>','',4)""",
                 (username, email),
             )
         with patch.object(hub, "send_onboarding_email") as send:
@@ -120,14 +122,14 @@ class NexoraOnboardingTests(unittest.TestCase):
                 (username,),
             ).fetchone()
         self.assertEqual(row["status"], "sent")
-        self.assertEqual(row["email_version"], 4)
+        self.assertEqual(row["email_version"], 5)
         self.assertEqual(row["attempts"], 2)
 
     def test_welcome_email_documents_the_new_nexora_features_and_limits(self):
         html = hub.render_onboarding_email_html("welcomeuser", "welcome@example.invalid")
-        for phrase in ("12 GB RAM", "Resource Monitor live", "Version History",
+        for phrase in ("16 GB RAM", "Resource Monitor live", "Version History",
                        "Background Jobs", "Usage Center", "Collaboration",
-                       "Timerul sesiunii", "maximum 30 de minute"):
+                       "Timerul sesiunii", "maximum 30 de minute", "Personal Runner", "MTX 3060"):
             self.assertIn(phrase, html)
 
     def test_unverified_or_missing_account_cannot_receive_welcome_email(self):
