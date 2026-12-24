@@ -297,7 +297,8 @@ const plugin = {
               <p id="nx-acc-driver" class="nx-acc-muted">Verific disponibilitatea driverului…</p>
             </section>
           </div>
-          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted">Se încarcă setările…</p>        const q = id => panel.node.querySelector('#' + id);
+          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted">Se încarcă setările…</p>`;
+        const q = id => panel.node.querySelector('#' + id);
         let state = null;
         let busy = false;
         const request = async (method, body) => {
@@ -311,7 +312,7 @@ const plugin = {
           q('nx-acc-status').textContent=message;
           q('nx-acc-status').className=good?'nx-acc-good':'nx-acc-muted';
         };
-        const dialog = new Dialog({title:'Accelerator · CPU / UMN VGPU',body:panel,
+        const dialog = new Dialog({title:'NEXORA · Accelerator',body:panel,
           buttons:[Dialog.cancelButton({label:'Close'})]});
         const closeDialog = () => dialog.resolve(Dialog.okButton({label:'Close'}));
         const refresh = async () => {
