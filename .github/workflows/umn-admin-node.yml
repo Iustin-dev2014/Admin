@@ -2026,7 +2026,7 @@ jobs:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
         run: |
           set -euo pipefail
-          python -m py_compile scripts/umn-mail-service.py scripts/umn-nextcloud-auth-smoke.py server/umn_api.py
+          python -m py_compile scripts/umn-mail-service.py scripts/umn-bulwark-update.py scripts/umn-nextcloud-auth-smoke.py server/umn_api.py
           echo "UMN Mail and Admin JMAP modules passed Python syntax validation."
           # Configure Bulwark/Nginx first so every Nextcloud check uses its canonical public HTTPS address.
           # The full Cloud health check runs after Nextcloud has been installed.
