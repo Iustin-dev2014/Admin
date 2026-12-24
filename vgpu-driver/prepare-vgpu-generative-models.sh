@@ -121,8 +121,8 @@ if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha
   UMN_VGPU_SD_WORKDIR="$ROOT/.umn-stable-diffusion.cpp" \
   UMN_VGPU_PREFIX="$ROOT/.umn-sd-engine-prefix" \
   UMN_VGPU_BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-2}" \
-  UMN_VGPU_DGL_TEMPLATE_DIR=/opt/umn-vgpu-driver/vgpu_driver/dgl_templates \
-    bash /opt/umn-vgpu-driver/build-sd-engine.sh
+  UMN_VGPU_DGL_TEMPLATE_DIR="$DRIVER_ROOT/vgpu_driver/dgl_templates" \
+    bash "$DRIVER_ROOT/build-sd-engine.sh"
   mkdir -p "$ROOT/engine"
   install -m 0555 "$ROOT/.umn-sd-engine-prefix/bin/sd-cli" "$ENGINE"
   engine_sha="$(sha256sum "$ENGINE" | awk '{print $1}')"
