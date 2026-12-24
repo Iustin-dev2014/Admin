@@ -149,11 +149,11 @@ jobs:
       - name: Benchmark native vGPU graphics at 4K and verify optimized AI kernels
         env:
           OMP_NUM_THREADS: '3'
-          UMN_VGPU_THREADS: '3'
+          UMN_VGPU_THREADS: auto
         shell: bash
         run: |
           set -Eeuo pipefail
-          docker run --rm -i -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_MODEL=mtx3060 -e UMN_VGPU_THREADS=3 -e OMP_NUM_THREADS=3 umn-nexora-ci:${{ github.sha }} python - <<'PY'
+          docker run --rm -i -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_MODEL=mtx3060 -e UMN_VGPU_THREADS=auto -e OMP_NUM_THREADS=3 umn-nexora-ci:${{ github.sha }} python - <<'PY'
           import json, time
           import numpy as np
           import vgpu_driver as v
