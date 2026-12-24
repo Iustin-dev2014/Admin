@@ -13,13 +13,14 @@ if [[ -L "$WORK" ]]; then echo "Refusing symlink engine cache: $WORK" >&2; exit 
 mkdir -p "$WORK"
 SOURCE="$WORK/source"
 if [[ -L "$SOURCE" ]]; then echo "Refusing symlink engine source: $SOURCE" >&2; exit 1; fi
+if [[ -e "$SOURCE" ]] && { [[ ! -d "$SOURCE/.git" ]] || ! git -C "$SOURCE" rev-parse --git-dir >/dev/null 2>&1; }; then
+  # Preserve an interrupted/corrupt checkout rather than letting it poison
+  # the next runner-side build. The fresh clone always gets a clean path.
+  quarantine="$WORK/source.quarantine.$(date +%s).$"
+  mv -- "$SOURCE" "$quarantine"
+  echo "[UMN vGPU] Preserved stale engine source cache at $quarantine; cloning a clean pinned checkout." >&2
+fi
 if [[ ! -d "$SOURCE/.git" ]]; then
-  # Keep the BuildKit cache root separate from the Git checkout: previous
-  # builds may already have populated compiler/cache entries beside source/.
-  if [[ -e "$SOURCE" ]] && [[ -n "$(find "$SOURCE" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
-    echo "Refusing non-empty non-git engine source directory: $SOURCE" >&2
-    exit 1
-  fi
   mkdir -p "$(dirname "$SOURCE")"
   git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$SOURCE"
 fi
