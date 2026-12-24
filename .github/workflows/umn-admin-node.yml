@@ -1605,6 +1605,13 @@ jobs:
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
+      - name: Restore permanent MTX 3060 model and engine cache
+        id: vgpu-model-cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/umn-vgpu-models
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
         with:
@@ -1790,6 +1797,70 @@ jobs:
           fi
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
 
+      - name: Remove a corrupt immutable MTX 3060 GitHub cache entry
+        if: ${{ steps.vgpu-model-cache-restore.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
+          CACHE_KEY="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-v1"
+          mkdir -p "$CACHE_DIR"
+          if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1) \
+             && [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
+             && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+            echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
+          else
+            echo "[UMN vGPU cache] Cache is missing/incomplete/corrupt; retiring its immutable key before rebuilding."
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
+              --jq ".actions_caches[] | select(.key == \"$CACHE_KEY\") | .id" |
+              while read -r cache_id; do
+                [ -n "$cache_id" ] || continue
+                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+                echo "[UMN vGPU cache] Deleted corrupt cache object $cache_id."
+              done
+          fi
+
+      - name: Download and build MTX 3060 cache directly on Admin Node
+        id: vgpu-model-cache-prepare
+        shell: bash
+        timeout-minutes: 180
+        run: |
+          set -Eeuo pipefail
+          CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential cmake libopenblas-dev git curl ca-certificates
+          mkdir -p "$CACHE_DIR"
+          echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
+          echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
+          sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
+            UMN_VGPU_MODELS_DIR="$CACHE_DIR" \
+            UMN_VGPU_DRIVER_ROOT="$GITHUB_WORKSPACE/vgpu-driver" \
+            UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 \
+            bash "$GITHUB_WORKSPACE/vgpu-driver/prepare-vgpu-generative-models.sh"
+          sudo install -d -m 0755 /var/lib/umn-nexora
+          if [ -L /var/lib/umn-nexora/vgpu-models ]; then
+            echo "::error::Refusing symlink at the Admin Node vGPU model cache destination."
+            exit 1
+          fi
+          sudo install -d -m 0755 /var/lib/umn-nexora/vgpu-models
+          sudo cp -a "$CACHE_DIR/." /var/lib/umn-nexora/vgpu-models/
+          sudo chmod 0755 /var/lib/umn-nexora/vgpu-models /var/lib/umn-nexora/vgpu-models/image /var/lib/umn-nexora/vgpu-models/video /var/lib/umn-nexora/vgpu-models/engine
+          sudo chmod 0444 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-models.sha256 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-engine.sha256 /var/lib/umn-nexora/vgpu-models/image/* /var/lib/umn-nexora/vgpu-models/video/*
+          sudo chmod 0555 /var/lib/umn-nexora/vgpu-models/engine/sd-cli
+          (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
+          (cd /var/lib/umn-nexora/vgpu-models && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
+          echo "[UMN vGPU cache] Admin Node cache verified and ready for read-only runner mounts."
+          du -sh "$CACHE_DIR"
+
+      - name: Save permanent MTX 3060 model and engine cache to GitHub
+        if: ${{ steps.vgpu-model-cache-prepare.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/umn-vgpu-models
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
         shell: bash
@@ -1843,6 +1914,7 @@ jobs:
           UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
           UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
           UMN_NEXORA_APT_CACHE_DIR: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
+          UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models
         run: |
           set -euo pipefail
           python -m py_compile server/umn_nexora_hub.py server/umn_nexora_signup.py server/umn_nexora_spawner.py server/umn_nexora_config.py server/umn_vgpu.py server/umn_vgpu_runtime.py scripts/umn-nexora-service.py scripts/umn-mail-service.py
