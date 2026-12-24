@@ -2921,7 +2921,6 @@ jobs:
         id: umn-shared-ingress-health
         if: ${{ !cancelled() }}
         shell: bash
-        env:
         run: |
           set -euo pipefail
           mkdir -p runtime/umn-mail
