@@ -2029,6 +2029,25 @@ jobs:
           # The full Cloud health check runs after Nextcloud has been installed.
           python scripts/umn-mail-service.py configure
 
+      - name: Verify UMN Mail Admin mailbox and Bulwark Console credentials
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
+        shell: bash
+        env:
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          from server.umn_api import ensure_admin_mailbox
+          credentials = ensure_admin_mailbox()
+          mailbox_password = credentials.get("password")
+          console_password = credentials.get("webmail_admin_password")
+          if not isinstance(mailbox_password, str) or len(mailbox_password) < 32:
+              raise SystemExit("UMN Admin mailbox password is not provisioned.")
+          if not isinstance(console_password, str) or len(console_password) < 32:
+              raise SystemExit("Bulwark Admin Console password is not provisioned or cannot be read by DASHBIRD.")
+          print("PASS: Admin mailbox login verified and Bulwark Admin Console password is provisioned for DASHBIRD.")
+          PY
+
       - name: Prepare authenticated UMN Mail delivery for NEXORA verification codes
         if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
         shell: bash
