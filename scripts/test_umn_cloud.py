@@ -742,6 +742,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("NC_SCHEMA_PRESENT", workflow)
         self.assertIn('sudo chmod 0640 "$identity_file"', workflow)
         self.assertIn("auth.webauthn.enabled --type=boolean --value=true", workflow)
+        self.assertIn("UMN shared identity database is not readable by the Nextcloud PHP user", workflow)
+        self.assertIn('SELECT COUNT(*) FROM accounts', workflow)
         self.assertIn('grep -qi "MTX 3060" /tmp/umn-vgpu-portal.html', workflow)
         self.assertLess(workflow.index("php occ upgrade --no-interaction"), workflow.index("php occ app:enable files_external"))
         self.assertIn('nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro', workflow)
