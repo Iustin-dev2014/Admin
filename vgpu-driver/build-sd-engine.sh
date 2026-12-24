@@ -20,7 +20,7 @@ git -C "$WORK" submodule update --init --depth 1 ggml
 CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ { print; exit }' /proc/cpuinfo | tr ' ' '\n')"
 has_flag() { grep -Fxq "$1" <<<"$CPU_FLAGS"; }
 CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"
-if [[ "$CPU_PROFILE" == "generic" ]]; then
+if [[ "$CPU_PROFILE" == "generic" || "$CPU_PROFILE" == *"-generic" ]]; then
   # Portable baseline: no compile-time host ISA assumptions. OpenBLAS keeps
   # runtime CPU dispatch for optimized matrix kernels.
   NATIVE_FLAG=OFF
