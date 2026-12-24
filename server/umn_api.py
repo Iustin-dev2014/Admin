@@ -6756,9 +6756,10 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 <section class="panel" id="admin-mail-bulwark-updates" style="margin-top:16px">
  <div class="panelhead"><h2>Bulwark Full updates</h2><span class="muted">Automatic checks · manual update control</span></div>
- <p class="muted">Verificarea automată rulează de două ori pe zi cât timp Admin Node este pornit. Actualizările sunt instalate numai când versiunea este compatibilă cu Stalwart; fiecare actualizare face backup și are rollback automat.</p>
+ <p class="muted">Verificarea automată rulează la pornirea Admin Node și apoi la fiecare 12 ore cât timp este pornit. Actualizările sunt instalate numai când versiunea este compatibilă cu Stalwart; fiecare actualizare face backup și are rollback automat.</p>
  <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
   <div class="stat"><div class="statlabel">Installed</div><div class="statvalue" id="bulwarkInstalledVersion">—</div></div>
+  <div class="stat"><div class="statlabel">Latest upstream</div><div class="statvalue" id="bulwarkLatestVersion">—</div></div>
   <div class="stat"><div class="statlabel">Latest compatible</div><div class="statvalue" id="bulwarkCompatibleVersion">—</div></div>
   <div class="stat"><div class="statlabel">Stalwart</div><div class="statvalue" id="bulwarkStalwartVersion">—</div></div>
  </div>
@@ -7162,11 +7163,13 @@ async function loadAdminMailbox(){
 }
 function renderBulwarkUpdateState(d){
  const installed=document.getElementById('bulwarkInstalledVersion');
+ const latest=document.getElementById('bulwarkLatestVersion');
  const compatible=document.getElementById('bulwarkCompatibleVersion');
  const stalwart=document.getElementById('bulwarkStalwartVersion');
  const status=document.getElementById('bulwarkUpdateStatus');
  const button=document.getElementById('bulwarkUpdateNow');
  if(installed)installed.textContent=d.installed_version||'unknown';
+ if(latest)latest.textContent=d.latest_upstream_version||'unknown';
  if(compatible)compatible.textContent=d.latest_compatible_version||'unknown';
  if(stalwart)stalwart.textContent=d.stalwart_version||'unknown';
  if(status)status.textContent=(d.message||'Update status checked.')+(d.blocked_reason&&d.blocked_reason!==d.message?' '+d.blocked_reason:'')+(d.catalog_error?' Catalog: '+d.catalog_error:'');
