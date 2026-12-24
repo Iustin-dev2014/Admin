@@ -1061,7 +1061,6 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("PID_IMAGE=$!", prep)
         self.assertIn("PID_VIDEO=$!", prep)
         self.assertIn('DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"', prep)
-        self.assertIn("releases/download/master-1300-43c763e", prep)
         self.assertNotIn("build-sd-engine.sh", prep)
         self.assertNotIn("cmake --build", prep)
 
@@ -1078,6 +1077,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             spawner_module.ensure_vgpu_models(runner, "mtx3060")
         mocked_copy.assert_called_once()
         self.assertEqual(mocked_copy.call_args.args[1]["kind"], "personal")
+        verify = spawner_module._vgpu_cache_verify_script("/var/lib/umn-nexora/vgpu-models")
+        self.assertIn('[ -s "$ROOT/engine/libstable-diffusion.so" ]', verify)
 
     def test_mtx3060_model_cache_is_prepared_and_persisted_by_admin_workflow(self):
         root = Path(__file__).resolve().parents[2]
@@ -1091,6 +1092,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("UMN_VGPU_BUILD_JOBS=1", workflow)
         self.assertNotIn("UMN_VGPU_CPU_BUILD_SIGNATURE=generic", workflow)
         self.assertIn("actions/cache/save@v4", workflow)
+        self.assertIn("engine/libstable-diffusion.so", workflow)
+        self.assertIn("models-${{ runner.os }}-${{ runner.arch }}-v3", workflow)
+        self.assertIn("engine/libstable-diffusion.so", keepalive)
         self.assertIn("UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models", workflow)
         self.assertIn("cron: '17 3 */5 * *'", keepalive)
         self.assertIn("sha256sum -c .umn-vgpu-models.sha256", keepalive)
