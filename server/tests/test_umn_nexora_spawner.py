@@ -1092,6 +1092,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("UMN_VGPU_BUILD_JOBS=1", workflow)
         self.assertNotIn("UMN_VGPU_CPU_BUILD_SIGNATURE=generic", workflow)
         self.assertIn("actions/cache/save@v4", workflow)
+        self.assertIn("jq -r --arg prefix", workflow)
         self.assertIn("engine/libstable-diffusion.so", workflow)
         self.assertIn("restore-keys: |", workflow)
         self.assertIn("Preserving SHA-256 verified 12 GiB model weights", workflow)
