@@ -1610,7 +1610,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
@@ -1837,7 +1837,7 @@ jobs:
           sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             UMN_VGPU_MODELS_DIR="$CACHE_DIR" \
             UMN_VGPU_DRIVER_ROOT="$GITHUB_WORKSPACE/vgpu-driver" \
-            UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 \
+            UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 UMN_VGPU_CPU_BUILD_SIGNATURE=generic \
             bash "$GITHUB_WORKSPACE/vgpu-driver/prepare-vgpu-generative-models.sh"
           sudo install -d -m 0755 /var/lib/umn-nexora
           if [ -L /var/lib/umn-nexora/vgpu-models ]; then
@@ -1859,7 +1859,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
