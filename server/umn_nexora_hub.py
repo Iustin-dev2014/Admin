@@ -1,6 +1,6 @@
 """UMN NEXORA identity authenticator and JupyterHub handlers."""
 from __future__ import annotations
-import asyncio, base64, hashlib, hmac, html, json, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
+import asyncio, base64, hashlib, hmac, html, json, logging, os, re, shutil, sqlite3, time, secrets, smtplib, ssl
 from email.message import EmailMessage
 from urllib.parse import urlencode
 from pathlib import Path
