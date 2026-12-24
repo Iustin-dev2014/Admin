@@ -650,12 +650,20 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('["sudo", "-n", "cat", password_file]', api)
         self.assertIn('["sudo", "-n", "cat", "/etc/umn-bulwark.env"]', api)
         self.assertIn('result["webmail_admin_password"] = bulwark_admin_password', api)
+        self.assertIn('_SERVER_MODULE_DIR = str(Path(__file__).resolve().parent)', api)
+        self.assertIn('sys.path.insert(0, _SERVER_MODULE_DIR)', api)
         self.assertIn("Verify UMN Mail Admin mailbox and Bulwark Console credentials", workflow)
         mail_smoke = workflow.split("name: Verify UMN Mail Admin mailbox and Bulwark Console credentials", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}", mail_smoke)
         self.assertIn("ensure_admin_mailbox()", workflow)
         self.assertIn('state.get("passwordHash")', workflow)
         self.assertIn('Cache-Control', api)
+
+    def test_nextcloud_welcome_mail_setting_is_idempotent(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn('NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail 2>/dev/null || true)"', workflow)
+        self.assertIn('if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then', workflow)
+        self.assertIn('Duplicate welcome mail is already disabled; no config rewrite needed.', workflow)
 
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
