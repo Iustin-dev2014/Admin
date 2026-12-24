@@ -1149,7 +1149,7 @@ def singleuser_environment(spawner):
  try:
   from server.umn_nexora_hub import connect
   with connect() as db:
-   row=db.execute("SELECT mode,instance_id,profile FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
+   row=db.execute("SELECT * FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
     (spawner.user.name,)).fetchone()
  except sqlite3.OperationalError as exc:
   if "no such table" not in str(exc).lower():raise RuntimeError("Could not read the NEXORA accelerator selection; refusing an unsafe fallback.") from exc
@@ -1158,8 +1158,30 @@ def singleuser_environment(spawner):
   env["UMN_VGPU_MODE"]="cpu"
  elif str(row["mode"])=="vgpu":
   instance_id=str(row["instance_id"] or "")
-  if not instance_id:raise RuntimeError("VGPU was selected without an instance ID.")
-  from server import umn_vgpu
+  if not instance_id:
+   # Native NEXORA vGPU: no separate portal account or enrollment. The selected
+   # virtual model/profile configure the in-container hybrid CPU runtime.
+   model=str(row["accelerator_model"] if "accelerator_model" in row.keys() else "mtx2080").strip().lower()
+   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected NEXORA VGPU model is unsupported.")
+   profile=str(row["profile"] or "balanced").strip().lower()
+   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
+   threads=4 if spawner.runner.get("kind")=="personal" else 3
+   purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
+   if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
+   env["UMN_VGPU_MODE"]="vgpu"
+   env["UMN_VGPU_MODEL"]=model
+   env["UMN_VGPU_THREADS"]=str(threads)
+   env["OMP_NUM_THREADS"]=str(threads)
+   env["OPENBLAS_NUM_THREADS"]=str(threads)
+   env["UMN_VGPU_PRECISION_POLICY"]="auto"
+   env["UMN_VGPU_PRIORITY_POLICY"]="normal"
+   env["UMN_VGPU_PURPOSES"]=",".join(purposes)
+   env["UMN_VGPU_MODELS_DIR"]="/opt/umn-vgpu/models"
+   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
+   env["UMN_VGPU_INSTANCE_ID"]="nexora-native-"+safe(spawner.user.name,24)
+   env["UMN_VGPU_PROFILE"]=profile
+  else:
+   from server import umn_vgpu
   with umn_vgpu.db_connect() as db:
    linked=db.execute("SELECT a.email,a.verified,i.state,i.config FROM instances i JOIN accounts a ON a.username=i.username COLLATE NOCASE WHERE i.id=?",
     (instance_id,)).fetchone()
