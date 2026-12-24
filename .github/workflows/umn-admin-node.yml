@@ -2140,22 +2140,37 @@ jobs:
           # Nextcloud's bundled skeleton files into that remote WebDAV root:
           # Activity hooks cannot reliably resolve freshly-created remote file IDs.
           sudo install -d -o 33 -g 33 -m 0750 runtime/umn-nextcloud/html/data/.umn-empty-skeleton
-          # This is a restore of an already-installed Nextcloud 35 database.
-          # Validate its restored config and never trigger the image's first-install path.
+          # Restore may legitimately have no snapshot on a brand-new install.
+          # Bootstrap only when BOTH config.php and the Nextcloud schema are absent;
+          # never initialize over an existing database whose config was lost.
+          NEXTCLOUD_BOOTSTRAP=0
           if ! sudo test -s /var/lib/umn-cloud-nextcloud-config/config.php; then
-            echo "::error::Restored Nextcloud config.php is missing; refusing to initialize over the existing PostgreSQL database."
-            exit 1
-          fi
-          sudo -u www-data php -r '
+            NC_SCHEMA_PRESENT="$(sudo -u postgres psql -d "${NC_DB[0]}" -Atqc "SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='oc_appconfig')")"
+            if [ "$NC_SCHEMA_PRESENT" = "t" ]; then
+              echo "::error::Nextcloud PostgreSQL schema exists but its signed config.php restore is missing; refusing to overwrite the existing database."
+              exit 1
+            fi
+            NEXTCLOUD_BOOTSTRAP=1
+            echo "[Nextcloud] No prior installed database or config exists; performing a safe first install into the verified empty umn_nextcloud database."
+          else
+            sudo -u www-data php -r '
           $CONFIG = [];
           require "/var/lib/umn-cloud-nextcloud-config/config.php";
           if (empty($CONFIG["installed"]) || ($CONFIG["dbtype"] ?? "") !== "pgsql" || ($CONFIG["dbname"] ?? "") !== "umn_nextcloud"
               || empty($CONFIG["dbhost"]) || empty($CONFIG["dbuser"]) || empty($CONFIG["dbpassword"])) {
-            fwrite(STDERR, "Restored Nextcloud config is not a complete installed PostgreSQL umn_nextcloud instance.\n");
+            fwrite(STDERR, "Restored Nextcloud config is not a complete installed PostgreSQL umn_nextcloud instance.\\n");
             exit(1);
           }
-          echo "Restored Nextcloud config validated; first-install mode is prohibited.\n";
+          echo "Restored Nextcloud config validated against the UMN PostgreSQL database.\\n";
           '
+          fi
+          # The PHP container runs as www-data. Grant only that group read access
+          # to the shared UMN identity SQLite database and its WAL sidecars.
+          for identity_file in database/umn-cloud/umn-cloud.sqlite3*; do
+            [ -f "$identity_file" ] || continue
+            sudo chown "$(id -u):33" "$identity_file"
+            sudo chmod 0640 "$identity_file"
+          done
           # Nextcloud reads identities and PBKDF2 hashes from the exact same
           # SQLite database used by signup.api and UMN Cloud WebDAV.
           test -s database/umn-cloud/umn-cloud.sqlite3
@@ -2212,9 +2227,9 @@ jobs:
               --resolve "cloud.umn.internal:443:$ADMIN_IP" --cacert runtime/umn-root-ca.crt \
               -o /tmp/umn-nextcloud-status.json -w '%{http_code}' \
               https://cloud.umn.internal/status.php 2>/dev/null || true)"
-            if [ "$NEXTCLOUD_PUBLIC_CODE" = "200" ] && grep -q '"installed":true' /tmp/umn-nextcloud-status.json; then
+            if [ "$NEXTCLOUD_PUBLIC_CODE" = "200" ] && { grep -q '"installed":true' /tmp/umn-nextcloud-status.json || { [ "$NEXTCLOUD_BOOTSTRAP" = "1" ] && grep -q '"installed":false' /tmp/umn-nextcloud-status.json; }; }; then
               READY=1
-              echo "[Nextcloud] Public HTTPS readiness passed: https://cloud.umn.internal/status.php (HTTP 200)."
+              echo "[Nextcloud] Public HTTPS status endpoint is responding (HTTP 200; bootstrap=$NEXTCLOUD_BOOTSTRAP)."
               break
             fi
             if [ "$((attempt % 10))" -eq 0 ]; then
@@ -2243,6 +2258,30 @@ jobs:
             sudo ss -ltnp '( sport = :443 )' || true
             exit 1
           fi
+          if [ "$NEXTCLOUD_BOOTSTRAP" = "1" ]; then
+            NC_BOOTSTRAP_ADMIN_PASSWORD="$(openssl rand -hex 32)"
+            echo "::add-mask::$NC_BOOTSTRAP_ADMIN_PASSWORD"
+            docker exec -u www-data \
+              -e NC_DB_PASS="${NC_DB[2]}" \
+              -e NC_BOOTSTRAP_ADMIN_PASSWORD="$NC_BOOTSTRAP_ADMIN_PASSWORD" \
+              umn-nextcloud php occ maintenance:install --no-interaction \
+                --database pgsql --database-host 127.0.0.1 \
+                --database-name "${NC_DB[0]}" --database-user "${NC_DB[1]}" \
+                --database-pass "$NC_DB_PASS" \
+                --admin-user umn-system-admin --admin-pass "$NC_BOOTSTRAP_ADMIN_PASSWORD" \
+                --data-dir /var/www/html/data
+            unset NC_BOOTSTRAP_ADMIN_PASSWORD
+            echo "[Nextcloud] First install completed against the empty PostgreSQL database; the private UMN system-admin account is not a user-facing UMN identity."
+          fi
+          sudo -u www-data php -r '
+          $CONFIG = [];
+          require "/var/lib/umn-cloud-nextcloud-config/config.php";
+          if (empty($CONFIG["installed"]) || ($CONFIG["dbtype"] ?? "") !== "pgsql" || ($CONFIG["dbname"] ?? "") !== "umn_nextcloud") {
+            fwrite(STDERR, "Nextcloud config was not created as a PostgreSQL installation.\\n");
+            exit(1);
+          }
+          echo "Nextcloud installation config verified.\\n";
+          '
           docker cp runtime/umn-root-ca.crt umn-nextcloud:/usr/local/share/ca-certificates/umn-root-ca.crt
           docker exec umn-nextcloud update-ca-certificates
           # Verify the PHP session backend actually loaded inside Apache. Only
