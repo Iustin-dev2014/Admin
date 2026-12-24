@@ -651,6 +651,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('["sudo", "-n", "cat", "/etc/umn-bulwark.env"]', api)
         self.assertIn('result["webmail_admin_password"] = bulwark_admin_password', api)
         self.assertIn("Verify UMN Mail Admin mailbox and Bulwark Console credentials", workflow)
+        mail_smoke = workflow.split("name: Verify UMN Mail Admin mailbox and Bulwark Console credentials", 1)[1].split("\n      - name:", 1)[0]
+        self.assertIn("UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}", mail_smoke)
         self.assertIn("ensure_admin_mailbox()", workflow)
         self.assertIn('state.get("passwordHash")', workflow)
         self.assertIn('Cache-Control', api)
