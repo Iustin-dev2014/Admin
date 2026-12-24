@@ -751,142 +751,87 @@ def vgpu_model_mount_args(model):
   raise RuntimeError("UMN_NEXORA_VGPU_MODELS_CACHE must be an absolute path without commas.")
  return ["--mount",f"type=bind,source={root},target=/opt/umn-vgpu/models,readonly"]
 
+def _vgpu_cache_verify_script(root):
+ q=shlex.quote(root)
+ return f"""set -euo pipefail
+ROOT={q}
+[ ! -L "$ROOT" ]
+[ -x "$ROOT/engine/sd-cli" ]
+[ -s "$ROOT/.umn-vgpu-engine.sha256" ]
+[ -s "$ROOT/.umn-vgpu-models.sha256" ]
+(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
+"""
+
+
+def _copy_vgpu_cache_to_runner(source_root,runner):
+ root_q=shlex.quote(str(VGPU_MODEL_CACHE_ROOT))
+ remote=f"""set -euo pipefail
+ROOT={root_q}
+[ ! -L "$ROOT" ] || {{ echo "Refusing symlink vGPU cache root: $ROOT" >&2; exit 43; }}
+mkdir -p "$ROOT"
+tar -C "$ROOT" -xf -
+(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
+chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
+chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
+chmod 0555 "$ROOT/engine/sd-cli"
+"""
+ source=subprocess.Popen(
+  ["tar","-C",str(source_root),"-cf","-","image","video","engine",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
+  stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
+ try:
+  destination=subprocess.Popen(_remote_runner_ssh_args(runner,remote),stdin=source.stdout,
+   stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
+  source.stdout.close()
+  out,err=destination.communicate(timeout=4*60*60)
+  source_err=source.communicate()[1]
+  if destination.returncode or source.returncode:
+   detail=(err or source_err or out or b"cache transfer failed").decode("utf-8","replace")[-4000:]
+   raise RuntimeError(f"Verified MTX 3060 cache transfer to {runner['id']} failed: {detail}")
+ except subprocess.TimeoutExpired:
+  destination.kill();source.kill()
+  raise RuntimeError(f"MTX 3060 cache transfer to {runner['id']} exceeded the four-hour safety deadline.")
+
+
 def ensure_vgpu_models(r,model):
  if str(model or "").strip().lower()!="mtx3060":return
  root=str(VGPU_MODEL_CACHE_ROOT)
  if not root.startswith("/") or "," in root:
   raise RuntimeError("UMN_NEXORA_VGPU_MODELS_CACHE must be an absolute path without commas.")
- root_q=shlex.quote(root)
- image_q=shlex.quote(IMAGE)
- proxy_args=""
- if ADMIN_IP:
-  proxy_url=shlex.quote(f"http://{ADMIN_IP}:{PROXY_PORT}")
-  no_proxy=shlex.quote(f"127.0.0.1,localhost,{ADMIN_IP}")
-  proxy_args=f"-e HTTP_PROXY={proxy_url} -e HTTPS_PROXY={proxy_url} -e NO_PROXY={no_proxy}"
- ca_args=""
- try:
-  root_ca_b64=base64.b64encode(ROOT_CA_PATH.read_bytes()).decode("ascii")
- except OSError:
-  root_ca_b64=""
- if root_ca_b64:
-  ca_args=f"-e UMN_ROOT_CA_B64={shlex.quote(root_ca_b64)}"
- # Downloads run detached on the runner. Tailscale SSH is only used to launch
- # and poll the job; a dropped SSH transport can never kill a multi-GB transfer.
- state_key=hashlib.sha256(root.encode()).hexdigest()[:20]
- state_dir=f"/run/umn-nexora-vgpu-cache/{state_key}"
- state_q=shlex.quote(state_dir)
- worker=f"""#!/usr/bin/env bash
-set -Eeuo pipefail
-ROOT={root_q}
-STATE_DIR={state_q}
-STATUS="$STATE_DIR/status"
-tmp="$STATUS.tmp"
-fail() {{ rc=$?; printf 'failed:%s\\n' "$rc" > "$tmp"; mv -f "$tmp" "$STATUS"; exit "$rc"; }}
-trap fail ERR
-exec 9>/run/lock/umn-nexora-vgpu-models.lock
-flock -w 14400 9
-mkdir -p "$ROOT/image" "$ROOT/video"
-chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
-if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
- printf 'success\\n' > "$tmp"; mv -f "$tmp" "$STATUS"; exit 0
-fi
-REQUIRED_FREE_KIB={VGPU_MODEL_REQUIRED_FREE_KIB}
-if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
- REQUIRED_FREE_KIB=4000000
-fi
-AVAILABLE_KIB="$(df -Pk "$ROOT" | awk 'NR==2 {{print $4}}')"
-if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt "$REQUIRED_FREE_KIB" ]; then
- echo "MTX 3060 requires at least $((REQUIRED_FREE_KIB/1024/1024)) GiB free persistent runner disk for this provisioning stage; available KiB: $AVAILABLE_KIB" >&2
- exit 42
-fi
-docker run --rm --network host --user 0:0 --memory=8g --memory-swap=8g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 -e UMN_VGPU_BUILD_JOBS=1 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
-(cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
-[ -x "$ROOT/engine/sd-cli" ] || {{ echo "MTX 3060 stable-diffusion.cpp engine binary is missing after provisioning." >&2; exit 44; }}
-(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
-chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
-chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
-chmod 0444 "$ROOT/.umn-vgpu-engine.sha256"
-chmod 0555 "$ROOT/engine/sd-cli"
-printf 'success\\n' > "$tmp"
-mv -f "$tmp" "$STATUS"
-trap - ERR
-echo "UMN vGPU MTX 3060 persistent model cache is ready."
+ admin={"id":"admin-node","kind":"admin","ip":ADMIN_IP}
+ # All public model downloads and native-engine compilation are Admin-Node
+ # operations. The selected execution runner receives only a verified local
+ # copy over the private tailnet; it never downloads model weights itself.
+ verify=_vgpu_cache_verify_script(root)
+ checked=host(admin,verify,timeout=120,check=False)
+ if checked.returncode:
+  helper=ROOT/"vgpu-driver"/"prepare-vgpu-generative-models.sh"
+  if not helper.is_file():raise RuntimeError("Admin Node is missing the MTX 3060 model-cache provisioning helper.")
+  prepare=f"""set -Eeuo pipefail
+sudo -n env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \\
+ UMN_VGPU_MODELS_DIR={shlex.quote(root)} \\
+ UMN_VGPU_DRIVER_ROOT={shlex.quote(str(ROOT/"vgpu-driver"))} \\
+ UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 \\
+ bash {shlex.quote(str(helper))}
 """
- worker_b64=base64.b64encode(worker.encode("utf-8")).decode("ascii")
- launch=f"""set -Eeuo pipefail
-ROOT={root_q}
-STATE_DIR={state_q}
-if [ -L "$ROOT" ]; then echo "Refusing symlink model cache root: $ROOT" >&2; exit 43; fi
-mkdir -p "$ROOT/image" "$ROOT/video" /run/lock "$STATE_DIR"
-chmod 0700 "$STATE_DIR"
-chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
-if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
- echo "SUCCESS: UMN vGPU model cache is already verified."
- exit 0
-fi
-status="$(cat "$STATE_DIR/status" 2>/dev/null || true)"
-pid="$(cat "$STATE_DIR/pid" 2>/dev/null || true)"
-if [ "$status" = running ] && [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
- echo "RUNNING: existing detached model-cache preparation is active."
-else
- rm -f "$STATE_DIR/status" "$STATE_DIR/pid"
- printf 'running\\n' > "$STATE_DIR/status"
- printf '%s' {shlex.quote(worker_b64)} | base64 -d > "$STATE_DIR/worker.sh"
- chmod 0700 "$STATE_DIR/worker.sh"
- nohup bash "$STATE_DIR/worker.sh" > "$STATE_DIR/download.log" 2>&1 < /dev/null &
- echo "$!" > "$STATE_DIR/pid"
- echo "STARTED: detached MTX 3060 cache preparation."
-fi
-"""
- launched=host(r,launch,timeout=60,check=False)
- if launched.returncode:
-  detail=(launched.stderr or launched.stdout or b"could not launch detached model-cache preparation").decode("utf-8","replace")[-2000:]
-  raise RuntimeError("Could not launch detached UMN vGPU model-cache preparation: "+detail)
- print((launched.stdout or b"").decode("utf-8","replace").strip())
- deadline=time.monotonic()+4*60*60
- last_detail=""
- while time.monotonic()<deadline:
-  probe=f"""set -eu
-ROOT={root_q}
-STATE_DIR={state_q}
-if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
- echo SUCCESS
- exit 0
-fi
-status="$(cat "$STATE_DIR/status" 2>/dev/null || true)"
-if [[ "$status" == failed:* ]]; then
- echo FAILED "$status"
- tail -c 5000 "$STATE_DIR/download.log" 2>/dev/null || true
- exit 2
-fi
-pid="$(cat "$STATE_DIR/pid" 2>/dev/null || true)"
-if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && [ "$status" = running ]; then
- echo INTERRUPTED
- tail -c 2500 "$STATE_DIR/download.log" 2>/dev/null || true
- exit 3
-fi
-echo RUNNING
-tail -c 700 "$STATE_DIR/download.log" 2>/dev/null || true
-"""
-  try:
-   result=host(r,probe,timeout=45,check=False)
-   output=(result.stdout or b"").decode("utf-8","replace").strip()
-   if result.returncode==0 and output.startswith("SUCCESS"): 
-    print("UMN vGPU MTX 3060 persistent model cache verified and ready.")
-    return
-   if result.returncode in (2,3):
-    raise RuntimeError("UMN vGPU MTX 3060 model cache preparation failed: "+output[-5000:])
-   if output and output!=last_detail:
-    print("[NEXORA MTX 3060 cache] "+output[-900:].replace("\\n"," | "))
-    last_detail=output
-  except RuntimeError:
-   raise
-  except Exception as exc:
-   # A transient Tailscale SSH outage is not a failed download: the detached
-   # worker continues on the runner and the next short poll reconnects.
-   print(f"[NEXORA MTX 3060 cache] runner status poll temporarily unavailable ({type(exc).__name__}); retrying.")
-  time.sleep(20)
- raise RuntimeError("UMN vGPU MTX 3060 model cache preparation exceeded the 4-hour safety deadline; detached download was left intact for resume on the next spawn.")
+  result=host(admin,prepare,timeout=4*60*60,check=False)
+  if result.returncode:
+   detail=(result.stderr or result.stdout or b"Admin Node cache provisioning failed").decode("utf-8","replace")[-6000:]
+   raise RuntimeError("Admin Node MTX 3060 model-cache preparation failed: "+detail)
+  checked=host(admin,verify,timeout=120,check=False)
+  if checked.returncode:
+   detail=(checked.stderr or checked.stdout or b"checksum verification failed").decode("utf-8","replace")[-3000:]
+   raise RuntimeError("Admin Node MTX 3060 cache failed final SHA-256 verification: "+detail)
+ print("[NEXORA MTX 3060] Admin Node model and engine cache verified.")
+ if r.get("kind")!="admin":
+  remote_check=host(r,verify,timeout=90,check=False)
+  if remote_check.returncode:
+   print(f"[NEXORA MTX 3060] Streaming verified cache from Admin Node to runner {r['id']} over Tailscale.")
+   _copy_vgpu_cache_to_runner(root,r)
+   remote_check=host(r,verify,timeout=120,check=False)
+   if remote_check.returncode:
+    detail=(remote_check.stderr or remote_check.stdout or b"remote checksum verification failed").decode("utf-8","replace")[-3000:]
+    raise RuntimeError(f"MTX 3060 cache on runner {r['id']} failed SHA-256 verification: {detail}")
+  print(f"[NEXORA MTX 3060] Runner {r['id']} has a checksum-verified local cache copy.")
 
 def network(r,user):
  digest=hashlib.sha256(user.encode()).hexdigest()
