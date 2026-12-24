@@ -17,7 +17,9 @@ def _output():
  return p
 def _binary():
  configured=os.environ.get("UMN_VGPU_SD_CLI")
- candidates=[configured] if configured else [shutil.which("sd-cli"),"/opt/umn-vgpu/models/engine/sd-cli","/usr/local/bin/sd-cli"]
+ # Prefer the engine compiled on this exact runner: it can safely enable the
+ # host's AVX-512/VNNI features. The image binary is a portable fallback.
+ candidates=[configured] if configured else [str(_root()/"engine"/"sd-cli"),shutil.which("sd-cli"),"/usr/local/bin/sd-cli"]
  for candidate in candidates:
   if candidate:
    path=pathlib.Path(candidate).expanduser()
@@ -47,7 +49,7 @@ def _memory_limit_gib():
 def generation_capabilities():
  require_driver()
  model=current_model()=="mtx3060";configured=os.environ.get("UMN_VGPU_SD_CLI")
- candidates=[configured] if configured else [shutil.which("sd-cli"),"/opt/umn-vgpu/models/engine/sd-cli","/usr/local/bin/sd-cli"]
+ candidates=[configured] if configured else [str(_root()/"engine"/"sd-cli"),shutil.which("sd-cli"),"/usr/local/bin/sd-cli"]
  binary=next((str(pathlib.Path(x).expanduser()) for x in candidates if x and pathlib.Path(x).is_file() and os.access(x,os.X_OK)),"/usr/local/bin/sd-cli")
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
  files=_models();video_keys=("video_diffusion","video_text","video_vae")
