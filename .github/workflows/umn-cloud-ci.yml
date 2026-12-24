@@ -16,6 +16,7 @@ name: UMN Cloud CI
       - 'nextcloud/branding/**'
       - '.github/actions/umn-cloud-cache/**'
       - '.github/workflows/umn-admin-node.yml'
+      - '.github/umn-admin-node-*.trigger'
       - '.github/workflows/umn-cloud-ci.yml'
   workflow_dispatch:
 
