@@ -165,9 +165,9 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'sha256sum -c .umn-vgpu-engine.sha256' in source
     assert 'timeout=90,check=False' in source
     assert 'timeout=120,check=False' in source
-    assert '4*60*60' in source
-    assert 'kill -0 "$pid"' in source
-    assert 'tail -c 700' in source
+    assert 'destination.communicate(timeout=4*60*60)' in source
+    assert 'source.stdout.close()' in source
+    assert 'remote_check=host(r,verify,timeout=120,check=False)' in source
     downloader = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
     assert 'mkdir -p "$ROOT/image" "$ROOT/video"' in downloader
     assert '--retry 20 --retry-all-errors' in downloader
