@@ -790,9 +790,13 @@ chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
  printf 'success\\n' > "$tmp"; mv -f "$tmp" "$STATUS"; exit 0
 fi
+REQUIRED_FREE_KIB={VGPU_MODEL_REQUIRED_FREE_KIB}
+if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+ REQUIRED_FREE_KIB=4000000
+fi
 AVAILABLE_KIB="$(df -Pk "$ROOT" | awk 'NR==2 {{print $4}}')"
-if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt {VGPU_MODEL_REQUIRED_FREE_KIB} ]; then
- echo "MTX 3060 requires at least 15 GiB free persistent runner disk; available KiB: $AVAILABLE_KIB" >&2
+if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt "$REQUIRED_FREE_KIB" ]; then
+ echo "MTX 3060 requires at least $((REQUIRED_FREE_KIB/1024/1024)) GiB free persistent runner disk for this provisioning stage; available KiB: $AVAILABLE_KIB" >&2
  exit 42
 fi
 docker run --rm --network host --user 0:0 --memory=4g --memory-swap=4g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 -e UMN_VGPU_BUILD_JOBS=2 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
