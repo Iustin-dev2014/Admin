@@ -494,9 +494,24 @@ class UMNIdentityAuthenticator(Authenticator):
   if blocked and blocked["status"] in {"suspended","banned"}:return None
   return row["username"]
 
+_onboarding_batch_task=None
+
+def schedule_onboarding_email_migration():
+ """Send the current welcome edition to verified legacy accounts in the background."""
+ global _onboarding_batch_task
+ if _onboarding_batch_task is not None and not _onboarding_batch_task.done():return
+ async def run_batch():
+  try:
+   result=await asyncio.to_thread(deliver_pending_onboarding_emails,1000)
+   logging.getLogger("umn-nexora").info("NEXORA welcome-email migration batch: %s",result)
+  except Exception:
+   logging.getLogger("umn-nexora").exception("NEXORA welcome-email migration batch failed.")
+ _onboarding_batch_task=asyncio.create_task(run_batch())
+
 class NexoraHomeHandler(BaseHandler):
  async def get(self):
   self.set_header("Cache-Control","no-store, max-age=0")
+  schedule_onboarding_email_migration()
   identity=await self.get_current_user()
   if identity is not None:
    self.redirect("/hub/")
@@ -505,6 +520,18 @@ class NexoraHomeHandler(BaseHandler):
   if not page.is_file():raise HTTPError(503,"NEXORA home page template is unavailable.")
   self.set_header("Content-Type","text/html; charset=utf-8")
   self.finish(page.read_text(encoding="utf-8"))
+
+class NexoraUpdatesHandler(BaseHandler):
+ async def get(self):
+  self.set_header("Cache-Control","no-store, max-age=0")
+  self.set_header("Content-Type","text/html; charset=utf-8")
+  self.finish("""<!doctype html><html lang="ro"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#07111f"><title>UMN NEXORA · Actualizări</title><style>body{margin:0;background:#07111f;color:#eaf5ff;font:15px/1.7 system-ui}main{max-width:900px;margin:8vh auto;padding:24px}.card{padding:22px;margin:14px 0;border:1px solid #24415a;border-radius:18px;background:#102239}.tag{color:#72f0d0;font:11px monospace;letter-spacing:2px}h1{font-size:clamp(34px,6vw,58px);line-height:1.05}h2{margin:8px 0}p,li{color:#a9bfd2}.back{color:#72f0d0}</style><main><p class="tag">UMN · NEXORA / CHANGELOG</p><h1>Actualizări NEXORA</h1><p>Jurnalul funcționalităților, îmbunătățirilor și corecțiilor platformei.</p>
+  <article class="card"><span class="tag">24 DEC 2026 · PLATFORM</span><h2>Accelerator vGPU nativ</h2><p>Configurarea MTX 2080 / MTX 3060 și a profilurilor Balanced, Compute, AI, Graphics și Mixed se face direct din JupyterLab. Nu mai este necesar un cont VGPU separat sau un script de asociere.</p></article>
+  <article class="card"><span class="tag">24 DEC 2026 · PERSONAL RUNNERS</span><h2>Personal Runners</h2><p>NEXORA poate selecta Personal Runners cu 4 vCPU și 16 GB RAM, în funcție de disponibilitate și de verificările de admitere.</p></article>
+  <article class="card"><span class="tag">24 DEC 2026 · AI CACHE</span><h2>Cache AI MTX 3060</h2><p>Pregătirea cache-ului RealVisXL și FastWan folosește backing storage persistent, descărcări reluabile, verificări SHA-256 și montare read-only în sesiune.</p></article>
+  <article class="card"><span class="tag">24 DEC 2026 · SECURITY</span><h2>Izolare păstrată</h2><p>gVisor, root filesystem read-only, workspace persistent și checkpoint-uri criptate rămân parte din modelul de securitate.</p></article>
+  <article class="card"><span class="tag">21 DEC 2026 · RUNTIME</span><h2>VGPU hybrid runtime 3.0</h2><p>Runtime-ul hibrid și verificările driverului au fost extinse pentru selecția modelului virtual și profilurile de execuție.</p></article>
+  <p><a class="back" href="/home">← Înapoi la prezentarea NEXORA</a> · <a class="back" href="/hub/login">Deschide JupyterHub →</a></p></main></html>""")
 
 class NexoraLandingHandler(NexoraHomeHandler):
  pass
@@ -590,7 +617,11 @@ class NexoraVerifyEmailHandler(NexoraSignupBaseHandler):
  def post(self):
   if not self.canonical_host():return
   e=self.get_body_argument("email","");c=self.get_body_argument("code","")
-  try:verify_pending_signup(e,c)
+  try:
+   username=verify_pending_signup(e,c)
+   delivery=deliver_onboarding_email(username)
+   if not delivery.get("sent") and delivery.get("reason") not in {"already_sent","delivery_in_progress"}:
+    self.log.warning("NEXORA welcome email delivery deferred for %s: %s",username,delivery.get("reason"))
   except ValueError as x:self.set_status(400);return self._form(e,str(x))
   self.redirect("https://nexora.umn.internal/hub/login")
 class NexoraResendCodeHandler(NexoraSignupBaseHandler):
@@ -963,6 +994,6 @@ def configure(c):
  # /home is a public Nginx alias to /hub/nexora. Do not register /hub/home:
  # JupyterHub already owns that protected route and would redirect guests to login.
  from server.umn_nexora_features import extra_handlers as nexora_feature_handlers
- c.JupyterHub.extra_handlers=[(r"/nexora/?$",NexoraLandingHandler),(r"/lab/?$",NexoraLabRedirectHandler),
+ c.JupyterHub.extra_handlers=[(r"/nexora/?$",NexoraLandingHandler),(r"/nexora/updates/?$",NexoraUpdatesHandler),(r"/lab/?$",NexoraLabRedirectHandler),
   (r"/nexora/account",NexoraAccountHandler),(r"/nexora/oneshot",NexoraOneShotHandler),
   (r"/nexora/api/oneshot",NexoraOneShotHandler),(r"/nexora/api/root-restart",NexoraRootRestartHandler),(r"/nexora/api/accelerator",NexoraAcceleratorHandler),(r"/nexora/admin",NexoraAdminHandler),*nexora_feature_handlers()]
