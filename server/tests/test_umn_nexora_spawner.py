@@ -1078,6 +1078,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         keepalive = (root / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml").read_text(encoding="utf-8")
         self.assertIn("Restore permanent MTX 3060 model and engine cache", workflow)
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("if: ${{ !cancelled() }}", workflow)
         self.assertIn("Download and build MTX 3060 cache directly on Admin Node", workflow)
         self.assertIn("UMN_VGPU_MODELS_DIR=\"$CACHE_DIR\"", workflow)
         self.assertIn("UMN_VGPU_BUILD_JOBS=1", workflow)
