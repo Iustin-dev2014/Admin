@@ -9,21 +9,24 @@ TEMPLATE_DIR="${UMN_VGPU_DGL_TEMPLATE_DIR:-/opt/umn-vgpu-driver/vgpu_driver/dgl_
 command -v git >/dev/null 2>&1
 command -v cmake >/dev/null 2>&1
 command -v c++ >/dev/null 2>&1
-if [[ -L "$WORK" ]]; then echo "Refusing symlink engine directory: $WORK" >&2; exit 1; fi
-if [[ ! -d "$WORK/.git" ]]; then
-  # BuildKit creates cache-mount targets as empty directories before RUN.
-  # Permit that exact case, but never overwrite an unexpected non-empty path.
-  if [[ -e "$WORK" ]] && [[ -n "$(find "$WORK" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
-    echo "Refusing non-empty non-git engine directory: $WORK" >&2
+if [[ -L "$WORK" ]]; then echo "Refusing symlink engine cache: $WORK" >&2; exit 1; fi
+mkdir -p "$WORK"
+SOURCE="$WORK/source"
+if [[ -L "$SOURCE" ]]; then echo "Refusing symlink engine source: $SOURCE" >&2; exit 1; fi
+if [[ ! -d "$SOURCE/.git" ]]; then
+  # Keep the BuildKit cache root separate from the Git checkout: previous
+  # builds may already have populated compiler/cache entries beside source/.
+  if [[ -e "$SOURCE" ]] && [[ -n "$(find "$SOURCE" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+    echo "Refusing non-empty non-git engine source directory: $SOURCE" >&2
     exit 1
   fi
-  mkdir -p "$(dirname "$WORK")"
-  git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$WORK"
+  mkdir -p "$(dirname "$SOURCE")"
+  git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$SOURCE"
 fi
-git -C "$WORK" fetch --no-tags --depth 1 origin "$COMMIT"
-git -C "$WORK" checkout --force --detach "$COMMIT"
-git -C "$WORK" submodule sync -- ggml
-git -C "$WORK" submodule update --init --depth 1 ggml
+git -C "$SOURCE" fetch --no-tags --depth 1 origin "$COMMIT"
+git -C "$SOURCE" checkout --force --detach "$COMMIT"
+git -C "$SOURCE" submodule sync -- ggml
+git -C "$SOURCE" submodule update --init --depth 1 ggml
 CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ { print; exit }' /proc/cpuinfo | tr ' ' '\n')"
 has_flag() { grep -Fxq "$1" <<<"$CPU_FLAGS"; }
 CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"
@@ -35,7 +38,7 @@ else
   NATIVE_FLAG=ON
 fi
 CMAKE_ARGS=(
-  -S "$WORK" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
+  -S "$SOURCE" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
   -DGGML_NATIVE="$NATIVE_FLAG" -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
   -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
   -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
