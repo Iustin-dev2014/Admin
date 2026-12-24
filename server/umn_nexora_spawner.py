@@ -818,7 +818,7 @@ def ensure_vgpu_models(r,model):
 sudo -n env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \\
  UMN_VGPU_MODELS_DIR={shlex.quote(root)} \\
  UMN_VGPU_DRIVER_ROOT={shlex.quote(str(ROOT/"vgpu-driver"))} \\
- UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 \\
+ UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 UMN_VGPU_CPU_BUILD_SIGNATURE=generic \\
  bash {shlex.quote(str(helper))}
 """
   result=host(admin,prepare,timeout=4*60*60,check=False)
