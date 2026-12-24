@@ -101,5 +101,7 @@ def test_native_engine_build_enables_openblas_and_disables_physical_gpu_backends
  assert 'SOURCE="$WORK/source"' in script
  assert 'git -C "$SOURCE" fetch --no-tags --depth 1 origin "$COMMIT"' in script
  assert '-S "$SOURCE" -B "$WORK/build"' in script
- assert '[[ -n "$(find "$SOURCE" -mindepth 1 -maxdepth 1 -print -quit)" ]]' in script
+ assert 'quarantine="$WORK/source.quarantine.$(date +%s).$"' in script
+ assert 'mv -- "$SOURCE" "$quarantine"' in script
+ assert 'Preserved stale engine source cache' in script
  assert 'if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then' in script and "--check" in script
