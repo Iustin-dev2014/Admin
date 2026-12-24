@@ -24,8 +24,8 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     # pip installation diagnostics belong on stderr.
     UMN_VGPU_NATIVE_BUILD=1 python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
     python -c 'import vgpu_driver.backend as backend; assert callable(backend.discover_backends)' || { echo "NEXORA VGPU install is incomplete: vgpu_driver.backend cannot be imported." >&2; exit 1; }
-    if [ ! -x /usr/local/bin/sd-cli ]; then
-      echo "NEXORA VGPU driver is ready; optional stable-diffusion.cpp image/video generation engine is not bundled in the fast spawn image."
+    if [ "${UMN_VGPU_MODEL:-mtx2080}" = "mtx3060" ] && [ ! -x /opt/umn-vgpu/models/engine/sd-cli ]; then
+      echo "NEXORA VGPU driver is ready, but MTX 3060 generation is waiting for the Admin-managed runner engine cache at /opt/umn-vgpu/models/engine/sd-cli."
     fi
     rm -rf "$VGPU_BUILD_DIR"
   fi
