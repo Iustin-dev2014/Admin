@@ -814,9 +814,6 @@ class NexoraAcceleratorHandler(BaseHandler):
    columns={r[1] for r in db.execute("PRAGMA table_info(nexora_accelerator_settings)")}
    if "accelerator_model" not in columns:
     db.execute("ALTER TABLE nexora_accelerator_settings ADD COLUMN accelerator_model TEXT NOT NULL DEFAULT 'mtx2080'")
-   # Retire external per-user instance associations without deleting their
-   # historical records; all new selections are NEXORA-native.
-   db.execute("UPDATE nexora_accelerator_settings SET instance_id='' WHERE instance_id IS NOT NULL AND instance_id<>''")
 
  def _driver_status(self):
   spawner=self.current_user.spawners.get("")
