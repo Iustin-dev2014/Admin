@@ -693,7 +693,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("COPY vgpu-driver/prepare-vgpu-generative-models.sh", dockerfile)
         self.assertNotIn("bash /opt/umn-vgpu-driver/build-sd-engine.sh", dockerfile)
         self.assertNotIn("sd-cli -M dgl --script", dockerfile)
-        self.assertIn('umn.vgpu.native-engine="external-optional"', dockerfile)
+        self.assertIn('umn.vgpu.native-engine="runner-cache-sha256-verified"', dockerfile)
         self.assertIn("COPY vgpu-driver /opt/umn-vgpu-driver", dockerfile)
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
         self.assertNotIn("command -v sd-cli", entrypoint)
