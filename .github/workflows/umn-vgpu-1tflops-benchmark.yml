@@ -207,13 +207,13 @@ jobs:
               "target_met":best>=1.0,
               "physical_gpu":True,
           }
-          pathlib.Path("umn-vgpu-gpu-1tflops-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+          pathlib.Path("umn-vgpu-gpu-1tflops-report.json").write_text(json.dumps(report,indent=2)+"\n")
           with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a",encoding="utf-8") as out:
-              out.write("\\n## Real GPU FP32 throughput\\n\\n")
-              out.write(f"- Device: **{props.name}**\\n")
-              out.write(f"- Sustained median: **{best:.3f} TFLOPS**\\n")
-              out.write(f"- 1 TFLOPS target: **{'PASS' if best>=1.0 else 'NOT MET'}**\\n")
-              out.write("- TF32 disabled; CUDA device was verified before timing.\\n")
+              out.write("\n## Real GPU FP32 throughput\n\n")
+              out.write(f"- Device: **{props.name}**\n")
+              out.write(f"- Sustained median: **{best:.3f} TFLOPS**\n")
+              out.write(f"- 1 TFLOPS target: **{'PASS' if best>=1.0 else 'NOT MET'}**\n")
+              out.write("- TF32 disabled; CUDA device was verified before timing.\n")
           print(json.dumps(report,indent=2))
           if best<1.0:
               raise SystemExit(f"Real GPU sustained {best:.3f} FP32 TFLOPS; required 1.000.")
