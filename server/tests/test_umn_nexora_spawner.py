@@ -1056,6 +1056,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         prep = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
         self.assertIn('ENGINE_TAG="master-1300-43c763e"', prep)
         self.assertIn('ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"', prep)
+        self.assertIn("libstable-diffusion.so", prep)
+        self.assertIn("LD_LIBRARY_PATH", prep)
         self.assertIn("PID_IMAGE=$!", prep)
         self.assertIn("PID_VIDEO=$!", prep)
         self.assertIn('DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"', prep)
