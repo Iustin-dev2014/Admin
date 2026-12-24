@@ -31,6 +31,12 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
+# Resolve sibling server modules regardless of whether this file is imported as
+# `umn_api` or `server.umn_api` and regardless of the process working directory.
+_SERVER_MODULE_DIR = str(Path(__file__).resolve().parent)
+if _SERVER_MODULE_DIR not in sys.path:
+    sys.path.insert(0, _SERVER_MODULE_DIR)
+
 from flask import Flask, abort, jsonify, redirect, request, session, send_file
 from werkzeug.serving import make_server
 from werkzeug.exceptions import HTTPException
