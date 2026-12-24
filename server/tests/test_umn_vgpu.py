@@ -1,5 +1,5 @@
 from __future__ import annotations
-import hashlib, json, hmac
+import hashlib, json, hmac, subprocess
 import pytest
 from server import umn_vgpu as vgpu
 
@@ -129,6 +129,8 @@ def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
 
 def test_mtx3060_model_cache_downloader_handles_unbound_target_and_recovers():
     script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+    script_path = Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh"
+    subprocess.run(["bash", "-n", str(script_path)], check=True)
     assert 'local url="$1" target="$2" expected="$3"' in script
     assert 'local part actual rc attempt' in script
     assert 'part="${target}.part"' in script
@@ -150,3 +152,10 @@ def test_nexora_accelerator_ui_has_independent_cpu_and_vgpu_actions():
     assert "selected==='vgpu'" in source
     assert "||!state?.driver?.ok" in source
     assert "q('nx-acc-select')" not in source
+
+
+def test_vgpu_cache_host_mount_prepares_writable_model_directories():
+    source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+    assert 'mkdir -p "$ROOT/image" "$ROOT/video" /run/lock' in source
+    assert 'chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"' in source
+    assert 'target=/models' in source
