@@ -1157,64 +1157,40 @@ def singleuser_environment(spawner):
  if not row or str(row["mode"])=="cpu":
   env["UMN_VGPU_MODE"]="cpu"
  elif str(row["mode"])=="vgpu":
+  # NEXORA-native VGPU has no per-user VGPU account or online instance
+  # requirement. Legacy instance records are consulted only to preserve the
+  # previously selected virtual model; their account/identity is not used.
+  model=str(row["accelerator_model"] if "accelerator_model" in row.keys() else "mtx2080").strip().lower()
   instance_id=str(row["instance_id"] or "")
-  if not instance_id:
-   # Native NEXORA vGPU: no separate portal account or enrollment. The selected
-   # virtual model/profile configure the in-container hybrid CPU runtime.
-   model=str(row["accelerator_model"] if "accelerator_model" in row.keys() else "mtx2080").strip().lower()
-   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected NEXORA VGPU model is unsupported.")
-   profile=str(row["profile"] or "balanced").strip().lower()
-   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
-   threads=4 if spawner.runner.get("kind")=="personal" else 3
-   purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
-   if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
-   env["UMN_VGPU_MODE"]="vgpu"
-   env["UMN_VGPU_MODEL"]=model
-   env["UMN_VGPU_THREADS"]=str(threads)
-   env["OMP_NUM_THREADS"]=str(threads)
-   env["OPENBLAS_NUM_THREADS"]=str(threads)
-   env["UMN_VGPU_PRECISION_POLICY"]="auto"
-   env["UMN_VGPU_PRIORITY_POLICY"]="normal"
-   env["UMN_VGPU_PURPOSES"]=",".join(purposes)
-   env["UMN_VGPU_MODELS_DIR"]="/opt/umn-vgpu/models"
-   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
-   env["UMN_VGPU_INSTANCE_ID"]="nexora-native-"+safe(spawner.user.name,24)
-   env["UMN_VGPU_PROFILE"]=profile
-  else:
-   from server import umn_vgpu
-   with umn_vgpu.db_connect() as db:
-    linked=db.execute("SELECT a.email,a.verified,i.state,i.config FROM instances i JOIN accounts a ON a.username=i.username COLLATE NOCASE WHERE i.id=?",
-     (instance_id,)).fetchone()
-   with connect() as db:
-    identity=db.execute("SELECT email,email_verified_at FROM accounts WHERE username=? COLLATE NOCASE",
-     (spawner.user.name,)).fetchone()
-   if (not linked or linked["state"]!="online" or int(linked["verified"] or 0)<=0 or not identity
-       or int(identity["email_verified_at"] or 0)<=0
-       or str(linked["email"]).casefold()!=str(identity["email"]).casefold()):
-    raise RuntimeError("Selected VGPU instance is offline or no longer linked to this verified NEXORA identity; refusing to start.")
+  if instance_id:
    try:
-    instance_config=json.loads(linked["config"] or "{}")
-    model=str(instance_config.get("accelerator_model","mtx2080")).strip().lower()
-   except (TypeError,ValueError) as exc:
-    raise RuntimeError("Selected VGPU instance has invalid model configuration.") from exc
-   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected VGPU instance has an unsupported virtual model.")
-   threads=instance_config.get("threads","auto")
-   if str(threads).strip().isdigit() and int(threads)>0: threads=int(threads)
-   else: threads=3
-   precision=str(instance_config.get("precision","auto")).strip().lower()
-   priority=str(instance_config.get("priority","normal")).strip().lower()
-   env["UMN_VGPU_MODE"]="vgpu"
-   env["UMN_VGPU_MODEL"]=model
-   env["UMN_VGPU_THREADS"]=str(threads)
-   env["OMP_NUM_THREADS"]=str(threads)
-   env["OPENBLAS_NUM_THREADS"]=str(threads)
-   env["UMN_VGPU_PRECISION_POLICY"]=precision
-   env["UMN_VGPU_PRIORITY_POLICY"]=priority
-   env["UMN_VGPU_PURPOSES"]=",".join(instance_config.get("purposes",[]))
-   env["UMN_VGPU_MODELS_DIR"]="/opt/umn-vgpu/models"
-   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
-   env["UMN_VGPU_INSTANCE_ID"]=instance_id
-   env["UMN_VGPU_PROFILE"]=str(row["profile"] or instance_config.get("profile") or "balanced")
+    from server import umn_vgpu
+    with umn_vgpu.db_connect() as vgpu_db:
+     legacy=vgpu_db.execute("SELECT config FROM instances WHERE id=?",(instance_id,)).fetchone()
+    if legacy:
+     candidate=str(json.loads(legacy["config"] or "{}").get("accelerator_model",model)).strip().lower()
+     if candidate in {"mtx2080","mtx3060"}:model=candidate
+   except Exception:
+    # Old VGPU account storage is optional and is never an admission dependency.
+    pass
+  if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected NEXORA VGPU model is unsupported.")
+  profile=str(row["profile"] or "balanced").strip().lower()
+  if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
+  threads=4 if spawner.runner.get("kind")=="personal" else 3
+  purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
+  if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
+  env["UMN_VGPU_MODE"]="vgpu"
+  env["UMN_VGPU_MODEL"]=model
+  env["UMN_VGPU_THREADS"]=str(threads)
+  env["OMP_NUM_THREADS"]=str(threads)
+  env["OPENBLAS_NUM_THREADS"]=str(threads)
+  env["UMN_VGPU_PRECISION_POLICY"]="auto"
+  env["UMN_VGPU_PRIORITY_POLICY"]="normal"
+  env["UMN_VGPU_PURPOSES"]=",".join(purposes)
+  env["UMN_VGPU_MODELS_DIR"]="/opt/umn-vgpu/models"
+  env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
+  env["UMN_VGPU_INSTANCE_ID"]="nexora-native-"+safe(spawner.user.name,24)
+  env["UMN_VGPU_PROFILE"]=profile
  else:
   raise RuntimeError("Unknown NEXORA accelerator mode; refusing to start.")
  return env
