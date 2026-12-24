@@ -1824,9 +1824,9 @@ jobs:
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
             echo "[UMN vGPU cache] Retiring obsolete/incomplete immutable cache entries."
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-              --jq ".actions_caches[] | select(.key | startswith(\\"$CACHE_PREFIX\\")) | .id" |
-              while read -r cache_id; do
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" |
+              jq -r --arg prefix "$CACHE_PREFIX" '.actions_caches[]? | select((.key // "") | startswith($prefix)) | .id' |
+              while IFS= read -r cache_id; do
                 [ -n "$cache_id" ] || continue
                 gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
                 echo "[UMN vGPU cache] Deleted obsolete cache object $cache_id."
