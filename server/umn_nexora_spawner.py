@@ -773,8 +773,8 @@ def ensure_vgpu_models(r,model):
  script=f"""set -Eeuo pipefail
 ROOT={root_q}
 if [ -L "$ROOT" ]; then echo "Refusing symlink model cache root: $ROOT" >&2; exit 43; fi
-mkdir -p "$ROOT" /run/lock
-chmod 0755 "$ROOT"
+mkdir -p "$ROOT/image" "$ROOT/video" /run/lock
+chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 exec 9>/run/lock/umn-nexora-vgpu-models.lock
 flock -w 7200 9
 if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
