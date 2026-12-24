@@ -60,6 +60,12 @@ def test_generation_thread_budget_is_clamped_to_cgroup_cpu_quota(monkeypatch):
  assert env["OMP_DYNAMIC"]=="FALSE"
 
 
+def test_root_prefers_admin_mounted_model_cache(monkeypatch,tmp_path):
+ monkeypatch.delenv("UMN_VGPU_MODELS_DIR",raising=False)
+ mounted=tmp_path/"mounted-models";mounted.mkdir()
+ monkeypatch.setattr(generation,"_MOUNTED_MODEL_ROOT",mounted)
+ assert generation._root()==mounted.resolve()
+
 def test_generation_prefers_runner_native_engine(monkeypatch,tmp_path):
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.delenv("UMN_VGPU_SD_CLI",raising=False)
@@ -77,13 +83,11 @@ def test_missing_configured_engine_falls_back_to_image_binary(monkeypatch,tmp_pa
  monkeypatch.setattr(generation.pathlib,"Path",lambda p:fallback if str(p)=="/usr/local/bin/sd-cli" else real_path(p))
  assert generation._binary()==str(fallback.resolve())
 
-def test_nexora_image_builds_and_verifies_sd_cli_engine():
+def test_nexora_image_uses_runner_cache_for_native_sd_cli():
  dockerfile=(Path(__file__).resolve().parents[2]/"nexora"/"Dockerfile").read_text(encoding="utf-8")
- assert "/opt/umn-vgpu-driver/build-sd-engine.sh" in dockerfile
- assert "test -x /usr/local/bin/sd-cli" in dockerfile
- assert "/usr/local/bin/sd-cli -h" in dockerfile
- assert "grep -q \"not found\"" in dockerfile
- assert "UMN_VGPU_CPU_BUILD_SIGNATURE=generic" in dockerfile
+ assert "runner-cache-sha256-verified" in dockerfile
+ assert "/opt/umn-vgpu/models/engine" in dockerfile
+ assert "build-sd-engine.sh" not in dockerfile
 
 def test_native_engine_build_enables_openblas_and_disables_physical_gpu_backends():
  script=(Path(__file__).resolve().parents[1]/"build-sd-engine.sh").read_text(encoding="utf-8")
