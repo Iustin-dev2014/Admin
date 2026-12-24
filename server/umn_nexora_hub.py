@@ -97,7 +97,7 @@ def send_verification_email(email,code):
 def render_onboarding_email_html(username,email):
  user=html.escape(username,quote=True);address=html.escape(email,quote=True)
  cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
- memory="12 GB RAM per sesiune"
+ memory="16 GB RAM per sesiune"
  workspace_raw=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g").strip()
  workspace=html.escape(re.sub(r"(?i)g$"," GB",workspace_raw))
  extra_guide = """
@@ -120,9 +120,9 @@ def render_onboarding_email_html(username,email):
 <div class="panel"><h3>16 · Înțelege checkpoint-urile</h3><p>Workspace-ul notebook-ului este arhivat periodic și protejat criptografic.</p><p>Fișierele temporare din afara workspace-ului nu sunt garantate după oprirea containerului.</p></div>
 <div class="panel"><h3>17 · One‑Shot pentru sarcini scurte</h3><p>Folosește One‑Shot pentru un script punctual care nu are nevoie de stare între execuții.</p><p>Rezultatul include ieșirea standard, erorile, codul de ieșire și durata execuției.</p></div>
 <div class="panel"><h3>18 · Notebook pentru explorare</h3><p>Alege notebook-ul când ai nevoie de iterații, rezultate intermediare și explicații lângă cod.</p><p>Separă experimentele de codul final și curăță output-urile inutile.</p></div>
-<div class="panel"><h3>19 · RAM standardizată de 12 GB</h3><p>Fiecare sesiune interactivă primește o limită Docker de 12 GiB RAM, cu până la 10 GiB swap ca backing suplimentar. NEXORA păstrează minimum 2,5 GiB RAM fizică pentru host și admite sesiunea doar când există 12 GiB de capacitate combinată RAM/swap.</p><p>Dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil până la 15 minute; nu supra-alocăm memoria peste backing-ul verificat.</p></div>
+<div class="panel"><h3>19 · RAM standardizată de 16 GB</h3><p>Fiecare sesiune interactivă primește o limită Docker de 16 GiB RAM, cu până la 10 GiB swap ca backing suplimentar. NEXORA păstrează minimum 2,5 GiB RAM fizică pentru host și admite sesiunea doar când există 16 GiB de capacitate combinată RAM/swap.</p><p>Dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil până la 15 minute; nu supra-alocăm memoria peste backing-ul verificat.</p></div>
 <div class="panel"><h3>20 · Alegerea runnerului</h3><p>NEXORA compară runner-ele UMN online și autorizate, apoi selectează unul potrivit pentru încărcarea curentă.</p><p>Dacă backing-ul combinat RAM/swap este ocupat, NEXORA așteaptă până la 15 minute și apoi raportează lipsa capacității, fără să pornească un container subdimensionat.</p></div>
-<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include 3 vCPU, workspace de 10 GB și o limită de 12 GiB RAM per sesiune, susținută de backing RAM/swap și rezerva hostului.</p><p>GPU și TPU nu sunt incluse în planul Free standard. Nu există o cotă lunară numerică de mesaje/minute configurată în acest produs.</p></div>
+<div class="panel"><h3>21 · Limitele planului Free</h3><p>Free include 3 vCPU, workspace de 10 GB și o limită de 16 GiB RAM per sesiune, susținută de backing RAM/swap și rezerva hostului.</p><p>Acceleratorul virtual MTX 2080 / MTX 3060 este opțional și se configurează direct în JupyterLab. Nu reprezintă o placă video fizică; runtime-ul hibrid folosește CPU.</p></div>
 <div class="panel"><h3>22 · Izolarea gVisor</h3><p>Fiecare sesiune rulează într-un container separat cu runtime gVisor, rețea controlată și capabilități Linux restrânse.</p><p>Nu încerca să ocolești izolarea sau să accesezi resursele hostului ori ale altor utilizatori.</p></div>
 <div class="panel"><h3>23 · Protejează-ți contul</h3><p>Folosește o parolă unică și nu o introduce în notebook-uri, output-uri sau fișiere partajate.</p><p>Nu publica tokenuri, chei private, cookie-uri sau date personale în proiecte.</p></div>
 <div class="panel"><h3>24 · Cere ajutor eficient</h3><p>Descrie pagina, acțiunea, ora aproximativă și mesajul de eroare. Atașează un exemplu minim care reproduce problema.</p><p>Elimină parolele, adresele private, tokenurile și datele altor persoane înainte să trimiți un raport.</p></div>
@@ -130,7 +130,7 @@ def render_onboarding_email_html(username,email):
 <div class="step"><b>✓ Autentificare</b><span>Intră cu identitatea NEXORA confirmată și păstrează parola în siguranță.</span></div>
 <div class="step"><b>✓ Notebook</b><span>Deschide Launcher, creează un notebook Python 3 și rulează un print simplu.</span></div>
 <div class="step"><b>✓ Fișiere</b><span>Verifică directorul /workspace și creează un folder dedicat proiectului.</span></div>
-<div class="step"><b>✓ Resurse</b><span>Ține cont de limita standard de 12 GB RAM și de workspace-ul de 10 GB.</span></div>
+<div class="step"><b>✓ Resurse</b><span>Ține cont de limita standard de 16 GB RAM și de workspace-ul de 10 GB.</span></div>
 <div class="step"><b>✓ Salvare</b><span>Salvează notebook-ul și verifică dacă fișierele importante sunt în workspace.</span></div>
 <div class="step"><b>✓ Închidere</b><span>Oprește sesiunea când ai terminat pentru a elibera resursele runnerului.</span></div>
 <div class="panel">
@@ -204,18 +204,18 @@ def render_onboarding_email_html(username,email):
 <p>Raportează comportamentele neașteptate fără să încerci să ocolești controalele.</p>
 </div>
 <div class="panel">
-<h3>39 · Înțelege limita standard de 12 GB</h3>
-<p>Fiecare container are o limită de 12 GiB, susținută de RAM și până la 10 GiB swap; hostul păstrează 2,5 GiB RAM fizică.</p>
+<h3>39 · Înțelege limita standard de 16 GB</h3>
+<p>Fiecare container are o limită de 16 GiB, susținută de RAM și până la 10 GiB swap; hostul păstrează 2,5 GiB RAM fizică.</p>
 <p>Dacă memoria este ocupată, NEXORA folosește backing swap verificat sau așteaptă un runner cu capacitate combinată suficientă.</p>
 </div>
 <div class="panel">
 <h3>40 · Înțelege rezerva hostului</h3>
-<p>Fiecare container are o limită de 12 GiB RAM și până la 10 GiB swap backing. Pornirea cere 12 GiB capacitate combinată RAM/swap după păstrarea rezervei de 2,5 GiB RAM fizică pentru host.</p>
+<p>Fiecare container are o limită de 16 GiB RAM și până la 10 GiB swap backing. Pornirea cere 16 GiB capacitate combinată RAM/swap după păstrarea rezervei de 2,5 GiB RAM fizică pentru host.</p>
 <p>Dacă runnerul nu poate păstra și rezerva hostului, NEXORA trebuie să aleagă alt runner eligibil.</p>
 </div>
 <div class="panel">
 <h3>41 · De ce poate fi refuzată pornirea</h3>
-<p>Un runner offline, neautorizat sau fără 12 GiB backing RAM/swap disponibil după rezerva fizică a hostului nu poate găzdui în siguranță o sesiune nouă.</p>
+<p>Un runner offline, neautorizat sau fără 16 GiB backing RAM/swap disponibil după rezerva fizică a hostului nu poate găzdui în siguranță o sesiune nouă.</p>
 <p>Așteaptă revenirea unui runner sau eliberarea resurselor înainte de a reîncerca.</p>
 </div>
 <div class="panel">
@@ -337,8 +337,8 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <p>Creează o celulă Python, lipește exemplul și apasă Shift + Enter.</p></div>
 <p style="text-align:center;margin:30px 0 12px"><a class="cta" href="https://nexora.umn.internal/home">DESCHIDE UMN NEXORA →</a></p>
 <p style="font-size:11px;color:#8798a8">Dacă butonul nu funcționează, copiază adresa: https://nexora.umn.internal/home</p>
-<div class="panel"><h3>Resurse standard: 12 GB RAM pentru fiecare sesiune</h3>
-<p>Fiecare sesiune Free primește o limită de 12 GiB RAM. NEXORA rezervă capacitatea fizică înainte de pornire și păstrează minimum 2,5 GiB pentru host; dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil în loc să supra-alocheze memoria.</p>
+<div class="panel"><h3>Resurse standard: 16 GB RAM pentru fiecare sesiune</h3>
+<p>Fiecare sesiune Free primește o limită de 16 GiB RAM. NEXORA rezervă capacitatea fizică înainte de pornire și păstrează minimum 2,5 GiB pentru host; dacă resursele sunt ocupate, sesiunea așteaptă un runner eligibil în loc să supra-alocheze memoria.</p>
 </div>
 <h2>Ghid extins: cum lucrezi eficient</h2>
  {extra_guide}
@@ -350,10 +350,10 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <h2>Limitele planului Free, explicate</h2>
 <ul class="list">
 <li><strong>CPU:</strong> limita implicită este configurată prin numărul de vCPU al planului Free.</li>
-<li><strong>RAM:</strong> limită de 12 GiB RAM per sesiune, cu până la 10 GiB swap; admiterea cere 12 GiB backing combinat după rezerva de 2,5 GiB RAM fizică a hostului.</li>
+<li><strong>RAM:</strong> limită de 16 GiB RAM per sesiune, cu până la 10 GiB swap; admiterea cere 16 GiB backing combinat după rezerva de 2,5 GiB RAM fizică a hostului.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
-<li><strong>GPU/TPU:</strong> nu sunt incluse în planul Free standard.</li>
-<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu 12 GiB backing RAM/swap disponibili după rezerva de 2,5 GiB RAM fizică a hostului și spațiu suficient pentru workspace-ul de 10 GB.</li>
+<li><strong>VGPU:</strong> selectezi MTX 2080 sau MTX 3060 și profilul direct în JupyterLab; nu este necesar cont VGPU separat.</li>
+<li><strong>Disponibilitate:</strong> pornirea depinde de existența unui runner UMN online, autorizat, cu 16 GiB backing RAM/swap disponibili după rezerva de 2,5 GiB RAM fizică a hostului și spațiu suficient pentru workspace-ul de 10 GB.</li>
 <li><strong>Utilizare responsabilă:</strong> limita CPU este aplicată la nivel de container; activitatea susținută nu oprește automat o sesiune activă.</li>
 </ul>
 <h2>Depanare rapidă</h2>
@@ -361,7 +361,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <div class="step"><b>Notebook-ul nu răspunde?</b><span>Reîncarcă pagina după câteva secunde. Dacă problema persistă, oprește sesiunea din controlul JupyterHub și pornește-o din nou; workspace-ul persistent este separat de containerul temporar.</span></div>
 <div class="step"><b>Ai o eroare Python?</b><span>Citește traceback-ul de la ultima celulă, verifică numele variabilelor și versiunile pachetelor. O eroare de cod nu înseamnă automat că runnerul sau contul este defect.</span></div>
 <div class="step"><b>Nu găsești un fișier?</b><span>Verifică folderul curent al notebook-ului și browserul de fișiere JupyterLab. Folosește căi relative pentru proiectele păstrate în workspace.</span></div>
-<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN; containerul primește 12 GiB RAM numai după rezervarea sigură a capacității, iar runnerul păstrează minimum 2,5 GiB pentru host.</p>
+<p>Acest ghid descrie comportamentul curent al planului Free. Limitele tehnice pot fi ajustate în funcție de capacitatea infrastructurii UMN; containerul primește 16 GiB RAM numai după rezervarea sigură a capacității, iar runnerul păstrează minimum 2,5 GiB pentru host.</p>
 </td></tr>
 <tr><td class="footer"><strong>UMN · NEXORA</strong><br>Mesaj automat de bun venit. Nu răspunde cu parola sau cu date de autentificare.<br>Contul NEXORA este independent de UMN Cloud / Nextcloud.<br>Dacă nu ai creat acest cont, contactează administratorul UMN.</td></tr>
 </table></td></tr></table></body></html>"""
@@ -370,16 +370,15 @@ def send_onboarding_email(username,email):
  credentials=_system_mail_credentials();sender_email=credentials[0]
  digest=hashlib.sha256(username.casefold().encode("utf-8")).hexdigest()[:32]
  msg=EmailMessage()
- msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 4)"
+ msg["Subject"]="UMN NEXORA · Ghidul complet de bun venit (ediția 5)"
  msg["From"]=f"UMN NEXORA <{sender_email}>"
  msg["To"]=email
- msg["Message-ID"]=f"<nexora-welcome-v4-{digest}@umn.internal>"
+ msg["Message-ID"]=f"<nexora-welcome-v5-{digest}@umn.internal>"
  msg.set_content(
   f"Bine ai venit în UMN NEXORA, {username}!\n"
   "Contul tău a fost confirmat. Deschide https://nexora.umn.internal/home\n"
-  f"Plan Free: {os.environ.get('UMN_NEXORA_DEFAULT_CPUS','3')} vCPU, "
-  "12 GB RAM per sesiune, "
-  f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','10g')} workspace, fără GPU/TPU.\n"
+  f"Plan Free: 3 vCPU pe Admin sau 4 vCPU pe Personal Runner, 16 GB RAM per sesiune, "
+  f"{os.environ.get('UMN_NEXORA_WORKSPACE_LIMIT','10g')} workspace; acceleratorul vGPU virtual MTX 2080 / MTX 3060 este opțional și se selectează din JupyterLab.\n"
   "NEXORA folosește runnerul eligibil cel mai puțin încărcat și sandbox-uri izolate.")
  msg.add_alternative(render_onboarding_email_html(username,email),subtype="html")
  _send_system_message(msg,credentials)
@@ -400,10 +399,10 @@ def deliver_onboarding_email(username):
   attempts=(int(existing["attempts"]) if existing else 0)+1
   if attempts>8:
    db.commit();return {"sent":False,"reason":"retry_limit"}
-  message_id=f"<nexora-welcome-v4-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
+  message_id=f"<nexora-welcome-v5-{hashlib.sha256(row['username'].casefold().encode()).hexdigest()[:32]}@umn.internal>"
   db.execute("""INSERT INTO onboarding_emails(username,email,status,attempts,attempted_at,sent_at,message_id,last_error,email_version)
-   VALUES(?,?,'sending',?,?,0,?,'',4)
-   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=4""",
+   VALUES(?,?,'sending',?,?,0,?,'',5)
+   ON CONFLICT(username) DO UPDATE SET email=excluded.email,status='sending',attempts=excluded.attempts,attempted_at=excluded.attempted_at,message_id=excluded.message_id,last_error='',email_version=5""",
    (row["username"],row["email"],attempts,now,message_id))
   db.commit()
  try:
@@ -421,7 +420,7 @@ def deliver_pending_onboarding_emails(limit=250):
  with connect() as db:
   users=[r["username"] for r in db.execute("""SELECT a.username FROM accounts a
    LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
-   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<4 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
+   WHERE a.status='active' AND a.email_verified_at>0 AND (o.username IS NULL OR o.email_version<5 OR o.status='failed' OR (o.status='sending' AND o.attempted_at<?))
    ORDER BY a.created_at LIMIT ?""",(int(time.time())-900,max(1,min(int(limit),1000)))).fetchall()]
  results={"sent":0,"already_sent":0,"failed":0,"skipped":0}
  for name in users:
