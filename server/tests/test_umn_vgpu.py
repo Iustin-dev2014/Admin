@@ -157,7 +157,7 @@ def test_nexora_accelerator_ui_has_independent_cpu_and_vgpu_actions():
 
 def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
-    assert 'mkdir -p "$ROOT/image" "$ROOT/video" /run/lock' in source
+    assert 'mkdir -p /run/lock' in source
     assert 'chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"' in source
     assert 'target=/models' in source
     assert 'nohup bash "$STATE_DIR/worker.sh"' in source
@@ -166,5 +166,6 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'kill -0 "$pid"' in source
     assert 'tail -c 700' in source
     downloader = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+    assert 'mkdir -p "$ROOT/image" "$ROOT/video"' in downloader
     assert '--retry 20 --retry-all-errors' in downloader
     assert '--speed-time 180 --speed-limit 16384 --max-time 0' in downloader
