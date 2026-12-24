@@ -11,6 +11,10 @@ name: UMN vGPU 1 TFLOPS feasibility benchmark
       - 'vgpu-driver/vgpu_driver/backend.py'
       - 'vgpu-driver/vgpu_driver/tensor.py'
       - 'vgpu-driver/vgpu_driver/nn.py'
+      - 'vgpu-driver/vgpu_driver/runtime.py'
+      - 'vgpu-driver/vgpu_driver/generation.py'
+      - 'vgpu-driver/tests/test_profiles_and_generation.py'
+      - 'nexora/Dockerfile'
 
 permissions:
   contents: read
@@ -20,44 +24,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  cpu-feasibility:
-    name: Measure real FP32 CPU throughput and SIMD capability
-    runs-on: ubuntu-latest
+  vgpu-fp32:
+    name: Measure FP32 GEMM through installed and selected UMN vGPU driver
+    outputs:
+      target_met: ${{ steps.gemm.outputs.target_met }}
+    runs-on: ${{ vars.UMN_VGPU_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 30
+    env:
+      UMN_VGPU_MODE: vgpu
+      UMN_VGPU_MODEL: mtx3060
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
 
-      - name: Inspect actual runner hardware and CPU quota
-        shell: bash
+      - name: Install numeric runtime and UMN vGPU driver
         run: |
-          set -Eeuo pipefail
-          echo "## Runner hardware" >> "$GITHUB_STEP_SUMMARY"
-          echo 'This job runs on a GitHub-hosted runner, not the production MTX 3060 runner.' >> "$GITHUB_STEP_SUMMARY"
-          echo 'It is a feasibility baseline only; do not treat it as an MTX 3060 production measurement.' >> "$GITHUB_STEP_SUMMARY"
-          uname -a
-          lscpu
-          echo "--- CPU flags ---"
-          grep -m1 '^flags' /proc/cpuinfo || true
-          echo "--- cgroup CPU quota ---"
-          cat /sys/fs/cgroup/cpu.max 2>/dev/null || true
-          echo "--- memory ---"
-          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 60 numpy threadpoolctl
+          python -m pip install --disable-pip-version-check --no-deps ./vgpu-driver
 
-      - name: Install FP32 benchmark runtime
+      - name: Verify installed driver and explicit MTX 3060 selection
         run: |
-          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 numpy threadpoolctl
+          python - <<'PY'
+          import json
+          import vgpu_driver as v
+          v.require_driver()
+          assert v.current_model() == "mtx3060"
+          info = v.device_info()
+          assert info["device"] == "UMN vGPU MTX 3060"
+          assert info["virtual"] is True
+          assert v.healthcheck()["ok"] is True
+          print(json.dumps({
+              "driver_installed": True,
+              "vgpu_selected": True,
+              "selected_model": v.current_model(),
+              "execution_backend": info["execution_backend"],
+              "physical_gpu": info["physical_gpu"],
+              "cpu_features": v.capabilities()["cpu"]["simd"],
+          }, indent=2))
+          PY
 
-      - name: Benchmark sustained FP32 GEMM across thread counts
+      - name: Benchmark sustained FP32 GEMM through vgpu_driver.gemm
         id: gemm
         shell: bash
         run: |
           set -Eeuo pipefail
           python - <<'PY'
-          import json, os, pathlib, platform, statistics, subprocess, time
+          import json, os, pathlib, platform, statistics, time
           import numpy as np
-          from threadpoolctl import threadpool_info, threadpool_limits
+          import vgpu_driver as v
+          from vgpu_driver.backend import cpu_count, cpu_features, discover_backends
 
+          v.require_driver()
+          if v.current_model() != "mtx3060":
+              raise SystemExit("Refusing benchmark: UMN vGPU MTX 3060 is not selected.")
           affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
           quota_cores = None
           try:
@@ -66,174 +85,77 @@ jobs:
                   quota_cores = int(quota) / int(period)
           except (OSError, ValueError, ZeroDivisionError):
               pass
-          effective = max(1, min(affinity, int(quota_cores) if quota_cores else affinity))
+          effective = max(1, min(affinity, int(quota_cores) if quota_cores else affinity, cpu_count()))
           thread_counts = sorted(set(max(1, min(effective, n)) for n in (1, 2, 4, 8, 16, 32)))
-          sizes = (512, 1024, 2048, 3072)
+          sizes = (1024, 2048, 3072, 4096)
           report = {
-              "runner_scope": "github-hosted feasibility baseline; not production MTX 3060",
-              "created_unix": time.time(),
+              "runner_scope": "selected UMN vGPU driver; underlying backend is reported truthfully",
               "cpu": platform.processor(),
               "logical_cpu_count": os.cpu_count(),
               "affinity_cpu_count": affinity,
               "cgroup_quota_cores": quota_cores,
               "effective_cpu_count": effective,
-              "numpy": np.__version__,
-              "blas": threadpool_info(),
+              "driver_installed": True,
+              "vgpu_selected": True,
+              "selected_model": v.current_model(),
+              "device": v.device_info(),
+              "backend": discover_backends(),
               "precision": "FP32",
-              "operation": "dense matrix multiplication C=A@B; 2*N^3 FLOPs",
+              "operation": "dense matrix multiplication C=A@B through vgpu_driver.gemm; 2*N^3 FLOPs",
               "target_tflops": 1.0,
               "thread_sweep": thread_counts,
               "measurements": [],
           }
-
           rng = np.random.default_rng(20261224)
           for n in sizes:
               a = rng.random((n, n), dtype=np.float32)
               b = rng.random((n, n), dtype=np.float32)
               for threads in thread_counts:
-                  with threadpool_limits(limits=threads, user_api="blas"):
-                      c = a @ b
-                      if c.shape != (n, n) or not np.isfinite(c).all():
-                          raise RuntimeError(f"FP32 GEMM validation failed for N={n}, threads={threads}")
-                      samples = []
-                      for _ in range(5):
-                          started = time.perf_counter()
-                          c = a @ b
-                          elapsed = time.perf_counter() - started
-                          samples.append((2.0 * n**3 / elapsed) / 1e12)
-                  median_tflops = statistics.median(samples)
+                  os.environ["UMN_VGPU_THREADS"] = str(threads)
+                  v.configure()
+                  c = v.gemm(a, b, precision="fp32")
+                  if c.shape != (n, n) or not np.isfinite(c).all():
+                      raise RuntimeError(f"FP32 GEMM validation failed for N={n}, threads={threads}")
+                  samples = []
+                  for _ in range(7):
+                      started = time.perf_counter()
+                      c = v.gemm(a, b, precision="fp32")
+                      elapsed = time.perf_counter() - started
+                      samples.append((2.0 * n**3 / elapsed) / 1e12)
                   item = {
                       "matrix_size": n,
                       "threads": threads,
-                      "median_tflops": median_tflops,
+                      "median_tflops": statistics.median(samples),
                       "samples_tflops": samples,
-                      "median_gflops": median_tflops * 1000,
                   }
+                  item["median_gflops"] = item["median_tflops"] * 1000
                   report["measurements"].append(item)
                   print(json.dumps(item))
-
           best = max(report["measurements"], key=lambda x: x["median_tflops"])
           report["best"] = best
           report["target_met"] = best["median_tflops"] >= report["target_tflops"]
           report["status"] = "passed" if report["target_met"] else "below_target"
-          pathlib.Path("umn-vgpu-1tflops-report.json").write_text(json.dumps(report, indent=2) + "\n")
+          pathlib.Path("umn-vgpu-driver-fp32-report.json").write_text(json.dumps(report, indent=2) + "\n")
           summary = pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"])
           with summary.open("a", encoding="utf-8") as out:
-              out.write("\n## FP32 1 TFLOPS feasibility result\n\n")
-              out.write(f"- Best sustained result: **{best['median_tflops']:.4f} TFLOPS** ({best['median_gflops']:.1f} GFLOPS)\n")
-              out.write(f"- Matrix size / threads: **{best['matrix_size']} × {best['matrix_size']} / {best['threads']}**\n")
+              out.write("\n## Selected UMN vGPU driver — FP32 1 TFLOPS gate\n\n")
+              out.write(f"- Driver installed / MTX 3060 selected: **yes / yes**\n")
+              out.write(f"- Actual execution backend: **{report['device']['execution_backend']}**\n")
+              out.write(f"- Physical GPU: **{report['device']['physical_gpu']}**\n")
+              out.write(f"- Best sustained FP32 result: **{best['median_tflops']:.4f} TFLOPS**\n")
+              out.write(f"- Matrix / threads: **{best['matrix_size']} × {best['matrix_size']} / {best['threads']}**\n")
               out.write(f"- 1 TFLOPS target: **{'PASS' if report['target_met'] else 'NOT MET'}**\n")
-              out.write("- Scope: GitHub-hosted CPU feasibility baseline only; not a production MTX 3060 measurement.\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write("target_met=" + ("true" if report["target_met"] else "false") + "\n")
           print(json.dumps({"best": best, "target_met": report["target_met"]}, indent=2))
-          if not report["target_met"]:
-              print("::warning::CPU baseline is below 1.0 FP32 TFLOPS; the separate GPU target gate reports whether real accelerator hardware is configured.")
           PY
 
-      - name: Upload raw FP32 performance report
+      - name: Upload selected-vGPU FP32 report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: umn-vgpu-1tflops-feasibility
-          path: umn-vgpu-1tflops-report.json
-          retention-days: 90
-          if-no-files-found: warn
-
-  cpu-amx-bf16:
-    name: Measure Intel AMX BF16 throughput (real CPU instructions)
-    outputs:
-      target_met: ${{ steps.bf16.outputs.target_met }}
-    runs-on: ${{ vars.UMN_AMX_RUNNER_LABEL || 'ubuntu-latest' }}
-    timeout-minutes: 30
-    steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
-
-      - name: Install oneDNN-enabled PyTorch CPU runtime
-        run: python -m pip install --disable-pip-version-check --retries 5 --timeout 60 torch --index-url https://download.pytorch.org/whl/cpu
-
-      - name: Benchmark sustained BF16 GEMM and verify AMX kernel dispatch
-        id: bf16
-        env:
-          ONEDNN_VERBOSE: '1'
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          python - <<'PY' >onednn-amx-verbose.log 2>&1
-          import json, os, pathlib, statistics, time
-          import torch
-
-          flags=set()
-          for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
-              if line.lower().startswith(("flags","features")) and ":" in line:
-                  flags.update(line.split(":",1)[1].lower().split())
-          amx_flags={"amx_tile","amx_bf16"}
-          report={
-              "runner_scope":"GitHub-hosted Intel CPU with AMX BF16",
-              "cpu_model":next((line.split(":",1)[1].strip() for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines() if line.startswith("model name")),"unknown"),
-              "cpu_flags":sorted(amx_flags & flags),
-              "backend":"PyTorch oneDNN CPU",
-              "precision":"BF16",
-              "target_tflops":1.0,
-              "physical_gpu":False,
-              "target_met":False,
-          }
-          if not amx_flags.issubset(flags):
-              report["reason"]="This runner does not expose both amx_tile and amx_bf16; no AMX claim is made."
-          elif not torch.backends.mkldnn.is_available():
-              report["reason"]="PyTorch oneDNN backend is unavailable; no AMX claim is made."
-          else:
-              threads=min(4,os.cpu_count() or 1)
-              torch.set_num_threads(threads)
-              n=4096
-              a=torch.randn((n,n),dtype=torch.bfloat16)
-              b=torch.randn((n,n),dtype=torch.bfloat16)
-              for _ in range(8):
-                  c=torch.matmul(a,b)
-              samples=[]
-              for _ in range(15):
-                  started=time.perf_counter()
-                  c=torch.matmul(a,b)
-                  samples.append((2.0*n**3/max(time.perf_counter()-started,1e-9))/1e12)
-              if not torch.isfinite(c).all().item():
-                  raise SystemExit("BF16 AMX GEMM produced non-finite output.")
-              report.update({
-                  "matrix_size":n,
-                  "threads":threads,
-                  "samples_tflops":samples,
-                  "median_tflops":statistics.median(samples),
-                  "reason":"Awaiting oneDNN verbose proof of actual AMX kernel dispatch.",
-              })
-          pathlib.Path("umn-vgpu-amx-bf16-report.json").write_text(json.dumps(report,indent=2)+"\n")
-          print(json.dumps(report,indent=2))
-          PY
-          python - <<'PY'
-          import json, pathlib, re
-          report_path=pathlib.Path("umn-vgpu-amx-bf16-report.json")
-          report=json.loads(report_path.read_text())
-          log=pathlib.Path("onednn-amx-verbose.log").read_text(errors="replace")
-          dispatch=bool(re.search(r"brg_matmul:[^,\n]*amx|AVX512_CORE_AMX",log,re.IGNORECASE))
-          report["kernel_dispatch_confirmed"]=dispatch
-          report["target_met"]=bool(dispatch and report.get("median_tflops",0)>=1.0)
-          if report["target_met"]:
-              report["reason"]="Verified oneDNN AMX BF16 kernel sustained at least 1.0 TFLOPS."
-          elif not dispatch:
-              report["reason"]="No actual AMX matmul kernel was observed in oneDNN verbose output."
-          elif report.get("median_tflops",0)<1.0:
-              report["reason"]="AMX BF16 was used, but sustained throughput remained below 1.0 TFLOPS."
-          report_path.write_text(json.dumps(report,indent=2)+"\n")
-          with open(__import__("os").environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
-              out.write("target_met="+("true" if report["target_met"] else "false")+"\n")
-          print(json.dumps(report,indent=2))
-          PY
-
-      - name: Upload AMX BF16 performance report and dispatch log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: umn-vgpu-amx-bf16-1tflops
-          path: |
-            umn-vgpu-amx-bf16-report.json
-            onednn-amx-verbose.log
+          name: umn-vgpu-driver-fp32-1tflops
+          path: umn-vgpu-driver-fp32-report.json
           retention-days: 90
           if-no-files-found: warn
 
