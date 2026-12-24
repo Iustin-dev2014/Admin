@@ -761,6 +761,18 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("/index.php/login/webauthn/finish", nextcloud_auth_smoke)
         self.assertIn("HTTP 400", nextcloud_auth_smoke)
         self.assertIn("valid challenge and RP ID", nextcloud_auth_smoke)
+        self.assertIn('app:list", "--enabled", "--output=json', nextcloud_auth_smoke)
+        self.assertIn('app:disable", "activity', nextcloud_auth_smoke)
+        self.assertIn('app:enable", "activity', nextcloud_auth_smoke)
+        self.assertIn("Files root remains healthy with Activity enabled", nextcloud_auth_smoke)
+        nexora_service_step = workflow[workflow.index("name: Install and start UMN NEXORA notebook platform"):workflow.index("name: Save reusable NEXORA Python runtime")]
+        self.assertIn("if: ${{ !cancelled() }}", nexora_service_step)
+        mail_delivery_step = workflow[workflow.index("name: Prepare authenticated UMN Mail delivery for NEXORA verification codes"):workflow.index("name: Send the NEXORA welcome guide once to every existing verified account")]
+        self.assertIn("steps.umn-mail-service.outcome == 'success'", mail_delivery_step)
+        self.assertNotIn("steps.umn-nexora-service.outcome", mail_delivery_step)
+        mail_health_step = workflow[workflow.index("name: Verify UMN Mail and shared HTTPS ingress after Nextcloud"):workflow.index("name: Diagnose shared HTTPS ingress independently of Mail")]
+        self.assertIn("steps.umn-mail-service.outcome == 'success'", mail_health_step)
+        self.assertNotIn("steps.umn-nextcloud-service.outcome", mail_health_step)
         self.assertIn("UMN shared identity database is not readable by the Nextcloud PHP user", workflow)
         self.assertIn("umask 0002", workflow)
         self.assertIn("nextcloud_permission_probe", workflow)
