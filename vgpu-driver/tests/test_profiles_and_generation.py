@@ -67,6 +67,20 @@ def test_generation_prefers_runner_native_engine(monkeypatch,tmp_path):
  monkeypatch.setattr(generation.shutil,"which",lambda name:"/usr/local/bin/sd-cli")
  assert generation._binary()==str(native.resolve())
 
+def test_missing_configured_engine_falls_back_to_image_binary(monkeypatch,tmp_path):
+ monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
+ monkeypatch.setenv("UMN_VGPU_SD_CLI",str(tmp_path/"missing"/"sd-cli"))
+ monkeypatch.setattr(generation.shutil,"which",lambda name:None)
+ fallback=tmp_path/"usr-local-sd-cli";fallback.write_text("#!/bin/sh\\nexit 0\\n");fallback.chmod(0o755)
+ monkeypatch.setattr(generation,"_root",lambda:tmp_path/"models")
+ monkeypatch.setattr(generation.pathlib,"Path",generation.pathlib.Path)
+ monkeypatch.setattr(generation,"_output",lambda:tmp_path)
+ monkeypatch.setattr(generation,"_models",lambda:{})
+ monkeypatch.setattr(generation,"_memory_limit_gib",lambda:32)
+ monkeypatch.setattr(generation,"current_model",lambda:"mtx3060")
+ monkeypatch.setattr(generation.pathlib,"Path",lambda p: __import__("pathlib").Path(fallback) if p=="/usr/local/bin/sd-cli" else __import__("pathlib").Path(p))
+ assert generation._binary()==str(fallback.resolve())
+
 def test_nexora_image_builds_and_verifies_sd_cli_engine():
  dockerfile=(Path(__file__).resolve().parents[2]/"nexora"/"Dockerfile").read_text(encoding="utf-8")
  assert "/opt/umn-vgpu-driver/build-sd-engine.sh" in dockerfile
