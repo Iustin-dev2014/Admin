@@ -89,19 +89,13 @@ def test_nexora_image_uses_runner_cache_for_native_sd_cli():
  assert "/opt/umn-vgpu/models/engine" in dockerfile
  assert "build-sd-engine.sh" not in dockerfile
 
-def test_native_engine_build_enables_openblas_and_disables_physical_gpu_backends():
- script=(Path(__file__).resolve().parents[1]/"build-sd-engine.sh").read_text(encoding="utf-8")
- assert "-DGGML_BLAS=ON" in script
- assert "-DGGML_BLAS_VENDOR=OpenBLAS" in script
- assert "GGML_OPENBLAS" not in script
- assert "-DGGML_CUDA=OFF" in script and "-DGGML_VULKAN=OFF" in script
- assert '-DGGML_NATIVE="$NATIVE_FLAG"' in script
- assert "NATIVE_FLAG=ON" in script and "NATIVE_FLAG=OFF" in script
- assert 'CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"' in script
- assert 'SOURCE="$WORK/source"' in script
- assert 'git -C "$SOURCE" fetch --no-tags --depth 1 origin "$COMMIT"' in script
- assert '-S "$SOURCE" -B "$WORK/build"' in script
- assert 'quarantine="$WORK/source.quarantine.$(date +%s).$"' in script
- assert 'mv -- "$SOURCE" "$quarantine"' in script
- assert 'Preserved stale engine source cache' in script
- assert 'if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then' in script and "--check" in script
+def test_model_preparation_downloads_prebuilt_engine_without_compilation():
+ script=(Path(__file__).resolve().parents[1]/"prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+ assert "releases/download/master-1300-43c763e" in script
+ assert "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip" in script
+ assert '"$ENGINE" -h' in script
+ assert '"$ENGINE" -M dgl --script' in script
+ assert "build-sd-engine.sh" not in script
+ assert "cmake --build" not in script
+ assert "git clone" not in script
+ assert "c++" not in script
