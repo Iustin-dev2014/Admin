@@ -2218,8 +2218,9 @@ jobs:
           echo "Restored Nextcloud config validated against the UMN PostgreSQL database.\\n";
           '
           fi
-          # The PHP container runs as www-data. Grant only that group read access
-          # to the shared UMN identity SQLite database and its WAL sidecars.
+          # The PHP container runs as www-data (uid/gid 33). Keep the main
+          # identity DB owner-writable for the Admin API and group-readable for
+          # Nextcloud; WAL/SHM sidecars inherit runner write ACLs below.
           for identity_file in database/umn-cloud/umn-cloud.sqlite3*; do
             [ -f "$identity_file" ] || continue
             sudo chown "$(id -u):33" "$identity_file"
