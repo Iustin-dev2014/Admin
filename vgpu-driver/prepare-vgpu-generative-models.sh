@@ -146,7 +146,8 @@ else
 fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 export LD_LIBRARY_PATH="$ROOT/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-missing_libraries="$(ldd "$ENGINE" 2>/dev/null | awk '/not found/ {print $1}')"
+ldd_output="$(ldd "$ENGINE" 2>&1 || true)"
+missing_libraries="$(printf '%s\n' "$ldd_output" | awk '/not found/ {print $1}')"
 if [[ -n "$missing_libraries" ]]; then
   echo "Prebuilt MTX 3060 engine has unresolved runtime libraries: $missing_libraries" >&2
   exit 5
