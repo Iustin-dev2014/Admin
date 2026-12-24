@@ -100,31 +100,9 @@ download() {
   echo "Unable to prepare a verified model file after a clean retry: $target" >&2
   return 3
 }
-# Saturate the Admin Node's outbound bandwidth with independent,
-# checksum-pinned model transfers while the small prebuilt engine is downloaded.
-mkdir -p "$ROOT/.download-logs"
-download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
-download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
-download "$TEXT_URL" "$TEXT" "$TEXT_SHA" >"$ROOT/.download-logs/text.log" 2>&1 & PID_TEXT=$!
-download "$VAE_URL" "$VAE" "$VAE_SHA" >"$ROOT/.download-logs/vae.log" 2>&1 & PID_VAE=$!
-(
-  while kill -0 "$PID_IMAGE" 2>/dev/null || kill -0 "$PID_VIDEO" 2>/dev/null || kill -0 "$PID_TEXT" 2>/dev/null || kill -0 "$PID_VAE" 2>/dev/null; do
-    for name in image video text vae; do
-      case "$name" in
-        image) file="$IMAGE" ;;
-        video) file="$VIDEO" ;;
-        text) file="$TEXT" ;;
-        vae) file="$VAE" ;;
-      esac
-      bytes=0
-      [[ -f "$file.part" ]] && bytes="$(stat -c %s "$file.part" 2>/dev/null || echo 0)"
-      [[ -f "$file" ]] && bytes="$(stat -c %s "$file" 2>/dev/null || echo 0)"
-      echo "[UMN vGPU download] $name: $bytes bytes received"
-    done
-    sleep 15
-  done
-) &
-DOWNLOAD_MONITOR_PID=$!
+# Verify the small prebuilt engine first, then saturate the Admin Node's
+# outbound bandwidth with four independent checksum-pinned model transfers.
+
 # Download the upstream prebuilt CPU CLI release. Never compile C/C++ on the
 # Admin Node: the release archive is small, version-pinned, and validated before
 # it enters the persistent cache. The model weights remain independently
@@ -179,6 +157,29 @@ for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2
 done
 chmod 0755 "$ROOT/engine"
 chmod 0555 "$ENGINE"
+mkdir -p "$ROOT/.download-logs"
+download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
+download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
+download "$TEXT_URL" "$TEXT" "$TEXT_SHA" >"$ROOT/.download-logs/text.log" 2>&1 & PID_TEXT=$!
+download "$VAE_URL" "$VAE" "$VAE_SHA" >"$ROOT/.download-logs/vae.log" 2>&1 & PID_VAE=$!
+(
+  while kill -0 "$PID_IMAGE" 2>/dev/null || kill -0 "$PID_VIDEO" 2>/dev/null || kill -0 "$PID_TEXT" 2>/dev/null || kill -0 "$PID_VAE" 2>/dev/null; do
+    for name in image video text vae; do
+      case "$name" in
+        image) file="$IMAGE" ;;
+        video) file="$VIDEO" ;;
+        text) file="$TEXT" ;;
+        vae) file="$VAE" ;;
+      esac
+      bytes=0
+      [[ -f "$file.part" ]] && bytes="$(stat -c %s "$file.part" 2>/dev/null || echo 0)"
+      [[ -f "$file" ]] && bytes="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+      echo "[UMN vGPU download] $name: $bytes bytes received"
+    done
+    sleep 15
+  done
+) &
+DOWNLOAD_MONITOR_PID=$!
 download_rc=0
 wait "$PID_IMAGE" || download_rc=$?
 wait "$PID_VIDEO" || download_rc=$?
