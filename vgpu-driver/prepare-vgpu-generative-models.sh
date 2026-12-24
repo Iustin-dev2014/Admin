@@ -10,6 +10,8 @@ if [[ "$(id -u)" != "0" ]]; then
   exit 2
 fi
 ROOT="${UMN_VGPU_MODELS_DIR:-/models}"
+DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"
+[[ -d "$DRIVER_ROOT" ]] || { echo "UMN_VGPU_DRIVER_ROOT is missing: $DRIVER_ROOT" >&2; exit 2; }
 [[ "$ROOT" = /* ]] || { echo "UMN_VGPU_MODELS_DIR must be absolute." >&2; exit 2; }
 [[ ! -L "$ROOT" ]] || { echo "Refusing symlink model-cache root: $ROOT" >&2; exit 2; }
 mkdir -p "$ROOT/image" "$ROOT/video"
@@ -98,7 +100,16 @@ download() {
   echo "Unable to prepare a verified model file after a clean retry: $target" >&2
   return 3
 }
-# Build the native CPU engine once on this runner. The resulting binary is
+# Saturate the Admin Node's available outbound bandwidth with independent,
+# checksum-pinned transfers. The native engine build runs concurrently so
+# compilation time is not added after the 12 GiB network transfer.
+mkdir -p "$ROOT/.download-logs"
+download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
+download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
+download "$TEXT_URL" "$TEXT" "$TEXT_SHA" >"$ROOT/.download-logs/text.log" 2>&1 & PID_TEXT=$!
+download "$VAE_URL" "$VAE" "$VAE_SHA" >"$ROOT/.download-logs/vae.log" 2>&1 & PID_VAE=$!
+# Build the native CPU engine once on the Admin Node, never in a NEXORA
+# container or on a selected Personal/Minecraft runner. The resulting binary is
 # stored beside the verified public model weights and mounted read-only into
 # MTX 3060 notebook containers. GGML_NATIVE detects AVX-512/VNNI only when the
 # runner CPU exposes those instructions; no unsupported ISA is forced.
@@ -125,11 +136,17 @@ fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 chmod 0755 "$ROOT/engine"
 chmod 0555 "$ENGINE"
-download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA"
-download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA"
-download "$TEXT_URL" "$TEXT" "$TEXT_SHA"
-download "$VAE_URL" "$VAE" "$VAE_SHA"
-
+download_rc=0
+wait "$PID_IMAGE" || download_rc=$?
+wait "$PID_VIDEO" || download_rc=$?
+wait "$PID_TEXT" || download_rc=$?
+wait "$PID_VAE" || download_rc=$?
+if [[ "$download_rc" -ne 0 ]]; then
+  echo "One or more parallel model downloads failed; diagnostics follow:" >&2
+  for log in "$ROOT"/.download-logs/*.log; do echo "===== $log =====" >&2; tail -n 80 "$log" >&2 || true; done
+  exit "$download_rc"
+fi
+rm -rf "$ROOT/.download-logs"
 
 manifest_tmp="$ROOT/.umn-vgpu-models.sha256.tmp"
 cat > "$manifest_tmp" <<EOF
