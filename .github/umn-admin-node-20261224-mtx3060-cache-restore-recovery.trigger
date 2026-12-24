@@ -1,0 +1,1 @@
+Restart Admin Node from latest main. Ensure a failed GitHub Actions cache restore does not block the NEXORA pipeline: continue after restore errors, validate the restored cache, delete and fully reset a corrupt cache, then perform direct parallel Admin Node downloads and save the repaired GitHub cache. Keep all other Admin/NEXORA services and user workspaces intact.
