@@ -138,6 +138,75 @@ def main() -> int:
             "Nextcloud login HTML is missing Cache-Control: no-store; "
             f"received Cache-Control={page.headers.get('Cache-Control', '')!r}."
         )
+
+    # Exercise Nextcloud 35's real passwordless/WebAuthn challenge route with
+    # the same session cookie and request token as the browser login page.
+    # This catches a 500 before a physical authenticator is involved.
+    webauthn_response = session.post(
+        urljoin(base, "/index.php/login/webauthn/start"),
+        data={"loginName": args.valid_uid},
+        headers={
+            "Origin": base,
+            "Referer": page.url,
+            "requesttoken": form.request_token,
+            "X-Requested-With": "XMLHttpRequest",
+        },
+        timeout=(8, 25),
+        allow_redirects=False,
+    )
+    if webauthn_response.status_code != 200:
+        raise SystemExit(
+            "Nextcloud WebAuthn/passkey challenge endpoint did not return HTTP 200: "
+            f"HTTP {webauthn_response.status_code}; "
+            f"response={webauthn_response.text[:500]!r}."
+        )
+    try:
+        webauthn_options = webauthn_response.json()
+    except ValueError as exc:
+        raise SystemExit("Nextcloud WebAuthn challenge did not return JSON.") from exc
+    if not isinstance(webauthn_options, dict) or not webauthn_options.get("challenge"):
+        raise SystemExit("Nextcloud WebAuthn challenge response has no challenge value.")
+    expected_rp_id = urlsplit(base).hostname
+    if webauthn_options.get("rpId") != expected_rp_id:
+        raise SystemExit(
+            "Nextcloud WebAuthn relying-party ID does not match the canonical Cloud host: "
+            f"expected {expected_rp_id!r}, got {webauthn_options.get('rpId')!r}."
+        )
+    print(
+        "PASS: Nextcloud WebAuthn/passkey challenge endpoint returned HTTP 200 "
+        f"with a valid challenge and RP ID {expected_rp_id}."
+    )
+
+    # The finish route must reject a request without a preceding challenge
+    # cleanly (HTTP 400), not throw a PHP TypeError/HTTP 500.
+    finish_probe = requests.Session()
+    finish_probe.trust_env = False
+    finish_probe.verify = args.ca
+    finish_page = finish_probe.get(
+        urljoin(base, "/index.php/login"), timeout=(8, 25), allow_redirects=True
+    )
+    finish_form = LoginFormParser()
+    finish_form.feed(finish_page.text)
+    if finish_page.status_code != 200 or not finish_form.request_token:
+        raise SystemExit("Could not establish an isolated session for the WebAuthn finish guard check.")
+    finish_response = finish_probe.post(
+        urljoin(base, "/index.php/login/webauthn/finish"),
+        data={"data": ""},
+        headers={
+            "Origin": base,
+            "Referer": finish_page.url,
+            "requesttoken": finish_form.request_token,
+            "X-Requested-With": "XMLHttpRequest",
+        },
+        timeout=(8, 25),
+        allow_redirects=False,
+    )
+    if finish_response.status_code != 400:
+        raise SystemExit(
+            "Nextcloud WebAuthn finish guard should return HTTP 400 without a challenge; "
+            f"received HTTP {finish_response.status_code}."
+        )
+    print("PASS: Nextcloud WebAuthn finish route rejects a missing challenge with HTTP 400, not HTTP 500.")
     cookie_metadata = sorted({
         (cookie.name, cookie.domain, cookie.path, bool(cookie.secure),
          bool(cookie.has_nonstandard_attr("HttpOnly")),
