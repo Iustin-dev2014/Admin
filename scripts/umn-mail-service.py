@@ -563,14 +563,14 @@ def install_bulwark_full(admin_ip):
     # this is the exact credential used by the running webmail application.
     if file_password != admin_password:
         temporary_password = Path("/tmp/umn-bulwark-admin-password")
-        temporary_password.write_text(admin_password + "\\n", encoding="utf-8")
+        temporary_password.write_text(admin_password + "\n", encoding="utf-8")
         os.chmod(temporary_password, 0o600)
         run(["sudo", "install", "-m", "0600", str(temporary_password), str(BULWARK_ADMIN_PASSWORD_FILE)])
         temporary_password.unlink(missing_ok=True)
 
     if not existing_env:
         session_secret = secrets.token_hex(32)
-        env_text = "\\n".join([
+        env_text = "\n".join([
             "HOSTNAME=127.0.0.1",
             "PORT=3000",
             "APP_NAME=UMN Mail",
@@ -605,7 +605,7 @@ def install_bulwark_full(admin_ip):
             lines.append("JMAP_SERVER_URL=" + STALWART_JMAP_URL)
         if not any(line.startswith("NODE_EXTRA_CA_CERTS=") for line in lines):
             lines.append("NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt")
-        env_text = "\\n".join(lines) + "\\n"
+        env_text = "\n".join(lines) + "\n"
     temporary_env = Path("/tmp/umn-bulwark.env")
     temporary_env.write_text(env_text, encoding="utf-8")
     os.chmod(temporary_env, 0o600)
