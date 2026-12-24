@@ -312,13 +312,22 @@ def update() -> dict:
                 wait_ready(timeout_seconds=90)
             except Exception as rollback_exc:
                 rollback_errors.append(f"restart previous container: {rollback_exc}")
+        rollback_ok = not rollback_errors and (old_stopped or old_renamed)
+        if rollback_errors:
+            rollback_message = "Bulwark update failed and rollback needs attention: " + "; ".join(rollback_errors)
+        elif not old_stopped:
+            rollback_message = "Update aborted before the active container was stopped; the existing Bulwark instance was left untouched."
+        elif new_started:
+            rollback_message = "Bulwark update failed; the previous container and verified data backup were restored."
+        else:
+            rollback_message = "Update aborted before the new image touched data; the previous container was restarted."
         state.update({
             "ok": False,
-            "rolled_back": not rollback_errors,
+            "rolled_back": rollback_ok,
             "backup_file": str(archive),
             "error": str(exc)[:1000],
             "rollback_errors": rollback_errors,
-            "message": "Bulwark update failed; the previous version and verified data backup were restored." if not rollback_errors else "Bulwark update failed and rollback needs attention: " + "; ".join(rollback_errors),
+            "message": rollback_message,
         })
         save_status(state)
         raise RuntimeError(json.dumps(state, ensure_ascii=False))
