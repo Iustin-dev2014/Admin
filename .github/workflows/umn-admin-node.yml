@@ -1398,6 +1398,7 @@ jobs:
           fi
           sudo chgrp -R 33 database/umn-cloud
           sudo chmod 2770 database/umn-cloud
+          sudo install -d -o "$(id -u):$(id -g)" -m 0755 /var/lib/umn-nexora/vgpu-models
           sudo find database/umn-cloud -maxdepth 1 -type f -exec chmod 0660 {} +
           # SQLite creates -wal/-shm sidecars as www-data inside the shared
           # directory. The Admin runner must retain access to those files too:
@@ -1610,8 +1611,8 @@ jobs:
         uses: actions/cache/restore@v4
         continue-on-error: true
         with:
-          path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v3
+          path: /var/lib/umn-nexora/vgpu-models
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
           restore-keys: |
             umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-
 
@@ -1807,7 +1808,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
+          CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
           mkdir -p "$CACHE_DIR"
           models_valid=0
@@ -1839,7 +1840,7 @@ jobs:
             else
               echo "[UMN vGPU cache] Model weights are missing or corrupt; resetting the full cache for a clean verified download."
               sudo rm -rf -- "$CACHE_DIR"
-              mkdir -p "$CACHE_DIR"
+              sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
             fi
           fi
 
@@ -1849,7 +1850,7 @@ jobs:
         timeout-minutes: 180
         run: |
           set -Eeuo pipefail
-          CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
+          CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0 libgomp1
           mkdir -p "$CACHE_DIR"
@@ -1861,27 +1862,28 @@ jobs:
             UMN_VGPU_DOWNLOAD_MODELS=1 \
             bash "$GITHUB_WORKSPACE/vgpu-driver/prepare-vgpu-generative-models.sh"
           sudo install -d -m 0755 /var/lib/umn-nexora
-          if [ -L /var/lib/umn-nexora/vgpu-models ]; then
+          if [ -L "$CACHE_DIR" ]; then
             echo "::error::Refusing symlink at the Admin Node vGPU model cache destination."
             exit 1
           fi
-          sudo install -d -m 0755 /var/lib/umn-nexora/vgpu-models
-          sudo cp -a "$CACHE_DIR/." /var/lib/umn-nexora/vgpu-models/
-          sudo chmod 0755 /var/lib/umn-nexora/vgpu-models /var/lib/umn-nexora/vgpu-models/image /var/lib/umn-nexora/vgpu-models/video /var/lib/umn-nexora/vgpu-models/engine
-          sudo chmod 0444 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-models.sha256 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-engine.sha256 /var/lib/umn-nexora/vgpu-models/image/* /var/lib/umn-nexora/vgpu-models/video/*
-          sudo chmod 0555 /var/lib/umn-nexora/vgpu-models/engine/sd-cli
-          sudo chmod 0444 /var/lib/umn-nexora/vgpu-models/engine/libstable-diffusion.so
+          # The GitHub cache is restored directly into the final service path.
+          # Avoid copying the 12 GiB model set a second time and exhausting the
+          # hosted runner disk after download.
+          sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
+          sudo chmod 0755 "$CACHE_DIR" "$CACHE_DIR/image" "$CACHE_DIR/video" "$CACHE_DIR/engine"
+          sudo chmod 0444 "$CACHE_DIR/.umn-vgpu-models.sha256" "$CACHE_DIR/.umn-vgpu-engine.sha256" "$CACHE_DIR/image/"* "$CACHE_DIR/video/"*
+          sudo chmod 0555 "$CACHE_DIR/engine/sd-cli"
+          sudo chmod 0444 "$CACHE_DIR/engine/libstable-diffusion.so"
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
-          (cd /var/lib/umn-nexora/vgpu-models && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
-          echo "[UMN vGPU cache] Admin Node cache verified and ready for read-only runner mounts."
+          echo "[UMN vGPU cache] Admin Node cache verified in-place; no second 12 GiB copy was made."
           du -sh "$CACHE_DIR"
 
       - name: Save permanent MTX 3060 model and engine cache to GitHub
         if: ${{ steps.vgpu-model-cache-prepare.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
-          path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v3
+          path: /var/lib/umn-nexora/vgpu-models
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
