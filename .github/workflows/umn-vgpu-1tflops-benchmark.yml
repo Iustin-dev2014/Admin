@@ -15,6 +15,7 @@ name: UMN vGPU 1 TFLOPS feasibility benchmark
       - 'vgpu-driver/vgpu_driver/generation.py'
       - 'vgpu-driver/tests/test_profiles_and_generation.py'
       - 'nexora/Dockerfile'
+      - '.github/umn-vgpu-1tflops.trigger'
 
 permissions:
   contents: read
