@@ -22,7 +22,7 @@ chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 # manifest is already valid, only the native engine build space is required.
 MIN_FREE_KIB=15000000
 if [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
-  MIN_FREE_KIB=4000000
+  MIN_FREE_KIB=512000
 fi
 available_kib="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
 if [[ -z "$available_kib" || "$available_kib" -lt "$MIN_FREE_KIB" ]]; then
@@ -126,30 +126,41 @@ download "$VAE_URL" "$VAE" "$VAE_SHA" >"$ROOT/.download-logs/vae.log" 2>&1 & PID
   done
 ) &
 DOWNLOAD_MONITOR_PID=$!
-# Build the native CPU engine once on the Admin Node, never in a NEXORA
-# container or on a selected Personal/Minecraft runner. The resulting binary is
-# stored beside the verified public model weights and mounted read-only into
-# MTX 3060 notebook containers. GGML_NATIVE detects AVX-512/VNNI only when the
-# runner CPU exposes those instructions; no unsupported ISA is forced.
+# Download the upstream prebuilt CPU CLI release. Never compile C/C++ on the
+# Admin Node: the release archive is small, version-pinned, and validated before
+# it enters the persistent cache. The model weights remain independently
+# SHA-256 pinned above.
 ENGINE="$ROOT/engine/sd-cli"
 ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
+ENGINE_TAG="master-1300-43c763e"
+ENGINE_ARCHIVE="sd-${ENGINE_TAG#master-}-bin-Linux-Ubuntu-24.04-x86_64.zip"
+ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"
 if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
-  echo "[UMN vGPU] Provisioning stable-diffusion.cpp CPU engine for this runner."
-  if [[ -n "${CURL_CA_BUNDLE:-}" && -s "$CURL_CA_BUNDLE" ]]; then export GIT_SSL_CAINFO="$CURL_CA_BUNDLE"; fi
-  UMN_VGPU_SD_WORKDIR="$ROOT/.umn-stable-diffusion.cpp" \
-  UMN_VGPU_PREFIX="$ROOT/.umn-sd-engine-prefix" \
-  UMN_VGPU_BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-2}" \
-  UMN_VGPU_DGL_TEMPLATE_DIR="$DRIVER_ROOT/vgpu_driver/dgl_templates" \
-    bash "$DRIVER_ROOT/build-sd-engine.sh"
+  echo "[UMN vGPU] Downloading prebuilt stable-diffusion.cpp CPU engine (${ENGINE_TAG}); no source checkout or C++ compilation."
+  command -v unzip >/dev/null 2>&1 || { echo "unzip is required for the prebuilt engine archive." >&2; exit 2; }
   mkdir -p "$ROOT/engine"
-  install -m 0555 "$ROOT/.umn-sd-engine-prefix/bin/sd-cli" "$ENGINE"
+  archive="$ROOT/engine/${ENGINE_ARCHIVE}.part"
+  extract="$ROOT/engine/.extract"
+  rm -f -- "$archive"
+  rm -rf -- "$extract"
+  curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 30 "$ENGINE_URL" --output "$archive"
+  mkdir -p "$extract"
+  unzip -q "$archive" -d "$extract"
+  candidate="$(find "$extract" -type f -name sd-cli -print -quit)"
+  [[ -n "$candidate" && -s "$candidate" ]] || { echo "Pinned upstream release archive did not contain sd-cli." >&2; exit 3; }
+  install -m 0555 "$candidate" "$ENGINE"
+  rm -f -- "$archive"
+  rm -rf -- "$extract"
+  "$ENGINE" -h >/dev/null
+  for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
+    "$ENGINE" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
+  done
   engine_sha="$(sha256sum "$ENGINE" | awk '{print $1}')"
-  printf '%s  engine/sd-cli\\n' "$engine_sha" > "$ENGINE_MANIFEST.tmp"
+  printf '%s  engine/sd-cli\n' "$engine_sha" > "$ENGINE_MANIFEST.tmp"
   mv -f "$ENGINE_MANIFEST.tmp" "$ENGINE_MANIFEST"
   chmod 0444 "$ENGINE_MANIFEST"
-  rm -rf "$ROOT/.umn-stable-diffusion.cpp" "$ROOT/.umn-sd-engine-prefix"
 else
-  echo "[UMN vGPU] Reusing checksum-verified native stable-diffusion.cpp engine."
+  echo "[UMN vGPU] Reusing checksum-verified prebuilt CPU engine."
 fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 chmod 0755 "$ROOT/engine"
