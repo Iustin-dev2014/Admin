@@ -1826,7 +1826,7 @@ jobs:
             mkdir -p "$CACHE_DIR"
           fi
 
-      - name: Download and build MTX 3060 cache directly on Admin Node
+      - name: Download prebuilt MTX 3060 runtime and model cache directly on Admin Node
         id: vgpu-model-cache-prepare
         shell: bash
         timeout-minutes: 180
@@ -1834,14 +1834,14 @@ jobs:
           set -Eeuo pipefail
           CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential cmake libopenblas-dev git curl ca-certificates
+          sudo apt-get install -y --no-install-recommends curl ca-certificates unzip
           mkdir -p "$CACHE_DIR"
           echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
           echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
           sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
             UMN_VGPU_MODELS_DIR="$CACHE_DIR" \
             UMN_VGPU_DRIVER_ROOT="$GITHUB_WORKSPACE/vgpu-driver" \
-            UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 UMN_VGPU_CPU_BUILD_SIGNATURE=generic \
+            UMN_VGPU_DOWNLOAD_MODELS=1 \
             bash "$GITHUB_WORKSPACE/vgpu-driver/prepare-vgpu-generative-models.sh"
           sudo install -d -m 0755 /var/lib/umn-nexora
           if [ -L /var/lib/umn-nexora/vgpu-models ]; then
