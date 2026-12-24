@@ -271,60 +271,41 @@ class Base(RequestHandler):
         self.set_cookie(CSRF_COOKIE,csrf,path="/",secure=True,httponly=True,samesite="Strict",max_age=SESSION_TTL)
 
 def landing_content():
-    """Long-form public UMN VGPU product presentation."""
+    """Public product presentation only; VGPU settings now live inside NEXORA."""
     return """<section class=hero id=top>
-<p class=eyebrow>UMN TECHNOLOGY · VIRTUAL COMPUTE PLATFORM</p>
-<h1>Ideile tale merită propriul univers. <span class=gradient>UMN VGPU</span>.</h1>
-<p class=lead>Un spațiu virtual unificat pentru inteligență artificială, grafică, proiecte Python și experimente științifice. Configurează-ți instanța, conectează NEXORA și păstrează controlul într-o singură platformă.</p>
-<div class=row><a class=button href=/vgpu/sign-up>Începe cu UMN VGPU</a><a class='button secondary' href=/vgpu/login>Intră în cont</a><a class='button secondary' href=#platform>Explorează platforma</a></div>
+<p class=eyebrow>UMN TECHNOLOGY · VIRTUAL COMPUTE</p>
+<h1>Accelerare virtuală, <span class=gradient>direct în NEXORA</span>.</h1>
+<p class=lead>UMN VGPU prezintă modelele virtuale MTX 2080 și MTX 3060, profilurile de lucru și runtime-ul hibrid. Configurarea nu mai folosește conturi separate, înregistrare, autentificare sau scripturi de asociere.</p>
+<div class=row><a class=button href=https://nexora.umn.internal/hub/login>Deschide JupyterHub ↗</a><a class='button secondary' href=#models>Explorează modelele</a></div>
 <div class=hero-art aria-label='UMN VGPU virtual compute visualization'><div class=orbit orbit-one></div><div class=orbit orbit-two></div><div class=core><span>UMN</span><strong>VGPU</strong><small>VIRTUAL COMPUTE</small></div><span class=chip chip-one>AI ENGINE</span><span class=chip chip-two>GRAPHICS</span><span class=chip chip-three>PYTHON</span><span class=chip chip-four>KERNELS</span></div>
 </section>
-<section class=stats id=platform><article><strong>01</strong><span>Identitate VGPU dedicată</span></article><article><strong>02</strong><span>Conectare securizată NEXORA</span></article><article><strong>03</strong><span>Profiluri configurabile</span></article><article><strong>∞</strong><span>Proiecte fără limite de imaginație</span></article></section>
-<section class=section><p class=eyebrow>THE PLATFORM</p><h2>Un univers virtual. Mai multe direcții de lucru.</h2><p class=lead>UMN VGPU aduce împreună fluxurile moderne într-un strat unificat. În loc să configurezi separat fiecare proiect, pornești de la o instanță VGPU și alegi profilul potrivit obiectivului tău.</p>
-<div class=grid>
-<article class=panel feature><span class=feature-icon>✧</span><p class=eyebrow>01 / INTELLIGENCE</p><h3>AI Compute</h3><p class=muted>Un punct de plecare pentru experimente de machine learning, inferență, procesare tensorială, modele compacte și fluxuri inteligente.</p><ul><li>Profile orientate spre AI și ML</li><li>Politici de precizie configurabile</li><li>Pregătire pentru integrarea framework-urilor</li><li>Notebook-uri Python reproductibile</li></ul></article>
-<article class=panel feature><span class=feature-icon>◈</span><p class=eyebrow>02 / VISUAL</p><h3>Graphics & Imaging</h3><p class=muted>Un spațiu dedicat proiectelor vizuale, transformărilor de imagine și experimentelor de procesare grafică.</p><ul><li>Procesare și transformare de imagini</li><li>Experimente 2D și 3D</li><li>Pipeline-uri vizuale modulare</li><li>Profile mixte pentru proiecte creative</li></ul></article>
-<article class=panel feature><span class=feature-icon>⌘</span><p class=eyebrow>03 / ENGINEERING</p><h3>Kernel Runtime</h3><p class=muted>Direcția de execuție modulară UMN VGPU: primitive de calcul, operații specializate și componente validate independent.</p><ul><li>Configurații per instanță</li><li>Politici de execuție</li><li>Arhitectură extensibilă</li><li>Runtime unificat în dezvoltare</li></ul></article>
-<article class=panel feature><span class=feature-icon>⌁</span><p class=eyebrow>04 / SCIENCE</p><h3>Scientific Workloads</h3><p class=muted>Experimente numerice, analiză de date și proiecte de cercetare într-un mediu coerent și repetabil.</p><ul><li>Python și ecosistemul său</li><li>Precizie FP32, FP16, BF16 și integer</li><li>Profile Balanced, Compute și Mixed</li><li>Configurare adaptată fiecărui proiect</li></ul></article>
+<section class=stats id=models><article><strong>MTX 2080</strong><span>Compute & Python</span></article><article><strong>MTX 3060</strong><span>AI images & video workflows</span></article><article><strong>5</strong><span>Balanced · Compute · AI · Graphics · Mixed</span></article><article><strong>0</strong><span>Conturi VGPU separate</span></article></section>
+<section class=section><p class=eyebrow>MODEL SELECTOR</p><h2>Două modele. Un singur loc de configurare.</h2><div class=grid>
+<article class=panel feature><span class=feature-icon>◈</span><h3>MTX 2080</h3><p class=muted>Model virtual orientat spre compute, Python, calcule numerice și experimente AI compacte.</p><ul><li>Profiluri Balanced, Compute, AI, Graphics și Mixed</li><li>Runtime hibrid și politici de execuție</li><li>Configurare directă din meniul Accelerator din JupyterLab</li></ul></article>
+<article class=panel feature><span class=feature-icon>✧</span><h3>MTX 3060</h3><p class=muted>Model virtual cu fluxuri suplimentare pentru pregătirea modelelor AI, generare de imagini și video.</p><ul><li>Cache dedicat pentru RealVisXL și FastWan</li><li>Descărcări verificate și cache persistent</li><li>Profiluri AI, Graphics și Mixed</li></ul></article>
+</div><p class=lead>Modelele sunt virtuale și nu reprezintă plăci video fizice. Runtime-ul hibrid folosește resursele CPU disponibile pe runner; disponibilitatea modelelor AI depinde de cache și de capacitatea runnerului.</p></section>
+<section class=section><p class=eyebrow>PROFILES</p><h2>Alege doar profilul care descrie sarcina.</h2><div class=grid>
+<article class=panel><h3>Balanced</h3><p class=muted>Profil general pentru notebook-uri mixte și utilizare de zi cu zi.</p></article>
+<article class=panel><h3>Compute</h3><p class=muted>Prioritizează calculele numerice, procesarea și execuția Python.</p></article>
+<article class=panel><h3>AI</h3><p class=muted>Orientează runtime-ul spre inferență, modele și fluxuri de inteligență artificială.</p></article>
+<article class=panel><h3>Graphics</h3><p class=muted>Profil pentru operații vizuale, procesare de imagini și pipeline-uri grafice.</p></article>
+<article class=panel><h3>Mixed</h3><p class=muted>Echilibrează sarcini de compute, AI și procesare vizuală.</p></article>
 </div></section>
-<section class=section><p class=eyebrow>HOW IT FITS TOGETHER</p><h2>De la o idee la o instanță conectată.</h2><p class=lead>Experiența este construită în jurul unui flux simplu: identitate proprie, configurare, conectare și administrare.</p>
-<div class=steps><article class=step><b>01</b><div><h3>Creezi identitatea</h3><p>Înregistrezi un cont UMN VGPU separat. Confirmarea adresei de e-mail activează accesul la portal.</p></div></article><article class=step><b>02</b><div><h3>Alegi profilul</h3><p>Selectezi direcția proiectului, scopurile, precizia numerică și politica de prioritate.</p></div></article><article class=step><b>03</b><div><h3>Conectezi NEXORA</h3><p>Generezi un script de asociere cu token temporar, unic și de unică folosință. Îl rulezi într-un notebook Python.</p></div></article><article class=step><b>04</b><div><h3>Continui din dashboard</h3><p>Instanța apare în spațiul tău privat, împreună cu profilul și starea ultimei asocieri.</p></div></article></div></section>
-<section class=section><p class=eyebrow>DESIGNED AS A SYSTEM</p><h2>O arhitectură modulară, nu o colecție de funcții izolate.</h2><div class=architecture><div class=arch-node>Python / Notebook / API</div><div class=arch-arrow>↓</div><div class='arch-node accent'>UMN VGPU Control Plane</div><div class=arch-arrow>↓</div><div class=arch-row><div class=arch-node>Instance Manager</div><div class=arch-node>Profile Engine</div><div class=arch-node>Security Layer</div></div><div class=arch-arrow>↓</div><div class=arch-row><div class=arch-node>AI Workloads</div><div class=arch-node>Graphics</div><div class=arch-node>Scientific</div><div class=arch-node>Kernels</div></div></div><p class=muted>Componentele sunt separate astfel încât fiecare etapă să poată fi testată și extinsă fără a compromite identitatea, configurarea sau sesiunile existente.</p></section>
-<section class=section><p class=eyebrow>CONTROL & TRUST</p><h2>Controlul instanței rămâne la tine.</h2><div class=grid>
-<article class=panel><h3>Identitate separată</h3><p class=muted>Conturile UMN VGPU sunt gestionate independent de conturile NEXORA. Datele de autentificare nu sunt partajate între servicii.</p></article>
-<article class=panel><h3>Tokenuri de asociere</h3><p class=muted>Fiecare asociere folosește un token aleatoriu, cu expirare și utilizare unică. În baza de date este păstrată doar amprenta tokenului.</p></article>
-<article class=panel><h3>Sesiuni protejate</h3><p class=muted>Sesiunile folosesc cookie-uri securizate, token CSRF și stocarea digesturilor, nu a valorilor brute.</p></article>
-<article class=panel><h3>Izolare per utilizator</h3><p class=muted>Instanțele, configurările și istoricul de asociere sunt legate de identitatea VGPU care le-a creat.</p></article>
+<section class=section><p class=eyebrow>HOW TO START</p><h2>Activează vGPU în trei pași simpli.</h2><div class=steps>
+<article class=step><b>01</b><div><h3>Intră în JupyterHub</h3><p>Folosește contul NEXORA existent. Nu creezi o identitate VGPU separată.</p></div></article>
+<article class=step><b>02</b><div><h3>Deschide Accelerator</h3><p>Din JupyterLab deschide Settings → Accelerator și selectează MTX 2080 sau MTX 3060.</p></div></article>
+<article class=step><b>03</b><div><h3>Alege profilul</h3><p>Selectează Balanced, Compute, AI, Graphics sau Mixed și aplică. Workspace-ul este checkpoint-uit înainte de restart.</p></div></article>
 </div></section>
-<section class=section><p class=eyebrow>COMPATIBILITY PATH</p><h2>Un ecosistem care crește etapizat.</h2><p class=lead>Compatibilitatea este extinsă incremental, cu verificări înainte ca o integrare să fie prezentată ca disponibilă.</p><div class=roadmap>
-<article class=road><span class='road-status live'>DISPONIBIL</span><h3>Identity & Enrollment</h3><p>Cont VGPU, confirmare e-mail, autentificare, configurare de instanță, token unic și asociere NEXORA.</p></article>
-<article class=road><span class=road-status>ÎN EXTINDERE</span><h3>Runtime & Scheduling</h3><p>Planificare adaptivă, politici de execuție, cozi de lucru și control unificat al instanțelor.</p></article>
-<article class=road><span class=road-status>ÎN DEZVOLTARE</span><h3>AI & Kernel Engines</h3><p>Primitive tensoriale, operații numerice, compilare și integrare progresivă cu framework-uri relevante.</p></article>
-<article class=road><span class=road-status>DIRECȚIE VIITOARE</span><h3>Graphics & Advanced APIs</h3><p>Pipeline-uri vizuale și adaptoare compatibile, activate doar după teste funcționale și de performanță.</p></article>
+<section class=section><p class=eyebrow>SECURITY</p><h2>Un singur cont. Aceleași limite de izolare.</h2><div class=grid>
+<article class=panel><h3>Identitate NEXORA</h3><p class=muted>Autentificarea se face exclusiv prin JupyterHub. VGPU nu stochează o a doua parolă pentru utilizator.</p></article>
+<article class=panel><h3>Sandbox gVisor</h3><p class=muted>Schimbarea profilului păstrează izolarea containerului, permisiunile și checkpoint-urile workspace-ului.</p></article>
+<article class=panel><h3>Cache persistent</h3><p class=muted>Modelele AI se pregătesc în backing storage persistent, se verifică și apoi sunt montate read-only în sesiune.</p></article>
+<article class=panel><h3>Fără asociere manuală</h3><p class=muted>Nu mai există script de enrollment, token temporar sau dashboard de instanțe pentru utilizator.</p></article>
 </div></section>
-<section class=section><p class=eyebrow>BUILT FOR REAL PROJECTS</p><h2>Ce poți construi cu UMN VGPU?</h2><div class=grid>
-<article class=panel><h3>AI experiments</h3><p class=muted>Testează idei, pregătește date, compară precizii și construiește notebook-uri reproductibile.</p></article>
-<article class=panel><h3>Image workflows</h3><p class=muted>Organizează transformări, procesare în lot și fluxuri vizuale pentru proiectele tale.</p></article>
-<article class=panel><h3>Scientific Python</h3><p class=muted>Structurează experimente, analize și calcule într-o instanță configurată pentru scopul ales.</p></article>
-<article class=panel><h3>Prototyping</h3><p class=muted>Leagă rapid un notebook NEXORA de o instanță VGPU și păstrează setările proiectului într-un singur loc.</p></article>
-</div></section>
-<section class=section><p class=eyebrow>FAQ</p><h2>Întrebări frecvente.</h2><div class=faq>
-<details><summary>VGPU este un cont separat de NEXORA?</summary><p>Da. UMN VGPU are propriul sistem de conturi, confirmare e-mail și sesiuni.</p></details>
-<details><summary>Cum conectez un notebook?</summary><p>Din dashboard creezi o instanță, copiezi scriptul generat și îl rulezi într-o celulă Python NEXORA. Tokenul este temporar și poate fi folosit o singură dată.</p></details>
-<details><summary>Ce se întâmplă dacă tokenul expiră?</summary><p>Asocierea expirată nu poate fi reutilizată. Generează o nouă instanță sau o nouă asociere din portal.</p></details>
-<details><summary>Pot avea mai multe instanțe?</summary><p>Da. Dashboard-ul listează instanțele create în contul tău.</p></details>
-<details><summary>Toate integrările avansate sunt deja active?</summary><p>Nu. Portalul, identitatea, configurarea și asocierea sunt disponibile. Motoarele și adaptoarele avansate sunt extinse progresiv și vor fi marcate disponibile după validare.</p></details>
-</div></section>
-<section class=closing><p class=eyebrow>YOUR NEXT WORKSPACE</p><h2>Ideea ta merită propriul spațiu de execuție.</h2><p class=lead>Începe cu UMN VGPU, conectează NEXORA și construiește următorul proiect într-un mediu unificat.</p><div class=row><a class=button href=/vgpu/sign-up>Creează cont VGPU</a><a class='button secondary' href=/vgpu/login>Autentificare</a></div></section>"""
+<section class=closing><p class=eyebrow>YOUR NEXT WORKSPACE</p><h2>Configurează acceleratorul acolo unde lucrezi.</h2><p class=lead>Deschide JupyterHub și alege modelul și profilul direct din NEXORA.</p><div class=row><a class=button href=https://nexora.umn.internal/hub/login>Deschide JupyterHub ↗</a></div></section>"""
 
 class Portal(Base):
     def get(self):
-        user=self.user()
-        if user:
-            with db_connect() as d: rows=d.execute("SELECT id,label,state,config FROM instances WHERE username=? COLLATE NOCASE ORDER BY created DESC",(user,)).fetchall()
-            cards="".join("<article class=panel><h3>"+html.escape(r["label"])+"</h3><p class=muted>"+html.escape(r["id"])+" · "+html.escape(r["state"])+"</p><p>"+html.escape(json.loads(r["config"]).get("accelerator_model","mtx2080").upper()+" · "+json.loads(r["config"])["profile"].upper())+"</p></article>" for r in rows) or "<p class=muted>Nu ai creat încă nicio instanță.</p>"
-            self.show("Dashboard",f"<section class=hero><p class=eyebrow>PRIVATE VGPU CONTROL PLANE</p><h1>Bun venit, <span class=gradient>{html.escape(user)}</span>.</h1><p class=lead>Gestionează instanțele tale UMN VGPU și asociază-le unui notebook NEXORA.</p><div class=row><a class=button href='/vgpu/create'>＋ Create VGPU</a><a class='button secondary' href='/vgpu/logout'>Deconectare</a></div></section><h2>Instanțele tale</h2><div class=grid>{cards}</div>")
-            return
         self.show("UMN VGPU",landing_content())
 
 class Signup(Base):
