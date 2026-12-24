@@ -276,7 +276,7 @@ def landing_content():
 <p class=eyebrow>UMN TECHNOLOGY · VIRTUAL COMPUTE</p>
 <h1>Accelerare virtuală, <span class=gradient>direct în NEXORA</span>.</h1>
 <p class=lead>UMN VGPU prezintă modelele virtuale MTX 2080 și MTX 3060, profilurile de lucru și runtime-ul hibrid. Configurarea nu mai folosește conturi separate, înregistrare, autentificare sau scripturi de asociere.</p>
-<div class=row><a class=button href=https://nexora.umn.internal/hub/login>Deschide JupyterHub ↗</a><a class='button secondary' href=#models>Explorează modelele</a></div>
+<div class=row><a class=button href=https://nexora.umn.internal/hub/login>Deschide JupyterHub ↗</a></div>
 <div class=hero-art aria-label='UMN VGPU virtual compute visualization'><div class=orbit orbit-one></div><div class=orbit orbit-two></div><div class=core><span>UMN</span><strong>VGPU</strong><small>VIRTUAL COMPUTE</small></div><span class=chip chip-one>AI ENGINE</span><span class=chip chip-two>GRAPHICS</span><span class=chip chip-three>PYTHON</span><span class=chip chip-four>KERNELS</span></div>
 </section>
 <section class=stats id=models><article><strong>MTX 2080</strong><span>Compute & Python</span></article><article><strong>MTX 3060</strong><span>AI images & video workflows</span></article><article><strong>5</strong><span>Balanced · Compute · AI · Graphics · Mixed</span></article><article><strong>0</strong><span>Conturi VGPU separate</span></article></section>
@@ -302,7 +302,7 @@ def landing_content():
 <article class=panel><h3>Cache persistent</h3><p class=muted>Modelele AI se pregătesc în backing storage persistent, se verifică și apoi sunt montate read-only în sesiune.</p></article>
 <article class=panel><h3>Fără asociere manuală</h3><p class=muted>Nu mai există script de enrollment, token temporar sau dashboard de instanțe pentru utilizator.</p></article>
 </div></section>
-<section class=closing><p class=eyebrow>YOUR NEXT WORKSPACE</p><h2>Configurează acceleratorul acolo unde lucrezi.</h2><p class=lead>Deschide JupyterHub și alege modelul și profilul direct din NEXORA.</p><div class=row><a class=button href=https://nexora.umn.internal/hub/login>Deschide JupyterHub ↗</a></div></section>"""
+<section class=closing><p class=eyebrow>YOUR NEXT WORKSPACE</p><h2>Configurează acceleratorul acolo unde lucrezi.</h2><p class=lead>Deschide JupyterHub și alege modelul și profilul direct din NEXORA.</p></section>"""
 
 class Portal(Base):
     def get(self):
