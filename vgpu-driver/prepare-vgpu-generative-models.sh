@@ -42,39 +42,56 @@ VIDEO_SHA="219b7707993aab360e4b187e2a652a67831bab396f4c6e053a0dfaf40cce172f"
 TEXT_SHA="17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40"
 VAE_SHA="e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
 download() {
-  local url="$1" target="$2" expected="$3" part="${target}.part" actual rc
+  local url="$1" target="$2" expected="$3"
+  local part actual rc attempt
+  part="${target}.part"
   if [[ -s "$target" ]]; then
     actual="$(sha256sum "$target" | awk '{print $1}')"
-    if [[ "$actual" == "$expected" ]]; then echo "VERIFIED $target"; return; fi
-    rm -f "$target"
+    if [[ "$actual" == "$expected" ]]; then echo "VERIFIED $target"; return 0; fi
+    echo "Removing incomplete or checksum-invalid cache file: $target" >&2
+    rm -f -- "$target"
   fi
   local base_args=(--fail --location --show-error --retry 8 --retry-all-errors --retry-delay 2 --connect-timeout 20)
-  local resume_args=("${base_args[@]}" --continue-at -)
   if [[ -n "${HF_TOKEN:-}" ]]; then
     base_args+=(--header "Authorization: Bearer $HF_TOKEN")
-    resume_args+=(--header "Authorization: Bearer $HF_TOKEN")
   fi
-  echo "DOWNLOAD $target"
-  if curl "${resume_args[@]}" "$url" --output "$part"; then
-    :
-  else
-    rc=$?
-    if [[ "$rc" == "33" ]]; then
-      rm -f "$part"
-      curl "${base_args[@]}" "$url" --output "$part"
+  for attempt in 1 2; do
+    echo "DOWNLOAD attempt $attempt/2: $target"
+    if [[ -s "$part" && "$attempt" -eq 1 ]]; then
+      if curl "${base_args[@]}" --continue-at - "$url" --output "$part"; then
+        rc=0
+      else
+        rc=$?
+      fi
+      if [[ "$rc" -eq 33 ]]; then
+        rm -f -- "$part"
+        rc=0
+      fi
     else
+      rm -f -- "$part"
+      if curl "${base_args[@]}" "$url" --output "$part"; then rc=0; else rc=$?; fi
+    fi
+    if [[ "$rc" -ne 0 ]]; then
+      echo "Download failed for $target (curl exit $rc); partial data is retained for safe resume on the next spawn." >&2
       return "$rc"
     fi
-  fi
-  test -s "$part"
-  actual="$(sha256sum "$part" | awk '{print $1}')"
-  if [[ "$actual" != "$expected" ]]; then
-    rm -f "$part"
-    echo "SHA-256 mismatch for $target (expected $expected, got $actual)" >&2
-    exit 3
-  fi
-  mv "$part" "$target"
-  chmod 0444 "$target"
+    if [[ ! -s "$part" ]]; then
+      echo "Download produced an empty file for $target." >&2
+      rm -f -- "$part"
+      continue
+    fi
+    actual="$(sha256sum "$part" | awk '{print $1}')"
+    if [[ "$actual" == "$expected" ]]; then
+      mv -f -- "$part" "$target"
+      chmod 0444 "$target"
+      echo "VERIFIED $target"
+      return 0
+    fi
+    echo "SHA-256 mismatch for $target (expected $expected, got $actual); discarding partial and retrying from zero." >&2
+    rm -f -- "$part"
+  done
+  echo "Unable to prepare a verified model file after a clean retry: $target" >&2
+  return 3
 }
 download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA"
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA"
