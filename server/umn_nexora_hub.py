@@ -844,6 +844,23 @@ class NexoraAcceleratorHandler(BaseHandler):
    columns={r[1] for r in db.execute("PRAGMA table_info(nexora_accelerator_settings)")}
    if "accelerator_model" not in columns:
     db.execute("ALTER TABLE nexora_accelerator_settings ADD COLUMN accelerator_model TEXT NOT NULL DEFAULT 'mtx2080'")
+   legacy=db.execute("SELECT username,instance_id FROM nexora_accelerator_settings WHERE instance_id<>''").fetchall()
+   if legacy:
+    from server import umn_vgpu
+    for item in legacy:
+     model="mtx2080"
+     try:
+      with umn_vgpu.db_connect() as vgpu_db:
+       instance=vgpu_db.execute("SELECT config FROM instances WHERE id=?",(item["instance_id"],)).fetchone()
+      if instance:
+       candidate=str(json.loads(instance["config"] or "{}").get("accelerator_model","mtx2080")).lower()
+       if candidate in {"mtx2080","mtx3060"}:model=candidate
+     except Exception:
+      # Preserve the selected association when its legacy config cannot be
+      # read; the native API can still be selected explicitly by the user.
+      continue
+     db.execute("UPDATE nexora_accelerator_settings SET accelerator_model=?,instance_id='' WHERE username=? COLLATE NOCASE",
+      (model,item["username"]))
 
  def _driver_status(self):
   spawner=self.current_user.spawners.get("")
