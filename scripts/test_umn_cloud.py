@@ -649,6 +649,9 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('["sudo", "-n", "cat", password_file]', api)
         self.assertIn('["sudo", "-n", "cat", "/etc/umn-bulwark.env"]', api)
         self.assertIn('result["webmail_admin_password"] = bulwark_admin_password', api)
+        self.assertIn("Verify UMN Mail Admin mailbox and Bulwark Console credentials", workflow)
+        self.assertIn("ensure_admin_mailbox()", workflow)
+        self.assertIn('state.get("passwordHash")', workflow)
         self.assertIn('Cache-Control', api)
 
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
