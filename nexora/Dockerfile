@@ -31,7 +31,7 @@ RUN cd /opt/umn-nexora-root-control && jupyter-builder build . && \
 COPY root-control/nexora-entrypoint /usr/local/bin/nexora-entrypoint
 COPY root-control/nexora-poweroff /usr/local/sbin/umn-nexora-poweroff
 RUN chmod 0755 /usr/local/bin/nexora-entrypoint /usr/local/bin/vgpu /usr/local/bin/umn-vgpu-prepare-models /usr/local/sbin/umn-nexora-poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/poweroff && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/shutdown && ln -sf /usr/local/sbin/umn-nexora-poweroff /usr/local/sbin/halt && groupadd --gid 1000 nexora && useradd --uid 1000 --gid 1000 --create-home --home-dir /home/nexora --shell /bin/bash nexora && mkdir -p /workspace /tmp/nexora/runtime /tmp/nexora/data /tmp/nexora/config && chmod 0700 /tmp/nexora/runtime && chown -R 1000:1000 /workspace /home/nexora /tmp/nexora
-ENV UMN_VGPU_PROFILE=ai UMN_VGPU_THREADS=3 UMN_VGPU_MODELS_DIR=/opt/umn-vgpu/models HOME=/home/nexora XDG_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
+ENV UMN_VGPU_PROFILE=ai UMN_VGPU_THREADS=auto UMN_VGPU_MODELS_DIR=/opt/umn-vgpu/models HOME=/home/nexora XDG_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_RUNTIME_DIR=/tmp/nexora/runtime JUPYTER_DATA_DIR=/tmp/nexora/data JUPYTER_CONFIG_DIR=/tmp/nexora/config
 USER 1000:1000
 WORKDIR /workspace
 EXPOSE 8888
