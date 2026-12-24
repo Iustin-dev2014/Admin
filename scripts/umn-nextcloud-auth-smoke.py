@@ -266,7 +266,7 @@ def main() -> int:
         occ = ["docker", "exec", "-u", "www-data", "umn-nextcloud", "php", "occ"]
         enabled_apps = subprocess.run(
             occ + ["app:list", "--enabled", "--output=json"],
-            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=30, check=True,
         )
         enabled_payload = json.loads(enabled_apps.stdout)
