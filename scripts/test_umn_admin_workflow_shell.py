@@ -25,11 +25,13 @@ by_name = {step.get("name"): step for step in steps}
 # short-circuit independent Cloud services or the final full regression suite.
 expected_conditions = {
     "Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files":
-        "${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}",
+        "${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}",
     "Verify UMN Mail and shared HTTPS ingress after Nextcloud":
         "${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}",
     "Run all Admin, Cloud and NEXORA regression tests after every service is started":
         "${{ always() && !cancelled() }}",
+    "Verify UMN NEXORA public HTTPS endpoint":
+        "${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}",
 }
 for name, condition in expected_conditions.items():
     actual = by_name[name].get("if", "")
