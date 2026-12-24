@@ -160,7 +160,9 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'mkdir -p /run/lock' in source
     assert 'chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"' in source
     assert 'target=/opt/umn-vgpu/models,readonly' in source
-    assert 'nohup bash "$STATE_DIR/worker.sh"' in source
+    assert 'host(admin,prepare,timeout=4*60*60,check=False)' in source
+    assert 'subprocess.Popen(' in source
+    assert 'sha256sum -c .umn-vgpu-engine.sha256' in source
     assert 'timeout=45' in source
     assert '4*60*60' in source
     assert 'kill -0 "$pid"' in source
