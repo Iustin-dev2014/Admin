@@ -537,20 +537,40 @@ def install_bulwark_full(admin_ip):
     run(["sudo", "install", "-m", "0600", str(admin_key), str(nginx_tls / "admin.key")])
     run(["sudo", "install", "-m", "0644", str(admin_root), str(nginx_tls / "root-ca.crt")])
 
-    if not BULWARK_ADMIN_PASSWORD_FILE.is_file():
+    # Keep the password file and the value actually consumed by Bulwark's
+    # environment in strict agreement. The previous code could create a new
+    # password file while preserving an older ADMIN_PASSWORD in the env file,
+    # causing the dashboard to display a credential that could never log in.
+    existing_env = ""
+    if run(["sudo", "test", "-f", str(BULWARK_ENV_FILE)], check=False).returncode == 0:
+        existing_env = run(["sudo", "cat", str(BULWARK_ENV_FILE)]).stdout
+    env_values = {}
+    for line in existing_env.splitlines():
+        if "=" in line and not line.lstrip().startswith("#"):
+            key, value = line.split("=", 1)
+            env_values[key.strip()] = value.strip()
+    env_password = env_values.get("ADMIN_PASSWORD", "")
+    file_password = ""
+    if run(["sudo", "test", "-f", str(BULWARK_ADMIN_PASSWORD_FILE)], check=False).returncode == 0:
+        file_password = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_FILE)]).stdout.strip()
+    admin_password = env_password if len(env_password) >= 32 else file_password
+    if len(admin_password) < 32:
         admin_password = secrets.token_urlsafe(36)
+    if len(admin_password) < 32:
+        raise RuntimeError("Could not establish a valid persistent Bulwark administrator password.")
+
+    # The environment is authoritative when already configured, because
+    # this is the exact credential used by the running webmail application.
+    if file_password != admin_password:
         temporary_password = Path("/tmp/umn-bulwark-admin-password")
-        temporary_password.write_text(admin_password + "\n", encoding="utf-8")
+        temporary_password.write_text(admin_password + "\\n", encoding="utf-8")
         os.chmod(temporary_password, 0o600)
         run(["sudo", "install", "-m", "0600", str(temporary_password), str(BULWARK_ADMIN_PASSWORD_FILE)])
         temporary_password.unlink(missing_ok=True)
-    admin_password = run(["sudo", "cat", str(BULWARK_ADMIN_PASSWORD_FILE)]).stdout.strip()
-    if len(admin_password) < 32:
-        raise RuntimeError("The persistent Bulwark administrator password is missing or too short.")
 
-    if not BULWARK_ENV_FILE.is_file():
+    if not existing_env:
         session_secret = secrets.token_hex(32)
-        env_text = "\n".join([
+        env_text = "\\n".join([
             "HOSTNAME=127.0.0.1",
             "PORT=3000",
             "APP_NAME=UMN Mail",
@@ -565,17 +585,27 @@ def install_bulwark_full(admin_ip):
             "",
         ])
     else:
-        env_text = run(["sudo", "cat", str(BULWARK_ENV_FILE)]).stdout
-        if "ADMIN_PASSWORD=" not in env_text or "SESSION_SECRET=" not in env_text:
-            raise RuntimeError("Persistent Bulwark environment is incomplete; refusing to overwrite its secrets.")
-        lines = [line for line in env_text.splitlines()
-                 if not line.startswith("JMAP_SERVER_URL=")
-                 and not line.startswith("NODE_EXTRA_CA_CERTS=")]
-        lines.extend([
-            "JMAP_SERVER_URL=" + STALWART_JMAP_URL,
-            "NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt",
-        ])
-        env_text = "\n".join(lines) + "\n"
+        if not env_values.get("SESSION_SECRET"):
+            raise RuntimeError("Persistent Bulwark environment is missing SESSION_SECRET; refusing to reset its session key.")
+        lines = []
+        wrote_password = False
+        for line in existing_env.splitlines():
+            if line.startswith("ADMIN_PASSWORD="):
+                lines.append("ADMIN_PASSWORD=" + admin_password)
+                wrote_password = True
+            elif line.startswith("JMAP_SERVER_URL="):
+                lines.append("JMAP_SERVER_URL=" + STALWART_JMAP_URL)
+            elif line.startswith("NODE_EXTRA_CA_CERTS="):
+                lines.append("NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt")
+            else:
+                lines.append(line)
+        if not wrote_password:
+            lines.append("ADMIN_PASSWORD=" + admin_password)
+        if not any(line.startswith("JMAP_SERVER_URL=") for line in lines):
+            lines.append("JMAP_SERVER_URL=" + STALWART_JMAP_URL)
+        if not any(line.startswith("NODE_EXTRA_CA_CERTS=") for line in lines):
+            lines.append("NODE_EXTRA_CA_CERTS=/etc/umn/umn-mail-ca.crt")
+        env_text = "\\n".join(lines) + "\\n"
     temporary_env = Path("/tmp/umn-bulwark.env")
     temporary_env.write_text(env_text, encoding="utf-8")
     os.chmod(temporary_env, 0o600)
