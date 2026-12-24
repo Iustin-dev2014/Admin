@@ -49,6 +49,16 @@ def test_native_gemm_correctness_and_benchmark():
     assert result["max_abs_result"] >= 0
 
 
+def test_optional_bf16_gemm_uses_torch_backend():
+    torch = pytest.importorskip("torch")
+    a = np.ones((32, 32), dtype=np.float32)
+    b = np.full((32, 32), 2, dtype=np.float32)
+    result = gemm(a, b, precision="bf16")
+    assert result.shape == (32, 32)
+    assert np.allclose(result, 64.0, atol=0.5)
+    assert torch.backends.mkldnn.is_available()
+
+
 def test_adaptive_executor_runs_and_closes():
     executor = AdaptiveExecutor(workers=2)
     futures = [executor.submit(lambda value: value * value, value) for value in range(5)]
