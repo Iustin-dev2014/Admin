@@ -139,6 +139,42 @@ def main() -> int:
             f"received Cache-Control={page.headers.get('Cache-Control', '')!r}."
         )
 
+    # Nextcloud's first-login listener always initializes the Templates folder.
+    # The UMN Cloud root is a shared external DAV mount, so create that standard
+    # folder once on the remote root before the first-login hook runs. This
+    # avoids a stale external-storage filecache ID during the Activity hook.
+    dav_root = "https://legacy.cloud.umn.internal/cloud/webdav/"
+    dav_session = requests.Session()
+    dav_session.trust_env = False
+    dav_session.verify = args.ca
+    dav_session.auth = (args.valid_uid, args.password)
+    templates_url = urljoin(dav_root, "Templates/")
+    templates_probe = dav_session.request(
+        "PROPFIND",
+        templates_url,
+        headers={"Depth": "0"},
+        timeout=(8, 25),
+    )
+    if templates_probe.status_code == 404:
+        created = dav_session.request("MKCOL", templates_url, timeout=(8, 25))
+        if created.status_code not in (201, 405):
+            raise SystemExit(
+                "Could not initialize the shared Nextcloud Templates folder on UMN Cloud WebDAV: "
+                f"HTTP {created.status_code}; response={created.text[:400]!r}."
+            )
+        templates_probe = dav_session.request(
+            "PROPFIND",
+            templates_url,
+            headers={"Depth": "0"},
+            timeout=(8, 25),
+        )
+    if templates_probe.status_code != 207:
+        raise SystemExit(
+            "The shared UMN Cloud Templates folder is not accessible through WebDAV: "
+            f"HTTP {templates_probe.status_code}."
+        )
+    print("PASS: The shared UMN Cloud Templates folder exists before Nextcloud's first-login hook.")
+
     # Exercise Nextcloud 35's real passwordless/WebAuthn challenge route with
     # the same session cookie and request token as the browser login page.
     # This catches a 500 before a physical authenticator is involved.
