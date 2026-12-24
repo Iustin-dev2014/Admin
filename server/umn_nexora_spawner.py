@@ -809,7 +809,7 @@ def ensure_vgpu_models(r,model):
  if not root.startswith("/") or "," in root:
   raise RuntimeError("UMN_NEXORA_VGPU_MODELS_CACHE must be an absolute path without commas.")
  admin={"id":"admin-node","kind":"admin","ip":ADMIN_IP}
- # All public model downloads and native-engine compilation are Admin-Node
+ # All public model downloads and prebuilt-engine retrieval are Admin-Node
  # operations. The selected execution runner receives only a verified local
  # copy over the private tailnet; it never downloads model weights itself.
  verify=_vgpu_cache_verify_script(root)
@@ -821,7 +821,7 @@ def ensure_vgpu_models(r,model):
 sudo -n env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \\
  UMN_VGPU_MODELS_DIR={shlex.quote(root)} \\
  UMN_VGPU_DRIVER_ROOT={shlex.quote(str(ROOT/"vgpu-driver"))} \\
- UMN_VGPU_DOWNLOAD_MODELS=1 UMN_VGPU_BUILD_JOBS=1 UMN_VGPU_CPU_BUILD_SIGNATURE=generic \\
+ UMN_VGPU_DOWNLOAD_MODELS=1 \\
  bash {shlex.quote(str(helper))}
 """
   result=host(admin,prepare,timeout=4*60*60,check=False)
