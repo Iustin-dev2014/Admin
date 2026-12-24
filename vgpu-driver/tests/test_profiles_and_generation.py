@@ -91,7 +91,8 @@ def test_nexora_image_uses_runner_cache_for_native_sd_cli():
 
 def test_model_preparation_downloads_prebuilt_engine_without_compilation():
  script=(Path(__file__).resolve().parents[1]/"prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
- assert "releases/download/master-1300-43c763e" in script
+ assert 'ENGINE_TAG="master-1300-43c763e"' in script
+ assert 'ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"' in script
  assert "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip" in script
  assert '"$ENGINE" -h' in script
  assert '"$ENGINE" -M dgl --script' in script
