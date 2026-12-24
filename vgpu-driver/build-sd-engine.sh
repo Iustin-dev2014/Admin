@@ -9,8 +9,15 @@ TEMPLATE_DIR="${UMN_VGPU_DGL_TEMPLATE_DIR:-/opt/umn-vgpu-driver/vgpu_driver/dgl_
 command -v git >/dev/null 2>&1
 command -v cmake >/dev/null 2>&1
 command -v c++ >/dev/null 2>&1
+if [[ -L "$WORK" ]]; then echo "Refusing symlink engine directory: $WORK" >&2; exit 1; fi
 if [[ ! -d "$WORK/.git" ]]; then
-  if [[ -e "$WORK" ]]; then echo "Refusing non-git engine directory: $WORK" >&2; exit 1; fi
+  # BuildKit creates cache-mount targets as empty directories before RUN.
+  # Permit that exact case, but never overwrite an unexpected non-empty path.
+  if [[ -e "$WORK" ]] && [[ -n "$(find "$WORK" -mindepth 1 -maxdepth 1 -print -quit)" ]]; then
+    echo "Refusing non-empty non-git engine directory: $WORK" >&2
+    exit 1
+  fi
+  mkdir -p "$(dirname "$WORK")"
   git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$WORK"
 fi
 git -C "$WORK" fetch --no-tags --depth 1 origin "$COMMIT"
