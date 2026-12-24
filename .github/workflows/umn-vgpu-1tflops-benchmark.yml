@@ -160,7 +160,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           python - <<'PY' > "$RUNNER_TEMP/umn-vgpu-bf16.log" 2>&1
-          import json, os, pathlib, statistics, time
+          import json, os, pathlib, platform, statistics, time
           import numpy as np
           import torch
           import vgpu_driver as v
