@@ -2598,6 +2598,20 @@ jobs:
           '
           echo "Verified UMN Cloud login branding and Files as the default Nextcloud landing app."
           docker exec -u www-data umn-nextcloud php occ app:enable umn_auth
+          docker exec -u www-data umn-nextcloud php -r '
+          $path = getenv("UMN_AUTH_DATABASE_PATH");
+          if (!$path || !is_readable($path)) {
+              fwrite(STDERR, "UMN shared identity database is not readable by the Nextcloud PHP user.\\n");
+              exit(1);
+          }
+          $db = new PDO("sqlite:file:" . $path . "?mode=ro");
+          $count = (int)$db->query("SELECT COUNT(*) FROM accounts")->fetchColumn();
+          if ($count < 1) {
+              fwrite(STDERR, "UMN shared identity database has no accounts available to the Nextcloud authentication backend.\\n");
+              exit(1);
+          }
+          echo "Verified: Nextcloud PHP can read the shared UMN identity database ($count accounts); this is the data source used by passkey and password authentication.\\n";
+          '
           docker exec -u www-data umn-nextcloud php occ app:list --enabled > runtime/umn-nextcloud/enabled-apps.txt
           grep -q 'umn_auth' runtime/umn-nextcloud/enabled-apps.txt
           echo "Verified: Nextcloud UMN Shared Identity backend is enabled and reads the common UMN accounts database."
