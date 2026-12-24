@@ -799,9 +799,9 @@ if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt "$REQUIRED_FREE_KIB" ]; the
  echo "MTX 3060 requires at least $((REQUIRED_FREE_KIB/1024/1024)) GiB free persistent runner disk for this provisioning stage; available KiB: $AVAILABLE_KIB" >&2
  exit 42
 fi
-docker run --rm --network host --user 0:0 --memory=4g --memory-swap=4g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 -e UMN_VGPU_BUILD_JOBS=2 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
+docker run --rm --network host --user 0:0 --memory=4g --memory-swap=4g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 -e UMN_VGPU_BUILD_JOBS=4 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
-[ -x "$ROOT/engine/sd-cli" ] || { echo "MTX 3060 stable-diffusion.cpp engine binary is missing after provisioning." >&2; exit 44; }
+[ -x "$ROOT/engine/sd-cli" ] || {{ echo "MTX 3060 stable-diffusion.cpp engine binary is missing after provisioning." >&2; exit 44; }}
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
 chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
