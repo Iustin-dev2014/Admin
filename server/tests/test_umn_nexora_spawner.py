@@ -1072,6 +1072,19 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_copy.assert_called_once()
         self.assertEqual(mocked_copy.call_args.args[1]["kind"], "personal")
 
+    def test_mtx3060_model_cache_is_prepared_and_persisted_by_admin_workflow(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        keepalive = (root / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml").read_text(encoding="utf-8")
+        self.assertIn("Restore permanent MTX 3060 model and engine cache", workflow)
+        self.assertIn("Download and build MTX 3060 cache directly on Admin Node", workflow)
+        self.assertIn("UMN_VGPU_MODELS_DIR=\"$CACHE_DIR\"", workflow)
+        self.assertIn("UMN_VGPU_BUILD_JOBS=1", workflow)
+        self.assertIn("actions/cache/save@v4", workflow)
+        self.assertIn("UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models", workflow)
+        self.assertIn("cron: '17 3 */5 * *'", keepalive)
+        self.assertIn("sha256sum -c .umn-vgpu-models.sha256", keepalive)
+
     def test_spawner_image_fingerprint_includes_cpu_build_signature(self):
         source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
         self.assertIn("CPU_BUILD_SIGNATURE", source)
