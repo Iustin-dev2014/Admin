@@ -1725,7 +1725,7 @@ jobs:
           # select MTX 3060 explicitly, then exercise the public driver API.
           # The production spawn image remains driver-free until vGPU is selected.
           docker run --rm --runtime=runsc --network=none --user 0:0 \
-            -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_MODEL=mtx3060 -e UMN_VGPU_THREADS=3 \
+            -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_MODEL=mtx3060 -e UMN_VGPU_THREADS=auto \
             --entrypoint sh "$IMAGE_TAG" -ec '
               python -m pip install --no-deps /opt/umn-vgpu-driver
               vgpu info
