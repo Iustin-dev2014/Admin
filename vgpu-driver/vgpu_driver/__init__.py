@@ -10,7 +10,7 @@ def require_driver():
  import os
  mode=os.environ.get("UMN_VGPU_MODE","cpu").strip().lower()
  if mode!="vgpu":
-  raise RuntimeError("UMN VGPU driver is disabled: CPU is the selected accelerator. Open JupyterLab > Settings > Accelerator and explicitly select an online UMN VGPU instance; NEXORA will restart the notebook.")
+  raise RuntimeError("UMN VGPU driver is disabled: CPU is the selected accelerator. Open JupyterLab > Settings > Accelerator and select a virtual MTX model and profile; NEXORA will restart the notebook.")
  result=healthcheck()
  if not result.get("ok") or result.get("protocol")!=PROTOCOL_NAME or result.get("protocol_version")!=PROTOCOL_VERSION:
   raise RuntimeError("UMN VGPU driver protocol is unavailable or incompatible.")
