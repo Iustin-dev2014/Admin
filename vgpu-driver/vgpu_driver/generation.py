@@ -25,8 +25,8 @@ def _output():
  return p
 def _binary():
  configured=os.environ.get("UMN_VGPU_SD_CLI")
- # Prefer the engine compiled on this exact runner: it can safely enable the
- # host's AVX-512/VNNI features. The image binary is a portable fallback.
+ # Prefer the runner-owned prebuilt engine and its adjacent shared library;
+ # the image binary remains a portable fallback.
  candidates=([configured] if configured else [])+[str(_root()/"engine"/"sd-cli"),shutil.which("sd-cli"),"/usr/local/bin/sd-cli"]
  for candidate in candidates:
   if candidate:
@@ -60,6 +60,8 @@ def generation_capabilities():
  candidates=([configured] if configured else [])+[str(_root()/"engine"/"sd-cli"),shutil.which("sd-cli"),"/usr/local/bin/sd-cli"]
  binary=next((str(pathlib.Path(x).expanduser()) for x in candidates if x and pathlib.Path(x).is_file() and os.access(x,os.X_OK)),"/usr/local/bin/sd-cli")
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
+ if pathlib.Path(binary).resolve().parent == (_root()/"engine").resolve():
+  installed=installed and (_root()/"engine"/"libstable-diffusion.so").is_file()
  files=_models();video_keys=("video_diffusion","video_text","video_vae")
  video_files=all(files[k].is_file() for k in video_keys)
  template_dir=pathlib.Path(__file__).with_name("dgl_templates")
@@ -72,12 +74,16 @@ def generation_capabilities():
   "image":{"available":model and installed and files["image"].is_file(),"model":str(files["image"])},
   "video":{"available":model and installed and video_files and video_templates and memory>=min_video,"model":str(files["video_diffusion"]),
            "model_files_present":video_files,"templates_present":video_templates,"minimum_memory_gib":min_video,"memory_sufficient":memory>=min_video},
-  "model_root":str(_root()),"note":"CPU-only build; RealVisXL Lightning Q4 image model and FastWan 2.2 TI2V 5B Q6 three-step video model. No physical GPU backend is compiled."}
+  "model_root":str(_root()),"note":"Prebuilt CPU runtime; RealVisXL Lightning Q4 image model and FastWan 2.2 TI2V 5B Q6 three-step video model. No physical GPU backend is used."}
 def _prompt(value):
  if not isinstance(value,str) or not value.strip() or len(value)>8000:raise ValueError("prompt must contain 1–8000 characters")
  return value.strip()
 def _environment():
  env=os.environ.copy()
+ engine_dir=_root()/"engine"
+ if engine_dir.is_dir():
+  current_library_path=env.get("LD_LIBRARY_PATH","")
+  env["LD_LIBRARY_PATH"]=str(engine_dir)+(os.pathsep+current_library_path if current_library_path else "")
  for key in ("CUDA_VISIBLE_DEVICES","HIP_VISIBLE_DEVICES","ROCR_VISIBLE_DEVICES","GGML_VK_VISIBLE_DEVICES"):env[key]=""
  available=max(1,int(cpu_count()))
  try:requested=max(1,int(env.get("UMN_VGPU_THREADS",available)))
