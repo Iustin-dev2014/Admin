@@ -125,3 +125,26 @@ def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
     assert "nu reprezintă plăci video fizice" in content
     assert "Fire CPU" not in content
     assert "vCPU" not in content
+
+
+def test_mtx3060_model_cache_downloader_handles_unbound_target_and_recovers():
+    script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+    assert 'local url="$1" target="$2" expected="$3"\\n  local part actual rc attempt\\n  part="${target}.part"' in script
+    assert 'for attempt in 1 2; do' in script
+    assert 'SHA-256 mismatch' in script
+    assert 'rm -f -- "$part"' in script
+    assert 'curl "${base_args[@]}" --continue-at - "$url" --output "$part"' in script
+    assert 'mv -f -- "$part" "$target"' in script
+    assert 'chmod 0444 "$target"' in script
+
+
+def test_nexora_accelerator_ui_has_independent_cpu_and_vgpu_actions():
+    source = (Path(__file__).resolve().parents[2] / "nexora" / "root-control" / "src" / "index.js").read_text(encoding="utf-8")
+    assert 'id="nx-acc-cpu"' in source
+    assert 'id="nx-acc-vgpu"' in source
+    assert "applyMode('cpu')" in source
+    assert "applyMode('vgpu')" in source
+    assert "selected==='cpu'" in source
+    assert "selected==='vgpu'" in source
+    assert "||!state?.driver?.ok" in source
+    assert "q('nx-acc-select')" not in source
