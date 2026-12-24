@@ -1,0 +1,1 @@
+Latest verification pass: prebuilt-only MTX 3060 runtime (no C/C++ compilation), synchronized Bulwark Admin Console credential, safe empty-database Nextcloud bootstrap, shared-identity read permissions, Nextcloud core WebAuthn enabled, and corrected NEXORA VGPU public health probe. Run all service regression suites on this exact main revision.
