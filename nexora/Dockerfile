@@ -4,21 +4,12 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git build-essential gcc g++ cmake libopenblas-dev pkg-config libffi-dev libssl-dev libgomp1 procps iproute2 tini 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy threadpoolctl pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow 'imageio>=2.34' 'imageio-ffmpeg>=0.5'
-# Build the engine once into the immutable NEXORA image. Use a portable
-# baseline: OpenBLAS performs runtime CPU dispatch, avoiding illegal AVX-512
-# instructions when this image moves between heterogeneous UMN runners.
-ARG UMN_VGPU_CPU_BUILD_SIGNATURE=generic
+# Keep the immutable NEXORA spawn image fast. The MTX 3060 native engine
+# is compiled on its selected runner by umn-vgpu-prepare-models and stored in
+# the persistent, SHA-256-verified /opt/umn-vgpu/models/engine cache. This
+# allows AVX-512/VNNI dispatch for that runner without cross-host binaries.
 COPY vgpu-driver /opt/umn-vgpu-driver
-RUN --mount=type=cache,target=/var/cache/umn-stable-diffusion.cpp,sharing=locked \
-    UMN_VGPU_SD_WORKDIR=/var/cache/umn-stable-diffusion.cpp \
-    UMN_VGPU_PREFIX=/usr/local \
-    UMN_VGPU_BUILD_JOBS=4 \
-    UMN_VGPU_CPU_BUILD_SIGNATURE=generic \
-    /opt/umn-vgpu-driver/build-sd-engine.sh && \
-    test -x /usr/local/bin/sd-cli && /usr/local/bin/sd-cli -h >/dev/null && \
-    ldd /usr/local/bin/sd-cli | tee /tmp/umn-sd-cli-ldd.txt && \
-    ! grep -q "not found" /tmp/umn-sd-cli-ldd.txt && rm -f /tmp/umn-sd-cli-ldd.txt
-LABEL umn.vgpu.native-engine="stable-diffusion.cpp-cpu"
+LABEL umn.vgpu.native-engine="runner-cache-sha256-verified"
 COPY python-sdk /opt/umn-nexora-python-sdk
 COPY vgpu-command /usr/local/bin/vgpu
 RUN install -m 0755 /opt/umn-vgpu-driver/prepare-vgpu-generative-models.sh /usr/local/bin/umn-vgpu-prepare-models && test -s /opt/umn-vgpu-driver/vgpu_driver/backend.py && python -m pip install --no-cache-dir --no-deps /opt/umn-nexora-python-sdk && nexora --help >/dev/null && python -c 'import importlib.util; assert importlib.util.find_spec("vgpu_driver") is None, "VGPU driver must not be installed in CPU images"'
