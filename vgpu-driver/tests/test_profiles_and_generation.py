@@ -60,6 +60,14 @@ def test_generation_thread_budget_is_clamped_to_cgroup_cpu_quota(monkeypatch):
  assert env["OMP_DYNAMIC"]=="FALSE"
 
 
+def test_nexora_image_builds_and_verifies_sd_cli_engine():
+ dockerfile=(Path(__file__).resolve().parents[2]/"nexora"/"Dockerfile").read_text(encoding="utf-8")
+ assert "/opt/umn-vgpu-driver/build-sd-engine.sh" in dockerfile
+ assert "test -x /usr/local/bin/sd-cli" in dockerfile
+ assert "/usr/local/bin/sd-cli -h" in dockerfile
+ assert "grep -q \"not found\"" in dockerfile
+ assert "UMN_VGPU_CPU_BUILD_SIGNATURE=generic" in dockerfile
+
 def test_native_engine_build_enables_openblas_and_disables_physical_gpu_backends():
  script=(Path(__file__).resolve().parents[1]/"build-sd-engine.sh").read_text(encoding="utf-8")
  assert "-DGGML_BLAS=ON" in script
