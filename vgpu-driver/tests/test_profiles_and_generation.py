@@ -102,6 +102,8 @@ def test_model_preparation_downloads_prebuilt_engine_without_compilation():
  assert "c++" not in script
  assert "libstable-diffusion.so" in script
  assert "LD_LIBRARY_PATH" in script
+ assert "ldconfig" in script
+ assert "/usr/local/lib" in script
  assert "find engine -maxdepth 1 -type f" in script
 
 def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
