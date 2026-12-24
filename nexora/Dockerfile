@@ -4,6 +4,9 @@ ENV DEBIAN_FRONTEND=noninteractive PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked apt-get update && apt-get install -y --no-install-recommends bash ca-certificates curl git build-essential gcc g++ cmake libopenblas-dev pkg-config libffi-dev libssl-dev libgomp1 procps iproute2 tini 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked curl -fsSL https://deb.nodesource.com/setup_20.x | bash - && apt-get install -y --no-install-recommends nodejs
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install setuptools wheel jupyterlab==4.7.0 jupyter-builder==1.4.0 jupyterhub==5.3.0 ipykernel==6.30.1 notebook==7.7.0 numpy threadpoolctl pandas scipy matplotlib scikit-learn requests httpx beautifulsoup4 pillow sympy polars pyarrow 'imageio>=2.34' 'imageio-ffmpeg>=0.5'
+# CPU-only PyTorch ships oneDNN kernels; AMX/AVX-512 BF16 is dispatched only
+# when the selected runner actually exposes those instructions.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked python -m pip install --retries 5 --timeout 60 torch --index-url https://download.pytorch.org/whl/cpu && python -c 'import torch; assert torch.backends.mkldnn.is_available()'
 # Keep the immutable NEXORA spawn image fast. The MTX 3060 native engine
 # is compiled on its selected runner by umn-vgpu-prepare-models and stored in
 # the persistent, SHA-256-verified /opt/umn-vgpu/models/engine cache. This
