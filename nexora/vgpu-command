@@ -2,7 +2,7 @@
 set -eu
 if [ "${UMN_VGPU_MODE:-cpu}" != "vgpu" ]; then
   echo "UMN VGPU is currently in CPU mode." >&2
-  echo "To activate it: open JupyterLab > Settings > Accelerator, choose your online UMN VGPU instance, then press Activate." >&2
+  echo "To activate it: open JupyterLab > Settings > Accelerator, choose a virtual MTX model and profile, then press Apply." >&2
   echo "NEXORA will checkpoint the workspace and restart the notebook automatically." >&2
   exit 3
 fi
