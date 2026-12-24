@@ -2133,7 +2133,7 @@ jobs:
 
       - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service
-        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
@@ -3283,7 +3283,7 @@ jobs:
 
       - name: Verify UMN NEXORA public HTTPS endpoint
         id: umn-nexora-public-health
-        if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-admin-private-dns.outcome == 'success' }}
         shell: bash
         env:
           UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
