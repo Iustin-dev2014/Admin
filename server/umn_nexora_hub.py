@@ -96,7 +96,7 @@ def send_verification_email(email,code):
 
 def render_onboarding_email_html(username,email):
  user=html.escape(username,quote=True);address=html.escape(email,quote=True)
- cpus=html.escape(os.environ.get("UMN_NEXORA_DEFAULT_CPUS","3"))
+ cpus="3 Admin / 4 Personal"
  memory="16 GB RAM per sesiune"
  workspace_raw=os.environ.get("UMN_NEXORA_WORKSPACE_LIMIT","10g").strip()
  workspace=html.escape(re.sub(r"(?i)g$"," GB",workspace_raw))
@@ -307,7 +307,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <td class="tile" width="33%"><strong>{memory}</strong><span>RAM</span><small>Memorie maximă per container.</small></td><td width="8"></td>
 <td class="tile" width="33%"><strong>{workspace}</strong><span>WORKSPACE</span><small>Spațiu de lucru al notebook-ului.</small></td>
 </tr></table>
-<div class="panel"><h3>GPU și TPU</h3><p>Planul Free nu include GPU sau TPU. Execuția este CPU-only în această versiune.</p></div>
+<div class="panel"><h3>Accelerator vGPU integrat</h3><p>Alege direct în JupyterLab modelul virtual MTX 2080 sau MTX 3060 și profilul Balanced, Compute, AI, Graphics ori Mixed. Nu există cont VGPU separat, portal de autentificare sau script de asociere. Modelele sunt virtuale: runtime-ul hibrid folosește resursele CPU disponibile și nu pretinde că există o placă video fizică.</p></div>
 <h2>Ce poți face în NEXORA?</h2>
 <ul class="list">
 <li><strong>Notebook-uri Python:</strong> construiește proiecte în celule interactive, combină codul cu explicații și vezi rezultatele imediat.</li>
@@ -329,7 +329,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <ul class="list">
 <li>Nu încerca să accesezi hostul, secretele, bazele de date sau fișierele altor utilizatori.</li>
 <li>Nu executa malware, atacuri, scanări abuzive, crypto-mining sau cod destinat ocolirii izolării.</li>
-<li>Containerul are o limită CPU de 3 vCPU; procesele sunt izolate și nu trebuie să încerce să afecteze runnerul sau alți utilizatori.</li>
+<li>Containerul are o limită CPU de 3 vCPU pe Admin Node sau 4 vCPU pe Personal Runner; procesele sunt izolate și nu trebuie să afecteze runnerul ori alți utilizatori.</li>
 <li>Nu partaja parola și nu introduce secrete personale în notebook-uri publice sau în cod pe care îl distribui.</li>
 </ul>
 <div class="panel"><h3>Un exemplu pentru primul tău notebook</h3>
@@ -349,7 +349,7 @@ p{{font-size:14px;line-height:1.85;color:#53677b}}
 <div class="step"><b>09 · Protejează-ți datele</b><span>Nu pune parole, tokenuri API sau chei private direct în notebook-uri pe care le exporți. Șterge datele sensibile din output înainte să distribui un proiect.</span></div>
 <h2>Limitele planului Free, explicate</h2>
 <ul class="list">
-<li><strong>CPU:</strong> limita implicită este configurată prin numărul de vCPU al planului Free.</li>
+<li><strong>CPU:</strong> 3 vCPU pe Admin Node și 4 vCPU pe Personal Runner, în funcție de runnerul selectat.</li>
 <li><strong>RAM:</strong> limită de 16 GiB RAM per sesiune, cu până la 10 GiB swap; admiterea cere 16 GiB backing combinat după rezerva de 2,5 GiB RAM fizică a hostului.</li>
 <li><strong>Workspace:</strong> spațiul temporar de lucru are limita configurată în planul Free și este salvat prin checkpoint-uri criptate.</li>
 <li><strong>VGPU:</strong> selectezi MTX 2080 sau MTX 3060 și profilul direct în JupyterLab; nu este necesar cont VGPU separat.</li>
@@ -392,7 +392,7 @@ def deliver_onboarding_email(username):
   if not row or row["status"]!="active" or int(row["email_verified_at"] or 0)<=0:
    db.rollback();return {"sent":False,"reason":"account_not_verified"}
   existing=db.execute("SELECT status,attempts,attempted_at,email_version FROM onboarding_emails WHERE username=? COLLATE NOCASE",(row["username"],)).fetchone()
-  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=4:
+  if existing and existing["status"]=="sent" and int(existing["email_version"] or 1)>=5:
    db.commit();return {"sent":False,"reason":"already_sent"}
   if existing and existing["status"]=="sending" and now-int(existing["attempted_at"] or 0)<900:
    db.commit();return {"sent":False,"reason":"delivery_in_progress"}
