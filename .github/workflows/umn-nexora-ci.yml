@@ -79,7 +79,8 @@ jobs:
         env:
           UMN_VGPU_MODE: vgpu
           UMN_VGPU_MODEL: mtx3060
-        run: python -c 'import importlib.metadata as m, vgpu_driver as v; assert m.version("vgpu-driver") == "3.0.0"; v.require_driver(); assert v.current_model() == "mtx3060"; print("Installed UMN vGPU MTX 3060 driver: PASS")'
+        run: |
+          python -c 'import importlib.metadata as m, vgpu_driver as v; assert m.version("vgpu-driver") == "3.0.0"; v.require_driver(); assert v.current_model() == "mtx3060"; print("Installed UMN vGPU MTX 3060 driver: PASS")'
       - name: Run VGPU driver unit suite with VGPU enabled
         env:
           UMN_VGPU_MODE: vgpu
