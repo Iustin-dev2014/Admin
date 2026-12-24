@@ -33,7 +33,7 @@ CMAKE_ARGS=(
   -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
   -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
 )
-if [[ "$CPU_PROFILE" != "generic" ]]; then
+if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then
   if has_flag avx512f; then CMAKE_ARGS+=(-DGGML_AVX512=ON); fi
   if has_flag avx512_vbmi; then CMAKE_ARGS+=(-DGGML_AVX512_VBMI=ON); fi
   if has_flag avx512_vnni; then CMAKE_ARGS+=(-DGGML_AVX512_VNNI=ON); fi
