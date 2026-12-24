@@ -375,6 +375,17 @@ class EnrollAPI(Base):
         except Exception:
             self.set_status(500); self.finish(json.dumps({"ok":False,"error":"enrollment_internal_error"}))
 
+class PortalRedirect(Base):
+    def get(self):
+        self.redirect("https://nexora.umn.internal/hub/login")
+    def post(self):
+        self.redirect("https://nexora.umn.internal/hub/login",permanent=False)
+
 def routes():
     init_db()
-    return [(r"/",Portal),(r"/vgpu/?",Portal),(r"/vgpu/sign-up",Signup),(r"/vgpu/verify-email",Verify),(r"/vgpu/login",Login),(r"/vgpu/logout",Logout),(r"/vgpu/create",Create),(r"/vgpu/api/enroll",EnrollAPI)]
+    # Legacy identity URLs remain as redirects only. Existing database records
+    # are retained for audit/compatibility; no new VGPU signup or login is exposed.
+    return [(r"/",Portal),(r"/vgpu/?",Portal),
+     (r"/vgpu/sign-up",PortalRedirect),(r"/vgpu/verify-email",PortalRedirect),
+     (r"/vgpu/login",PortalRedirect),(r"/vgpu/logout",PortalRedirect),
+     (r"/vgpu/create",PortalRedirect),(r"/vgpu/api/enroll",EnrollAPI)]
