@@ -1809,7 +1809,7 @@ jobs:
           CACHE_KEY="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-v1"
           mkdir -p "$CACHE_DIR"
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1) \
-             && [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
+             && [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/libstable-diffusion.so" ] && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
              && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
@@ -1853,6 +1853,7 @@ jobs:
           sudo chmod 0755 /var/lib/umn-nexora/vgpu-models /var/lib/umn-nexora/vgpu-models/image /var/lib/umn-nexora/vgpu-models/video /var/lib/umn-nexora/vgpu-models/engine
           sudo chmod 0444 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-models.sha256 /var/lib/umn-nexora/vgpu-models/.umn-vgpu-engine.sha256 /var/lib/umn-nexora/vgpu-models/image/* /var/lib/umn-nexora/vgpu-models/video/*
           sudo chmod 0555 /var/lib/umn-nexora/vgpu-models/engine/sd-cli
+          sudo chmod 0444 /var/lib/umn-nexora/vgpu-models/engine/libstable-diffusion.so
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
           (cd /var/lib/umn-nexora/vgpu-models && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
           echo "[UMN vGPU cache] Admin Node cache verified and ready for read-only runner mounts."
