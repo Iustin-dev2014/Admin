@@ -1853,7 +1853,7 @@ jobs:
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0 libgomp1
-          mkdir -p "$CACHE_DIR"
+          sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
           echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
           echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
           sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
