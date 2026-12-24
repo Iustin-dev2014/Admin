@@ -272,7 +272,9 @@ def update() -> dict:
         ], timeout=120)
         new_started = True
         wait_ready()
-        privileged(["docker", "rm", "-f", rollback_name], timeout=60)
+        # The previous container is no longer needed once the new image passes
+        # readiness. Its data backup remains available for manual recovery.
+        privileged(["docker", "rm", "-f", rollback_name], check=False, timeout=60)
         state.update({
             "ok": True,
             "installed_version": target,
@@ -286,19 +288,24 @@ def update() -> dict:
         return state
     except Exception as exc:
         rollback_errors = []
+        data_restored = True
         if new_started:
             privileged(["docker", "rm", "-f", "umn-bulwark"], check=False, timeout=60)
-        try:
-            restore_backup(archive, stamp)
-        except Exception as restore_exc:
-            rollback_errors.append(f"data restore: {restore_exc}")
-        if old_renamed:
             try:
-                privileged(["docker", "rename", rollback_name, "umn-bulwark"], timeout=30)
-                privileged(["docker", "start", "umn-bulwark"], timeout=60)
-                wait_ready(timeout_seconds=90)
-            except Exception as rollback_exc:
-                rollback_errors.append(f"container rollback: {rollback_exc}")
+                restore_backup(archive, stamp)
+            except Exception as restore_exc:
+                data_restored = False
+                rollback_errors.append(f"data restore: {restore_exc}")
+        if old_renamed:
+            if data_restored:
+                try:
+                    privileged(["docker", "rename", rollback_name, "umn-bulwark"], timeout=30)
+                    privileged(["docker", "start", "umn-bulwark"], timeout=60)
+                    wait_ready(timeout_seconds=90)
+                except Exception as rollback_exc:
+                    rollback_errors.append(f"container rollback: {rollback_exc}")
+            else:
+                rollback_errors.append("The previous container remains stopped because the Bulwark data restore did not verify; the backup archive was preserved.")
         elif old_stopped:
             try:
                 privileged(["docker", "start", "umn-bulwark"], timeout=60)
