@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, "vgpu-driver")
 
 from vgpu_driver.backend import cpu_count, cpu_features, discover_backends
+import vgpu_driver.runtime as runtime
 from vgpu_driver.runtime import AdaptiveExecutor, benchmark_ai, configure, gemm, softmax
 from vgpu_driver.tensor import conv2d_nchw
 
@@ -47,6 +48,15 @@ def test_native_gemm_correctness_and_benchmark():
     assert result["software_gpu_emulation"] is False
     assert result["gflops"] > 0
     assert result["max_abs_result"] >= 0
+
+
+def test_auto_bf16_budget_prefers_two_threads_on_amx(monkeypatch):
+    monkeypatch.setenv("UMN_VGPU_THREADS", "auto")
+    monkeypatch.setattr(runtime, "cpu_count", lambda: 8)
+    monkeypatch.setattr(runtime, "cpu_features", lambda: ["avx512f", "amx_bf16"])
+    monkeypatch.setattr(runtime, "cpu_pressure", lambda: 0.0)
+    assert runtime._thread_budget("bf16") == 2
+    assert runtime._thread_budget("fp32") == 8
 
 
 def test_optional_bf16_gemm_uses_torch_backend():
