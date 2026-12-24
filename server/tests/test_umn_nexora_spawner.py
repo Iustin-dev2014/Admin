@@ -1130,7 +1130,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('CPU_BUILD_SIGNATURE="$(uname -m)-generic"', workflow)
         self.assertNotIn('UMN_VGPU_CPU_BUILD_SIGNATURE="$UMN_VGPU_CPU_BUILD_SIGNATURE" bash /opt/umn-vgpu-driver/build-sd-engine.sh', dockerfile)
         self.assertIn('CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"', builder)
-        self.assertIn('umn.vgpu.native-engine="external-optional"', dockerfile)
+        self.assertIn('umn.vgpu.native-engine="runner-cache-sha256-verified"', dockerfile)
         self.assertIn('-DGGML_NATIVE="$NATIVE_FLAG"', builder)
         self.assertIn('if [[ "$CPU_PROFILE" != "generic" ]]; then', builder)
 
