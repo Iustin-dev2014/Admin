@@ -6754,6 +6754,18 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div id="adminMailStatus" class="muted" style="margin-top:14px">Mailbox provisioning has not been requested in this session.</div>
 <div id="adminMailCredentials" class="hidden" style="margin-top:14px"><label>Admin mailbox username<input id="adminMailAddress" readonly value="admin@admin.umn.internal"></label><label>Admin mailbox password<input id="adminMailPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleAdminMailPassword()">Show / hide password</button><button class="ghost" onclick="copyAdminMailPassword()">Copy password</button></div><label style="margin-top:12px">Bulwark Admin Console username<input readonly value="admin"></label><label>Bulwark Admin Console password<input id="bulwarkAdminPassword" type="password" readonly></label><div class="actions"><button class="ghost" onclick="toggleBulwarkAdminPassword()">Show / hide Bulwark password</button><button class="ghost" onclick="copyBulwarkAdminPassword()">Copy Bulwark password</button><a href="https://mail.umn.internal/admin" target="_blank" rel="noopener">Open Admin Console ↗</a></div></div>
 </section>
+<section class="panel" id="admin-mail-bulwark-updates" style="margin-top:16px">
+ <div class="panelhead"><h2>Bulwark Full updates</h2><span class="muted">Automatic checks · manual update control</span></div>
+ <p class="muted">Verificarea automată rulează la pornirea Admin Node și apoi la fiecare 12 ore cât timp este pornit. Actualizările sunt instalate numai când versiunea este compatibilă cu Stalwart; fiecare actualizare face backup și are rollback automat.</p>
+ <div class="stats" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr))">
+  <div class="stat"><div class="statlabel">Installed</div><div class="statvalue" id="bulwarkInstalledVersion">—</div></div>
+  <div class="stat"><div class="statlabel">Latest upstream</div><div class="statvalue" id="bulwarkLatestVersion">—</div></div>
+  <div class="stat"><div class="statlabel">Latest compatible</div><div class="statvalue" id="bulwarkCompatibleVersion">—</div></div>
+  <div class="stat"><div class="statlabel">Stalwart</div><div class="statvalue" id="bulwarkStalwartVersion">—</div></div>
+ </div>
+ <p id="bulwarkUpdateStatus" class="muted" role="status" aria-live="polite">Apasă Check for updates pentru a verifica versiunea oficială.</p>
+ <div class="actions"><button class="ghost" onclick="loadBulwarkUpdates()">Check for updates</button><button id="bulwarkUpdateNow" class="success" onclick="runBulwarkUpdate()" disabled>Update now</button></div>
+</section>
 <section id="admin-mail-newsletter">
 <div class="pagehead"><div><div class="eyebrow">CONSENT-BASED MAILING</div><h2>Newsletter</h2><p class="sub">Trimite mesaje numai conturilor active care au ales explicit să se aboneze.</p></div><span class="badge online">OPT-IN ONLY</span></div>
 <section class="panel">
@@ -6994,7 +7006,7 @@ function renderDashbirdUpdateHistory(data){
  });
 }
 
-function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='update-center')loadDashbirdUpdateCenter();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='cloud')loadCloudManager();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
+function showPage(name){currentPage=name;document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));document.getElementById('crumbPage').textContent=name.toUpperCase();if(name==='management')renderManagement();if(name==='ssh')renderSshManagement();if(name==='activity')renderActivity();if(name==='certificates')loadCertificates();if(name==='updates')loadUmnReleases();if(name==='update-center')loadDashbirdUpdateCenter();if(name==='admin-mail'){loadAdminMailbox();loadNewsletter();loadBulwarkUpdates();}if(name==='security')loadSecurityState();if(name==='websites')loadWebsiteLicenses();if(name==='cloud')loadCloudManager();if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}}
 let cloudUsersCache=[];
 function cloudBytes(n){const v=Number(n||0);if(v<1024)return v+' B';const u=['KB','MB','GB'];let x=v/1024,i=0;while(x>=1024&&i<u.length-1){x/=1024;i++;}return x.toFixed(1)+' '+u[i];}
 async function loadCloudManager(){
@@ -7148,6 +7160,41 @@ async function loadAdminMailbox(){
   document.getElementById('adminMailCredentials').classList.remove('hidden');
   status.textContent='ACTIVE · admin@admin.umn.internal is reserved and persistent. Primary Bulwark Full: '+d.webmail_url;
  }catch(e){status.textContent='Admin Mail is unavailable: '+e.message;}
+}
+function renderBulwarkUpdateState(d){
+ const installed=document.getElementById('bulwarkInstalledVersion');
+ const latest=document.getElementById('bulwarkLatestVersion');
+ const compatible=document.getElementById('bulwarkCompatibleVersion');
+ const stalwart=document.getElementById('bulwarkStalwartVersion');
+ const status=document.getElementById('bulwarkUpdateStatus');
+ const button=document.getElementById('bulwarkUpdateNow');
+ if(installed)installed.textContent=d.installed_version||'unknown';
+ if(latest)latest.textContent=d.latest_upstream_version||'unknown';
+ if(compatible)compatible.textContent=d.latest_compatible_version||'unknown';
+ if(stalwart)stalwart.textContent=d.stalwart_version||'unknown';
+ if(status)status.textContent=(d.message||'Update status checked.')+(d.blocked_reason&&d.blocked_reason!==d.message?' '+d.blocked_reason:'')+(d.catalog_error?' Catalog: '+d.catalog_error:'');
+ if(button)button.disabled=!d.update_available;
+}
+async function loadBulwarkUpdates(){
+ const status=document.getElementById('bulwarkUpdateStatus');
+ if(status)status.textContent='Checking the official Bulwark releases and Stalwart compatibility…';
+ try{
+  const d=await readApi(await fetch('/dashboard/mail/bulwark/updates',{cache:'no-store'}));
+  renderBulwarkUpdateState(d);
+ }catch(e){if(status)status.textContent='Bulwark update check failed safely: '+e.message;}
+}
+async function runBulwarkUpdate(){
+ const button=document.getElementById('bulwarkUpdateNow');
+ const status=document.getElementById('bulwarkUpdateStatus');
+ if(button)button.disabled=true;
+ if(!confirm('Update Bulwark Full now? A backup will be created first. If readiness fails, the previous container and data backup will be restored.')){if(button)button.disabled=false;return;}
+ if(status)status.textContent='Creating a verified backup and updating Bulwark… Mail may reconnect briefly.';
+ try{
+  const d=await readApi(await fetch('/dashboard/mail/bulwark/update',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify({csrf})}));
+  renderBulwarkUpdateState(d);
+  if(status)status.textContent=d.message||'Bulwark update completed.';
+ }catch(e){if(status)status.textContent='Bulwark update was not confirmed: '+e.message;await loadBulwarkUpdates();}
+ finally{if(button)button.disabled=false;}
 }
 function toggleAdminMailPassword(){const el=document.getElementById('adminMailPassword');el.type=el.type==='password'?'text':'password';}
 function toggleBulwarkAdminPassword(){const el=document.getElementById('bulwarkAdminPassword');el.type=el.type==='password'?'text':'password';}
@@ -8287,6 +8334,55 @@ def dashboard_admin_mail():
         return response
     except Exception as exc:
         app.logger.exception("Unable to provision or recover the reserved UMN Admin mailbox.")
+        return jsonify(ok=False, error=str(exc)[:300]), 503
+
+@app.get("/dashboard/mail/bulwark/updates")
+def dashboard_bulwark_updates():
+    if not dashboard_authenticated():
+        abort(401)
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", "/usr/local/sbin/umn-bulwark-update", "check"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=45, check=False,
+        )
+        data = json.loads(result.stdout or "{}")
+        if result.returncode != 0 or not data.get("ok"):
+            return jsonify(ok=False, error=data.get("error") or data.get("message") or "Bulwark update status is unavailable."), 503
+        response = jsonify(data)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except Exception as exc:
+        app.logger.exception("Unable to check the Stalwart-aware Bulwark update status.")
+        return jsonify(ok=False, error=str(exc)[:300]), 503
+
+
+@app.post("/dashboard/mail/bulwark/update")
+def dashboard_bulwark_update():
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", "/usr/local/sbin/umn-bulwark-update", "update"],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, timeout=900, check=False,
+        )
+        data = json.loads(result.stdout or "{}")
+        if result.returncode != 0 or not data.get("ok"):
+            response = jsonify(ok=False, error=data.get("error") or data.get("message") or "Bulwark update was not completed.", update_state=data)
+            response.status_code = 503
+            response.headers["Cache-Control"] = "no-store"
+            return response
+        response = jsonify(data)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        return response
+    except Exception as exc:
+        app.logger.exception("Unable to execute the controlled Bulwark update.")
         return jsonify(ok=False, error=str(exc)[:300]), 503
 
 
