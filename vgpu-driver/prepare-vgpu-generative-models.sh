@@ -108,6 +108,24 @@ download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
 download "$TEXT_URL" "$TEXT" "$TEXT_SHA" >"$ROOT/.download-logs/text.log" 2>&1 & PID_TEXT=$!
 download "$VAE_URL" "$VAE" "$VAE_SHA" >"$ROOT/.download-logs/vae.log" 2>&1 & PID_VAE=$!
+(
+  while kill -0 "$PID_IMAGE" 2>/dev/null || kill -0 "$PID_VIDEO" 2>/dev/null || kill -0 "$PID_TEXT" 2>/dev/null || kill -0 "$PID_VAE" 2>/dev/null; do
+    for name in image video text vae; do
+      case "$name" in
+        image) file="$IMAGE" ;;
+        video) file="$VIDEO" ;;
+        text) file="$TEXT" ;;
+        vae) file="$VAE" ;;
+      esac
+      bytes=0
+      [[ -f "$file.part" ]] && bytes="$(stat -c %s "$file.part" 2>/dev/null || echo 0)"
+      [[ -f "$file" ]] && bytes="$(stat -c %s "$file" 2>/dev/null || echo 0)"
+      echo "[UMN vGPU download] $name: $bytes bytes received"
+    done
+    sleep 15
+  done
+) &
+DOWNLOAD_MONITOR_PID=$!
 # Build the native CPU engine once on the Admin Node, never in a NEXORA
 # container or on a selected Personal/Minecraft runner. The resulting binary is
 # stored beside the verified public model weights and mounted read-only into
@@ -141,6 +159,7 @@ wait "$PID_IMAGE" || download_rc=$?
 wait "$PID_VIDEO" || download_rc=$?
 wait "$PID_TEXT" || download_rc=$?
 wait "$PID_VAE" || download_rc=$?
+kill "$DOWNLOAD_MONITOR_PID" 2>/dev/null || true
 if [[ "$download_rc" -ne 0 ]]; then
   echo "One or more parallel model downloads failed; diagnostics follow:" >&2
   for log in "$ROOT"/.download-logs/*.log; do echo "===== $log =====" >&2; tail -n 80 "$log" >&2 || true; done
