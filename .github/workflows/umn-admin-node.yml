@@ -3852,8 +3852,10 @@ jobs:
           UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
         run: |
           set -uo pipefail
+          mkdir -p runtime/regression
+          exec > >(tee -a runtime/regression/final-regression.log) 2>&1
           test_status=0
-          echo "[UMN tests] Every service startup stage has completed. Running the complete source, workflow, unit and performance suites sequentially."
+          echo "[UMN tests] Every independent service stage has completed or reported its own failure. Running the complete source, workflow, unit and performance suites sequentially."
           python -m compileall -q server scripts || test_status=$?
           python scripts/test_umn_cloud.py || test_status=$?
           python scripts/test_umn_admin_workflow_shell.py || test_status=$?
@@ -3871,7 +3873,16 @@ jobs:
             echo "::error::One or more final regression suites failed (exit $test_status)."
             exit "$test_status"
           fi
-          echo "[UMN tests] All Admin, Cloud, AI, Finance, GPU, workflow, NEXORA and cache regression suites passed after every service started."
+          echo "[UMN tests] All Admin, Cloud, AI, Finance, GPU, workflow, NEXORA and cache regression suites passed after every independent service stage completed."
+
+      - name: Upload final regression diagnostics
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-final-regression-${{ github.run_number }}
+          path: runtime/regression/final-regression.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
