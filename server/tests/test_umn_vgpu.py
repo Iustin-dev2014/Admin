@@ -163,7 +163,8 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'host(admin,prepare,timeout=4*60*60,check=False)' in source
     assert 'subprocess.Popen(' in source
     assert 'sha256sum -c .umn-vgpu-engine.sha256' in source
-    assert 'timeout=45' in source
+    assert 'timeout=90,check=False' in source
+    assert 'timeout=120,check=False' in source
     assert '4*60*60' in source
     assert 'kill -0 "$pid"' in source
     assert 'tail -c 700' in source
