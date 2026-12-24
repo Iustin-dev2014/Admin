@@ -51,7 +51,7 @@ download() {
     echo "Removing incomplete or checksum-invalid cache file: $target" >&2
     rm -f -- "$target"
   fi
-  local base_args=(--fail --location --show-error --retry 8 --retry-all-errors --retry-delay 2 --connect-timeout 20)
+  local base_args=(--fail --location --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 --connect-timeout 60 --keepalive-time 30 --speed-time 180 --speed-limit 16384 --max-time 0)
   if [[ -n "${HF_TOKEN:-}" ]]; then
     base_args+=(--header "Authorization: Bearer $HF_TOKEN")
   fi
