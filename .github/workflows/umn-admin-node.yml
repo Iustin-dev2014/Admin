@@ -1851,7 +1851,7 @@ jobs:
           set -Eeuo pipefail
           CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0
+          sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0 libgomp1
           mkdir -p "$CACHE_DIR"
           echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
           echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
