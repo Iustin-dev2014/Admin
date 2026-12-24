@@ -2033,6 +2033,7 @@ jobs:
         if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
         shell: bash
         env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -Eeuo pipefail
