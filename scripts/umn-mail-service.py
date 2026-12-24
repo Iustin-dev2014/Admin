@@ -523,9 +523,9 @@ def install_bulwark_full(admin_ip):
                 update_state = json.loads(version_probe.stdout or "{}")
                 candidate = str(update_state.get("latest_compatible_version") or "")
                 installed = str(update_state.get("installed_version") or "")
-                if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", candidate):
+                if re.fullmatch(r"\d+\.\d+\.\d+", candidate):
                     candidate_tuple = tuple(int(part) for part in candidate.split("."))
-                    installed_tuple = tuple(int(part) for part in installed.split(".")) if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", installed) else (0, 0, 0)
+                    installed_tuple = tuple(int(part) for part in installed.split(".")) if re.fullmatch(r"\d+\.\d+\.\d+", installed) else (0, 0, 0)
                     # Never downgrade a running image automatically. If the
                     # Stalwart compatibility gate is lower than the installed
                     # image, preserve the current image and report the mismatch.
@@ -1066,7 +1066,7 @@ def install_bulwark_update_controller():
         raise RuntimeError("The Admin API service account name is not safe for a sudoers rule.")
     sudoers_source = Path("/tmp/umn-bulwark-update.sudoers")
     sudoers_source.write_text(
-        f"{api_user} ALL=(root) NOPASSWD: /usr/local/sbin/umn-bulwark-update\\n",
+        f"{api_user} ALL=(root) NOPASSWD: /usr/local/sbin/umn-bulwark-update\n",
         encoding="utf-8",
     )
     os.chmod(sudoers_source, 0o440)
@@ -1076,17 +1076,17 @@ def install_bulwark_update_controller():
 
     service = Path("/tmp/umn-bulwark-update.service")
     service.write_text(
-        "[Unit]\\nDescription=Stalwart-aware UMN Bulwark Full automatic updater\\n"
-        "After=docker.service network-online.target\\nWants=network-online.target\\n\\n"
-        "[Service]\\nType=oneshot\\nExecStart=/usr/local/sbin/umn-bulwark-update auto\\n",
+        "[Unit]\nDescription=Stalwart-aware UMN Bulwark Full automatic updater\n"
+        "After=docker.service network-online.target\nWants=network-online.target\n\n"
+        "[Service]\nType=oneshot\nExecStart=/usr/local/sbin/umn-bulwark-update auto\n",
         encoding="utf-8",
     )
     timer = Path("/tmp/umn-bulwark-update.timer")
     timer.write_text(
-        "[Unit]\\nDescription=Check for compatible UMN Bulwark updates twice daily\\n\\n"
-        "[Timer]\\nOnBootSec=20min\\nOnUnitActiveSec=12h\\nRandomizedDelaySec=15min\\n"
-        "Persistent=true\\nUnit=umn-bulwark-update.service\\n\\n"
-        "[Install]\\nWantedBy=timers.target\\n",
+        "[Unit]\nDescription=Check for compatible UMN Bulwark updates twice daily\n\n"
+        "[Timer]\nOnBootSec=20min\nOnUnitActiveSec=12h\nRandomizedDelaySec=15min\n"
+        "Persistent=true\nUnit=umn-bulwark-update.service\n\n"
+        "[Install]\nWantedBy=timers.target\n",
         encoding="utf-8",
     )
     run(["sudo", "install", "-m", "0644", str(service), "/etc/systemd/system/umn-bulwark-update.service"])
