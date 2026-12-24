@@ -1,0 +1,139 @@
+name: UMN vGPU 1 TFLOPS feasibility benchmark
+
+'on':
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/umn-vgpu-1tflops-benchmark.yml'
+      - 'vgpu-driver/vgpu_driver/backend.py'
+      - 'vgpu-driver/vgpu_driver/tensor.py'
+      - 'vgpu-driver/vgpu_driver/nn.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: umn-vgpu-1tflops-feasibility
+  cancel-in-progress: false
+
+jobs:
+  cpu-feasibility:
+    name: Measure real FP32 CPU throughput and SIMD capability
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Inspect actual runner hardware and CPU quota
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          echo "## Runner hardware" >> "$GITHUB_STEP_SUMMARY"
+          echo 'This job runs on a GitHub-hosted runner, not the production MTX 3060 runner.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'It is a feasibility baseline only; do not treat it as an MTX 3060 production measurement.' >> "$GITHUB_STEP_SUMMARY"
+          uname -a
+          lscpu
+          echo "--- CPU flags ---"
+          grep -m1 '^flags' /proc/cpuinfo || true
+          echo "--- cgroup CPU quota ---"
+          cat /sys/fs/cgroup/cpu.max 2>/dev/null || true
+          echo "--- memory ---"
+          grep -E '^(MemTotal|MemAvailable):' /proc/meminfo || true
+
+      - name: Install FP32 benchmark runtime
+        run: |
+          python -m pip install --disable-pip-version-check --retries 5 --timeout 30 numpy threadpoolctl
+
+      - name: Benchmark sustained FP32 GEMM across thread counts
+        id: gemm
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import json, os, pathlib, platform, statistics, subprocess, time
+          import numpy as np
+          from threadpoolctl import threadpool_info, threadpool_limits
+
+          affinity = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+          quota_cores = None
+          try:
+              quota, period = pathlib.Path("/sys/fs/cgroup/cpu.max").read_text().split()
+              if quota != "max":
+                  quota_cores = int(quota) / int(period)
+          except (OSError, ValueError, ZeroDivisionError):
+              pass
+          effective = max(1, min(affinity, int(quota_cores) if quota_cores else affinity))
+          thread_counts = sorted(set(max(1, min(effective, n)) for n in (1, 2, 4, 8, 16, 32)))
+          sizes = (512, 1024, 2048, 3072)
+          report = {
+              "runner_scope": "github-hosted feasibility baseline; not production MTX 3060",
+              "created_unix": time.time(),
+              "cpu": platform.processor(),
+              "logical_cpu_count": os.cpu_count(),
+              "affinity_cpu_count": affinity,
+              "cgroup_quota_cores": quota_cores,
+              "effective_cpu_count": effective,
+              "numpy": np.__version__,
+              "blas": threadpool_info(),
+              "precision": "FP32",
+              "operation": "dense matrix multiplication C=A@B; 2*N^3 FLOPs",
+              "target_tflops": 1.0,
+              "thread_sweep": thread_counts,
+              "measurements": [],
+          }
+
+          rng = np.random.default_rng(20261224)
+          for n in sizes:
+              a = rng.random((n, n), dtype=np.float32)
+              b = rng.random((n, n), dtype=np.float32)
+              for threads in thread_counts:
+                  with threadpool_limits(limits=threads, user_api="blas"):
+                      c = a @ b
+                      if c.shape != (n, n) or not np.isfinite(c).all():
+                          raise RuntimeError(f"FP32 GEMM validation failed for N={n}, threads={threads}")
+                      samples = []
+                      for _ in range(5):
+                          started = time.perf_counter()
+                          c = a @ b
+                          elapsed = time.perf_counter() - started
+                          samples.append((2.0 * n**3 / elapsed) / 1e12)
+                  median_tflops = statistics.median(samples)
+                  item = {
+                      "matrix_size": n,
+                      "threads": threads,
+                      "median_tflops": median_tflops,
+                      "samples_tflops": samples,
+                      "median_gflops": median_tflops * 1000,
+                  }
+                  report["measurements"].append(item)
+                  print(json.dumps(item))
+
+          best = max(report["measurements"], key=lambda x: x["median_tflops"])
+          report["best"] = best
+          report["target_met"] = best["median_tflops"] >= report["target_tflops"]
+          report["status"] = "passed" if report["target_met"] else "below_target"
+          pathlib.Path("umn-vgpu-1tflops-report.json").write_text(json.dumps(report, indent=2) + "\n")
+          summary = pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"])
+          with summary.open("a", encoding="utf-8") as out:
+              out.write("\n## FP32 1 TFLOPS feasibility result\n\n")
+              out.write(f"- Best sustained result: **{best['median_tflops']:.4f} TFLOPS** ({best['median_gflops']:.1f} GFLOPS)\n")
+              out.write(f"- Matrix size / threads: **{best['matrix_size']} × {best['matrix_size']} / {best['threads']}**\n")
+              out.write(f"- 1 TFLOPS target: **{'PASS' if report['target_met'] else 'NOT MET'}**\n")
+              out.write("- Scope: GitHub-hosted CPU feasibility baseline only; not a production MTX 3060 measurement.\n")
+          print(json.dumps({"best": best, "target_met": report["target_met"]}, indent=2))
+          if not report["target_met"]:
+              raise SystemExit("The measured GitHub-hosted CPU did not sustain 1.0 FP32 TFLOPS.")
+          PY
+
+      - name: Upload raw FP32 performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-vgpu-1tflops-feasibility
+          path: umn-vgpu-1tflops-report.json
+          retention-days: 90
+          if-no-files-found: warn
