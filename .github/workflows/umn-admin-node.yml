@@ -3099,6 +3099,11 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ config:system:set forwarded_for_headers 0 --type=string --value=HTTP_X_FORWARDED_FOR
           docker exec -u www-data umn-nextcloud php occ config:system:set overwritehost --type=string --value=cloud.umn.internal
           docker exec -u www-data umn-nextcloud php occ config:system:set overwriteprotocol --type=string --value=https
+          # Nextcloud 35 implements passkey/WebAuthn login in core. Keep the
+          # capability explicitly enabled after restoring or bootstrapping config.
+          docker exec -u www-data umn-nextcloud php occ config:system:set auth.webauthn.enabled --type=boolean --value=true
+          test "$(docker exec -u www-data umn-nextcloud php occ config:system:get auth.webauthn.enabled)" = "true"
+          echo "[Nextcloud] Core WebAuthn/passkey authentication is enabled."
           docker exec -u www-data umn-nextcloud php occ config:system:set overwrite.cli.url --type=string --value=https://share.cloud.umn.internal
           docker exec -u www-data umn-nextcloud php occ config:system:set session_lifetime --type=integer --value=86400
           docker exec -u www-data umn-nextcloud php occ config:system:set session_keepalive --type=boolean --value=true
