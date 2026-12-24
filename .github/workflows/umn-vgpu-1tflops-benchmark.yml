@@ -142,7 +142,7 @@ jobs:
     name: Measure Intel AMX BF16 throughput (real CPU instructions)
     outputs:
       target_met: ${{ steps.bf16.outputs.target_met }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.UMN_AMX_RUNNER_LABEL || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - name: Checkout main
