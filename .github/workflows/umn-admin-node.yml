@@ -1612,6 +1612,8 @@ jobs:
         with:
           path: .cache/umn-vgpu-models
           key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v3
+          restore-keys: |
+            umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
@@ -1808,22 +1810,37 @@ jobs:
           CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
           CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
           mkdir -p "$CACHE_DIR"
-          if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1) \
-             && [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/libstable-diffusion.so" ] && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
+          models_valid=0
+          engine_valid=0
+          if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+            models_valid=1
+          fi
+          if [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/libstable-diffusion.so" ] \
+             && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
              && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+            engine_valid=1
+          fi
+          if [ "$models_valid" = "1" ] && [ "$engine_valid" = "1" ]; then
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
-            echo "[UMN vGPU cache] Cache is missing/incomplete/corrupt; retiring its immutable key and resetting all model files."
+            echo "[UMN vGPU cache] Retiring obsolete/incomplete immutable cache entries."
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-              --jq ".actions_caches[] | select(.key | startswith(\"$CACHE_PREFIX\")) | .id" |
+              --jq ".actions_caches[] | select(.key | startswith(\\"$CACHE_PREFIX\\")) | .id" |
               while read -r cache_id; do
                 [ -n "$cache_id" ] || continue
                 gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-                echo "[UMN vGPU cache] Deleted corrupt cache object $cache_id."
+                echo "[UMN vGPU cache] Deleted obsolete cache object $cache_id."
               done
             [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
-            sudo rm -rf -- "$CACHE_DIR"
-            mkdir -p "$CACHE_DIR"
+            if [ "$models_valid" = "1" ]; then
+              echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights; replacing only the incomplete prebuilt runtime."
+              sudo rm -rf -- "$CACHE_DIR/engine" "$CACHE_DIR/.umn-vgpu-engine.sha256"
+              mkdir -p "$CACHE_DIR/engine"
+            else
+              echo "[UMN vGPU cache] Model weights are missing or corrupt; resetting the full cache for a clean verified download."
+              sudo rm -rf -- "$CACHE_DIR"
+              mkdir -p "$CACHE_DIR"
+            fi
           fi
 
       - name: Download prebuilt MTX 3060 runtime and model cache directly on Admin Node
