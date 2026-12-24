@@ -1,0 +1,1 @@
+Final test assertion alignment for the pinned prebuilt MTX 3060 runtime is committed. Deploy the current main revision and run all Admin, Cloud and NEXORA checks. The model preparation path must not invoke a C/C++ compiler.
