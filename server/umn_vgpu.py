@@ -386,6 +386,6 @@ def routes():
     # Legacy identity URLs remain as redirects only. Existing database records
     # are retained for audit/compatibility; no new VGPU signup or login is exposed.
     return [(r"/",Portal),(r"/vgpu/?",Portal),
-     (r"/vgpu/sign-up",PortalRedirect),(r"/vgpu/verify-email",PortalRedirect),
-     (r"/vgpu/login",PortalRedirect),(r"/vgpu/logout",PortalRedirect),
+     (r"/vgpu/sign-up",PortalRedirect),(r"/vgpu/signup",PortalRedirect),(r"/vgpu/verify-email",PortalRedirect),
+     (r"/vgpu/login",PortalRedirect),(r"/vgpu/sign-in",PortalRedirect),(r"/vgpu/signin",PortalRedirect),(r"/vgpu/logout",PortalRedirect),
      (r"/vgpu/create",PortalRedirect),(r"/vgpu/api/enroll",EnrollAPI)]
