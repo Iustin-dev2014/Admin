@@ -1036,38 +1036,41 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_host.assert_not_called()
 
     @patch.object(spawner_module, "host")
-    def test_mtx3060_prepares_a_verified_persistent_model_cache(self, mocked_host):
+    def test_mtx3060_prepares_models_directly_on_admin_node(self, mocked_host):
         mocked_host.side_effect = [
-            SimpleNamespace(returncode=0, stdout=b"STARTED: detached MTX 3060 cache preparation.", stderr=b""),
-            SimpleNamespace(returncode=0, stdout=b"SUCCESS", stderr=b""),
+            SimpleNamespace(returncode=1, stdout=b"", stderr=b"cache missing"),
+            SimpleNamespace(returncode=0, stdout=b"Admin Node cache prepared", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"SHA-256 PASS", stderr=b""),
         ]
-        runner = {"id":"admin-node","kind":"admin"}
-        with patch.object(spawner_module, "ROOT_CA_PATH", Path("/path/that/does/not/exist")), patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), patch.object(spawner_module, "PROXY_PORT", 3128):
+        runner = {"id":"admin-node","kind":"admin","ip":"100.99.238.119"}
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
             spawner_module.ensure_vgpu_models(runner, "mtx3060")
-        launch_script = mocked_host.call_args_list[0].args[1]
-        self.assertIn("nohup bash", launch_script)
-        source = Path(spawner_module.__file__).read_text(encoding="utf-8")
-        self.assertIn("flock -w 14400", source)
-        self.assertIn("sha256sum -c .umn-vgpu-models.sha256", source)
-        self.assertIn("sha256sum -c .umn-vgpu-engine.sha256", source)
-        self.assertIn("UMN_VGPU_MODELS_DIR=/models", source)
-        self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", source)
-        self.assertIn("UMN_VGPU_BUILD_JOBS=1", source)
-        self.assertIn("--memory=8g", source)
-        self.assertIn("--network host", source)
-        self.assertEqual(mocked_host.call_args_list[0].kwargs["timeout"], 60)
-        self.assertFalse(mocked_host.call_args_list[0].kwargs["check"])
-        self.assertEqual(mocked_host.call_args_list[1].kwargs["timeout"], 45)
+        prepare_script = mocked_host.call_args_list[1].args[1]
+        self.assertIn("sudo -n env", prepare_script)
+        self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", prepare_script)
+        self.assertIn("UMN_VGPU_BUILD_JOBS=1", prepare_script)
+        self.assertIn("prepare-vgpu-generative-models.sh", prepare_script)
+        self.assertNotIn("docker run", prepare_script)
+        self.assertEqual(mocked_host.call_args_list[1].kwargs["timeout"], 4*60*60)
         prep = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+        self.assertIn("PID_IMAGE=$!", prep)
+        self.assertIn("PID_VIDEO=$!", prep)
+        self.assertIn('DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"', prep)
         self.assertIn("build-sd-engine.sh", prep)
-        self.assertIn("engine/sd-cli", prep)
-        self.assertIn("GGML_NATIVE", (Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8"))
 
+    @patch.object(spawner_module, "_copy_vgpu_cache_to_runner")
     @patch.object(spawner_module, "host")
-    def test_mtx3060_runner_with_insufficient_persistent_disk_is_rejected(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(returncode=42, stdout=b"", stderr=b"insufficient disk")
-        with self.assertRaises(spawner_module.RunnerIneligibleError):
-            spawner_module.ensure_vgpu_models({"id":"personal-runner","kind":"personal"}, "mtx3060")
+    def test_mtx3060_download_stays_on_admin_and_verified_cache_is_streamed_to_remote_runner(self, mocked_host, mocked_copy):
+        mocked_host.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"Admin cache valid", stderr=b""),
+            SimpleNamespace(returncode=1, stdout=b"remote cache missing", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"remote SHA-256 PASS", stderr=b""),
+        ]
+        runner = {"id":"100.121.55.51","kind":"personal","ip":"100.121.55.51"}
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            spawner_module.ensure_vgpu_models(runner, "mtx3060")
+        mocked_copy.assert_called_once()
+        self.assertEqual(mocked_copy.call_args.args[1]["kind"], "personal")
 
     def test_spawner_image_fingerprint_includes_cpu_build_signature(self):
         source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
