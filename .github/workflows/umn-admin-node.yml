@@ -2133,6 +2133,7 @@ jobs:
 
       - name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files
         id: umn-nextcloud-service
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
         shell: bash
         env:
           UMN_CLOUD_NEXTCLOUD_DATABASE_URL: ${{ env.UMN_CLOUD_NEXTCLOUD_DATABASE_URL }}
@@ -2845,7 +2846,7 @@ jobs:
           
       - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
         id: umn-mail-post-nextcloud-health
-        if: ${{ success() }}
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
