@@ -765,9 +765,17 @@ ROOT={q}
 
 def _copy_vgpu_cache_to_runner(source_root,runner):
  root_q=shlex.quote(str(VGPU_MODEL_CACHE_ROOT))
+ size_result=run(["du","-sk",str(source_root)],timeout=60)
+ required_kib=int(size_result.stdout.decode("utf-8","replace").split()[0])+1048576
  remote=f"""set -euo pipefail
 ROOT={root_q}
 [ ! -L "$ROOT" ] || {{ echo "Refusing symlink vGPU cache root: $ROOT" >&2; exit 43; }}
+mkdir -p "$(dirname "$ROOT")"
+AVAILABLE_KIB="$(df -Pk "$(dirname "$ROOT")" | awk 'NR==2 {{print $4}}')"
+if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt {required_kib} ]; then
+ echo "Insufficient disk to receive the verified Admin Node model cache: need {required_kib} KiB including 1 GiB headroom; available $AVAILABLE_KIB KiB." >&2
+ exit 42
+fi
 mkdir -p "$ROOT"
 tar -C "$ROOT" -xf -
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
