@@ -23,6 +23,7 @@ name: UMN NEXORA CI
       - 'nexora/**'
       - '.github/workflows/umn-nexora-ci.yml'
       - '.github/workflows/umn-admin-node.yml'
+      - '.github/umn-admin-node-*.trigger'
   pull_request:
     branches: [main]
     paths:
