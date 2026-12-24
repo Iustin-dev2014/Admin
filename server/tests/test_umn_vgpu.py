@@ -159,7 +159,7 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
     assert 'mkdir -p /run/lock' in source
     assert 'chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"' in source
-    assert 'target=/models' in source
+    assert 'target=/opt/umn-vgpu/models,readonly' in source
     assert 'nohup bash "$STATE_DIR/worker.sh"' in source
     assert 'timeout=45' in source
     assert '4*60*60' in source
