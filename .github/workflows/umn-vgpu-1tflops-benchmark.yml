@@ -126,7 +126,7 @@ jobs:
               out.write("- Scope: GitHub-hosted CPU feasibility baseline only; not a production MTX 3060 measurement.\n")
           print(json.dumps({"best": best, "target_met": report["target_met"]}, indent=2))
           if not report["target_met"]:
-              raise SystemExit("The measured GitHub-hosted CPU did not sustain 1.0 FP32 TFLOPS.")
+              print("::warning::CPU baseline is below 1.0 FP32 TFLOPS; the separate GPU target gate reports whether real accelerator hardware is configured.")
           PY
 
       - name: Upload raw FP32 performance report
@@ -137,3 +137,116 @@ jobs:
           path: umn-vgpu-1tflops-report.json
           retention-days: 90
           if-no-files-found: warn
+
+  gpu-feasibility:
+    name: Measure real GPU FP32 throughput (configured GitHub GPU runner)
+    if: ${{ vars.UMN_GPU_RUNNER_LABEL != '' }}
+    runs-on: ${{ vars.UMN_GPU_RUNNER_LABEL }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Verify NVIDIA hardware and CUDA driver
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          command -v nvidia-smi
+          nvidia-smi
+          nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+
+      - name: Install CUDA-enabled PyTorch
+        run: python -m pip install --disable-pip-version-check --retries 5 --timeout 60 torch
+
+      - name: Benchmark sustained real-device FP32 GEMM
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import json, os, pathlib, statistics, time
+          import torch
+
+          if not torch.cuda.is_available():
+              raise SystemExit("Configured GPU runner has no usable CUDA device; refusing to count CPU fallback as GPU TFLOPS.")
+          device=torch.device("cuda:0")
+          props=torch.cuda.get_device_properties(device)
+          torch.backends.cuda.matmul.allow_tf32=False
+          torch.backends.cudnn.allow_tf32=False
+          n=4096
+          generator=torch.Generator(device=device).manual_seed(20261224)
+          a=torch.randn((n,n),device=device,dtype=torch.float32,generator=generator)
+          b=torch.randn((n,n),device=device,dtype=torch.float32,generator=generator)
+          for _ in range(5):
+              c=torch.matmul(a,b)
+          torch.cuda.synchronize()
+          samples=[]
+          for _ in range(15):
+              start=torch.cuda.Event(enable_timing=True)
+              end=torch.cuda.Event(enable_timing=True)
+              start.record()
+              c=torch.matmul(a,b)
+              end.record()
+              end.synchronize()
+              elapsed=max(start.elapsed_time(end)/1000.0,1e-9)
+              samples.append((2.0*n**3/elapsed)/1e12)
+          if not torch.isfinite(c).all().item():
+              raise SystemExit("GPU FP32 GEMM produced non-finite output.")
+          best=statistics.median(samples)
+          report={
+              "runner_scope":"configured GitHub GPU runner; real CUDA device required",
+              "gpu_name":props.name,
+              "gpu_total_memory_bytes":props.total_memory,
+              "cuda_runtime":torch.version.cuda,
+              "torch_version":torch.__version__,
+              "operation":"dense FP32 GEMM C=A@B; 2*N^3 FLOPs",
+              "precision":"FP32 (TF32 disabled)",
+              "matrix_size":n,
+              "samples_tflops":samples,
+              "median_tflops":best,
+              "target_tflops":1.0,
+              "target_met":best>=1.0,
+              "physical_gpu":True,
+          }
+          pathlib.Path("umn-vgpu-gpu-1tflops-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+          with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a",encoding="utf-8") as out:
+              out.write("\\n## Real GPU FP32 throughput\\n\\n")
+              out.write(f"- Device: **{props.name}**\\n")
+              out.write(f"- Sustained median: **{best:.3f} TFLOPS**\\n")
+              out.write(f"- 1 TFLOPS target: **{'PASS' if best>=1.0 else 'NOT MET'}**\\n")
+              out.write("- TF32 disabled; CUDA device was verified before timing.\\n")
+          print(json.dumps(report,indent=2))
+          if best<1.0:
+              raise SystemExit(f"Real GPU sustained {best:.3f} FP32 TFLOPS; required 1.000.")
+          PY
+
+      - name: Upload real GPU performance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-vgpu-real-gpu-1tflops
+          path: umn-vgpu-gpu-1tflops-report.json
+          retention-days: 90
+          if-no-files-found: warn
+
+  target-gate:
+    name: Keep the 1 TFLOPS goal open until real hardware passes
+    if: always()
+    needs: [cpu-feasibility, gpu-feasibility]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require configured GPU runner and measured 1 TFLOPS
+        env:
+          GPU_RUNNER_LABEL: ${{ vars.UMN_GPU_RUNNER_LABEL }}
+          GPU_JOB_RESULT: ${{ needs.gpu-feasibility.result }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          if [ -z "$GPU_RUNNER_LABEL" ]; then
+            echo "::error::1 TFLOPS target remains OPEN: configure a GitHub GPU runner and set repository variable UMN_GPU_RUNNER_LABEL to its exact runner label."
+            exit 1
+          fi
+          if [ "$GPU_JOB_RESULT" != "success" ]; then
+            echo "::error::1 TFLOPS target remains OPEN: real GPU benchmark result is $GPU_JOB_RESULT."
+            exit 1
+          fi
+          echo "Real GPU FP32 throughput target passed."
