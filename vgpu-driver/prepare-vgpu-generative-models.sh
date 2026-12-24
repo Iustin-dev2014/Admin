@@ -56,7 +56,7 @@ download() {
     actual="$(sha256sum "$target" | awk '{print $1}')"
     if [[ "$actual" == "$expected" ]]; then echo "VERIFIED $target"; return 0; fi
     echo "Removing incomplete or checksum-invalid cache file: $target" >&2
-    rm -f -- "$target"
+    rm -f -- "$target" "$part"
   fi
   local base_args=(--fail --location --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 --connect-timeout 60 --keepalive-time 30 --speed-time 180 --speed-limit 16384 --max-time 0)
   if [[ -n "${HF_TOKEN:-}" ]]; then
