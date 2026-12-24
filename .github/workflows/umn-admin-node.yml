@@ -1810,7 +1810,7 @@ jobs:
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
-          mkdir -p "$CACHE_DIR"
+          sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
           models_valid=0
           engine_valid=0
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
@@ -1935,7 +1935,6 @@ jobs:
           UMN_TS_INSTANCE_CLIENT_ID: ${{ vars.UMN_TS_INSTANCE_CLIENT_ID }}
           UMN_TS_INSTANCE_AUDIENCE: ${{ vars.UMN_TS_INSTANCE_AUDIENCE }}
           UMN_DASHBOARD_PASSWORD: ${{ env.UMN_DASHBOARD_PASSWORD }}
-          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
           UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
           UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
           UMN_NEXORA_APT_CACHE_DIR: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
@@ -2923,7 +2922,6 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
         run: |
           set -euo pipefail
           mkdir -p runtime/umn-mail
@@ -3906,7 +3904,6 @@ jobs:
           UMN_NEXORA_DB_PATH: ${{ github.workspace }}/runtime/umn-cloud-data/nexora/nexora.sqlite3
           UMN_NEXORA_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data/nexora
           UMN_NEXORA_VENV: ${{ runner.temp }}/umn-nexora-venv
-          UMN_ADMIN_TAILSCALE_IP: ${{ env.UMN_ADMIN_TAILSCALE_IP }}
         run: |
           set -uo pipefail
           mkdir -p runtime/regression
