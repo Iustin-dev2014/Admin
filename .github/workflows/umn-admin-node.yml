@@ -1927,6 +1927,7 @@ jobs:
 
       - name: Install and start UMN NEXORA notebook platform
         id: umn-nexora-service
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
@@ -2067,7 +2068,7 @@ jobs:
           PY
 
       - name: Prepare authenticated UMN Mail delivery for NEXORA verification codes
-        if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
         shell: bash
         env:
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
@@ -2415,6 +2416,12 @@ jobs:
           PHP
           docker exec -u www-data umn-nextcloud php occ config:system:set default_phone_region --value=RO
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
+          WEBAUTHN_ENABLED="$(docker exec -u www-data umn-nextcloud php occ config:system:get auth.webauthn.enabled 2>/dev/null || true)"
+          if [ "$WEBAUTHN_ENABLED" != "true" ]; then
+            docker exec -u www-data umn-nextcloud php occ config:system:set auth.webauthn.enabled --type=boolean --value=true
+          fi
+          test "$(docker exec -u www-data umn-nextcloud php occ config:system:get auth.webauthn.enabled)" = "true"
+          echo "[Nextcloud] Core WebAuthn/passkey authentication is enabled before login smoke tests."
           # Keep Nextcloud brute-force protection at its conservative default.
           # The smoke test now uses only successful credentials; it never
           # submits fake usernames or bad passwords.
@@ -2718,8 +2725,14 @@ jobs:
           # Nextcloud 35 DAV creates an example contact/event on first login.
           # Those writes target the UMN Cloud root WebDAV mount; the remote
           # root is authoritative, so avoid Nextcloud sample-file writes.
-          docker exec -u www-data umn-nextcloud php occ config:app:set dav enableDefaultContact --value=no
-          docker exec -u www-data umn-nextcloud php occ config:app:set dav create_example_event --value=no
+          for DAV_SETTING in enableDefaultContact create_example_event; do
+            CURRENT_DAV_SETTING="$(docker exec -u www-data umn-nextcloud php occ config:app:get dav "$DAV_SETTING" 2>/dev/null || true)"
+            if [ "$CURRENT_DAV_SETTING" != "no" ]; then
+              docker exec -u www-data umn-nextcloud php occ config:app:set dav "$DAV_SETTING" --value=no
+            else
+              echo "[Nextcloud] DAV setting $DAV_SETTING is already disabled; no config rewrite needed."
+            fi
+          done
           test "$(docker exec -u www-data umn-nextcloud php occ config:app:get dav enableDefaultContact)" = "no"
           test "$(docker exec -u www-data umn-nextcloud php occ config:app:get dav create_example_event)" = "no"
           echo "Verified: DAV example contact and calendar writes are disabled for the UMN Cloud root mount."
@@ -2890,7 +2903,7 @@ jobs:
           
       - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
         id: umn-mail-post-nextcloud-health
-        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
