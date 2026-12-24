@@ -1608,6 +1608,7 @@ jobs:
       - name: Restore permanent MTX 3060 model and engine cache
         id: vgpu-model-cache-restore
         uses: actions/cache/restore@v4
+        continue-on-error: true
         with:
           path: .cache/umn-vgpu-models
           key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
@@ -1798,7 +1799,7 @@ jobs:
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
 
       - name: Remove a corrupt immutable MTX 3060 GitHub cache entry
-        if: ${{ steps.vgpu-model-cache-restore.outcome == 'success' }}
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
