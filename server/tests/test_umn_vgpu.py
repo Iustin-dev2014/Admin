@@ -114,7 +114,11 @@ def test_generated_notebook_script_is_valid_python(tmp_path, monkeypatch):
 
 def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
     content = vgpu.landing_content()
-    assert len(content) >= 8000
+    assert len(content) >= 4500
+    assert content.count('class=button') == 1
+    assert 'href=https://nexora.umn.internal/hub/login' in content
+    assert 'Explorează modelele' not in content
+    assert 'NEW IDENTITY' not in content
     assert "UMN VGPU" in content
     assert "NEXORA" in content
     assert not __import__("re").search(r"\b(CPU|RAM)\b", content, __import__("re").I)
