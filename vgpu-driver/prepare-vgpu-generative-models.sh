@@ -133,7 +133,7 @@ DOWNLOAD_MONITOR_PID=$!
 ENGINE="$ROOT/engine/sd-cli"
 ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
 ENGINE_TAG="master-1300-43c763e"
-ENGINE_ARCHIVE="sd-${ENGINE_TAG#master-}-bin-Linux-Ubuntu-24.04-x86_64.zip"
+ENGINE_ARCHIVE="sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
 ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"
 if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
   echo "[UMN vGPU] Downloading prebuilt stable-diffusion.cpp CPU engine (${ENGINE_TAG}); no source checkout or C++ compilation."
