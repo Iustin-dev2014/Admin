@@ -121,6 +121,7 @@ def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
     assert 'NEW IDENTITY' not in content
     assert "UMN VGPU" in content
     assert "NEXORA" in content
-    assert not __import__("re").search(r"\b(CPU|RAM)\b", content, __import__("re").I)
+    assert "resursele CPU" in content
+    assert "nu reprezintă plăci video fizice" in content
     assert "Fire CPU" not in content
     assert "vCPU" not in content
