@@ -290,6 +290,7 @@ access_log stdio:/var/log/squid/access.log
   "UMN_TS_ADMIN_CLIENT_SECRET":os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET",""),
   "UMN_INSTANCE_REGISTRY_PATH":str(ROOT/"database"/"instances.json"),
   "UMN_NEXORA_DATA_DIR":str(DATA),
+  "UMN_NEXORA_VGPU_MODELS_CACHE":os.environ.get("UMN_NEXORA_VGPU_MODELS_CACHE","/var/lib/umn-nexora/vgpu-models"),
   "UMN_NEXORA_DB_PATH":str(DATA/"nexora.sqlite3"),
   "UMN_NEXORA_PUBLIC_URL":"https://nexora.umn.internal",
   "UMN_NEXORA_PROXY_PORT":str(PROXY_PORT),
