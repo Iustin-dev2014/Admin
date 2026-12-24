@@ -29,7 +29,7 @@ def main():
         return
     if os.environ.get("UMN_VGPU_MODE", "cpu").strip().lower() != "vgpu":
         print("UMN VGPU is not active in this notebook (current mode: CPU).", file=sys.stderr)
-        print("Open JupyterLab > Settings > Accelerator, select your online UMN VGPU instance, and activate it. NEXORA will restart the notebook automatically.", file=sys.stderr)
+        print("Open JupyterLab > Settings > Accelerator, select a virtual MTX model and profile, then apply it. NEXORA will restart the notebook automatically.", file=sys.stderr)
         raise SystemExit(3)
     require_driver()
     if args.command == "benchmark-kernels":
