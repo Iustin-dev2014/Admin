@@ -276,48 +276,28 @@ const plugin = {
             @media(max-width:680px){.nx-acc-root{padding:12px!important}.nx-acc-root .nx-acc-grid{grid-template-columns:minmax(0,1fr)}.nx-acc-root .nx-acc-card.nx-acc-wide{grid-column:auto}.nx-acc-root .nx-acc-row{align-items:stretch;flex-direction:column}.nx-acc-root .nx-acc-field,.nx-acc-root .nx-acc-button{width:100%;flex-basis:auto}.nx-acc-root .nx-acc-link{justify-content:center}}
           </style>
           <h2>UMN NEXORA · Accelerator</h2>
-          <p class="nx-acc-intro">Alege resursa pentru notebook. CPU este modul implicit și nu instalează driverul VGPU. Driverul VGPU se instalează numai când selectezi explicit o instanță VGPU.</p>
+          <p class="nx-acc-intro">Alege modelul acceleratorului virtual și profilul de lucru. Nu ai nevoie de cont VGPU separat, portal, instanță sau script de conectare.</p>
           <div class="nx-acc-grid">
-            <section class="nx-acc-card">
-              <h3>CPU · Standard</h3>
-              <p class="nx-acc-muted">Modul simplu NEXORA. Fără instalarea bibliotecii VGPU.</p>
-              <button id="nx-acc-cpu" class="nx-acc-button nx-acc-primary" style="width:100%">Use CPU</button>
-            </section>
-            <section class="nx-acc-card">
-              <h3>VGPU · AI / Graphics</h3>
-              <p id="nx-acc-driver" class="nx-acc-muted">Verific disponibilitatea pachetului…</p>
-              <p id="nx-acc-account" class="nx-acc-muted"></p>
-              <a id="nx-acc-portal" class="nx-acc-link" target="_blank" rel="noopener noreferrer">Open VGPU portal ↗</a>
-            </section>
             <section class="nx-acc-card nx-acc-wide">
-              <h3>Configurează instanța VGPU</h3>
+              <h3>Model vGPU</h3>
               <div class="nx-acc-row">
-                <select id="nx-acc-instance" class="nx-acc-field" aria-label="VGPU instance"><option value="">Selectează instanța VGPU</option></select>
-                <select id="nx-acc-profile" class="nx-acc-field" aria-label="VGPU profile">
+                <select id="nx-acc-model" class="nx-acc-field" aria-label="Model vGPU">
+                  <option value="mtx2080">MTX 2080 · Compute</option>
+                  <option value="mtx3060">MTX 3060 · AI Images + Video</option>
+                </select>
+              </div>
+              <h3>Profil de lucru</h3>
+              <div class="nx-acc-row">
+                <select id="nx-acc-profile" class="nx-acc-field" aria-label="Profil vGPU">
                   <option value="balanced">Balanced</option><option value="compute">Compute</option>
                   <option value="ai">AI</option><option value="graphics">Graphics</option><option value="mixed">Mixed</option>
                 </select>
-                <button id="nx-acc-select" class="nx-acc-button nx-acc-primary">Activate VGPU</button>
+                <button id="nx-acc-select" class="nx-acc-button nx-acc-primary">Aplică acceleratorul</button>
               </div>
-              <div class="nx-acc-row">
-                <select id="nx-acc-model" class="nx-acc-field" aria-label="VGPU model for new instance">
-                  <option value="mtx2080">vGPU MTX 2080 · Compute Extreme · FREE</option>
-                  <option value="mtx3060">vGPU MTX 3060 · Compute + Image + Video · FREE</option>
-                </select>
-              </div>
-              <p class="nx-acc-muted">Ambele modele sunt virtuale, rulează exclusiv pe CPU și sunt gratuite. MTX 3060 adaugă generare de imagini și videoclipuri.</p>
-              <div class="nx-acc-row">
-                <input id="nx-acc-label" class="nx-acc-field" maxlength="48" value="NEXORA VGPU instance" aria-label="Instance name">
-                <button id="nx-acc-create" class="nx-acc-button">Create instance</button>
-                <button id="nx-acc-refresh" class="nx-acc-button">Refresh status</button>
-              </div>
-              <p class="nx-acc-muted">Conectarea conturilor verifică momentan aceeași adresă de e-mail confirmată în UMN și NEXORA. Instanțele trebuie să fie online și asociate înainte de activare.</p>
-              <textarea id="nx-acc-script" class="nx-acc-field nx-acc-script" hidden readonly aria-label="Enrollment script"></textarea>
-              <div class="nx-acc-row"><button id="nx-acc-copy" class="nx-acc-button" hidden>Copy enrollment script</button></div>
+              <p id="nx-acc-driver" class="nx-acc-muted">Verific disponibilitatea driverului…</p>
             </section>
           </div>
-          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted">Se încarcă setările…</p>`;
-        const q = id => panel.node.querySelector('#' + id);
+          <p id="nx-acc-status" role="status" aria-live="polite" class="nx-acc-muted">Se încarcă setările…</p>        const q = id => panel.node.querySelector('#' + id);
         let state = null;
         let busy = false;
         const request = async (method, body) => {
@@ -335,82 +315,32 @@ const plugin = {
           buttons:[Dialog.cancelButton({label:'Close'})]});
         const closeDialog = () => dialog.resolve(Dialog.okButton({label:'Close'}));
         const refresh = async () => {
-          q('nx-acc-refresh').disabled=true;
+          q('nx-acc-select').disabled=true;
           try {
             state=await request('GET');
             const d=state.driver||{};
             q('nx-acc-driver').textContent=d.ok
-              ? (d.installed?'✓ Driver vgpu-driver 3.0.0 instalat și protocol valid.':'✓ Driver disponibil. Se instalează numai la activarea VGPU.')
+              ? (d.installed?'✓ Driver vgpu-driver 3.0.0 instalat și verificat.':'✓ Driver disponibil; se instalează la activare.')
               : '✕ '+(d.message||'Sursa driverului nu este disponibilă.');
             q('nx-acc-driver').className=d.ok?'nx-acc-good':'nx-acc-bad';
-            q('nx-acc-account').textContent=state.vgpu_linked
-              ? 'Cont VGPU conectat: '+state.vgpu_username+' · e-mail verificat.'
-              : 'Conectează un cont VGPU verificat cu aceeași adresă de e-mail.';
-            q('nx-acc-portal').href=state.portal_url;
-            q('nx-acc-instance').replaceChildren(new Option('Selectează instanța VGPU',''));
-            for(const item of state.instances||[]){
-              const option=new Option(item.label+' · '+(item.accelerator_model||'mtx2080').toUpperCase()+' · '+item.profile+' · '+item.state,item.id);
-              option.disabled=item.state!=='online';q('nx-acc-instance').add(option);
-            }
-            if(state.selection?.instance_id)q('nx-acc-instance').value=state.selection.instance_id;
+            q('nx-acc-model').value=state.selection?.accelerator_model||'mtx2080';
             q('nx-acc-profile').value=state.selection?.profile||'balanced';
-            q('nx-acc-select').disabled=!d.ok||!state.vgpu_linked;
-            q('nx-acc-create').disabled=!d.ok||!state.vgpu_linked;
-            status('Accelerator curent: '+(state.selection?.mode||'cpu').toUpperCase()+(state.selection?.accelerator_model?' · '+state.selection.accelerator_model.toUpperCase():'')+'.');
+            q('nx-acc-select').disabled=!d.ok;
+            status('Selecție curentă: '+(state.selection?.mode||'cpu').toUpperCase()+' · '+(state.selection?.accelerator_model||'MTX 2080').toUpperCase()+' · '+(state.selection?.profile||'balanced')+'.');
           } catch(error) { status(String(error.message||error)); }
-          finally {q('nx-acc-refresh').disabled=false;}
         };
-        q('nx-acc-refresh').addEventListener('click',refresh);
-        q('nx-acc-cpu').addEventListener('click',async()=>{
-          if(busy)return;
-          if(!state){status('Nu am putut citi setarea curentă. Apasă Refresh status și încearcă din nou.');return;}
-          if((state.selection?.mode||'cpu')==='cpu'&&!state.driver?.installed){closeDialog();return;}
-          busy=true;q('nx-acc-cpu').disabled=true;q('nx-acc-select').disabled=true;q('nx-acc-create').disabled=true;
-          status('Se activează CPU… Se salvează workspace-ul, se elimină containerul curent și se verifică absența completă a driverului VGPU.');
-          try{
-            const result=await request('POST',{mode:'cpu'});
-            if(result.redirect_url){
-              status('✓ CPU activat. Containerul nou a fost verificat fără driverul VGPU; se redeschide JupyterLab…',true);
-              window.location.assign(result.redirect_url);
-              return;
-            }
-            status(result.message||'CPU salvat pentru următoarea pornire.',true);
-            await showDialog({title:'CPU activat',body:result.message||'Acceleratorul CPU a fost selectat cu succes.',buttons:[Dialog.okButton({label:'OK'})]});
-            closeDialog();
-          }catch(e){status(String(e.message||e));busy=false;q('nx-acc-select').disabled=false;q('nx-acc-create').disabled=false;q('nx-acc-cpu').disabled=false;}
-        });
         q('nx-acc-select').addEventListener('click',async()=>{
           if(busy)return;
-          const instance_id=q('nx-acc-instance').value;
-          if(!instance_id){status('Selectează o instanță VGPU online.');return;}
-          busy=true;q('nx-acc-select').disabled=true;q('nx-acc-cpu').disabled=true;q('nx-acc-create').disabled=true;
-          status('Se activează VGPU… Se salvează workspace-ul, se repornește notebookul și se instalează driverul la cerere.');
+          if(!state?.driver?.ok){status('Driverul vGPU nu este disponibil în imaginea curentă.');return;}
+          busy=true;q('nx-acc-select').disabled=true;
+          const model=q('nx-acc-model').value;
+          const profile=q('nx-acc-profile').value;
+          status('Se aplică '+model.toUpperCase()+' · '+profile+'… Workspace-ul este salvat înainte de restart.');
           try{
-            const result=await request('POST',{mode:'vgpu',instance_id,profile:q('nx-acc-profile').value});
-            if(result.redirect_url){status('✓ VGPU este activ. Se redeschide JupyterLab…',true);window.location.assign(result.redirect_url);}
-            else{status(result.message||'VGPU a fost salvat.',true);}
-          }catch(e){status(String(e.message||e));busy=false;q('nx-acc-select').disabled=false;q('nx-acc-cpu').disabled=false;q('nx-acc-create').disabled=false;}
-        });
-        q('nx-acc-create').addEventListener('click',async()=>{
-          if(busy)return;
-          q('nx-acc-create').disabled=true;
-          try{
-            const model=q('nx-acc-model').value;
-            const profile=q('nx-acc-profile').value;
-            const purposes=model==='mtx3060'
-              ? (profile==='graphics'?['graphics','image','video','python']:['ai','scientific','image','video','python'])
-              : (profile==='graphics'?['graphics','python']:['ai','scientific','python']);
-            const result=await request('POST',{action:'create',config:{accelerator_model:model,label:q('nx-acc-label').value,profile,
-              purposes,precision:'auto',priority:'normal',threads:'auto'}});
-            q('nx-acc-script').value=result.enrollment_script;q('nx-acc-script').hidden=false;q('nx-acc-copy').hidden=false;
-            status('Instanță creată: '+result.instance_id+'. Rulează scriptul într-o celulă Python, apoi Refresh status.',true);
-            await refresh();
-          }catch(e){status(String(e.message||e));}
-          finally{q('nx-acc-create').disabled=false;}
-        });
-        q('nx-acc-copy').addEventListener('click',async()=>{
-          try{await navigator.clipboard.writeText(q('nx-acc-script').value);status('Scriptul de enrollment a fost copiat.',true);}
-          catch(e){status('Clipboard indisponibil; selectează și copiază scriptul manual.');}
+            const result=await request('POST',{mode:'vgpu',model,profile});
+            if(result.redirect_url){status('✓ Acceleratorul a fost verificat. Se redeschide JupyterLab…',true);window.location.assign(result.redirect_url);}
+            else{status(result.message||'Setarea a fost salvată pentru următoarea pornire.',true);busy=false;q('nx-acc-select').disabled=false;}
+          }catch(e){status(String(e.message||e));busy=false;q('nx-acc-select').disabled=false;}
         });
         void dialog.launch();
         const dialogContent=dialog.node.querySelector('.jp-Dialog-content');
