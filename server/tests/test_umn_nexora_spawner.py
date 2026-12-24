@@ -1037,23 +1037,29 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     @patch.object(spawner_module, "host")
     def test_mtx3060_prepares_a_verified_persistent_model_cache(self, mocked_host):
-        mocked_host.return_value = SimpleNamespace(returncode=0, stdout=b"cache ready", stderr=b"")
+        mocked_host.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"STARTED: detached MTX 3060 cache preparation.", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"SUCCESS", stderr=b""),
+        ]
         runner = {"id":"admin-node","kind":"admin"}
         with patch.object(spawner_module, "ROOT_CA_PATH", Path("/path/that/does/not/exist")), patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"), patch.object(spawner_module, "PROXY_PORT", 3128):
             spawner_module.ensure_vgpu_models(runner, "mtx3060")
-        script = mocked_host.call_args.args[1]
-        self.assertIn("flock -w 7200", script)
-        self.assertIn("sha256sum -c .umn-vgpu-models.sha256", script)
-        self.assertIn("UMN_VGPU_MODELS_DIR=/models", script)
-        self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", script)
-        self.assertIn("build-sd-engine.sh", script)
-        self.assertIn("UMN_VGPU_BUILD_JOBS=2", script)
-        self.assertIn("engine/sd-cli", script)
-        self.assertIn("sha256sum -c .umn-vgpu-engine.sha256", script)
-        self.assertIn("--memory=4g", script)
-        self.assertIn("--network host", script)
-        self.assertEqual(mocked_host.call_args.kwargs["timeout"], 7200)
-        self.assertFalse(mocked_host.call_args.kwargs["check"])
+        launch_script = mocked_host.call_args_list[0].args[1]
+        self.assertIn("flock -w 14400", launch_script)
+        self.assertIn("sha256sum -c .umn-vgpu-models.sha256", launch_script)
+        self.assertIn("sha256sum -c .umn-vgpu-engine.sha256", launch_script)
+        self.assertIn("UMN_VGPU_MODELS_DIR=/models", launch_script)
+        self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", launch_script)
+        self.assertIn("UMN_VGPU_BUILD_JOBS=2", launch_script)
+        self.assertIn("--memory=4g", launch_script)
+        self.assertIn("--network host", launch_script)
+        self.assertEqual(mocked_host.call_args_list[0].kwargs["timeout"], 60)
+        self.assertFalse(mocked_host.call_args_list[0].kwargs["check"])
+        self.assertEqual(mocked_host.call_args_list[1].kwargs["timeout"], 45)
+        prep = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
+        self.assertIn("build-sd-engine.sh", prep)
+        self.assertIn("engine/sd-cli", prep)
+        self.assertIn("GGML_NATIVE", (Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8"))
 
     @patch.object(spawner_module, "host")
     def test_mtx3060_runner_with_insufficient_persistent_disk_is_rejected(self, mocked_host):
