@@ -19,7 +19,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
 
       - name: Verify cache integrity and refresh its last-access time
         shell: bash
