@@ -100,3 +100,22 @@ def test_model_preparation_downloads_prebuilt_engine_without_compilation():
  assert "cmake --build" not in script
  assert "git clone" not in script
  assert "c++" not in script
+ assert "libstable-diffusion.so" in script
+ assert "LD_LIBRARY_PATH" in script
+ assert "find engine -maxdepth 1 -type f" in script
+
+def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
+ (tmp_path/"engine").mkdir()
+ monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
+ monkeypatch.setenv("LD_LIBRARY_PATH","/usr/lib")
+ value=generation._environment()["LD_LIBRARY_PATH"].split(os.pathsep)
+ assert value[:2]==[str(tmp_path/"engine"),"/usr/lib"]
+
+def test_runtime_capability_requires_prebuilt_shared_library(tmp_path,monkeypatch):
+ engine=tmp_path/"engine";engine.mkdir()
+ binary=engine/"sd-cli";binary.write_text("#!/bin/sh\\nexit 0\\n");binary.chmod(0o755)
+ monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
+ monkeypatch.setenv("UMN_VGPU_SD_CLI",str(binary))
+ assert generation_capabilities()["runtime_installed"] is False
+ (engine/"libstable-diffusion.so").write_bytes(b"prebuilt-runtime-library")
+ assert generation_capabilities()["runtime_installed"] is True
