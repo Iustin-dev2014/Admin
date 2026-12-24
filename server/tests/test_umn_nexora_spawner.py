@@ -539,7 +539,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("DOCKER_BUILDKIT=1 docker build", script)
         self.assertIn("umn.nexora.source-sha=$IMAGE_BUILD_SHA", script)
         self.assertIn('grep -Fxq "$IMAGE_BUILD_SHA"', script)
-        self.assertRegex(script, r"DOCKER_BUILDKIT=1 docker build --build-arg.*--label.*umn-nexora:2026\\.12\\.21-r29-vgpu-hybrid-3\\.0")
+        self.assertRegex(script, r"DOCKER_BUILDKIT=1 docker build --build-arg.*--label.*umn-nexora:2026\.12\.21-r29-vgpu-hybrid-3\.0")
         self.assertIn("UMN_IMAGE_TRANSFER_REQUIRED", script)
         self.assertIn("ADMIN_IMAGE_CPU_SIGNATURE", script)
         implementation = Path(spawner_module.__file__).read_text(encoding="utf-8")
