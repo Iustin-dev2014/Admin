@@ -1812,7 +1812,7 @@ jobs:
              && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
-            echo "[UMN vGPU cache] Cache is missing/incomplete/corrupt; retiring its immutable key before rebuilding."
+            echo "[UMN vGPU cache] Cache is missing/incomplete/corrupt; retiring its immutable key and resetting all model files."
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
               --jq ".actions_caches[] | select(.key == \"$CACHE_KEY\") | .id" |
               while read -r cache_id; do
@@ -1820,6 +1820,9 @@ jobs:
                 gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
                 echo "[UMN vGPU cache] Deleted corrupt cache object $cache_id."
               done
+            [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
+            sudo rm -rf -- "$CACHE_DIR"
+            mkdir -p "$CACHE_DIR"
           fi
 
       - name: Download and build MTX 3060 cache directly on Admin Node
