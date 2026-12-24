@@ -8335,7 +8335,6 @@ def dashboard_admin_mail():
     except Exception as exc:
         app.logger.exception("Unable to provision or recover the reserved UMN Admin mailbox.")
         return jsonify(ok=False, error=str(exc)[:300]), 503
-\n
 
 @app.get("/dashboard/mail/bulwark/updates")
 def dashboard_bulwark_updates():
