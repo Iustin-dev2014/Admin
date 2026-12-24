@@ -124,6 +124,18 @@ def _np():
 
 def gemm(a, b, precision="fp32"):
     np = _np()
+    if precision in {"bf16", "bfloat16"}:
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError("BF16 GEMM requires the optional PyTorch CPU backend; install vgpu-driver[torch].") from exc
+        threads = _thread_budget()
+        torch.set_num_threads(threads)
+        with _thread_context():
+            left = torch.as_tensor(np.asarray(a), dtype=torch.bfloat16)
+            right = torch.as_tensor(np.asarray(b), dtype=torch.bfloat16)
+            # Return a NumPy FP32 array for a stable public API across precisions.
+            return torch.matmul(left, right).to(dtype=torch.float32).numpy()
     dtype = np.float16 if precision in {"fp16", "float16"} else np.float32
     with _thread_context():
         return np.matmul(np.asarray(a, dtype=dtype), np.asarray(b, dtype=dtype))
