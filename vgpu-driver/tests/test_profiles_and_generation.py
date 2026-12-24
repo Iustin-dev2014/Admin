@@ -60,6 +60,13 @@ def test_generation_thread_budget_is_clamped_to_cgroup_cpu_quota(monkeypatch):
  assert env["OMP_DYNAMIC"]=="FALSE"
 
 
+def test_generation_prefers_runner_native_engine(monkeypatch,tmp_path):
+ monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
+ monkeypatch.delenv("UMN_VGPU_SD_CLI",raising=False)
+ native=tmp_path/"engine"/"sd-cli";native.parent.mkdir();native.write_text("#!/bin/sh\nexit 0\n");native.chmod(0o755)
+ monkeypatch.setattr(generation.shutil,"which",lambda name:"/usr/local/bin/sd-cli")
+ assert generation._binary()==str(native.resolve())
+
 def test_nexora_image_builds_and_verifies_sd_cli_engine():
  dockerfile=(Path(__file__).resolve().parents[2]/"nexora"/"Dockerfile").read_text(encoding="utf-8")
  assert "/opt/umn-vgpu-driver/build-sd-engine.sh" in dockerfile
