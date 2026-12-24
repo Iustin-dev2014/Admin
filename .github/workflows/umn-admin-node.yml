@@ -2469,7 +2469,12 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ maintenance:repair
           # UMN already sends the verified signup/verification mail; do not let
           # Nextcloud send a second welcome message to an unprovisioned mailbox.
-          docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
+          NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail 2>/dev/null || true)"
+          if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then
+            docker exec -u www-data umn-nextcloud php occ config:app:set core newUser.sendEmail --value=false
+          else
+            echo "[Nextcloud] Duplicate welcome mail is already disabled; no config rewrite needed."
+          fi
           NEXTCLOUD_WELCOME_MAIL="$(docker exec -u www-data umn-nextcloud php occ config:app:get core newUser.sendEmail)"
           if [ "$NEXTCLOUD_WELCOME_MAIL" != "false" ]; then
             echo "::error::Nextcloud automatic welcome mail could not be disabled."
