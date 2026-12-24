@@ -7,8 +7,16 @@ from .backend import cpu_count
 require_driver()
 _MAX_IMAGE_PIXELS=8_388_608
 _MAX_VIDEO_PIXELS=1_000_000
+_MOUNTED_MODEL_ROOT=pathlib.Path("/opt/umn-vgpu/models")
 def _root():
- return pathlib.Path(os.environ.get("UMN_VGPU_MODELS_DIR",pathlib.Path.home()/".cache"/"umn-vgpu"/"models")).expanduser().resolve()
+ configured=os.environ.get("UMN_VGPU_MODELS_DIR")
+ if configured:
+  return pathlib.Path(configured).expanduser().resolve()
+ # NEXORA mounts the runner-owned, checksum-verified model/engine cache here.
+ # Fall back to the per-user cache only outside a managed MTX 3060 container.
+ if _MOUNTED_MODEL_ROOT.is_dir():
+  return _MOUNTED_MODEL_ROOT.resolve()
+ return (pathlib.Path.home()/".cache"/"umn-vgpu"/"models").expanduser().resolve()
 def _output():
  p=pathlib.Path(os.environ.get("UMN_VGPU_OUTPUT_DIR",pathlib.Path.home()/".umn-vgpu"/"generated")).expanduser().resolve()
  p.mkdir(parents=True,exist_ok=True,mode=0o700)
