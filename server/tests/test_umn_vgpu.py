@@ -129,7 +129,9 @@ def test_public_vgpu_presentation_is_long_and_uses_vgpu_branding():
 
 def test_mtx3060_model_cache_downloader_handles_unbound_target_and_recovers():
     script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
-    assert 'local url="$1" target="$2" expected="$3"\\n  local part actual rc attempt\\n  part="${target}.part"' in script
+    assert 'local url="$1" target="$2" expected="$3"' in script
+    assert 'local part actual rc attempt' in script
+    assert 'part="${target}.part"' in script
     assert 'for attempt in 1 2; do' in script
     assert 'SHA-256 mismatch' in script
     assert 'rm -f -- "$part"' in script
