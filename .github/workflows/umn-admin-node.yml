@@ -1611,7 +1611,7 @@ jobs:
         continue-on-error: true
         with:
           path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v3
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
@@ -1806,7 +1806,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
-          CACHE_KEY="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-v1"
+          CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
           mkdir -p "$CACHE_DIR"
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1) \
              && [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/libstable-diffusion.so" ] && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
@@ -1815,7 +1815,7 @@ jobs:
           else
             echo "[UMN vGPU cache] Cache is missing/incomplete/corrupt; retiring its immutable key and resetting all model files."
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-              --jq ".actions_caches[] | select(.key == \"$CACHE_KEY\") | .id" |
+              --jq ".actions_caches[] | select(.key | startswith(\"$CACHE_PREFIX\")) | .id" |
               while read -r cache_id; do
                 [ -n "$cache_id" ] || continue
                 gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
@@ -1864,7 +1864,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/umn-vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v2
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v3
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
