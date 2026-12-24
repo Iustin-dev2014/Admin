@@ -79,7 +79,9 @@ jobs:
         env:
           UMN_VGPU_MODE: vgpu
           UMN_VGPU_MODEL: mtx3060
-        run: python -c 'import importlib.metadata as m, vgpu_driver as v; assert m.version("vgpu-driver") == "3.0.0"; v.require_driver(); assert v.current_model() == "mtx3060"; print("Installed UMN vGPU MTX 3060 driver: PASS")' && python -m pytest vgpu-driver/tests -q
+        run: |
+          python -c 'import importlib.metadata as m, vgpu_driver as v; assert m.version("vgpu-driver") == "3.0.0"; v.require_driver(); assert v.current_model() == "mtx3060"; print("Installed UMN vGPU MTX 3060 driver: PASS")'
+          python -m pytest vgpu-driver/tests -q
       - name: Build and verify the VGPU 3.0 private wheel in an isolated writable directory
         shell: bash
         run: |
