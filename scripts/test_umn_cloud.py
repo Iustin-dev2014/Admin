@@ -635,6 +635,19 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(fake.request[1], {"job_id": "a" * 32})
         self.assertEqual(denied.status_code, 401)
 
+    def test_admin_mail_console_password_matches_the_active_bulwark_credential(self):
+        root = Path(__file__).resolve().parents[1]
+        service = (root / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
+        api = (root / "server" / "umn_api.py").read_text(encoding="utf-8")
+        self.assertIn('env_password = env_values.get("ADMIN_PASSWORD", "")', service)
+        self.assertIn('admin_password = env_password if len(env_password) >= 32 else file_password', service)
+        self.assertIn('if file_password != admin_password:', service)
+        self.assertIn('"ADMIN_PASSWORD=" + admin_password', service)
+        self.assertIn('["sudo", "-n", "cat", password_file]', api)
+        self.assertIn('["sudo", "-n", "cat", "/etc/umn-bulwark.env"]', api)
+        self.assertIn('result["webmail_admin_password"] = bulwark_admin_password', api)
+        self.assertIn('Cache-Control', api)
+
     def test_nextcloud_uses_um_n_cloud_as_the_root_with_write_sharing_and_branding(self):
         workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         self.assertIn("files_external:create", workflow)
@@ -721,6 +734,12 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("Flush all queued UMN Cloud file writes to Admin-Vault", workflow)
         self.assertIn('UMN_CLOUD_VAULT_SYNC_WAIT: "1"', workflow)
         self.assertIn("php occ upgrade --no-interaction", workflow)
+        self.assertIn("NEXTCLOUD_BOOTSTRAP=0", workflow)
+        self.assertIn("maintenance:install --no-interaction", workflow)
+        self.assertIn("NC_SCHEMA_PRESENT", workflow)
+        self.assertIn('sudo chmod 0640 "$identity_file"', workflow)
+        self.assertIn("auth.webauthn.enabled --type=boolean --value=true", workflow)
+        self.assertIn('grep -q "MTX 3060" /tmp/umn-vgpu-portal.html', workflow)
         self.assertLess(workflow.index("php occ upgrade --no-interaction"), workflow.index("php occ app:enable files_external"))
         self.assertIn('nextcloud/branding:/var/www/html/custom_apps/umn_branding:ro', workflow)
         self.assertIn("overwrite.cli.url --type=string --value=https://share.cloud.umn.internal", workflow)
