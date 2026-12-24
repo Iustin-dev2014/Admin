@@ -97,6 +97,33 @@ download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA"
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA"
 download "$TEXT_URL" "$TEXT" "$TEXT_SHA"
 download "$VAE_URL" "$VAE" "$VAE_SHA"
+
+# Build the native CPU engine once on this runner. The resulting binary is
+# stored beside the verified public model weights and mounted read-only into
+# MTX 3060 notebook containers. GGML_NATIVE detects AVX-512/VNNI only when the
+# runner CPU exposes those instructions; no unsupported ISA is forced.
+ENGINE="$ROOT/engine/sd-cli"
+ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
+if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+  echo "[UMN vGPU] Provisioning stable-diffusion.cpp CPU engine for this runner."
+  UMN_VGPU_SD_WORKDIR="$ROOT/.umn-stable-diffusion.cpp" \
+  UMN_VGPU_PREFIX="$ROOT/.umn-sd-engine-prefix" \
+  UMN_VGPU_BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-2}" \
+  UMN_VGPU_DGL_TEMPLATE_DIR=/opt/umn-vgpu-driver/vgpu_driver/dgl_templates \
+    bash /opt/umn-vgpu-driver/build-sd-engine.sh
+  mkdir -p "$ROOT/engine"
+  install -m 0555 "$ROOT/.umn-sd-engine-prefix/bin/sd-cli" "$ENGINE"
+  engine_sha="$(sha256sum "$ENGINE" | awk '{print $1}')"
+  printf '%s  engine/sd-cli\\n' "$engine_sha" > "$ENGINE_MANIFEST.tmp"
+  mv -f "$ENGINE_MANIFEST.tmp" "$ENGINE_MANIFEST"
+  chmod 0444 "$ENGINE_MANIFEST"
+  rm -rf "$ROOT/.umn-stable-diffusion.cpp" "$ROOT/.umn-sd-engine-prefix"
+else
+  echo "[UMN vGPU] Reusing checksum-verified native stable-diffusion.cpp engine."
+fi
+(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
+chmod 0755 "$ROOT/engine"
+chmod 0555 "$ENGINE"
 manifest_tmp="$ROOT/.umn-vgpu-models.sha256.tmp"
 cat > "$manifest_tmp" <<EOF
 $IMAGE_SHA  image/realvisxl-v5.0-lightning-Q4_K.gguf

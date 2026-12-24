@@ -92,20 +92,21 @@ NEXORA. They are not physical NVIDIA devices.
 - `UMN_VGPU_MODEL=mtx3060`: shared compute core plus native stable-diffusion.cpp CPU image/video pipelines.
 
 SKU names do not fabricate 2x/3x speed multipliers. Performance claims require
-same-runner, same-workload measurements. The NEXORA image compiles the pinned
-stable-diffusion.cpp source on the runner with native CPU dispatch and OpenBLAS;
-the build enables the CPU backend only.
+same-runner, same-workload measurements. The MTX 3060 runner compiles the pinned stable-diffusion.cpp source once into its
+persistent model cache with native CPU dispatch and OpenBLAS. AVX-512/VNNI are
+enabled only when the runner CPU reports those features; the build enables the
+CPU backend only.
 
 ## CPU-only generative API (MTX 3060)
 
-The native engine is built into the NEXORA image. The fast CPU-only model set
+The native engine is compiled once per MTX 3060 runner and stored in the persistent cache at `engine/sd-cli`; NEXORA mounts it read-only at `/opt/umn-vgpu/models/engine/sd-cli`. The fast CPU-only model set
 uses RealVisXL V5 Lightning Q4_K for photorealistic images and FastWan 2.2
 TI2V 5B Q6_K with the official three-step LCM DGL preset for video. Pre-quantized
 weights avoid a slow on-runner conversion step. No CUDA, Vulkan GPU, or
 physical GPU is used.
 
 Before an MTX 3060 container starts, NEXORA provisions the verified model set
-once per runner into a persistent host cache (about 12 GiB stored, with at
+and native `sd-cli` engine once per runner into a persistent host cache (about 12 GiB stored, with at
 least 15 GiB free disk required during provisioning). The cache is mounted
 read-only at /opt/umn-vgpu/models. It is not stored in the 10 GiB workspace
 tmpfs, is not included in workspace checkpoints, and is shared read-only

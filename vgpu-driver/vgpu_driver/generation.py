@@ -17,10 +17,12 @@ def _output():
  return p
 def _binary():
  configured=os.environ.get("UMN_VGPU_SD_CLI")
- path=pathlib.Path(configured).expanduser() if configured else pathlib.Path(shutil.which("sd-cli") or "/usr/local/bin/sd-cli")
- if not path.is_file() or not os.access(path,os.X_OK):
-  raise RuntimeError("stable-diffusion.cpp CPU engine is an optional external artifact and is not included in the fast NEXORA spawn image. Image/video generation is unavailable until the matching UMN engine binary is provisioned.")
- return str(path.resolve())
+ candidates=[configured] if configured else [shutil.which("sd-cli"),"/opt/umn-vgpu/models/engine/sd-cli","/usr/local/bin/sd-cli"]
+ for candidate in candidates:
+  if candidate:
+   path=pathlib.Path(candidate).expanduser()
+   if path.is_file() and os.access(path,os.X_OK):return str(path.resolve())
+ raise RuntimeError("stable-diffusion.cpp CPU engine is missing from the verified MTX 3060 runner cache. Re-run Admin-managed model/engine provisioning; expected /opt/umn-vgpu/models/engine/sd-cli.")
 def _models():
  root=_root()
  return {
@@ -44,7 +46,9 @@ def _memory_limit_gib():
  return 0.0
 def generation_capabilities():
  require_driver()
- model=current_model()=="mtx3060";binary=os.environ.get("UMN_VGPU_SD_CLI") or shutil.which("sd-cli") or "/usr/local/bin/sd-cli"
+ model=current_model()=="mtx3060";configured=os.environ.get("UMN_VGPU_SD_CLI")
+ candidates=[configured] if configured else [shutil.which("sd-cli"),"/opt/umn-vgpu/models/engine/sd-cli","/usr/local/bin/sd-cli"]
+ binary=next((str(pathlib.Path(x).expanduser()) for x in candidates if x and pathlib.Path(x).is_file() and os.access(x,os.X_OK)),"/usr/local/bin/sd-cli")
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
  files=_models();video_keys=("video_diffusion","video_text","video_vae")
  video_files=all(files[k].is_file() for k in video_keys)

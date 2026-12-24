@@ -787,7 +787,7 @@ exec 9>/run/lock/umn-nexora-vgpu-models.lock
 flock -w 14400 9
 mkdir -p "$ROOT/image" "$ROOT/video"
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
-if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
  printf 'success\\n' > "$tmp"; mv -f "$tmp" "$STATUS"; exit 0
 fi
 AVAILABLE_KIB="$(df -Pk "$ROOT" | awk 'NR==2 {{print $4}}')"
@@ -795,7 +795,7 @@ if [ -z "$AVAILABLE_KIB" ] || [ "$AVAILABLE_KIB" -lt {VGPU_MODEL_REQUIRED_FREE_K
  echo "MTX 3060 requires at least 15 GiB free persistent runner disk; available KiB: $AVAILABLE_KIB" >&2
  exit 42
 fi
-docker run --rm --network host --user 0:0 --memory=2g --memory-swap=2g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
+docker run --rm --network host --user 0:0 --memory=4g --memory-swap=4g --cpus=4 --read-only --tmpfs /tmp:rw,nosuid,nodev,size=768m --cap-drop=ALL --security-opt=no-new-privileges --mount type=bind,source="$ROOT",target=/models -e UMN_VGPU_MODELS_DIR=/models -e UMN_VGPU_DOWNLOAD_MODELS=1 -e UMN_VGPU_BUILD_JOBS=2 {proxy_args} {ca_args} --entrypoint /usr/local/bin/umn-vgpu-prepare-models {image_q}
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
@@ -812,7 +812,7 @@ if [ -L "$ROOT" ]; then echo "Refusing symlink model cache root: $ROOT" >&2; exi
 mkdir -p "$ROOT/image" "$ROOT/video" /run/lock "$STATE_DIR"
 chmod 0700 "$STATE_DIR"
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
-if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
  echo "SUCCESS: UMN vGPU model cache is already verified."
  exit 0
 fi
@@ -841,7 +841,7 @@ fi
   probe=f"""set -eu
 ROOT={root_q}
 STATE_DIR={state_q}
-if [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
+if [ -x "$ROOT/engine/sd-cli" ] && [ -s "$ROOT/.umn-vgpu-engine.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) && [ -s "$ROOT/.umn-vgpu-models.sha256" ] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
  echo SUCCESS
  exit 0
 fi
