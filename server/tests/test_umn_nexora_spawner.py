@@ -1048,8 +1048,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         prepare_script = mocked_host.call_args_list[1].args[1]
         self.assertIn("sudo -n env", prepare_script)
         self.assertIn("UMN_VGPU_DOWNLOAD_MODELS=1", prepare_script)
-        self.assertIn("UMN_VGPU_BUILD_JOBS=1", prepare_script)
-        self.assertIn("UMN_VGPU_CPU_BUILD_SIGNATURE=generic", prepare_script)
+        self.assertNotIn("UMN_VGPU_BUILD_JOBS", prepare_script)
+        self.assertNotIn("UMN_VGPU_CPU_BUILD_SIGNATURE", prepare_script)
+        self.assertIn("releases/download/master-1300-43c763e", prep if "prep" in locals() else (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8"))
         self.assertIn("prepare-vgpu-generative-models.sh", prepare_script)
         self.assertNotIn("docker run", prepare_script)
         self.assertEqual(mocked_host.call_args_list[1].kwargs["timeout"], 4*60*60)
