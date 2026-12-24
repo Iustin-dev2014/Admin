@@ -30,5 +30,6 @@ jobs:
           test -s "$CACHE_DIR/.umn-vgpu-engine.sha256"
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
           test -x "$CACHE_DIR/engine/sd-cli"
+          test -s "$CACHE_DIR/engine/libstable-diffusion.so"
           echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
           du -sh "$CACHE_DIR"
