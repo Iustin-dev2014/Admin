@@ -203,7 +203,7 @@ jobs:
                   "median_tflops":statistics.median(samples),
                   "reason":"Awaiting oneDNN verbose proof of actual AMX kernel dispatch.",
               })
-          pathlib.Path("umn-vgpu-amx-bf16-report.json").write_text(json.dumps(report,indent=2)+"\\n")
+          pathlib.Path("umn-vgpu-amx-bf16-report.json").write_text(json.dumps(report,indent=2)+"\n")
           print(json.dumps(report,indent=2))
           PY
           python - <<'PY'
@@ -211,7 +211,7 @@ jobs:
           report_path=pathlib.Path("umn-vgpu-amx-bf16-report.json")
           report=json.loads(report_path.read_text())
           log=pathlib.Path("onednn-amx-verbose.log").read_text(errors="replace")
-          dispatch=bool(re.search(r"brg_matmul:[^,\\n]*amx|AVX512_CORE_AMX",log,re.IGNORECASE))
+          dispatch=bool(re.search(r"brg_matmul:[^,\n]*amx|AVX512_CORE_AMX",log,re.IGNORECASE))
           report["kernel_dispatch_confirmed"]=dispatch
           report["target_met"]=bool(dispatch and report.get("median_tflops",0)>=1.0)
           if report["target_met"]:
@@ -220,9 +220,9 @@ jobs:
               report["reason"]="No actual AMX matmul kernel was observed in oneDNN verbose output."
           elif report.get("median_tflops",0)<1.0:
               report["reason"]="AMX BF16 was used, but sustained throughput remained below 1.0 TFLOPS."
-          report_path.write_text(json.dumps(report,indent=2)+"\\n")
+          report_path.write_text(json.dumps(report,indent=2)+"\n")
           with open(__import__("os").environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as out:
-              out.write("target_met="+("true" if report["target_met"] else "false")+"\\n")
+              out.write("target_met="+("true" if report["target_met"] else "false")+"\n")
           print(json.dumps(report,indent=2))
           PY
 
