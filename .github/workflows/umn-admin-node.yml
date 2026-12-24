@@ -2047,6 +2047,21 @@ jobs:
               raise SystemExit("Bulwark Admin Console password is not provisioned or cannot be read by DASHBIRD.")
           print("PASS: Admin mailbox login verified and Bulwark Admin Console password is provisioned for DASHBIRD.")
           PY
+          sudo -n python3 - <<'PY'
+          import json
+          from pathlib import Path
+          password = Path("/var/lib/umn-bulwark-admin-password").read_text(encoding="utf-8").strip()
+          env = {}
+          for line in Path("/etc/umn-bulwark.env").read_text(encoding="utf-8").splitlines():
+              if line.startswith("ADMIN_PASSWORD="):
+                  env["ADMIN_PASSWORD"] = line.split("=", 1)[1].strip()
+          state = json.loads(Path("/var/lib/umn-bulwark/admin/admin.json").read_text(encoding="utf-8"))
+          if len(password) < 32 or password != env.get("ADMIN_PASSWORD"):
+              raise SystemExit("Bulwark password file and active environment credential are not synchronized.")
+          if not state.get("passwordHash"):
+              raise SystemExit("Bulwark did not persist the Admin Console password hash after bootstrap.")
+          print("PASS: Bulwark Admin Console has a persisted password hash matching the credential returned by DASHBIRD.")
+          PY
 
       - name: Prepare authenticated UMN Mail delivery for NEXORA verification codes
         if: ${{ !cancelled() && steps.umn-nexora-service.outcome == 'success' }}
