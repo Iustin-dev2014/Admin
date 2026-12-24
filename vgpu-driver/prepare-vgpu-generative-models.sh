@@ -18,8 +18,8 @@ mkdir -p "$ROOT/image" "$ROOT/video"
 touch "$ROOT/.umn-vgpu-write-test"
 rm -f "$ROOT/.umn-vgpu-write-test"
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
-# A first provisioning needs room for the full model set; when the model
-# manifest is already valid, only the native engine build space is required.
+# A first provisioning needs room for the full model set; with valid model
+# weights, only the small prebuilt runtime archive and extraction space are needed.
 MIN_FREE_KIB=15000000
 if [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
   MIN_FREE_KIB=512000
@@ -100,9 +100,8 @@ download() {
   echo "Unable to prepare a verified model file after a clean retry: $target" >&2
   return 3
 }
-# Saturate the Admin Node's available outbound bandwidth with independent,
-# checksum-pinned transfers. The native engine build runs concurrently so
-# compilation time is not added after the 12 GiB network transfer.
+# Saturate the Admin Node's outbound bandwidth with independent,
+# checksum-pinned model transfers while the small prebuilt engine is downloaded.
 mkdir -p "$ROOT/.download-logs"
 download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
@@ -135,7 +134,7 @@ ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
 ENGINE_TAG="master-1300-43c763e"
 ENGINE_ARCHIVE="sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
 ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"
-if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
   echo "[UMN vGPU] Downloading prebuilt stable-diffusion.cpp CPU engine (${ENGINE_TAG}); no source checkout or C++ compilation."
   command -v unzip >/dev/null 2>&1 || { echo "unzip is required for the prebuilt engine archive." >&2; exit 2; }
   mkdir -p "$ROOT/engine"
@@ -149,20 +148,35 @@ if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha
   candidate="$(find "$extract" -type f -name sd-cli -print -quit)"
   [[ -n "$candidate" && -s "$candidate" ]] || { echo "Pinned upstream release archive did not contain sd-cli." >&2; exit 3; }
   install -m 0555 "$candidate" "$ENGINE"
+  # The upstream release ships the CLI with libstable-diffusion.so and its
+  # companion shared libraries. Install them beside the CLI for reliable lookup.
+  while IFS= read -r -d '' library; do
+    install -m 0555 "$library" "$ROOT/engine/$(basename "$library")"
+  done < <(find "$extract" \( -type f -o -type l \) -name '*.so*' -print0)
+  if [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]]; then
+    library_candidate="$(find "$extract" \( -type f -o -type l \) -name 'libstable-diffusion.so*' -print -quit)"
+    [[ -n "$library_candidate" ]] || { echo "Pinned release is missing libstable-diffusion.so." >&2; exit 4; }
+    install -m 0555 "$library_candidate" "$ROOT/engine/libstable-diffusion.so"
+  fi
   rm -f -- "$archive"
   rm -rf -- "$extract"
-  "$ENGINE" -h >/dev/null
-  for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
-    "$ENGINE" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
-  done
-  engine_sha="$(sha256sum "$ENGINE" | awk '{print $1}')"
-  printf '%s  engine/sd-cli\n' "$engine_sha" > "$ENGINE_MANIFEST.tmp"
+  (cd "$ROOT" && find engine -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > .umn-vgpu-engine.sha256.tmp)
   mv -f "$ENGINE_MANIFEST.tmp" "$ENGINE_MANIFEST"
   chmod 0444 "$ENGINE_MANIFEST"
 else
   echo "[UMN vGPU] Reusing checksum-verified prebuilt CPU engine."
 fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
+export LD_LIBRARY_PATH="$ROOT/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+missing_libraries="$(ldd "$ENGINE" 2>/dev/null | awk '/not found/ {print $1}')"
+if [[ -n "$missing_libraries" ]]; then
+  echo "Prebuilt MTX 3060 engine has unresolved runtime libraries: $missing_libraries" >&2
+  exit 5
+fi
+"$ENGINE" -h >/dev/null
+for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
+  "$ENGINE" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
+done
 chmod 0755 "$ROOT/engine"
 chmod 0555 "$ENGINE"
 download_rc=0
