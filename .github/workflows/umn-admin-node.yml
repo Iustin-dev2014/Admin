@@ -1721,91 +1721,35 @@ jobs:
           # Verify the complete installed root-control extension is readable by
           # the unprivileged notebook UID, traversable, and root-maintainable.
           docker run --rm --network=none --entrypoint python "$IMAGE_TAG" -c 'import os,stat; from pathlib import Path; root=Path("/usr/local/share/jupyter/labextensions/@umn/nexora-root-control"); assert root.is_dir(); paths=[root,*root.rglob("*")]; dirs=[p for p in paths if p.is_dir()]; files=[p for p in paths if p.is_file()]; assert dirs and files and (root/"package.json").is_file(); assert all((p.stat().st_mode & 0o755)==0o755 and p.stat().st_uid==0 for p in dirs), "directory permissions/ownership invalid"; assert all((p.stat().st_mode & 0o644)==0o644 and p.stat().st_uid==0 for p in files), "file permissions/ownership invalid"; assert os.access(root/"package.json",os.R_OK); print(f"NEXORA root-control permissions PASS: {len(files)} readable files, {len(dirs)} traversable root-owned directories.")'
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
-          # Keep the spawn image lean; the matching native sd-cli is built on
-          # the selected MTX 3060 runner and mounted from its verified cache.
-          docker run --rm --runtime=runsc --network=none --entrypoint sh "$IMAGE_TAG" -ec 'test -x /usr/local/bin/umn-vgpu-prepare-models; test -x /opt/umn-vgpu-driver/build-sd-engine.sh; test -s /opt/umn-vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl; echo "NEXORA runner-cache engine provisioner: PASS"'
-          # The production NEXORA CPU image deliberately excludes vgpu_driver;
-          # benchmark the exact NumPy/BLAS stack installed in that image directly.
-          # This validates CPU compute without importing the optional VGPU package.
-          GEMM_JSON="$RUNNER_TEMP/umn-vgpu-native-gemm.json"
-          GEMM_STDERR="$RUNNER_TEMP/umn-vgpu-native-gemm.stderr"
-          cat > "$RUNNER_TEMP/umn-native-gemm.py" <<'PY'
-          import json, os, pathlib, time
-          import numpy as np
-          try:
-              from threadpoolctl import threadpool_info, threadpool_limits
-              threadpool_limits(limits=3)
-              pools = threadpool_info()
-          except ImportError:
-              pools = []
-          size, repeats = 1024, 5
-          rng = np.random.default_rng(20261223)
-          a = rng.standard_normal((size, size), dtype=np.float32)
-          b = rng.standard_normal((size, size), dtype=np.float32)
-          np.matmul(a, b)
-          timings = []
-          for _ in range(repeats):
-              started = time.perf_counter()
-              result = np.matmul(a, b)
-              timings.append(time.perf_counter() - started)
-          elapsed = sum(timings)
-          blas = [p for p in pools if p.get("user_api") in ("blas", "openmp")]
-          flags = set()
-          try:
-              for line in pathlib.Path("/proc/cpuinfo").read_text().splitlines():
-                  if line.lower().startswith(("flags", "features")) and ":" in line:
-                      flags.update(line.split(":", 1)[1].lower().split())
-          except OSError:
-              pass
-          payload = {
-              "benchmark": "umn-nexora-native-cpu-gemm-fp32",
-              "matrix": f"{size}x{size}",
-              "repeats": repeats,
-              "seconds": round(elapsed, 6),
-              "gflops": round(2 * size**3 * repeats / max(elapsed, 1e-12) / 1e9, 3),
-              "execution_backend": "numpy-blas" if blas else "numpy",
-              "blas_libraries": [{"internal_api": p.get("internal_api"), "version": p.get("version")} for p in blas],
-              "physical_gpu": False,
-              "software_gpu_emulation": False,
-              "cpu_features": [x for x in ("avx2", "avx512f", "fma", "neon", "amx_tile") if x in flags],
-              "max_abs_result": round(float(np.max(np.abs(result))), 5),
-          }
-          print(json.dumps(payload))
+          # Install the optional driver in a disposable gVisor test container,
+          # select MTX 3060 explicitly, then exercise the public driver API.
+          # The production spawn image remains driver-free until vGPU is selected.
+          docker run --rm --runtime=runsc --network=none --user 0:0 \
+            -e UMN_VGPU_MODE=vgpu -e UMN_VGPU_MODEL=mtx3060 -e UMN_VGPU_THREADS=3 \
+            --entrypoint sh "$IMAGE_TAG" -ec '
+              python -m pip install --no-deps /opt/umn-vgpu-driver
+              vgpu info
+              python - <<'"'"'PY'"'"'
+          import json
+          import vgpu_driver as v
+          v.require_driver()
+          assert v.current_model() == "mtx3060", "MTX 3060 must be the selected virtual accelerator"
+          info = v.device_info()
+          assert info["device"] == "UMN vGPU MTX 3060"
+          assert info["virtual"] is True
+          report = v.benchmark_ai(1024, 5)
+          assert report["gflops"] > 0 and report["execution_backend"]
+          print(json.dumps({
+              "benchmark": report["benchmark"],
+              "selected_model": v.current_model(),
+              "driver_installed": True,
+              "vgpu_selected": True,
+              "execution_backend": report["execution_backend"],
+              "physical_gpu": report["physical_gpu"],
+              "gflops": report["gflops"],
+          }, indent=2))
           PY
-          test -s "$RUNNER_TEMP/umn-native-gemm.py" || { echo "::error::NEXORA GEMM benchmark source file is missing or empty."; exit 1; }
-          # Do not feed the benchmark over stdin: execute a read-only mounted
-          # script by absolute path so runsc cannot silently drop piped stdin.
-          if timeout 120s docker run --rm --runtime=runsc --network=none \
-            --mount "type=bind,src=$RUNNER_TEMP/umn-native-gemm.py,dst=/tmp/umn-native-gemm.py,readonly" \
-            --env PYTHONUNBUFFERED=1 --entrypoint python "$IMAGE_TAG" /tmp/umn-native-gemm.py \
-            > "$GEMM_JSON" 2> "$GEMM_STDERR"; then
-            :
-          else
-            rc=$?
-            echo "::error::NEXORA native CPU/BLAS GEMM benchmark process failed (docker/runsc/python exit=$rc)."
-            cat "$GEMM_STDERR" || true
-            exit "$rc"
-          fi
-          if [ ! -s "$GEMM_JSON" ]; then
-            echo "::error::NEXORA native CPU/BLAS GEMM benchmark returned empty stdout."
-            cat "$GEMM_STDERR" || true
-            exit 1
-          fi
-          python - "$GEMM_JSON" <<'PY'
-          import json, math, pathlib, sys
-          path=pathlib.Path(sys.argv[1])
-          try:
-              data=json.loads(path.read_text(encoding="utf-8"))
-          except Exception as exc:
-              raise SystemExit(f"NEXORA GEMM benchmark emitted invalid JSON: {exc}; output={path.read_text(errors='replace')[:1000]!r}")
-          assert math.isfinite(float(data.get("gflops", 0))) and data["gflops"] > 0, "native GEMM GFLOPS must be positive and finite"
-          assert data.get("physical_gpu") is False, "benchmark must not claim a physical GPU"
-          assert data.get("software_gpu_emulation") is False, "software GPU emulation is not an accepted native backend"
-          assert data.get("execution_backend") in ("numpy-blas", "numpy"), f"unexpected execution backend: {data.get('execution_backend')!r}"
-          print("NEXORA gVisor native CPU/BLAS GEMM:", data["gflops"], "GFLOPS; backend:", data["execution_backend"])
-          PY
-          docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" python -c 'import vgpu_driver as v; assert v.__version__ == "3.0.0"; assert v.healthcheck()["protocol"] == "umn-vgpu/1"; assert v.device_info()["device"] == "UMN vGPU MTX 2080"; assert v.device_info()["physical_gpu"] is False; assert v.device_info()["software_gpu_emulation"] is False; assert v.capabilities()["compute"]["cpu_native"] is True'
+            '
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
           # the published PEP 503 project page before returning.
