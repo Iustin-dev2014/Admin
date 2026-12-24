@@ -757,6 +757,7 @@ def _vgpu_cache_verify_script(root):
 ROOT={q}
 [ ! -L "$ROOT" ]
 [ -x "$ROOT/engine/sd-cli" ]
+[ -s "$ROOT/engine/libstable-diffusion.so" ]
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
@@ -782,6 +783,7 @@ tar -C "$ROOT" -xf -
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
 chmod 0555 "$ROOT/engine/sd-cli"
+chmod 0444 "$ROOT/engine/libstable-diffusion.so"
 """
  source=subprocess.Popen(
   ["tar","-C",str(source_root),"-cf","-","image","video","engine",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
