@@ -155,7 +155,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          python - <<'PY' 2>onednn-amx-verbose.log
+          python - <<'PY' >onednn-amx-verbose.log 2>&1
           import json, os, pathlib, statistics, time
           import torch
 
