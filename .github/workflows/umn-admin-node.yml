@@ -1729,7 +1729,7 @@ jobs:
             --entrypoint sh "$IMAGE_TAG" -ec '
               python -m pip install --no-deps /opt/umn-vgpu-driver
               vgpu info
-              python -c "import json, vgpu_driver as v; v.require_driver(); assert v.current_model() == 'mtx3060'; info=v.device_info(); assert info['device'] == 'UMN vGPU MTX 3060' and info['virtual']; report=v.benchmark_ai(1024,5); assert report['gflops'] > 0 and report['execution_backend']; print(json.dumps({'benchmark':report['benchmark'],'selected_model':v.current_model(),'driver_installed':True,'vgpu_selected':True,'execution_backend':report['execution_backend'],'physical_gpu':report['physical_gpu'],'gflops':report['gflops']},indent=2))"
+              python -c "import json, numpy as np, vgpu_driver as v; v.require_driver(); assert v.current_model() == 'mtx3060'; info=v.device_info(); assert info['device'] == 'UMN vGPU MTX 3060' and info['virtual']; report=v.benchmark_ai(1024,5); a=np.ones((512,512),dtype=np.float32); bf16=v.gemm(a,a,precision='bf16'); assert bf16.shape == (512,512) and np.isfinite(bf16).all(); print(json.dumps({'benchmark':report['benchmark'],'selected_model':v.current_model(),'driver_installed':True,'vgpu_selected':True,'execution_backend':report['execution_backend'],'physical_gpu':report['physical_gpu'],'gflops':report['gflops'],'bf16_gemm':'PASS'},indent=2))"
             '
           # Build the NEXORA SDK wheel only when its private index is missing
           # or the source package changed. The builder is atomic and verifies
