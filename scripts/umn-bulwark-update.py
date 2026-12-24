@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import fcntl
 import json
 import os
 import re
@@ -254,8 +255,10 @@ def update() -> dict:
     rollback_name = f"umn-bulwark-rollback-{stamp}"
     new_started = False
     old_renamed = False
+    old_stopped = False
     try:
         privileged(["docker", "stop", "--time", "30", "umn-bulwark"], timeout=60)
+        old_stopped = True
         privileged(["docker", "rename", "umn-bulwark", rollback_name], timeout=30)
         old_renamed = True
         privileged([
@@ -296,6 +299,12 @@ def update() -> dict:
                 wait_ready(timeout_seconds=90)
             except Exception as rollback_exc:
                 rollback_errors.append(f"container rollback: {rollback_exc}")
+        elif old_stopped:
+            try:
+                privileged(["docker", "start", "umn-bulwark"], timeout=60)
+                wait_ready(timeout_seconds=90)
+            except Exception as rollback_exc:
+                rollback_errors.append(f"restart previous container: {rollback_exc}")
         state.update({
             "ok": False,
             "rolled_back": not rollback_errors,
@@ -317,14 +326,20 @@ def main() -> int:
             state = build_status()
             save_status(state)
         else:
-            if action == "auto":
-                state = build_status()
-                if not state["update_available"]:
-                    save_status(state)
+            LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+            with LOCK_FILE.open("w", encoding="utf-8") as lock_handle:
+                try:
+                    fcntl.flock(lock_handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise RuntimeError("Another Bulwark update is already running; no second update was started.") from exc
+                if action == "auto":
+                    state = build_status()
+                    if not state["update_available"]:
+                        save_status(state)
+                    else:
+                        state = update()
                 else:
                     state = update()
-            else:
-                state = update()
         print(json.dumps(state, ensure_ascii=False))
         return 0
     except Exception as exc:
