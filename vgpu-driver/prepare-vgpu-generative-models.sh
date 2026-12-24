@@ -149,7 +149,7 @@ fi
 # keeping it beside sd-cli. This covers binaries that resolve their companion
 # library through the system loader rather than the inherited environment.
 install -d -m 0755 /usr/local/lib
-find "$ROOT/engine" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \\;
+find "$ROOT/engine" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \;
 ldconfig
 export LD_LIBRARY_PATH="$ROOT/engine:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ldd_output="$(ldd "$ENGINE" 2>&1 || true)"
