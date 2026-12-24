@@ -1,0 +1,1 @@
+Apply the Bulwark admin.json password-hash reset and the Nextcloud shared-identity readability smoke test from the latest main revision. Preserve all existing data. Verify the MTX 3060 cache using the prebuilt runtime only.
