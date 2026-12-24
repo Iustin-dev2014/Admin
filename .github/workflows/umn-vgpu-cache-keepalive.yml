@@ -1,0 +1,34 @@
+name: UMN vGPU model cache keepalive
+
+'on':
+  schedule:
+    - cron: '17 3 */5 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Restore permanent MTX 3060 model and engine cache
+        id: vgpu-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .cache/umn-vgpu-models
+          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Verify cache integrity and refresh its last-access time
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CACHE_DIR="$GITHUB_WORKSPACE/.cache/umn-vgpu-models"
+          test -s "$CACHE_DIR/.umn-vgpu-models.sha256"
+          test -s "$CACHE_DIR/.umn-vgpu-engine.sha256"
+          (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
+          test -x "$CACHE_DIR/engine/sd-cli"
+          echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
+          du -sh "$CACHE_DIR"
