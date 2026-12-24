@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import shutil
 import os
+import pwd
 import re
 import secrets
 import socket
@@ -513,6 +514,34 @@ BULWARK_ADMIN_PASSWORD_FILE = Path("/var/lib/umn-bulwark-admin-password")
 
 def install_bulwark_full(admin_ip):
     """Prepare Bulwark Full and its Nginx site for the primary HTTPS port."""
+    global BULWARK_FULL_VERSION, BULWARK_FULL_IMAGE
+    updater_source = Path(__file__).resolve().parent / "umn-bulwark-update.py"
+    if updater_source.is_file():
+        version_probe = run([sys.executable, str(updater_source), "check"], check=False)
+        if version_probe.returncode == 0:
+            try:
+                update_state = json.loads(version_probe.stdout or "{}")
+                candidate = str(update_state.get("latest_compatible_version") or "")
+                installed = str(update_state.get("installed_version") or "")
+                if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", candidate):
+                    candidate_tuple = tuple(int(part) for part in candidate.split("."))
+                    installed_tuple = tuple(int(part) for part in installed.split(".")) if re.fullmatch(r"\\d+\\.\\d+\\.\\d+", installed) else (0, 0, 0)
+                    # Never downgrade a running image automatically. If the
+                    # Stalwart compatibility gate is lower than the installed
+                    # image, preserve the current image and report the mismatch.
+                    if installed_tuple > candidate_tuple:
+                        candidate = installed
+                    BULWARK_FULL_VERSION = candidate
+                    BULWARK_FULL_IMAGE = "ghcr.io/bulwarkmail/webmail:" + candidate
+                    print(
+                        f"[UMN Mail] Selected Bulwark {candidate} from the official Stalwart-aware release policy "
+                        f"(Stalwart {update_state.get('stalwart_version', 'unknown')}).",
+                        flush=True,
+                    )
+            except Exception as exc:
+                print(f"[UMN Mail] Bulwark release selection failed closed; keeping {BULWARK_FULL_VERSION}: {exc}", flush=True)
+        else:
+            print(f"[UMN Mail] Bulwark update catalog is unavailable; keeping pinned {BULWARK_FULL_VERSION}.", flush=True)
     if run(["sh", "-c", "command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1"], check=False).returncode:
         run(["sudo", "apt-get", "update"])
         run(["sudo", "apt-get", "install", "-y", "docker.io", "nginx"])
@@ -1025,6 +1054,60 @@ def verify_bulwark_full_local():
     raise RuntimeError("Bulwark Full local readiness failed: " + last_status + "\n" + (logs.stdout or "")[-5000:])
 
 
+def install_bulwark_update_controller():
+    """Install a guarded manual/automatic updater without touching Stalwart or mailbox data."""
+    source = Path(__file__).resolve().parent / "umn-bulwark-update.py"
+    if not source.is_file():
+        raise RuntimeError("The UMN Bulwark update controller source is missing.")
+    run(["sudo", "install", "-m", "0755", str(source), "/usr/local/sbin/umn-bulwark-update"])
+
+    api_user = pwd.getpwuid(os.getuid()).pw_name
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]*[$]?", api_user):
+        raise RuntimeError("The Admin API service account name is not safe for a sudoers rule.")
+    sudoers_source = Path("/tmp/umn-bulwark-update.sudoers")
+    sudoers_source.write_text(
+        f"{api_user} ALL=(root) NOPASSWD: /usr/local/sbin/umn-bulwark-update\\n",
+        encoding="utf-8",
+    )
+    os.chmod(sudoers_source, 0o440)
+    run(["sudo", "install", "-m", "0440", str(sudoers_source), "/etc/sudoers.d/umn-bulwark-update"])
+    sudoers_source.unlink(missing_ok=True)
+    run(["sudo", "visudo", "-cf", "/etc/sudoers.d/umn-bulwark-update"])
+
+    service = Path("/tmp/umn-bulwark-update.service")
+    service.write_text(
+        "[Unit]\\nDescription=Stalwart-aware UMN Bulwark Full automatic updater\\n"
+        "After=docker.service network-online.target\\nWants=network-online.target\\n\\n"
+        "[Service]\\nType=oneshot\\nExecStart=/usr/local/sbin/umn-bulwark-update auto\\n",
+        encoding="utf-8",
+    )
+    timer = Path("/tmp/umn-bulwark-update.timer")
+    timer.write_text(
+        "[Unit]\\nDescription=Check for compatible UMN Bulwark updates twice daily\\n\\n"
+        "[Timer]\\nOnBootSec=20min\\nOnUnitActiveSec=12h\\nRandomizedDelaySec=15min\\n"
+        "Persistent=true\\nUnit=umn-bulwark-update.service\\n\\n"
+        "[Install]\\nWantedBy=timers.target\\n",
+        encoding="utf-8",
+    )
+    run(["sudo", "install", "-m", "0644", str(service), "/etc/systemd/system/umn-bulwark-update.service"])
+    run(["sudo", "install", "-m", "0644", str(timer), "/etc/systemd/system/umn-bulwark-update.timer"])
+    service.unlink(missing_ok=True)
+    timer.unlink(missing_ok=True)
+    run(["sudo", "systemctl", "daemon-reload"])
+    run(["sudo", "systemctl", "enable", "--now", "umn-bulwark-update.timer"])
+    probe = run(["sudo", "-n", "/usr/local/sbin/umn-bulwark-update", "check"], check=False)
+    if probe.returncode == 0:
+        state = json.loads(probe.stdout or "{}")
+        print(
+            "[UMN Mail] Bulwark update controller ready: "
+            + str(state.get("message", "status checked"))
+            + f" · installed={state.get('installed_version')} · compatible={state.get('latest_compatible_version')}.",
+            flush=True,
+        )
+    else:
+        print("[UMN Mail] Bulwark updater installed; initial catalog check failed closed: " + (probe.stdout or "")[-1000:], flush=True)
+
+
 def move_stalwart_https_listener(password):
     """Move only Stalwart's implicit-TLS HTTP listener from 443 to 9443."""
     url = "http://127.0.0.1:8080/jmap/"
@@ -1429,6 +1512,7 @@ def configure():
     from cryptography.x509.oid import ExtensionOID
     install_bulwark_full(admin_ip)
     verify_bulwark_full_local()
+    install_bulwark_update_controller()
     move_stalwart_https_listener(password)
     verify_tls_identity(admin_ip, ports=(STALWART_HTTPS_PORT, 993, 995, 465))
     jmap_call(STALWART_JMAP_URL + "/jmap/", password, "Core/echo",
