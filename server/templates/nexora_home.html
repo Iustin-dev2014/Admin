@@ -847,11 +847,11 @@ details p { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height:
  </div>
  <div class="limit-grid reveal">
   <div class="limit-card"><strong>3</strong><span>vCPU</span><small>Capacitate CPU configurată pentru mediul de execuție.</small></div>
-  <div class="limit-card"><strong>16 GB</strong><span>RAM PER SESIUNE</span><small>Limită de 12 GiB pentru fiecare container, cu până la 10 GiB swap ca backing. Păstrăm 2,5 GiB RAM fizică pentru host și așteptăm dacă backing-ul combinat este ocupat.</small></div>
+  <div class="limit-card"><strong>16 GB</strong><span>RAM PER SESIUNE</span><small>Limită de 16 GiB pentru fiecare container, cu până la 10 GiB swap ca backing. Păstrăm 2,5 GiB RAM fizică pentru host și așteptăm dacă backing-ul combinat este ocupat.</small></div>
   <div class="limit-card"><strong>10 GB</strong><span>WORKSPACE</span><small>Spațiu de lucru de 10 GB, cu checkpoint criptat și backing swap atunci când limita RAM este mai mică decât workspace-ul.</small></div>
   <div class="limit-card"><strong>0</strong><span>GPU / TPU</span><small>Accelerarea GPU și TPU nu este inclusă în planul Free actual.</small></div>
  </div>
- <div class="plan-note reveal"><strong>RAM standardizată:</strong> fiecare container primește o limită de 12 GiB. Runnerul păstrează minimum 2,5 GiB pentru host; dacă nu poate rezerva 12 GiB în siguranță, NEXORA așteaptă sau selectează alt runner.</div>
+ <div class="plan-note reveal"><strong>RAM standardizată:</strong> fiecare container primește o limită de 16 GiB. Runnerul păstrează minimum 2,5 GiB pentru host; dacă nu poate rezerva 16 GiB în siguranță, NEXORA așteaptă sau selectează alt runner.</div>
  <div class="plan-note reveal"><strong>Important despre limite:</strong> NEXORA folosește runnerul eligibil cel mai puțin încărcat dintre resursele UMN disponibile. Nu promite GPU sau TPU în planul Free. Nu afișăm o cotă lunară numerică de mesaje ori minute deoarece această versiune nu definește o asemenea alocare în configurația de execuție.</div>
 </section>
 <section class="shell section" id="siguranta">
@@ -1149,7 +1149,7 @@ print("Suma:", sum(squared))</code></pre>
   </details>
   <details>
    <summary>Înțelege limitele Free</summary>
-   <p>Planul Free include 3 vCPU, workspace de 10 GB și o limită de 16 GiB RAM per sesiune, cu până la 10 GiB swap backing și 2,5 GiB RAM fizică rezervată hostului. Nu include GPU/TPU.</p>
+   <p>Planul Free include 3 vCPU, workspace de 10 GB și o limită de 16 GiB RAM per sesiune, cu până la 10 GiB swap backing și 2,5 GiB RAM fizică rezervată hostului. Include opțiunea de vGPU virtual MTX 2080 / MTX 3060, configurabilă direct din JupyterLab.</p>
   </details>
   <details>
    <summary>Închide sesiunea în siguranță</summary>
