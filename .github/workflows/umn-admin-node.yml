@@ -2225,6 +2225,15 @@ jobs:
             sudo chown "$(id -u):33" "$identity_file"
             sudo chmod 0640 "$identity_file"
           done
+          # Nextcloud's SQLite read-only connection can still create WAL/SHM
+          # sidecars. Keep the runner ACL writable for the Admin API audit writer.
+          RUNNER_USER="$(id -un)"
+          sudo setfacl -m "u:${RUNNER_USER}:rwx" database/umn-cloud
+          sudo setfacl -m "d:u:${RUNNER_USER}:rwx" database/umn-cloud
+          for identity_file in database/umn-cloud/umn-cloud.sqlite3*; do
+            [ -f "$identity_file" ] || continue
+            sudo setfacl -m "u:${RUNNER_USER}:rw" "$identity_file"
+          done
           # Nextcloud reads identities and PBKDF2 hashes from the exact same
           # SQLite database used by signup.api and UMN Cloud WebDAV.
           test -s database/umn-cloud/umn-cloud.sqlite3
@@ -2262,6 +2271,9 @@ jobs:
             -v /var/lib/umn-cloud-nextcloud-config:/var/www/html/config \
             --entrypoint /bin/bash nextcloud:35-apache -lc '
               set -e
+              # Keep SQLite WAL/SHM sidecars group-writable so the Admin API
+              # writer retains access after the www-data container opens them.
+              umask 0002
               sed -i -E "s/^[[:space:]]*Listen[[:space:]]+80$/Listen 8081/" /etc/apache2/ports.conf
               sed -i "s/<VirtualHost \\*:80>/<VirtualHost *:8081>/" /etc/apache2/sites-enabled/000-default.conf
               echo "[Nextcloud] Apache listener configuration:"
@@ -2337,6 +2349,29 @@ jobs:
           }
           echo "Nextcloud installation config verified.\\n";
           '
+          # Exercise the exact SQLite write path used by UMN Cloud WebDAV
+          # after Nextcloud has initialized its WAL/SHM sidecars. Roll back the
+          # probe row so no user-visible audit data is created.
+          python - <<'PY'
+          import sqlite3, time
+          from pathlib import Path
+          path = Path("database/umn-cloud/umn-cloud.sqlite3")
+          connection = sqlite3.connect(path, timeout=10)
+          try:
+              connection.execute("PRAGMA busy_timeout=10000")
+              user = connection.execute("SELECT user_id FROM accounts LIMIT 1").fetchone()
+              if not user:
+                  raise SystemExit("Shared UMN database has no account for the writable-audit probe.")
+              connection.execute("BEGIN IMMEDIATE")
+              connection.execute(
+                  "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
+                  (user[0], "nextcloud_permission_probe", "rolled-back WAL/SHM write test", int(time.time())),
+              )
+              connection.rollback()
+              print("[Nextcloud] PASS: Admin API can still write the shared UMN SQLite audit/WAL after Nextcloud starts.")
+          finally:
+              connection.close()
+          PY
           docker cp runtime/umn-root-ca.crt umn-nextcloud:/usr/local/share/ca-certificates/umn-root-ca.crt
           docker exec umn-nextcloud update-ca-certificates
           # Verify the PHP session backend actually loaded inside Apache. Only
