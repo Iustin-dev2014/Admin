@@ -145,11 +145,20 @@ else
   echo "[UMN vGPU] Reusing checksum-verified prebuilt CPU engine."
 fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
-export LD_LIBRARY_PATH="$ROOT/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Register the verified prebuilt runtime with the host loader as well as
+# keeping it beside sd-cli. This covers binaries that resolve their companion
+# library through the system loader rather than the inherited environment.
+install -d -m 0755 /usr/local/lib
+find "$ROOT/engine" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \\;
+ldconfig
+export LD_LIBRARY_PATH="$ROOT/engine:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ldd_output="$(ldd "$ENGINE" 2>&1 || true)"
 missing_libraries="$(printf '%s\n' "$ldd_output" | awk '/not found/ {print $1}')"
 if [[ -n "$missing_libraries" ]]; then
   echo "Prebuilt MTX 3060 engine has unresolved runtime libraries: $missing_libraries" >&2
+  echo "[UMN vGPU] Engine library inventory:" >&2
+  find "$ROOT/engine" /usr/local/lib -maxdepth 2 -name '*stable*diffusion*' -ls >&2 || true
+  printf '%s\\n' "$ldd_output" >&2
   exit 5
 fi
 "$ENGINE" -h >/dev/null
