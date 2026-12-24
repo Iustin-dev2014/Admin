@@ -792,6 +792,9 @@ chmod 0555 "$ROOT/engine/sd-cli"
   source.stdout.close()
   out,err=destination.communicate(timeout=4*60*60)
   source_err=source.communicate()[1]
+  if destination.returncode==42:
+   detail=(err or out or b"insufficient remote disk").decode("utf-8","replace")[-3000:]
+   raise RunnerIneligibleError(f"Runner {runner['id']} cannot fit the verified Admin Node MTX 3060 cache: {detail}")
   if destination.returncode or source.returncode:
    detail=(err or source_err or out or b"cache transfer failed").decode("utf-8","replace")[-4000:]
    raise RuntimeError(f"Verified MTX 3060 cache transfer to {runner['id']} failed: {detail}")
