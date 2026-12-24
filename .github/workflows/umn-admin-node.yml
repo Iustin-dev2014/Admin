@@ -1718,6 +1718,17 @@ jobs:
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
           docker run --rm --runtime=runsc --network=none --entrypoint python "$IMAGE_TAG" -c 'print("UMN NEXORA gVisor runtime verified")' >/dev/null
           docker image inspect "$IMAGE_TAG" >/dev/null
+          # Verify the complete installed root-control extension is readable by
+          # the unprivileged notebook UID, traversable, and root-maintainable.
+          docker run --rm --network=none --entrypoint python "$IMAGE_TAG" -c 'import os,stat; from pathlib import Path; root=Path("/usr/local/share/jupyter/labextensions/@umn/nexora-root-control"); assert root.is_dir() and os.access(root, os.R_OK | os.X_OK); files=dirs=0
+for p in root.rglob("*"):
+ s=p.lstat()
+ if stat.S_ISDIR(s.st_mode):
+  dirs+=1; assert s.st_mode & 0o755 == 0o755, f"directory permissions: {p} {oct(stat.S_IMODE(s.st_mode))}"
+ elif stat.S_ISREG(s.st_mode):
+  files+=1; assert s.st_mode & 0o644 == 0o644, f"file permissions: {p} {oct(stat.S_IMODE(s.st_mode))}"
+assert files and dirs and os.access(root/"package.json", os.R_OK), "extension files are missing or unreadable"
+print(f"NEXORA root-control permissions PASS: {files} readable files, {dirs} traversable directories; root owner retains write access.")'
           docker run --rm --runtime=runsc --network=none -e UMN_VGPU_MODE=vgpu "$IMAGE_TAG" vgpu info
           # The production NEXORA CPU image deliberately excludes vgpu_driver;
           # benchmark the exact NumPy/BLAS stack installed in that image directly.
