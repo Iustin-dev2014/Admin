@@ -7109,7 +7109,7 @@ async function loadCriticalControl(){
   document.getElementById('criticalServiceCount').textContent=services.length;
   document.getElementById('criticalContainerCount').textContent=containers.length;
   document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
-  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.length||runners.length;
+  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.filter(x=>!(d.offline_targets||[]).includes('runner:'+x.run_id)).length||runners.length;
   const serviceRoot=document.getElementById('criticalServices');serviceRoot.replaceChildren();
   services.forEach(x=>{
    const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='ACTIVE';
@@ -7129,7 +7129,7 @@ async function loadCriticalControl(){
   const runnerRoot=document.getElementById('criticalRunners');runnerRoot.replaceChildren();
   const peerRunIds=new Set(runners.map(x=>String(x.run_id)));
   runners.forEach(x=>criticalRow(runnerRoot,x.hostname,x.ip+' · workflow '+x.run_id+' · '+(x.last_seen||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalRunnerAction(x.run_id,x.online?'stop':'start')));
-  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),'STARTING','STOP',()=>criticalRunnerAction(x.run_id,'stop')));
+  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>{const stopped=(d.offline_targets||[]).includes('runner:'+x.run_id);criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),stopped?'OFFLINE':'STARTING',stopped?'START':'STOP',()=>criticalRunnerAction(x.run_id,stopped?'start':'stop'));});
   if(d.runner_error)runnerRoot.append(node('div','muted','Tailscale inventory: '+d.runner_error));
   if(d.runner_workflow_error)runnerRoot.append(node('div','muted','GitHub Actions inventory: '+d.runner_workflow_error));
   if(!runners.length&&!runnerWorkflows.length&&!d.runner_error&&!d.runner_workflow_error)runnerRoot.append(node('div','empty','No Personal Runner devices or active workflows were found.'));
