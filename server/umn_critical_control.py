@@ -611,6 +611,10 @@ def register_critical_control_routes(
                         state.pop("service_only_snapshot", None)
                     state["offline_targets"] = sorted(previous_offline)
                     _save_state(state)
+                    try:
+                        persist_control_state()
+                    except Exception:
+                        LOGGER.exception("Could not persist the rollback of STOP SERVICES preflight.")
                     raise
                 _record_job(total=max(1, len(services) + len(containers)), message="Stopping all UMN application services and containers…")
                 for name in containers:
@@ -673,6 +677,10 @@ def register_critical_control_routes(
                             _write_maintenance_map(offline)
                         except Exception:
                             LOGGER.exception("Could not restore the service-only maintenance gate after Vault persistence failed.")
+                        try:
+                            persist_control_state()
+                        except Exception:
+                            LOGGER.exception("Could not persist the service-only snapshot rollback.")
                         _step("Admin Vault persistence failed; service snapshot and OFFLINE state were restored: " + str(exc)[:130], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
