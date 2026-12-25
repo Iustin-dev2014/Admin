@@ -9,6 +9,7 @@ from unittest.mock import Mock, patch
 from flask import Flask, session
 
 from server import umn_critical_control as control
+from server import umn_personal_runner_admin
 
 
 class CriticalControlTests(unittest.TestCase):
