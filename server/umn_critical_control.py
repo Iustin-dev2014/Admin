@@ -41,7 +41,6 @@ HOSTS_BY_SERVICE = {
     "nexora": ("nexora.umn.internal",),
     "jupyterhub": ("nexora.umn.internal",),
     "jupyter": ("nexora.umn.internal",),
-    "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
     "bulwark": ("mail.umn.internal",),
     "vgpu": ("vgpu.umn.internal",),
     "pypi": ("pypi.api.umn.internal",),
@@ -293,6 +292,9 @@ def _service_hosts(offline: set[str]) -> set[str]:
         hosts.update(HOSTS_BY_SERVICE.get(key, ()))
         if key.startswith("postgresql@"):
             hosts.update(HOSTS_BY_SERVICE["postgresql"])
+        for prefix in ("redis", "php", "rabbitmq"):
+            if key.startswith(prefix):
+                hosts.update(HOSTS_BY_SERVICE[prefix])
     return hosts
 
 
