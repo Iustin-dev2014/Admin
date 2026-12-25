@@ -1250,7 +1250,19 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
         if action == "start" and not run_id:
             try:
-                result = start_personal_runner()
+                require_avx512 = payload.get("require_avx512") is True
+                require_amx = payload.get("require_amx") is True
+                raw_retries = payload.get("avx512_retries_remaining", 0)
+                if isinstance(raw_retries, bool):
+                    raise ValueError("AVX-512 retry budget must be an integer from 0 to 10.")
+                retries = int(raw_retries)
+                if retries < 0 or retries > 10:
+                    raise ValueError("AVX-512 retry budget must be between 0 and 10.")
+                result = start_personal_runner(
+                    require_avx512=require_avx512,
+                    avx512_retries_remaining=retries,
+                    require_amx=require_amx,
+                )
                 return jsonify(ok=True, action=action, result=result)
             except Exception as exc:
                 app.logger.exception("Critical Control Personal Runner start failed.")
