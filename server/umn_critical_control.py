@@ -330,6 +330,14 @@ def _auth_failure_key(request: Any) -> str:
     return str(getattr(request, "remote_addr", "") or "unknown")[:80]
 
 
+def restore_critical_control_maintenance_map() -> set[str]:
+    """Rebuild the Nginx 503 host map from the latest restored Admin Vault state."""
+    state = _state_file()
+    offline = set(state.get("offline_targets") or [])
+    _write_maintenance_map(offline)
+    return _service_hosts(offline)
+
+
 def register_critical_control_routes(
     app: Any,
     dashboard_authenticated: Callable[[], bool],
