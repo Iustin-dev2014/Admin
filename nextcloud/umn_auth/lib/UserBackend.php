@@ -106,11 +106,49 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
                 self::HASH_BYTES,
                 true
             );
-            return hash_equals($expected, $actual) ? (string)$row['username'] : false;
+            if (!hash_equals($expected, $actual)) {
+                return false;
+            }
+            $uid = (string)$row['username'];
+            $this->initializeFirstLogin($uid);
+            return $uid;
         } catch (\Throwable $exception) {
             $this->logDatabaseFailure('password_check', $exception);
             return false;
         }
+    }
+
+    /**
+     * Provision Nextcloud's native per-user home/storage on the first successful
+     * UMN login. A custom password backend does not automatically run the
+     * first-login setup that OIDC authenticators normally perform. Without this,
+     * authentication succeeds but Files throws NotFoundException because the
+     * user's root storage has never been initialized.
+     *
+     * The UMN Cloud root remains the external WebDAV mount; this only creates
+     * Nextcloud's own home/storage metadata and does not copy or move user files.
+     */
+    private function initializeFirstLogin(string $uid): void {
+        $userManager = \OC::$server->get(\OCP\IUserManager::class);
+        $user = $userManager->get($uid);
+        if ($user === null || $user->getLastLogin() !== 0) {
+            return;
+        }
+
+        // Nextcloud 34+ moved first-login filesystem setup behind ISetupManager.
+        \OC::$server->get(\OCP\Files\ISetupManager::class)->setupForUser($user);
+        $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
+        try {
+            \OC_Util::copySkeleton($uid, $userFolder);
+        } catch (\OCP\Files\NotPermittedException) {
+            // The UMN Cloud root can be writable or read-only per account; a
+            // read-only remote root must not prevent the account from logging in.
+        }
+
+        \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class)->dispatchTyped(
+            new \OCP\User\Events\UserFirstTimeLoggedInEvent($user)
+        );
+        $user->updateLastLoginTimestamp();
     }
 
     public function userExists($uid): bool {
