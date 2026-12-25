@@ -1013,11 +1013,38 @@ server {{
         "server {\n    if ($umn_critical_offline) { return 503 \"503 SERVICE UNAVAILABLE\"; }\n",
     )
     run(["sudo", "install", "-d", "-m", "0755", "/etc/nginx/umn"])
-    if run(["sudo", "test", "-f", "/etc/nginx/umn/critical-control.map"], check=False).returncode:
-        empty_map = Path("/tmp/umn-critical-control.map")
-        empty_map.write_text("", encoding="utf-8")
-        run(["sudo", "install", "-m", "0644", str(empty_map), "/etc/nginx/umn/critical-control.map"])
-        empty_map.unlink(missing_ok=True)
+    control_state_path = Path(os.environ.get(
+        "UMN_CRITICAL_CONTROL_STATE",
+        str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json"),
+    ))
+    control_state = json.loads(control_state_path.read_text(encoding="utf-8")) if control_state_path.is_file() else {}
+    offline_targets = {str(item) for item in (control_state.get("offline_targets") or [])}
+    control_hosts = {
+        "umn-cloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+        "umn-nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+        "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+        "postgresql": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
+        "stalwart": ("mail.umn.internal",),
+        "umn-bulwark": ("mail.umn.internal",),
+        "umn-mail": ("mail.umn.internal",),
+        "umn-nexora": ("nexora.umn.internal",),
+        "umn-vgpu": ("vgpu.umn.internal",),
+        "umn-pypi": ("pypi.api.umn.internal",),
+        "umn-nexora-pypi": ("pypi.api.umn.internal",),
+    }
+    offline_hosts = set()
+    for target in offline_targets:
+        service_key = target[:-8] if target.endswith(".service") else target
+        offline_hosts.update(control_hosts.get(service_key, ()))
+        if service_key.startswith("postgresql@"):
+            offline_hosts.update(control_hosts["postgresql"])
+    maintenance_map = Path("/tmp/umn-critical-control.map")
+    maintenance_map.write_text(
+        "".join(f'"{host}" 1;\\n' for host in sorted(offline_hosts)),
+        encoding="utf-8",
+    )
+    run(["sudo", "install", "-m", "0644", str(maintenance_map), "/etc/nginx/umn/critical-control.map"])
+    maintenance_map.unlink(missing_ok=True)
 
     temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
     temporary_nginx.write_text(nginx_config, encoding="utf-8")
