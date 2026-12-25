@@ -1,1 +1,1 @@
-Restart Admin Node using the cached llama.cpp executable without rebuilding when the detected GPU backend differs; skip all CMake, C++ and build-dependency installation when the verified cached binary exists.
+Restart Admin Node with the corrected llama.cpp cache-v2 lifecycle: reuse an existing compiled binary regardless of backend-marker mismatch, install build dependencies only when the binary is absent, save the compiled executable under a fresh immutable cache key, then retire the superseded runtime cache.
