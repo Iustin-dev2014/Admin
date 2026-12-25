@@ -9,7 +9,9 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,7 @@ NEXORA_DB = Path(os.environ.get("UMN_NEXORA_DB_PATH", ROOT / "runtime" / "umn-cl
 MAILBOXES_FILE = Path(os.environ.get("UMN_MAILBOXES_PATH", ROOT / "database" / "mailboxes.json"))
 CLOUD_MAX_ALLOCATION = 5 * 1024 * 1024 * 1024
 CLOUD_PLAN_QUOTAS = {"free": 100 * 1024 * 1024, "premium": 500 * 1024 * 1024, "max": 1024 * 1024 * 1024}
+_MAILBOX_LOCK = threading.RLock()
 
 
 def _connect(path: Path) -> sqlite3.Connection:
@@ -57,7 +60,7 @@ def _save_mailbox_registry(payload: dict[str, Any]) -> None:
 def list_accounts(service: str) -> dict[str, Any]:
     service = str(service or "").lower()
     if service == "cloud":
-        with _connect(CLOUD_DB) as db:
+        with closing(_connect(CLOUD_DB)) as db:
             rows = db.execute("""
                 SELECT a.user_id,a.username,a.email,a.quota_bytes,a.plan,a.billing_owner,
                        a.quota_source,a.status,a.created_at,a.last_login_at,a.session_version,
@@ -70,7 +73,7 @@ def list_accounts(service: str) -> dict[str, Any]:
                 "actions": ["set_status", "set_plan", "set_quota", "set_sharing", "revoke_sessions", "revoke_shares"]}
 
     if service == "nexora":
-        with _connect(NEXORA_DB) as db:
+        with closing(_connect(NEXORA_DB)) as db:
             rows = db.execute("""
                 SELECT a.username,a.email,a.status,a.created_at,a.email_verified_at,
                        s.status AS sanction_status,s.reason AS sanction_reason,s.expires_at AS sanction_expires_at,
@@ -176,6 +179,8 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                 if status not in {"active", "suspended"}:
                     raise ValueError("NEXORA account status must be active or suspended.")
                 db.execute("UPDATE accounts SET status=? WHERE username=? COLLATE NOCASE", (status, username))
+                if status == "suspended":
+                    db.execute("UPDATE nexora_sessions SET deadline=? WHERE username=? COLLATE NOCASE", (now, username))
             elif action == "set_sanction":
                 status = str(payload.get("status") or "")
                 reason = str(payload.get("reason") or "").strip()[:500]
@@ -190,6 +195,7 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                               status=excluded.status,reason=excluded.reason,created_at=excluded.created_at,
                               expires_at=excluded.expires_at,created_by=excluded.created_by""",
                            (username, status, reason, now, expires, str(actor)[:80]))
+                db.execute("UPDATE nexora_sessions SET deadline=? WHERE username=? COLLATE NOCASE", (now, username))
             elif action == "clear_sanction":
                 db.execute("DELETE FROM sanctions WHERE username=? COLLATE NOCASE", (username,))
             elif action == "set_session_budget":
@@ -216,16 +222,17 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
         if action != "set_newsletter":
             raise ValueError("Mail account action is not available through the mailbox registry.")
         enabled = payload.get("enabled")
-        if not isinstance(enabled, bool):
-            raise ValueError("Newsletter subscription must be a boolean.")
-        registry = _mailbox_registry()
-        item = registry["mailboxes"].get(account_id)
-        if not isinstance(item, dict):
-            raise ValueError("UMN Mailbox account not found.")
-        item["newsletter_subscribed"] = enabled
-        item["newsletter_updated_at"] = now
-        registry["updated_at"] = now
-        _save_mailbox_registry(registry)
+        if enabled is not False:
+            raise ValueError("An administrator may unsubscribe a mailbox, but newsletter opt-in must be confirmed by the mailbox owner.")
+        with _MAILBOX_LOCK:
+            registry = _mailbox_registry()
+            item = registry["mailboxes"].get(account_id)
+            if not isinstance(item, dict):
+                raise ValueError("UMN Mailbox account not found.")
+            item["newsletter_subscribed"] = False
+            item["newsletter_updated_at"] = now
+            registry["updated_at"] = now
+            _save_mailbox_registry(registry)
         return {"ok": True, "service": "mail", "account_id": account_id, "action": action}
 
     raise ValueError("Unknown account service. Use cloud, nexora or mail.")
