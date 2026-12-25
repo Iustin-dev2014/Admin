@@ -228,6 +228,7 @@ def register_critical_control_routes(
     tailscale_peer_snapshot: Callable[[], dict[str, Any]],
     stop_personal_runner: Callable[..., dict[str, Any]],
     start_personal_runner: Callable[..., dict[str, Any]],
+    active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
 ) -> None:
     from flask import Response, abort, jsonify, request, session
 
