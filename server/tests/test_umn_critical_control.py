@@ -227,6 +227,41 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("umn-cloud.service", reconciled)
         self.assertNotIn("umn-nextcloud", reconciled)
 
+    def test_personal_runner_logs_are_available_through_authenticated_github_bot_route(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        expected = {"ok": True, "path": ".github/workflows/umn-personal-runner.yml", "logs": "boot log"}
+        with patch("server.umn_personal_runner_admin.fetch_github_run_logs", return_value=expected) as fetch_logs:
+            response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["logs"], "boot log")
+        fetch_logs.assert_called_once_with("Iustin-dev2014/Admin-Runners", "12345678")
+
+    def test_device_log_route_rejects_unapproved_workflow_identity(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        expected = {"ok": True, "path": ".github/workflows/unrelated.yml", "logs": "not allowed"}
+        with patch("server.umn_personal_runner_admin.fetch_github_run_logs", return_value=expected):
+            response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
+        self.assertEqual(response.status_code, 403)
+
+    def test_task_manager_refuses_pid_one_and_other_protected_process_ids(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        response = self.client.post(
+            "/dashboard/critical-control/task-manager/kill",
+            json={"csrf": "test-csrf", "kind": "personal", "id": "12345678", "pid": 1},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_control_panel_exposes_device_logs_and_root_task_manager(self):
+        response = self.client.get("/control-panel")
+        body = response.get_data(as_text=True)
+        self.assertIn("openDeviceLogs(kind,run_id,title)", body)
+        self.assertIn("openTaskManager(kind,id,title)", body)
+        self.assertIn("KILL SELECTED · SIGTERM", body)
+        self.assertIn("VIEW LOGS & PROGRESS", body)
+
     def test_control_panel_global_actions_remain_enabled_during_jobs(self):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
