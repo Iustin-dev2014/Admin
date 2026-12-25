@@ -706,6 +706,29 @@ def register_critical_control_routes(
         except Exception as exc:
             raise RuntimeError("Admin Vault could not persist the emergency recovery state: " + str(exc)[:240]) from exc
 
+    def reconcile_service_container_gates(targets: list[dict[str, str]]) -> None:
+        """Align maintenance gates with observed live state after a cancelled operation."""
+        current = inventory()
+        services = {item["name"]: item for item in current.get("services", [])}
+        containers = {item["name"]: item for item in current.get("containers", [])}
+        state = _state_file()
+        offline = set(state.get("offline_targets") or [])
+        for target in targets:
+            name, kind = target["name"], target["type"]
+            item = services.get(name) if kind == "service" else containers.get(name)
+            if not item:
+                offline.add(name)
+                continue
+            online = item.get("state") == ("ACTIVE" if kind == "service" else "RUNNING")
+            if online:
+                offline.discard(name)
+            else:
+                offline.add(name)
+        state["offline_targets"] = sorted(offline)
+        _save_state(state)
+        persist_control_state()
+        _write_maintenance_map(offline)
+
     def require_control() -> None:
         if not dashboard_authenticated():
             abort(401)
@@ -878,11 +901,14 @@ def register_critical_control_routes(
             failed = any(not item.get("ok") for item in job.get("steps", []))
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=len(targets), total=max(1, len(targets)), message="Selected lifecycle operation completed with errors." if failed else ("Selected services and containers are OFFLINE." if action == "stop" else "Selected offline services and containers are ONLINE."))
         except OperationCancelled as exc:
-            state = _state_file()
             try:
-                _write_maintenance_map(set(state.get("offline_targets") or []))
+                reconcile_service_container_gates(targets)
             except Exception:
-                LOGGER.exception("Could not reconcile the maintenance map after selected-operation cancellation.")
+                LOGGER.exception("Could not reconcile live target gates after selected-operation cancellation.")
+                try:
+                    _write_maintenance_map(set(_state_file().get("offline_targets") or []))
+                except Exception:
+                    LOGGER.exception("Could not refresh the maintenance map after selected-operation cancellation.")
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
@@ -1323,11 +1349,17 @@ def register_critical_control_routes(
             failed = any(not item.get("ok") for item in job.get("steps", []))
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=int(job.get("total") or 1), message="Service operation completed with errors." if failed else ("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE."))
         except OperationCancelled as exc:
-            state = _state_file()
             try:
-                _write_maintenance_map(set(state.get("offline_targets") or []))
+                snapshot = _state_file().get("service_only_snapshot") or {}
+                targets = ([{"type": "service", "name": name} for name in snapshot.get("services") or []] +
+                           [{"type": "container", "name": name} for name in snapshot.get("containers") or []])
+                reconcile_service_container_gates(targets)
             except Exception:
-                LOGGER.exception("Could not reconcile the maintenance map after service-operation cancellation.")
+                LOGGER.exception("Could not reconcile live target gates after service-operation cancellation.")
+                try:
+                    _write_maintenance_map(set(_state_file().get("offline_targets") or []))
+                except Exception:
+                    LOGGER.exception("Could not refresh the maintenance map after service-operation cancellation.")
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
@@ -1588,11 +1620,20 @@ def register_critical_control_routes(
                     raise RuntimeError("Admin Vault could not persist the Full Start completion: " + str(exc)[:220]) from exc
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
         except OperationCancelled as exc:
-            state = _state_file()
             try:
-                _write_maintenance_map(set(state.get("offline_targets") or []))
+                if action == "full-start":
+                    snapshot = _state_file().get("last_full_stop_snapshot") or {}
+                    targets = ([{"type": "service", "name": name} for name in snapshot.get("services") or []] +
+                               [{"type": "container", "name": name} for name in snapshot.get("containers") or []])
+                    reconcile_service_container_gates(targets)
+                else:
+                    _write_maintenance_map(set(_state_file().get("offline_targets") or []))
             except Exception:
-                LOGGER.exception("Could not reconcile the maintenance map after Full Stop/Start cancellation.")
+                LOGGER.exception("Could not reconcile live target gates after Full Stop/Start cancellation.")
+                try:
+                    _write_maintenance_map(set(_state_file().get("offline_targets") or []))
+                except Exception:
+                    LOGGER.exception("Could not refresh the maintenance map after Full Stop/Start cancellation.")
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
