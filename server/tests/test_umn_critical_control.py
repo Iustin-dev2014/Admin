@@ -493,7 +493,6 @@ class CriticalControlTests(unittest.TestCase):
                 patch.object(control, "_container_inventory", return_value=[]),
                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}),
                 patch.object(control, "_host_metrics", return_value={}),
-                patch.object(control, "load_personal_runner_admin_module", return_value=Mock(personal_runner_lifecycle=lambda: [])),
                 patch.object(control, "sync_admin_vault_snapshot"),
             ):
                 control._save_state({"site_modes": {"nexora.umn.internal": "closed"}, "offline_targets": []})
