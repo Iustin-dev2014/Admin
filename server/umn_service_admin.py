@@ -260,17 +260,26 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
         return {"ok": True, "service": "nexora", "account_id": username, "action": action}
 
     if service == "mail":
+        if action == "set_newsletter":
+            enabled = payload.get("enabled")
+            if enabled is not False:
+                raise ValueError("An administrator may unsubscribe a mailbox, but newsletter opt-in must be confirmed by the mailbox owner.")
+            with _MAILBOX_LOCK:
+                registry = _mailbox_registry()
+                item = registry["mailboxes"].get(account_id)
+                if not isinstance(item, dict):
+                    raise ValueError("UMN Mailbox account not found.")
+                item["newsletter_subscribed"] = False
+                item["newsletter_updated_at"] = now
+                registry["updated_at"] = now
+                _record_mail_admin_audit(registry, account_id, action, actor, payload)
+                _save_mailbox_registry(registry)
+            return {"ok": True, "service": "mail", "account_id": account_id, "action": action}
         api = _mail_api()
         with _MAILBOX_LOCK:
             registry, item, stalwart = _mail_account(api, account_id)
             stalwart_id = str(item["stalwart_id"])
-            if action == "set_newsletter":
-                enabled = payload.get("enabled")
-                if enabled is not False:
-                    raise ValueError("An administrator may unsubscribe a mailbox, but newsletter opt-in must be confirmed by the mailbox owner.")
-                item["newsletter_subscribed"] = False
-                item["newsletter_updated_at"] = now
-            elif action == "set_quota":
+            if action == "set_quota":
                 quota = int(payload.get("quota_bytes") or 0)
                 if quota < 1024 * 1024 or quota > CLOUD_MAX_ALLOCATION:
                     raise ValueError("Mail quota must be between 1 MiB and 5 GiB.")
