@@ -124,14 +124,14 @@ def _unit_inventory() -> list[dict[str, Any]]:
 
 
 def _container_inventory() -> list[dict[str, Any]]:
-    result = _sudo(["docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}}\\t{{.Names}}\\t{{.State}}\\t{{.Status}}\\t{{.Image}}\\t{{.Ports}}"], timeout=20)
+    result = _sudo(["docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}\t{{.Ports}}"], timeout=20)
     if result.returncode:
         if "docker" in (result.stderr + result.stdout).lower():
             raise RuntimeError("Docker inventory unavailable: " + (result.stderr or result.stdout)[-500:])
         return []
     found = []
     for line in result.stdout.splitlines():
-        parts = line.split("\\t", 5)
+        parts = line.split("\t", 5)
         if len(parts) < 4:
             continue
         short_id, name, state, status = parts[:4]
