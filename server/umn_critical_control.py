@@ -1126,6 +1126,64 @@ def register_critical_control_routes(
             app.logger.exception("Critical Control inventory failed.")
             return jsonify(ok=False, error="Inventory failed: " + type(exc).__name__ + ": " + str(exc)[:240]), 503
 
+    def load_personal_runner_admin_module():
+        try:
+            from . import umn_personal_runner_admin as runner_admin
+            return runner_admin
+        except (ImportError, ValueError):
+            try:
+                import umn_personal_runner_admin as runner_admin
+                return runner_admin
+            except ImportError:
+                import importlib.util
+                module_path = Path(__file__).with_name("umn_personal_runner_admin.py")
+                spec = importlib.util.spec_from_file_location("_umn_personal_runner_admin_runtime", module_path)
+                if spec is None or spec.loader is None:
+                    raise RuntimeError("Personal Runner admin module could not be located beside the Admin API.")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+
+    @app.get("/dashboard/critical-control/runner-repositories")
+    def critical_control_runner_repositories():
+        require_control()
+        try:
+            return jsonify(load_personal_runner_admin_module().list_personal_runner_repositories())
+        except Exception as exc:
+            app.logger.exception("Personal Runner repository discovery failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
+    @app.post("/dashboard/critical-control/runner-repositories/configure")
+    def critical_control_runner_repository_configure():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        try:
+            result = load_personal_runner_admin_module().configure_personal_runner_repository(
+                str(payload.get("repository") or ""), str(payload.get("name") or ""),
+                consent=payload.get("consent") is True,
+            )
+            return jsonify(ok=True, result=result)
+        except Exception as exc:
+            app.logger.exception("Personal Runner repository configuration failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
+    @app.post("/dashboard/critical-control/runner-repositories/remove")
+    def critical_control_runner_repository_remove():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        try:
+            result = load_personal_runner_admin_module().remove_personal_runner_repository(
+                str(payload.get("repository") or ""), delete_repository=payload.get("delete_repository") is True,
+            )
+            return jsonify(ok=True, result=result)
+        except Exception as exc:
+            app.logger.exception("Personal Runner repository removal failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
     @app.get("/dashboard/critical-control/device-logs")
     def critical_control_device_logs():
         require_control()
@@ -1134,7 +1192,10 @@ def register_critical_control_routes(
         if not re.fullmatch(r"\d{6,20}", run_id):
             return jsonify(ok=False, error="Invalid workflow run ID."), 400
         if kind == "personal":
-            repository = "Iustin-dev2014/Admin-Runners"
+            try:
+                repository = load_personal_runner_admin_module().find_personal_runner_repository(run_id)
+            except Exception as exc:
+                return jsonify(ok=False, error="Personal Runner repository lookup failed: " + str(exc)[:180]), 404
             expected_paths = {".github/workflows/umn-personal-runner.yml"}
         elif kind == "admin":
             current_run = str(os.environ.get("GITHUB_RUN_ID") or "")
@@ -1161,25 +1222,8 @@ def register_critical_control_routes(
         else:
             return jsonify(ok=False, error="Unknown device workflow type."), 400
         try:
-            # The Admin Node may load this module either as a package module
-            # (server.umn_critical_control) or directly from its runtime path.
-            # Resolve the sibling file explicitly as the final fallback so
-            # View Logs never depends on a top-level package named "server".
-            try:
-                from .umn_personal_runner_admin import fetch_github_run_logs
-            except (ImportError, ValueError):
-                try:
-                    from umn_personal_runner_admin import fetch_github_run_logs
-                except ImportError:
-                    import importlib.util
-                    runner_module_path = Path(__file__).with_name("umn_personal_runner_admin.py")
-                    runner_spec = importlib.util.spec_from_file_location("_umn_personal_runner_admin_runtime", runner_module_path)
-                    if runner_spec is None or runner_spec.loader is None:
-                        raise RuntimeError("Personal Runner log module could not be located beside the Admin API.")
-                    runner_module = importlib.util.module_from_spec(runner_spec)
-                    runner_spec.loader.exec_module(runner_module)
-                    fetch_github_run_logs = runner_module.fetch_github_run_logs
-            data = fetch_github_run_logs(repository, run_id)
+            runner_admin = load_personal_runner_admin_module()
+            data = runner_admin.fetch_github_run_logs(repository, run_id)
             if data.get("path") not in expected_paths:
                 return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
             return jsonify(data)
@@ -1465,10 +1509,12 @@ def register_critical_control_routes(
                 retries = int(raw_retries)
                 if retries < 0 or retries > 10:
                     raise ValueError("AVX-512 retry budget must be between 0 and 10.")
+                repository = str(payload.get("repository") or "Iustin-dev2014/Admin-Runners")
                 result = start_personal_runner(
                     require_avx512=require_avx512,
                     avx512_retries_remaining=retries,
                     require_amx=require_amx,
+                    repository=repository,
                 )
                 return jsonify(ok=True, action=action, result=result)
             except Exception as exc:
@@ -1486,7 +1532,10 @@ def register_critical_control_routes(
                 except Exception:
                     pass
                 peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
-                active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
+                active_runs = active_personal_runner_runs()
+                active = {str(item.get("run_id") or "") for item in active_runs}
+                repository = next((str(item.get("repository") or "") for item in active_runs
+                                   if str(item.get("run_id") or "") == run_id), "Iustin-dev2014/Admin-Runners")
                 if peer is None and run_id not in active:
                     return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
                 if peer and peer.get("online") and peer.get("ip") and run_id not in active:
@@ -1502,7 +1551,7 @@ def register_critical_control_routes(
                     state["offline_targets"] = sorted(previous)
                     _save_state(state)
                     raise
-                result = stop_personal_runner(run_id, snapshot)
+                result = stop_personal_runner(run_id, snapshot, repository=repository)
                 _wait_for_personal_runner_stopped(run_id, active_personal_runner_runs)
                 _wait_for_personal_runner_peer_offline(run_id, tailscale_peer_snapshot, personal_runner_peers)
             else:
