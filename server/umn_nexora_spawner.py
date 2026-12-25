@@ -359,7 +359,7 @@ def _personal_runner_peers():
  return found
 
 
-def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False,require_avx512=False,avx512_retry_count=0):
+def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False,require_avx512=False,avx512_retry_count=0,prewarm_vgpu_model=None):
  excluded=set(exclude_ids or ())
  if target not in {"auto","admin","minecraft","personal"}:
   raise ValueError("Unknown NEXORA runner target.")
@@ -448,7 +448,13 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    failures.append(f"{runner['id']}: {runner.get('capacity_error','insufficient RAM/swap backing after provisioning')}")
   except Exception as exc:
    failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
- if selected is not None:return selected
+ if selected is not None:
+  model=str(prewarm_vgpu_model or "").strip().lower()
+  if model=="mtx3060":
+   if status_callback:status_callback("pregătire cache MTX 3060","Etapa 1/14 · Verificare cache-ul MTX 3060 pregătit de Admin Node și distribuire checksum-verificată către runner înainte de alocarea sesiunii…",10)
+   ensure_vgpu_models(selected,model)
+   if status_callback:status_callback("cache MTX 3060 gata","Etapa 1/14 · RealVisXL, FastWan și engine-ul MTX 3060 sunt deja disponibile local pe runner; pasul de descărcare din spawn este eliminat.",13)
+  return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
  if target=="personal" and failures:
   raise RuntimeError("Personal Runner conectat, dar respins la verificarea de admitere: "+detail)
@@ -1404,16 +1410,16 @@ class UMNNexoraSpawner(Spawner):
   user_options=getattr(self,"user_options",{}) or {}
   target=str(user_options.get("runner_target","auto")).strip().lower()
   require_avx512=bool(user_options.get("require_avx512",False)) and target=="personal"
+  preview_env=singleuser_environment(self)
+  selected_vgpu_model=preview_env.get("UMN_VGPU_MODEL") if preview_env.get("UMN_VGPU_MODE")=="vgpu" else ""
   try:avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))
   except (TypeError,ValueError):avx512_retry_count=0
-  self.runner=select_runner(target=target,status_callback=self._publish_stage,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
+  self.runner=select_runner(target=target,status_callback=self._publish_stage,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count,prewarm_vgpu_model=selected_vgpu_model);r=self.runner
   self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
   self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
-  preview_env=singleuser_environment(self)
-  selected_vgpu_model=preview_env.get("UMN_VGPU_MODEL") if preview_env.get("UMN_VGPU_MODE")=="vgpu" else ""
   excluded=set()
   while True:
    self._publish_stage("verificare runtime gVisor","Etapa 4/14 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
@@ -1425,25 +1431,12 @@ class UMNNexoraSpawner(Spawner):
     self.spawn_status=f"Runnerul {r['id']} nu poate asigura 10 GiB de backing storage după pregătirea imaginii; se caută alt runner UMN…"
     self.log.warning("NEXORA SPAWN runner=%s cannot provide workspace swap backing: %s",r["id"],exc)
     self.spawn_stage="selectare runner alternativ"
-    self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
+    self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count,prewarm_vgpu_model=selected_vgpu_model,status_callback=self._publish_stage);r=self.runner
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
-    if selected_vgpu_model=="mtx3060":
-     self._publish_stage("pregătire cache modele AI","Etapa 7/14 · Pregătire cache persistent read-only pentru RealVisXL și FastWan (prima utilizare descarcă aproximativ 12 GiB)…",44)
-     try:
-      ensure_vgpu_models(r,selected_vgpu_model)
-     except RunnerIneligibleError as exc:
-      excluded.add(r["id"])
-      self.spawn_status=f"Runnerul {r['id']} nu are suficient spațiu persistent pentru cache-ul MTX 3060; se caută alt runner UMN…"
-      self.log.warning("NEXORA SPAWN runner=%s lacks persistent MTX 3060 model cache capacity: %s",r["id"],exc)
-      self.spawn_stage="selectare runner alternativ"
-      self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
-      cleanup_user_resources(r,user,self.container_name,logger=self.log)
-      continue
-    if capacity(r)>=0:
-     self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului…",47)
-     break
+    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului; cache-ul MTX 3060 a fost deja pregătit de Admin Node la etapa 1…",47)
+    break
    excluded.add(r["id"])
    self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 16 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
    self.log.warning("NEXORA SPAWN runner=%s became ineligible after image preparation: %s",r["id"],r.get("capacity_error"))
