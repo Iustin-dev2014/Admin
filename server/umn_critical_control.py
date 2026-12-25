@@ -625,11 +625,14 @@ def register_critical_control_routes(
             for instance_id, item in (registry.get("instances") or {}).items():
                 if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
                     continue
+                observed_online = bool(item.get("online") is True or _recent_heartbeat(item.get("last_seen")))
+                observed_status = str(item.get("minecraft_status") or item.get("status") or "unknown")
+                run_id = str(item.get("run_id") or "")
                 instances.append({
                     "id": str(instance_id), "repository": str(item.get("repository") or ""),
-                    "online": bool(item.get("online") is True or _recent_heartbeat(item.get("last_seen"))),
-                    "status": str(item.get("minecraft_status") or item.get("status") or "unknown"),
-                    "run_id": str(item.get("run_id") or ""),
+                    "online": observed_online,
+                    "lifecycle_active": observed_online or (observed_status.lower() == "starting" and bool(run_id)),
+                    "status": observed_status, "run_id": run_id,
                     "last_seen": str(item.get("last_seen") or ""), "ref": str(item.get("ref") or "refs/heads/main"),
                     "java_version": str(item.get("java_version") or "21"),
                 })
@@ -1148,7 +1151,7 @@ def register_critical_control_routes(
             active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
             active_runner_workflows = before.get("personal_runner_workflows") or []
-            active_instances = [x for x in before["minecraft_instances"] if x.get("online")]
+            active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
             state = _state_file()
             if action == "full-stop":
                 runner_run_ids = sorted({
