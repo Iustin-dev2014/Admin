@@ -37,9 +37,9 @@
     "email": "noreply-system@admin.umn.internal",
     "email_receive_enabled": true,
     "email_send_enabled": true,
-    "password_ciphertext": "KdwN68VjbMKI4dpiz3sRxUh/tUGtsuIiRKrfzL2eGb0xIhFmHX+MhYihlL6ObaJIIsbDeUW+Mdmxx8aZ5ooZ2/lUBTFhlnQH81NgmLjly3CSBdiEoCkiyZtSDM3IekWbtNatiPDdNaJiTQHSjdcTUCkEBtiMlzqgaMU4+A0Su8EifSRt3q5n9IPJS/rvQlI67E2Z05LfsT59a1dTgrqeQ5/O49U/2VNKDyWMJ7zUqxTrTpiDr8esPtP3rxItavsl6KUemHnbLPNsLI8h8y8OJEpwM3MD1i4NzPPfIuw7sOKQH0eM2RxYByjhUpvuHQPPb9KhKLcH/6oBTJAJ3r4xAA==",
+    "password_ciphertext": "KXAgTe6QkAswpKD2o0jEzouKXRsDZqFkQYj4q23Rxa/YY5m36XftxKkBImYjoxInEZI989nvA2hGx6ZaUPnqAWn8LkryTdhMCoBau15IzRqZVNPZ/DIDU5IqBCIqYAl4pK0uYxMVz5kx459Jxb81hjqTrF/bGRd0fAKJUT+5v3YHy7nG4aDBvAHCIAvMDHRcyMvQ35Mtu13i93Ea17ebL0RxPOKs1ZUwAYx547X+A6W3Cz2OfrUIJ5tszyXRQfLnf9gxMIw69CL65KNsGbjnf54wlutfvO9gNpxV8WkEA6ru5oE6z9V26SgeQOmSLvQFnH/pPbO+S48jnLmuwfjkjw==",
     "purpose": "internal-notifications-with-auto-reply",
-    "updated_at": "2026-12-24T18:24:52+00:00"
+    "updated_at": "2026-12-25T08:40:26+00:00"
   },
-  "updated_at": "2026-12-25T08:38:20+00:00"
+  "updated_at": "2026-12-25T08:40:26+00:00"
 }
