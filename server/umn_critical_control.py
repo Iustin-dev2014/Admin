@@ -300,7 +300,7 @@ def register_critical_control_routes(
             "personal_runners": peers, "minecraft_instances": instances,
             "runner_error": runner_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
-            "can_full_start": bool(state.get("last_full_stop_snapshot")),
+            "can_full_start": bool(state.get("last_full_stop_snapshot")),\n            "can_start_services": bool(state.get("service_only_snapshot")),
             "full_stop_active": bool(state.get("full_stop_active")),
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
@@ -459,6 +459,97 @@ def register_critical_control_routes(
             app.logger.exception("Critical Control Minecraft Hosting action failed.")
             return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
 
+    def run_services_action(action: str) -> None:
+        try:
+            _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Inspecting application service inventory…", steps=[])
+            before = inventory()
+            state = _state_file()
+            if action == "stop-services":
+                previous = state.get("service_only_snapshot") or {}
+                services = sorted(set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"})
+                containers = sorted(set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"})
+                state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
+                offline = set(state.get("offline_targets") or []) | set(services) | set(containers)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                _write_maintenance_map(offline)
+                _record_job(total=max(1, len(services) + len(containers)), message="Stopping all UMN application services and containers…")
+                for name in containers:
+                    result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
+                    if result.returncode:
+                        _step("Container stop failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
+                    else:
+                        _step("Container OFFLINE: " + name)
+                for name in services:
+                    result = _sudo(["systemctl", "stop", name], timeout=45)
+                    if result.returncode:
+                        _step("Service stop failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
+                    else:
+                        _step("Service OFFLINE: " + name)
+            else:
+                snapshot = state.get("service_only_snapshot") or {}
+                services = list(snapshot.get("services") or [])
+                containers = list(snapshot.get("containers") or [])
+                offline = set(state.get("offline_targets") or [])
+                _record_job(total=max(1, len(services) + len(containers)), message="Starting previously active UMN application services and containers…")
+                for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
+                    result = _sudo(["systemctl", "start", name], timeout=60)
+                    if result.returncode:
+                        _step("Service start failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
+                    else:
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Service ONLINE: " + name)
+                for name in containers:
+                    result = _sudo(["docker", "start", name], timeout=45)
+                    if result.returncode:
+                        _step("Container start failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
+                    else:
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Container ONLINE: " + name)
+                try:
+                    _write_maintenance_map(offline)
+                except Exception as exc:
+                    _step("Nginx maintenance map refresh failed: " + str(exc)[:180], False)
+                job = _job_snapshot()
+                if not any(not item.get("ok") for item in job.get("steps", [])):
+                    state.pop("service_only_snapshot", None)
+                    _save_state(state)
+            job = _job_snapshot()
+            failed = any(not item.get("ok") for item in job.get("steps", []))
+            _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=int(job.get("total") or 1), message="Service operation completed with errors." if failed else ("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE."))
+        except Exception as exc:
+            LOGGER.exception("DASHBIRD %s operation failed.", action)
+            _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+
+    def launch_services_action(action: str):
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        persisted = _state_file()
+        if action == "stop-services" and persisted.get("service_only_snapshot"):
+            return jsonify(ok=False, error="A STOP SERVICES snapshot already exists. Use START SERVICES to restore it first."), 409
+        if action == "start-services" and not persisted.get("service_only_snapshot"):
+            return jsonify(ok=False, error="There is no STOP SERVICES snapshot to restore."), 409
+        with _LOCK:
+            if _JOB.get("state") == "running":
+                return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            thread = threading.Thread(target=run_services_action, args=(action,), name="umn-critical-" + action, daemon=True)
+            thread.start()
+        return jsonify(ok=True, accepted=True, action=action)
+
+    @app.post("/dashboard/critical-control/stop-services")
+    def critical_control_stop_services():
+        return launch_services_action("stop-services")
+
+    @app.post("/dashboard/critical-control/start-services")
+    def critical_control_start_services():
+        return launch_services_action("start-services")
+
     def run_full_action(action: str) -> None:
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
@@ -471,9 +562,12 @@ def register_critical_control_routes(
             state = _state_file()
             if action == "full-stop":
                 snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "created_at": int(time.time())}
+                service_snapshot = state.get("service_only_snapshot") or {}
+                snapshot["services"] = sorted(set(snapshot["services"]) | set(service_snapshot.get("services") or []))
+                snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
-                all_targets = set(active_services + active_containers)
+                all_targets = set(snapshot["services"] + snapshot["containers"])
                 all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
                 all_targets.update("runner:" + str(item["run_id"]) for item in active_runner_workflows)
                 state["offline_targets"] = sorted(all_targets)
@@ -567,6 +661,7 @@ def register_critical_control_routes(
             if action == "full-start" and not failed:
                 final_state = _state_file()
                 final_state.pop("last_full_stop_snapshot", None)
+                final_state.pop("service_only_snapshot", None)
                 final_state["full_stop_active"] = False
                 _save_state(final_state)
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
