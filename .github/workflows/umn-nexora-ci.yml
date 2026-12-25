@@ -11,6 +11,7 @@ name: UMN NEXORA CI
       - 'server/umn_api.py'
       - 'coredns/Corefile'
       - 'server/templates/nexora_home.html'
+      - 'server/tests/test_nexora_home_content.py'
       - 'server/tests/test_umn_nexora_onboarding.py'
       - 'server/tests/test_umn_nexora_signup.py'
       - 'server/tests/test_umn_nexora_identity.py'
@@ -27,6 +28,8 @@ name: UMN NEXORA CI
   pull_request:
     branches: [main]
     paths:
+      - 'server/templates/nexora_home.html'
+      - 'server/tests/test_nexora_home_content.py'
       - 'vgpu-driver/**'
       - 'nexora/**'
       - 'server/umn_vgpu.py'
