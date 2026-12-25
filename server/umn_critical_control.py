@@ -641,16 +641,12 @@ def register_critical_control_routes(
                 _save_state(state)
                 try:
                     persist_control_state()
-                    result = stop_personal_runner(run_id, snapshot)
-                    _wait_for_personal_runner_stopped(run_id, active_personal_runner_runs)
                 except Exception:
                     state["offline_targets"] = sorted(previous)
                     _save_state(state)
-                    try:
-                        persist_control_state()
-                    except Exception:
-                        app.logger.exception("Could not persist the rollback of a failed Personal Runner stop.")
                     raise
+                result = stop_personal_runner(run_id, snapshot)
+                _wait_for_personal_runner_stopped(run_id, active_personal_runner_runs)
             else:
                 result = start_personal_runner()
                 offline.discard(target)
@@ -692,15 +688,11 @@ def register_critical_control_routes(
                 _save_state(state)
                 try:
                     persist_control_state()
-                    result = cancel_active_hosting_workflows(item)
                 except Exception:
                     state["offline_targets"] = sorted(previous)
                     _save_state(state)
-                    try:
-                        persist_control_state()
-                    except Exception:
-                        app.logger.exception("Could not persist the rollback of a failed Minecraft stop.")
                     raise
+                result = cancel_active_hosting_workflows(item)
             else:
                 result = dispatch_instance_start(item)
                 offline.discard(target)
