@@ -908,6 +908,10 @@ def register_critical_control_routes(
                 active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
                 if peer is None and run_id not in active:
                     return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
+                if peer and peer.get("online") and peer.get("ip") and run_id not in active:
+                    poweroff = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), "systemctl", "poweroff"], timeout=15)
+                    if poweroff.returncode:
+                        raise RuntimeError("Could not power off the orphaned Personal Runner device: " + (poweroff.stderr or poweroff.stdout)[-220:])
                 offline.add(target)
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
@@ -1188,13 +1192,15 @@ def register_critical_control_routes(
                 except Exception:
                     peer_snapshot = {"Peer": {}}
                 peer_by_run = {str(item.get("run_id") or ""): item for item in online_runners}
+                active_runner_ids = {str(item.get("run_id") or "") for item in active_runner_workflows}
                 for runner_run_id in runner_run_ids:
                     try:
                         peer = peer_by_run.get(runner_run_id)
                         if peer and peer.get("online") and peer.get("ip"):
-                            signal = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), "touch", "/run/umn-personal-runner.stop"], timeout=12)
+                            remote_action = ["touch", "/run/umn-personal-runner.stop"] if runner_run_id in active_runner_ids else ["systemctl", "poweroff"]
+                            signal = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), *remote_action], timeout=15)
                             if signal.returncode:
-                                raise RuntimeError("Personal Runner graceful-stop signal failed: " + (signal.stderr or signal.stdout)[-220:])
+                                raise RuntimeError("Personal Runner shutdown signal failed: " + (signal.stderr or signal.stdout)[-220:])
                         stop_personal_runner(runner_run_id, peer_snapshot)
                         _wait_for_personal_runner_stopped(runner_run_id, active_personal_runner_runs)
                         _wait_for_personal_runner_peer_offline(runner_run_id, tailscale_peer_snapshot, personal_runner_peers)
