@@ -550,6 +550,13 @@ jobs:
             echo "[UMN AI GPU] NOT DETECTED: no supported GPU hardware is visible to the Admin runner; CPU mode selected."
           fi
 
+          # A cached llama-server still needs its shared system runtime libraries.
+          # Install these independently of whether CMake is skipped on a cache hit.
+          if ! dpkg-query -W -f='${db:Status-Status}' libopenblas0 2>/dev/null | grep -qx installed; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends libopenblas0
+          fi
+
           BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"
           BUILD_MARKER=".umn-llama.cpp/build/umn-gpu-backend.txt"
           if [ -x "$BUILD_BINARY" ]; then
@@ -654,7 +661,15 @@ jobs:
             fi
             printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           fi
+          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin:${LD_LIBRARY_PATH:-}"
+          echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
           sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
+          MISSING_LLAMA_LIBS="$(ldd /usr/local/bin/llama-server 2>&1 | awk '/not found/ {print $1}' || true)"
+          if [ -n "$MISSING_LLAMA_LIBS" ]; then
+            echo "::error::llama-server is missing runtime libraries after cache restore: $MISSING_LLAMA_LIBS"
+            ldd /usr/local/bin/llama-server || true
+            exit 1
+          fi
           /usr/local/bin/llama-server --version | tee logs/llama-cpp-version.log
 
           MODEL_FILE="$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-4B-Q4_K_M.gguf"

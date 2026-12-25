@@ -481,6 +481,14 @@ class CriticalControlTests(unittest.TestCase):
         self.assertNotIn("admin.umn.internal", hosts)
 
 
+    def test_admin_llama_cache_installs_runtime_dependencies_even_on_cache_hit(self):
+        workflow = Path(".github/workflows/umn-admin-node.yml").read_text(encoding="utf-8")
+        dependency_check = workflow.index("libopenblas0")
+        cached_binary_check = workflow.index('if [ -x "$BUILD_BINARY" ]; then')
+        self.assertLess(dependency_check, cached_binary_check)
+        self.assertIn('export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin:', workflow)
+        self.assertIn('MISSING_LLAMA_LIBS="$(ldd /usr/local/bin/llama-server', workflow)
+
     def test_online_site_action_persists_and_applies_nginx_online_override(self):
         with tempfile.TemporaryDirectory() as directory:
             map_path = Path(directory) / "critical-control.map"
