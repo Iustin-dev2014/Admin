@@ -468,6 +468,19 @@ def _service_hosts(offline: set[str]) -> set[str]:
     return hosts
 
 
+def _clear_recovered_site_maintenance(offline_targets: set[str]) -> None:
+    """Clear stale per-site 503 modes once their mapped application backends recovered."""
+    state = _state_file()
+    modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
+    service_hosts = _service_hosts(offline_targets)
+    state["site_modes"] = {
+        str(host): str(mode)
+        for host, mode in modes.items()
+        if str(mode) != "maintenance" or str(host) in service_hosts
+    }
+    _save_state(state)
+
+
 def _write_maintenance_map(offline: set[str]) -> None:
     state = _state_file()
     modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
@@ -475,9 +488,17 @@ def _write_maintenance_map(offline: set[str]) -> None:
     all_hosts = service_hosts | {str(host) for host in modes}
     lines = []
     for host in sorted(all_hosts):
-        mode = str(modes.get(host) or ("maintenance" if host in service_hosts else "online"))
-        if mode not in {"online", "maintenance", "closed"}:
+        explicit_mode = str(modes.get(host) or "")
+        # A site-level "online" preference must never bypass a backend that is
+        # still stopped. The backend maintenance gate has higher priority.
+        if explicit_mode == "closed":
+            mode = "closed"
+        elif host in service_hosts:
             mode = "maintenance"
+        elif explicit_mode == "maintenance":
+            mode = "maintenance"
+        else:
+            mode = "online"
         lines.append('"' + host + '" "' + mode + '";\n')
     body = "".join(lines)
     fd, temporary = tempfile.mkstemp(prefix="umn-critical-map-")
@@ -1424,6 +1445,10 @@ def register_critical_control_routes(
                     offline = _reconcile_service_container_gate_set(
                         offline, observed.get("services", []), observed.get("containers", [])
                     )
+                    # START SERVICES means recovered sites should leave 503 mode.
+                    # Keep 503 only where a mapped backend is still actually offline.
+                    _clear_recovered_site_maintenance(offline)
+                    state = _state_file()
                     state["offline_targets"] = sorted(offline)
                     _save_state(state)
                     persist_control_state()
