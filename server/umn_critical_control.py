@@ -482,7 +482,7 @@ def register_critical_control_routes(
             abort(403)
         action = str(payload.get("action") or "")
         instance_id = str(payload.get("instance_id") or "")
-        if action not in {"start", "stop"} or not re.fullmatch(r"umn-[A-Za-z0-9-]{4,96}", instance_id):
+        if action not in {"start", "stop"} or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", instance_id) or ".." in instance_id:
             return jsonify(ok=False, error="Invalid Minecraft Hosting action or instance ID."), 400
         try:
             item = (load_registry().get("instances") or {}).get(instance_id)
