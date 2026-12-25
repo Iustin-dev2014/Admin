@@ -420,37 +420,8 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
-      # This marker is itself a permanent Actions cache. Once the one-time
-      # migration has run, every later Admin restart restores it and skips all
-      # legacy-cache deletion. The active runtime/model/memory keys are never
-      # included in a cleanup prefix.
-      - name: Restore one-time legacy cache migration marker
-        id: ai-cache-migration-marker
-        uses: actions/cache/restore@v4
-        with:
-          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
-          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
-
-      - name: Purge legacy AI caches once before first permanent restore
-        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          echo "[UMN AI Cache] One-time migration: removing only obsolete llama.cpp and AI-memory namespaces."
-          mapfile -t CACHE_IDS < <(
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
-              --jq '.actions_caches[] | select(.key | test("^(umn-admin-llamacpp-|umn-permanent-20261219-ai-runtime-)")) | .id' | sort -u
-          )
-          for cache_id in "${CACHE_IDS[@]}"; do
-            [ -n "$cache_id" ] || continue
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-            echo "[UMN AI Cache] Deleted obsolete cache object id=$cache_id."
-          done
-          mkdir -p .cache/umn-ai-cache-maintenance
-          printf 'legacy AI cache migration completed once; active permanent namespaces preserved.\n' > .cache/umn-ai-cache-maintenance/legacy-purge-v1
-          echo "[UMN AI Cache] Obsolete namespaces purged once. New runtime, Gemma and memory namespaces are preserved."
+      # Permanent AI caches are immutable and intentionally retained. No automatic
+      # GitHub Actions cache deletion or namespace cleanup runs during Admin startup.
 
       - name: Restore permanent llama.cpp runtime and Qwen3 model cache
         uses: actions/cache/restore@v4
@@ -1876,10 +1847,8 @@ jobs:
           fi
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
 
-      - name: Remove a corrupt immutable MTX 3060 GitHub cache entry
+      - name: Validate and repair local MTX 3060 cache without deleting GitHub entries
         if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -1900,13 +1869,7 @@ jobs:
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
             echo "[UMN vGPU cache] Retiring obsolete/incomplete immutable cache entries."
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" |
-              jq -r --arg prefix "$CACHE_PREFIX" '.actions_caches[]? | select((.key // "") | startswith($prefix)) | .id' |
-              while IFS= read -r cache_id; do
-                [ -n "$cache_id" ] || continue
-                gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-                echo "[UMN vGPU cache] Deleted obsolete cache object $cache_id."
-              done
+            echo "[UMN vGPU cache] Existing immutable GitHub cache entries are preserved; repairing only this runner's local cache directory."
             [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
             if [ "$models_valid" = "1" ]; then
               echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights; replacing only the incomplete prebuilt runtime."
@@ -4021,37 +3984,7 @@ jobs:
             database/.umn-max-vault.key
           key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Retire legacy UMN service cache keys once after migration
-        if: ${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # This runs only during the one-time migration. The permanent AI
-          # runtime/Gemma/memory keys and UMN Cloud content snapshots are never
-          # matched or deleted. Reusable NEXORA/OS and pip caches are retained.
-          prefixes=(
-            "umn-admin-llamacpp-qwen-gemma4-q4-runtime-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-admin-llamacpp-qwen3-4b-q4km-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-permanent-20261219-ai-runtime-${RUNNER_OS}-${RUNNER_ARCH}"
-            "umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-permanent-20261219-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}"
-          )
-          for prefix in "${prefixes[@]}"; do
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-              --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id"
-          done | sort -u | while read -r cache_id; do
-            [ -n "$cache_id" ] || continue
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-            echo "[UMN Cache] One-time migration retired obsolete cache object $cache_id."
-          done
-      - name: Save one-time legacy cache migration marker
-        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
-          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
+      # No automatic retirement/deletion of legacy or permanent GitHub cache keys.
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
