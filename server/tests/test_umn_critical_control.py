@@ -151,6 +151,39 @@ class CriticalControlTests(unittest.TestCase):
                 thread_factory.assert_called_once()
                 thread_factory.return_value.start.assert_called_once()
 
+    def test_full_stop_with_existing_snapshot_is_not_blocked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control.threading, "Thread") as thread_factory:
+                control._save_state({"last_full_stop_snapshot": {"services": ["umn-nexora.service"]}, "full_stop_active": True})
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post("/dashboard/critical-control/full-stop", json={"csrf": "test-csrf"})
+                self.assertEqual(response.status_code, 202)
+                self.assertTrue(response.get_json()["accepted"])
+                thread_factory.assert_called_once()
+                thread_factory.return_value.start.assert_called_once()
+
+    def test_stop_services_continues_when_full_stop_snapshot_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control.threading, "Thread") as thread_factory:
+                control._save_state({"last_full_stop_snapshot": {"services": ["umn-nexora.service"]}, "full_stop_active": True})
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post("/dashboard/critical-control/stop-services", json={"csrf": "test-csrf"})
+                self.assertEqual(response.status_code, 202)
+                self.assertTrue(response.get_json()["accepted"])
+                thread_factory.assert_called_once()
+                thread_factory.return_value.start.assert_called_once()
+
+    def test_admin_virtual_host_remains_available_during_full_stop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                control._save_state({"full_stop_active": True})
+                response = self.client.get("/dashboard/data", headers={"Host": "admin.umn.internal"})
+                self.assertNotEqual(response.status_code, 503)
+
     def test_inventory_exposes_active_runner_workflows_for_full_stop(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
@@ -293,6 +326,11 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("openTaskManager(kind,id,title)", body)
         self.assertIn("KILL SELECTED · SIGTERM", body)
         self.assertIn("VIEW LOGS & PROGRESS", body)
+        self.assertIn("CONFIGURE NEW REPOSITORY", body)
+        self.assertIn("runnerRepoWizardOverlay", body)
+        self.assertIn("SCAN INSTALLED REPOSITORIES", body)
+        self.assertIn("WRITE WORKFLOW + IDENTITY", body)
+        self.assertIn("runnerRepository", body)
 
     def test_control_panel_global_actions_remain_enabled_during_jobs(self):
         response = self.client.get("/control-panel")
