@@ -492,24 +492,25 @@ def register_critical_control_routes(
         if action not in {"start", "stop"} or not re.fullmatch(r"\d{6,20}", run_id):
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
         state = _state_file()
-        offline = set(state.get("offline_targets") or [])
-        previous = set(offline)
+        previous = set(state.get("offline_targets") or [])
+        offline = set(previous)
         target = "runner:" + run_id
         try:
             if action == "stop":
-                offline.add(target)
-                state["offline_targets"] = sorted(offline)
-                _save_state(state)
-                persist_control_state()
+                snapshot = {"Peer": {}}
                 try:
                     snapshot = tailscale_peer_snapshot()
                 except Exception:
-                    snapshot = {"Peer": {}}
+                    pass
                 peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
                 active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
                 if peer is None and run_id not in active:
-                    raise RuntimeError("Personal Runner is not present in the verified workflow or Tailscale inventory.")
+                    return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
+                offline.add(target)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
                 try:
+                    persist_control_state()
                     result = stop_personal_runner(run_id, snapshot)
                 except Exception:
                     state["offline_targets"] = sorted(previous)
@@ -524,7 +525,13 @@ def register_critical_control_routes(
                 offline.discard(target)
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
-                persist_control_state()
+                try:
+                    persist_control_state()
+                except Exception:
+                    offline.add(target)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    raise
             return jsonify(ok=True, action=action, result=result)
         except Exception as exc:
             app.logger.exception("Critical Control Personal Runner action failed.")
@@ -544,16 +551,37 @@ def register_critical_control_routes(
             item = (load_registry().get("instances") or {}).get(instance_id)
             if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
                 return jsonify(ok=False, error="Minecraft Hosting instance is not eligible for lifecycle control."), 404
-            result = cancel_active_hosting_workflows(item) if action == "stop" else dispatch_instance_start(item)
             state = _state_file()
-            offline = set(state.get("offline_targets") or [])
+            previous = set(state.get("offline_targets") or [])
+            offline = set(previous)
             target = "minecraft:" + instance_id
             if action == "stop":
                 offline.add(target)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                try:
+                    persist_control_state()
+                    result = cancel_active_hosting_workflows(item)
+                except Exception:
+                    state["offline_targets"] = sorted(previous)
+                    _save_state(state)
+                    try:
+                        persist_control_state()
+                    except Exception:
+                        app.logger.exception("Could not persist the rollback of a failed Minecraft stop.")
+                    raise
             else:
+                result = dispatch_instance_start(item)
                 offline.discard(target)
-            state["offline_targets"] = sorted(offline)
-            _save_state(state)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                try:
+                    persist_control_state()
+                except Exception:
+                    offline.add(target)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    raise
             return jsonify(ok=True, action=action, instance_id=instance_id, result=result)
         except Exception as exc:
             app.logger.exception("Critical Control Minecraft Hosting action failed.")
