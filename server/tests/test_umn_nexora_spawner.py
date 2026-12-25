@@ -701,6 +701,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("await wait_for_server(False)", handler)
         self.assertIn("await wait_for_server(True)", handler)
         self.assertIn("recovered user=", handler)
+        spawner_source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("def remove_managed_container(", spawner_source)
+        self.assertIn("remove_managed_container(self.runner,self.user.name,self.container_id,self.log)", spawner_source)
+        self.assertIn("Docker still reports the NEXORA container after four forced-removal attempts", spawner_source)
+        self.assertIn("verify.returncode!=0", spawner_source)
     def test_vgpu_model_helper_is_installed_from_the_already_copied_driver_tree(self):
         root = Path(__file__).resolve().parents[2]
         dockerfile = (root / "nexora" / "Dockerfile").read_text(encoding="utf-8")
