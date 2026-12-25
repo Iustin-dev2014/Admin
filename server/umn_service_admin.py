@@ -119,7 +119,7 @@ def list_accounts(service: str) -> dict[str, Any]:
                 FROM accounts a ORDER BY a.created_at DESC LIMIT 1000
             """).fetchall()
         return {"ok": True, "service": "cloud", "accounts": [dict(row) for row in rows],
-                "actions": ["set_status", "set_plan", "set_quota", "set_sharing", "revoke_sessions", "revoke_shares"]}
+                "actions": ["set_status", "set_plan", "set_quota", "set_billing_owner", "set_sharing", "revoke_sessions", "revoke_shares"]}
 
     if service == "nexora":
         with closing(_connect(NEXORA_DB)) as db:
@@ -208,6 +208,11 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                 if allocated + quota > CLOUD_MAX_ALLOCATION:
                     raise ValueError("The requested quota would exceed the 5 GiB repository allocation ceiling.")
                 db.execute("UPDATE accounts SET quota_bytes=?,quota_source='manual',session_version=session_version+1 WHERE user_id=?", (quota, account_id))
+            elif action == "set_billing_owner":
+                owner = str(payload.get("billing_owner") or "").strip()
+                if not owner or len(owner) > 80:
+                    raise ValueError("Billing owner must contain 1–80 characters.")
+                db.execute("UPDATE accounts SET billing_owner=? WHERE user_id=?", (owner, account_id))
             elif action == "set_sharing":
                 enabled = payload.get("enabled")
                 if not isinstance(enabled, bool):
