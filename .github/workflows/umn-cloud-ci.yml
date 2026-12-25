@@ -11,6 +11,7 @@ name: UMN Cloud CI
       - 'scripts/umn-cloud-vault-sync.py'
       - 'scripts/umn-mail-backup.py'
       - 'scripts/test_umn_cloud.py'
+      - 'scripts/test_umn_admin_workflow_shell.py'
       - 'scripts/umn-nextcloud-auth-smoke.py'
       - 'nextcloud/umn_auth/**'
       - 'nextcloud/branding/**'
