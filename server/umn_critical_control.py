@@ -441,12 +441,18 @@ def register_critical_control_routes(
             g.umn_critical_control_action_lock = False
             _SINGLE_ACTION_LOCK.release()
 
-    persisted_job = (_state_file().get("job") or {})
+    persisted_state = _state_file()
+    persisted_job = persisted_state.get("job") or {}
     if persisted_job.get("state") == "running":
         with _LOCK:
             _JOB.update(persisted_job)
-            _JOB["state"] = "interrupted"
-            _JOB["message"] = "The previous Admin process restarted during this operation. Review the live inventory, then use START SERVICES or FULL START to recover."
+            if persisted_state.get("full_stop_active") or persisted_state.get("service_only_snapshot"):
+                _JOB["state"] = "interrupted"
+                _JOB["message"] = "A recovery snapshot was restored from Admin Vault. Review the live inventory, then use START SERVICES or FULL START to resume safely."
+            else:
+                _JOB["state"] = "completed"
+                _JOB["progress"] = 100
+                _JOB["message"] = "The previous operation ended before a recovery snapshot was needed. Live inventory is ready."
             _JOB["updated_at"] = int(time.time())
 
     def persist_control_state() -> None:
