@@ -625,8 +625,15 @@ def register_critical_control_routes(
             abort(403)
         action = str(payload.get("action") or "")
         run_id = str(payload.get("run_id") or "")
-        if action not in {"start", "stop"} or not re.fullmatch(r"\d{6,20}", run_id):
+        if action not in {"start", "stop"} or (action == "stop" and not re.fullmatch(r"\d{6,20}", run_id)):
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
+        if action == "start" and not run_id:
+            try:
+                result = start_personal_runner()
+                return jsonify(ok=True, action=action, result=result)
+            except Exception as exc:
+                app.logger.exception("Critical Control Personal Runner start failed.")
+                return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
         state = _state_file()
         previous = set(state.get("offline_targets") or [])
         offline = set(previous)
