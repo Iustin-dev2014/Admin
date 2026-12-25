@@ -472,22 +472,6 @@ jobs:
           sudo systemctl daemon-reload
           rm -rf .umn-ollama-cache
 
-          AI_BUILD_PACKAGES_MISSING=0
-          for package in build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools; do
-            if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
-              AI_BUILD_PACKAGES_MISSING=1
-            fi
-          done
-          if [ "$AI_BUILD_PACKAGES_MISSING" -eq 1 ]; then
-            APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
-            if [ ! -f "$APT_UPDATED_MARKER" ]; then
-              sudo apt-get update
-              touch "$APT_UPDATED_MARKER"
-            fi
-            sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
-          else
-            echo "[UMN AI] Build and runtime packages already installed; skipping apt update/install."
-          fi
           GPU_BACKEND="none"
           GPU_NAME=""
           GPU_DETECTED=false
@@ -554,8 +538,53 @@ jobs:
             echo "[UMN AI GPU] NOT DETECTED: no supported GPU hardware is visible to the Admin runner; CPU mode selected."
           fi
 
+          BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"
           BUILD_MARKER=".umn-llama.cpp/build/umn-gpu-backend.txt"
-          if [ ! -x .umn-llama.cpp/build/bin/llama-server ] || [ ! -f "$BUILD_MARKER" ] || [ "$(cat "$BUILD_MARKER" 2>/dev/null || true)" != "$GPU_BACKEND" ]; then
+          if [ -x "$BUILD_BINARY" ]; then
+            CACHED_BUILD_BACKEND="$(cat "$BUILD_MARKER" 2>/dev/null || true)"
+            if [ -z "$CACHED_BUILD_BACKEND" ]; then
+              echo "[UMN AI] Cached llama-server exists without backend metadata; reusing the verified binary in CPU-safe mode."
+              GPU_BACKEND="none"
+              GPU_LAYERS=0
+              GPU_ACTIVE=false
+              GPU_DETAIL="Reusing cached llama.cpp binary; backend metadata is unavailable, so GPU offload is disabled."
+            elif [ "$CACHED_BUILD_BACKEND" != "$GPU_BACKEND" ]; then
+              echo "[UMN AI] Cached llama.cpp backend=$CACHED_BUILD_BACKEND differs from detected backend=$GPU_BACKEND; reusing the existing binary in CPU-safe mode instead of recompiling."
+              GPU_BACKEND="none"
+              GPU_LAYERS=0
+              GPU_ACTIVE=false
+              GPU_DETAIL="Reusing cached llama.cpp binary built for $CACHED_BUILD_BACKEND; current runner backend differs, so GPU offload is disabled."
+            else
+              echo "[UMN AI] Reusing cached llama.cpp binary for backend=$GPU_BACKEND; CMake and C++ compilation skipped."
+            fi
+            export UMN_LLAMA_GPU_BACKEND="$GPU_BACKEND" UMN_LLAMA_GPU_LAYERS="$GPU_LAYERS" UMN_LLAMA_GPU_NAME="$GPU_NAME"
+            export UMN_LLAMA_GPU_DETECTED="$GPU_DETECTED" UMN_LLAMA_GPU_ACTIVE="$GPU_ACTIVE" UMN_LLAMA_GPU_DETAIL="$GPU_DETAIL"
+            {
+              echo "UMN_LLAMA_GPU_BACKEND=$GPU_BACKEND"
+              echo "UMN_LLAMA_GPU_LAYERS=$GPU_LAYERS"
+              echo "UMN_LLAMA_GPU_NAME=$GPU_NAME"
+              echo "UMN_LLAMA_GPU_DETECTED=$GPU_DETECTED"
+              echo "UMN_LLAMA_GPU_ACTIVE=$GPU_ACTIVE"
+              echo "UMN_LLAMA_GPU_DETAIL=$GPU_DETAIL"
+            } >> "$GITHUB_ENV"
+          else
+            echo "[UMN AI] No cached llama-server binary found; installing build-only dependencies before the first compilation."
+            AI_BUILD_PACKAGES_MISSING=0
+            for package in build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools; do
+              if ! dpkg-query -W -f='${db:Status-Status}' "$package" 2>/dev/null | grep -qx installed; then
+                AI_BUILD_PACKAGES_MISSING=1
+              fi
+            done
+            if [ "$AI_BUILD_PACKAGES_MISSING" -eq 1 ]; then
+              APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
+              if [ ! -f "$APT_UPDATED_MARKER" ]; then
+                sudo apt-get update
+                touch "$APT_UPDATED_MARKER"
+              fi
+              sudo apt-get install -y --no-install-recommends build-essential cmake git libopenblas-dev libcurl4-openssl-dev libvulkan-dev glslc vulkan-tools
+            else
+              echo "[UMN AI] Build dependencies already installed."
+            fi
             if [ ! -d .umn-llama.cpp/.git ]; then
               rm -rf .umn-llama.cpp
               if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
@@ -563,7 +592,7 @@ jobs:
                 exit 0
               fi
             else
-              echo "[UMN AI] Reusing cached llama.cpp source tree; compiling missing CPU binary."
+              echo "[UMN AI] Reusing cached llama.cpp source tree; compiling only because the executable is absent."
             fi
             BUILD_JOBS="$(nproc)"
             [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
@@ -582,7 +611,7 @@ jobs:
             }
             if ! configure_llama || ! build_llama; then
               if [ "$GPU_BACKEND" != "none" ]; then
-                echo "::warning::GPU llama.cpp build failed; rebuilding the Admin engine for CPU."
+                echo "::warning::GPU llama.cpp build failed; falling back to CPU."
                 GPU_BACKEND="none"
                 GGML_CUDA=OFF
                 GGML_HIP=OFF
@@ -612,8 +641,6 @@ jobs:
               fi
             fi
             printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
-          else
-            echo "[UMN AI] Reusing cached llama.cpp build for backend=$GPU_BACKEND from the Admin repository cache; compilation skipped."
           fi
           sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
           /usr/local/bin/llama-server --version | tee logs/llama-cpp-version.log
