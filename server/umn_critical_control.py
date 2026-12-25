@@ -229,7 +229,23 @@ def register_critical_control_routes(
     stop_personal_runner: Callable[..., dict[str, Any]],
     start_personal_runner: Callable[..., dict[str, Any]],
 ) -> None:
-    from flask import abort, jsonify, request, session
+    from flask import Response, abort, jsonify, request, session
+
+    @app.before_request
+    def critical_control_full_stop_lockdown():
+        state = _state_file()
+        if not state.get("full_stop_active"):
+            return None
+        path = str(request.path or "")
+        allowed = {
+            "/dashboard", "/dashboard/login", "/dashboard/logout",
+            "/dashboard/recovery", "/dashboard/recovery/sign-in",
+        }
+        if path in allowed or path.startswith("/dashboard/critical-control/"):
+            return None
+        if path.startswith("/dashboard/") or path.startswith("/api/dashboard/"):
+            return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
+        return None
 
     def require_control() -> None:
         if not dashboard_authenticated():
@@ -275,7 +291,7 @@ def register_critical_control_routes(
             "ok": True, "services": services, "containers": containers,
             "personal_runners": peers, "minecraft_instances": instances,
             "runner_error": runner_error, "registry_error": registry_error,
-            "offline_targets": sorted(state.get("offline_targets") or []),\n            "can_full_start": bool(state.get("last_full_stop_snapshot")),
+            "offline_targets": sorted(state.get("offline_targets") or []),\n            "can_full_start": bool(state.get("last_full_stop_snapshot")),\n            "full_stop_active": bool(state.get("full_stop_active")),
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
         }
@@ -421,6 +437,7 @@ def register_critical_control_routes(
             if action == "full-stop":
                 snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "created_at": int(time.time())}
                 state["last_full_stop_snapshot"] = snapshot
+                state["full_stop_active"] = True
                 all_targets = set(active_services + active_containers)
                 state["offline_targets"] = sorted(all_targets)
                 _save_state(state)
@@ -510,6 +527,7 @@ def register_critical_control_routes(
             if action == "full-start" and not failed:
                 final_state = _state_file()
                 final_state.pop("last_full_stop_snapshot", None)
+                final_state["full_stop_active"] = False
                 _save_state(final_state)
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
         except Exception as exc:
