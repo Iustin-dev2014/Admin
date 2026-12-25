@@ -882,7 +882,10 @@ def register_critical_control_routes(
         if action == "stop-services" and persisted.get("service_only_snapshot"):
             return jsonify(ok=False, error="A STOP SERVICES snapshot already exists. Use START SERVICES to restore it first."), 409
         if action == "start-services" and not persisted.get("service_only_snapshot"):
-            return jsonify(ok=False, error="There is no STOP SERVICES snapshot to restore."), 409
+            current = inventory()
+            has_offline = any(x.get("available") and x.get("state") != "ACTIVE" for x in current["services"]) or any(x.get("state") != "RUNNING" for x in current["containers"])
+            if not has_offline:
+                return jsonify(ok=False, error="All managed UMN application services are already ONLINE."), 409
         with _LOCK:
             if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
