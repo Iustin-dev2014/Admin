@@ -420,17 +420,31 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
+      - name: Purge all legacy llama.cpp and UMN AI runtime/memory caches before fresh restore
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          echo "[UMN AI Cache] Enumerating every branch-scoped legacy llama.cpp/runtime/memory cache before creating the fresh permanent namespaces."
+          mapfile -t CACHE_IDS < <(
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
+              --jq '.actions_caches[] | select(.key | test("^(umn-admin-llamacpp-|umn-permanent-20261225-ai-runtime-|umn-permanent-20261219-ai-runtime-|umn-admin-ai-memory-|umn-permanent-20261219-ai-memory-)")) | .id' | sort -u
+          )
+          for cache_id in "${CACHE_IDS[@]}"; do
+            [ -n "$cache_id" ] || continue
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+            echo "[UMN AI Cache] Deleted legacy AI cache object id=$cache_id."
+          done
+          echo "[UMN AI Cache] Legacy AI runtime and memory cache purge complete; Cloud content snapshots and NEXORA/OS caches were not touched."
+
       - name: Restore persistent llama.cpp source and Qwen3 + Gemma models from Admin repository cache
         uses: actions/cache/restore@v4
         with:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-permanent-20261225-ai-runtime-v2-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: |
-            umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-
-            umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
-            umn-admin-llamacpp-qwen3-4b-q4km-${{ runner.os }}-${{ runner.arch }}-
+          key: umn-permanent-20261225-ai-runtime-v3-${{ runner.os }}-${{ runner.arch }}
 
       - name: Restore persistent UMN AI memory and response cache
         uses: actions/cache/restore@v4
@@ -439,7 +453,7 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
+          key: umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
 
@@ -855,6 +869,15 @@ jobs:
           print("[UMN AI] Verified Qwen3-4B response through OpenAI-compatible API; GPU state is reported separately above.")
           PY
 
+      - name: Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .umn-ai-models
+            .umn-llama.cpp
+          key: umn-permanent-20261225-ai-runtime-v3-${{ runner.os }}-${{ runner.arch }}
+
       - name: Build, start and verify Gemma 4 E2B on Admin (shared 80% CPU slice)
         if: env.UMN_AI_LOCAL_ENABLED == 'true'
         shell: bash
@@ -950,15 +973,6 @@ jobs:
           if [ "$GEMMA_ENABLED" != "true" ]; then
             echo "[UMN AI] Gemma 4 E2B is unavailable on this Admin run; Qwen3-4B remains selectable and operational."
           fi
-
-      - name: Save persistent llama.cpp source, compiled runtime, Qwen3 and Gemma models in Admin repository cache
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .umn-ai-models
-            .umn-llama.cpp
-          key: umn-permanent-20261225-ai-runtime-v2-${{ runner.os }}-${{ runner.arch }}
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
