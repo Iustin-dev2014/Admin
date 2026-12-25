@@ -1139,6 +1139,58 @@ def register_critical_control_routes(
             app.logger.exception("Critical Control inventory failed.")
             return jsonify(ok=False, error="Inventory failed: " + type(exc).__name__ + ": " + str(exc)[:240]), 503
 
+    def load_service_admin_module():
+        try:
+            from . import umn_service_admin as service_admin
+            return service_admin
+        except (ImportError, ValueError):
+            try:
+                import umn_service_admin as service_admin
+                return service_admin
+            except ImportError:
+                import importlib.util
+                module_path = Path(__file__).resolve().with_name("umn_service_admin.py")
+                spec = importlib.util.spec_from_file_location("_umn_service_admin_runtime", module_path)
+                if spec is None or spec.loader is None:
+                    raise RuntimeError("Service account administration module could not be located.")
+                service_admin = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(service_admin)
+                return service_admin
+
+    @app.get("/dashboard/critical-control/service-admin/<service>/accounts")
+    def critical_control_service_accounts(service):
+        require_control()
+        try:
+            return jsonify(load_service_admin_module().list_accounts(service))
+        except Exception as exc:
+            app.logger.exception("Service account inventory failed for %s.", service)
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 503
+
+    @app.post("/dashboard/critical-control/service-admin/<service>/action")
+    def critical_control_service_account_action(service):
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        account_id = str(payload.get("account_id") or "")
+        action = str(payload.get("action") or "")
+        values = payload.get("values") if isinstance(payload.get("values"), dict) else {}
+        try:
+            result = load_service_admin_module().apply_account_action(
+                service, account_id, action, values,
+                actor=str(session.get("username") or "DASHBIRD Admin"),
+            )
+            try:
+                sync_admin_vault_snapshot()
+            except Exception:
+                LOGGER.exception("Service account action committed but Admin Vault sync needs retry.")
+            return jsonify(ok=True, result=result)
+        except ValueError as exc:
+            return jsonify(ok=False, error=str(exc)), 400
+        except Exception as exc:
+            app.logger.exception("Service account action failed for %s/%s.", service, account_id)
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
     def load_personal_runner_admin_module():
         try:
             from . import umn_personal_runner_admin as runner_admin
