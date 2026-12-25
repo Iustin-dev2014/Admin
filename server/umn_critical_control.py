@@ -686,15 +686,28 @@ def register_critical_control_routes(
                 service_snapshot = state.get("service_only_snapshot") or {}
                 snapshot["services"] = sorted(set(snapshot["services"]) | set(service_snapshot.get("services") or []))
                 snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
+                previous_offline = set(state.get("offline_targets") or [])
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
-                all_targets = set(state.get("offline_targets") or [])
+                all_targets = set(previous_offline)
                 all_targets.update(snapshot["services"] + snapshot["containers"])
                 all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
                 all_targets.update("runner:" + str(item["run_id"]) for item in active_runner_workflows)
                 state["offline_targets"] = sorted(all_targets)
                 _save_state(state)
-                _write_maintenance_map(all_targets)
+                try:
+                    persist_control_state()
+                    _write_maintenance_map(all_targets)
+                except Exception:
+                    state.pop("last_full_stop_snapshot", None)
+                    state["full_stop_active"] = False
+                    state["offline_targets"] = sorted(previous_offline)
+                    _save_state(state)
+                    try:
+                        persist_control_state()
+                    except Exception:
+                        LOGGER.exception("Could not persist Full Stop preflight rollback.")
+                    raise
                 total = len(active_instances) + len(active_runner_workflows) + len(active_containers) + len(active_services)
                 _record_job(total=max(total, 1), message="Stopping Minecraft Hosting, Personal Runners, containers and services…")
                 for instance in active_instances:
@@ -794,6 +807,23 @@ def register_critical_control_routes(
                 final_state["offline_targets"] = sorted(remaining_offline)
                 final_state["full_stop_active"] = False
                 _save_state(final_state)
+                try:
+                    persist_control_state()
+                except Exception as exc:
+                    final_state["last_full_stop_snapshot"] = snapshot
+                    final_state["full_stop_active"] = True
+                    restored_offline = set(final_state.get("offline_targets") or [])
+                    restored_offline.update(snapshot.get("services") or [])
+                    restored_offline.update(snapshot.get("containers") or [])
+                    restored_offline.update("minecraft:" + str(item["id"]) for item in snapshot.get("minecraft_instances") or [])
+                    restored_offline.update("runner:" + str(run_id) for run_id in snapshot.get("personal_runner_runs") or [])
+                    final_state["offline_targets"] = sorted(restored_offline)
+                    _save_state(final_state)
+                    try:
+                        _write_maintenance_map(restored_offline)
+                    except Exception:
+                        LOGGER.exception("Could not restore Nginx maintenance gate after Full Start Vault persistence failed.")
+                    raise RuntimeError("Admin Vault could not persist the Full Start completion: " + str(exc)[:220]) from exc
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
         except Exception as exc:
             LOGGER.exception("DASHBIRD %s operation failed.", action)
