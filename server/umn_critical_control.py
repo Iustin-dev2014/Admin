@@ -458,8 +458,9 @@ def _reconcile_service_container_gate_set(offline_targets: set[str], services: l
             reconciled.add(name)
     # Remove gates for deleted containers/units; stale names must not pin sites at 503.
     for target in tuple(reconciled):
-        if target.endswith(".service") and target not in observed_services:
-            reconciled.discard(target)
+        if target.endswith(".service"):
+            if target not in observed_services:
+                reconciled.discard(target)
         elif _is_managed_container(target) and target not in observed_containers:
             reconciled.discard(target)
     return reconciled
@@ -1106,6 +1107,30 @@ def register_critical_control_routes(
         )
         return jsonify(ok=True, host=host, mode=effective, requested_mode=mode,
                        service_gate=host in _service_hosts(offline))
+
+    @app.post("/dashboard/critical-control/reauth")
+    def critical_control_reauth():
+        if not dashboard_authenticated():
+            abort(401)
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        key = _auth_failure_key(request)
+        now = time.time()
+        recent = [stamp for stamp in _AUTH_FAILURES.get(key, []) if now - stamp < 900]
+        _AUTH_FAILURES[key] = recent
+        if len(recent) >= 5:
+            return jsonify(ok=False, error="Too many failed confirmations. Try again in 15 minutes."), 429
+        supplied = payload.get("password", "")
+        import hmac
+        if not isinstance(supplied, str) or not dashboard_password or not hmac.compare_digest(supplied, dashboard_password):
+            recent.append(now)
+            _AUTH_FAILURES[key] = recent
+            return jsonify(ok=False, error="Incorrect Admin DASHBIRD password. The recovery password is not accepted here."), 401
+        _AUTH_FAILURES.pop(key, None)
+        session["umn_critical_control_until"] = int(now) + 300
+        session["umn_critical_control_nonce"] = os.urandom(24).hex()
+        return jsonify(ok=True, expires_in=300, message="Critical Control access confirmed.")
 
     @app.get("/dashboard/critical-control/lockdown-status")
     def critical_control_lockdown_status():
