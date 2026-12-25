@@ -4021,6 +4021,38 @@ jobs:
             database/.umn-max-vault.key
           key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Retire legacy UMN service cache keys once after migration
+        if: ${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This runs only during the one-time migration. The permanent AI
+          # runtime/Gemma/memory keys and UMN Cloud content snapshots are never
+          # matched or deleted. Reusable NEXORA/OS and pip caches are retained.
+          prefixes=(
+            "umn-admin-llamacpp-qwen-gemma4-q4-runtime-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-admin-llamacpp-qwen3-4b-q4km-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-permanent-20261219-ai-runtime-${RUNNER_OS}-${RUNNER_ARCH}"
+            "umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-permanent-20261219-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}"
+          )
+          for prefix in "${prefixes[@]}"; do
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
+              --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id"
+          done | sort -u | while read -r cache_id; do
+            [ -n "$cache_id" ] || continue
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
+            echo "[UMN Cache] One-time migration retired obsolete cache object $cache_id."
+          done
+      - name: Save one-time legacy cache migration marker
+        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
+          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
+
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
         # A deliberate GitHub UI cancellation must still stop the long-lived service loop.
@@ -4272,35 +4304,3 @@ jobs:
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
           key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Retire legacy UMN service cache keys once after migration
-        if: ${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # This runs only during the one-time migration. The permanent AI
-          # runtime/Gemma/memory keys and UMN Cloud content snapshots are never
-          # matched or deleted. Reusable NEXORA/OS and pip caches are retained.
-          prefixes=(
-            "umn-admin-llamacpp-qwen-gemma4-q4-runtime-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-admin-llamacpp-qwen3-4b-q4km-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-permanent-20261219-ai-runtime-${RUNNER_OS}-${RUNNER_ARCH}"
-            "umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
-            "umn-permanent-20261219-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}"
-          )
-          for prefix in "${prefixes[@]}"; do
-            gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?ref=${GITHUB_REF}" \
-              --jq ".actions_caches[] | select(.key | startswith(\"$prefix\")) | .id"
-          done | sort -u | while read -r cache_id; do
-            [ -n "$cache_id" ] || continue
-            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
-            echo "[UMN Cache] One-time migration retired obsolete cache object $cache_id."
-          done
-      - name: Save one-time legacy cache migration marker
-        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
-          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
-
