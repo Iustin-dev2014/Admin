@@ -343,6 +343,50 @@ def register_critical_control_routes(
                 return jsonify(ok=False, error="Service started, but Nginx maintenance map could not be refreshed: " + str(exc)[:300]), 503
         return jsonify(ok=True, action=action, type=target_type, name=name, state="OFFLINE" if action == "stop" else "ONLINE")
 
+    @app.post("/dashboard/critical-control/runner")
+    def critical_control_runner():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        action = str(payload.get("action") or "")
+        run_id = str(payload.get("run_id") or "")
+        if action not in {"start", "stop"} or not re.fullmatch(r"\\d{6,20}", run_id):
+            return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
+        try:
+            if action == "stop":
+                snapshot = tailscale_peer_snapshot()
+                peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
+                if peer is None:
+                    return jsonify(ok=False, error="Personal Runner is not present in the verified Tailscale inventory."), 404
+                result = stop_personal_runner(run_id, snapshot)
+            else:
+                result = start_personal_runner()
+            return jsonify(ok=True, action=action, result=result)
+        except Exception as exc:
+            app.logger.exception("Critical Control Personal Runner action failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
+    @app.post("/dashboard/critical-control/minecraft")
+    def critical_control_minecraft():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        action = str(payload.get("action") or "")
+        instance_id = str(payload.get("instance_id") or "")
+        if action not in {"start", "stop"} or not re.fullmatch(r"umn-[A-Za-z0-9-]{4,96}", instance_id):
+            return jsonify(ok=False, error="Invalid Minecraft Hosting action or instance ID."), 400
+        try:
+            item = (load_registry().get("instances") or {}).get(instance_id)
+            if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
+                return jsonify(ok=False, error="Minecraft Hosting instance is not eligible for lifecycle control."), 404
+            result = cancel_active_hosting_workflows(item) if action == "stop" else dispatch_instance_start(item)
+            return jsonify(ok=True, action=action, instance_id=instance_id, result=result)
+        except Exception as exc:
+            app.logger.exception("Critical Control Minecraft Hosting action failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
     def run_full_action(action: str) -> None:
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
