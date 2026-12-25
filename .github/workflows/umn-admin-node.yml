@@ -476,9 +476,10 @@ jobs:
           # Actions cache entries are immutable. Use a stable permanent
           # namespace with a unique run/attempt snapshot so AI memory updates
           # are persisted instead of silently reusing the first saved database.
-          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-
+            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-
+            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-
             umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
             umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
@@ -4009,6 +4010,16 @@ jobs:
           path: runtime/regression/final-regression.log
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Save permanent UMN AI memory checkpoint before long-lived service loop
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .umn-ai-memory-cache
+            database/umn-max-features.sqlite3
+            database/.umn-max-vault.key
+          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
