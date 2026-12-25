@@ -7155,7 +7155,7 @@ async function loadCriticalControl(){
   (job.steps||[]).slice().reverse().forEach(x=>{const row=node('div','activityrow');row.append(node('strong',x.ok?'':'error',x.ok?'✓':'✕'),node('span','',x.message),node('small','muted',new Date((x.at||0)*1000).toLocaleTimeString()));steps.append(row);});
   if(!(job.steps||[]).length)steps.append(node('div','empty','Progress events will appear here in real time.'));
   const running=job.state==='running';
-  document.getElementById('criticalStopServices').disabled=running||!!d.can_start_services;
+  document.getElementById('criticalStopServices').disabled=running||!d.can_stop_services||!!d.full_stop_active;
   document.getElementById('criticalStartServices').disabled=running||!d.can_start_services||!!d.full_stop_active;
   document.getElementById('criticalFullStop').disabled=running||!!d.can_full_start;
   document.getElementById('criticalFullStart').disabled=running||!d.can_full_start;
