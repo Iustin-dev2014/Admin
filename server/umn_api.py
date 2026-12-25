@@ -12181,7 +12181,7 @@ _umn_register_critical_control_routes(
     app, dashboard_authenticated, dashboard_csrf_ok, _dashboard_password,
     load_registry, cancel_active_hosting_workflows, dispatch_instance_start,
     _personal_runner_peers, _personal_runner_tailscale_snapshot,
-    _stop_personal_runner, _start_personal_runner, _active_personal_runner_runs,
+    _stop_personal_runner, _start_personal_runner, _active_personal_runner_runs, sync_admin_vault_snapshot,
 )
 
 
