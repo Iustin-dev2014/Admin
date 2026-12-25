@@ -148,6 +148,27 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(allowed.status_code, 200)
                 self.assertTrue(allowed.get_json()["full_stop_active"])
 
+    def test_start_services_can_restore_individually_offline_services(self):
+        offline_inventory = {
+            "services": [{"name": "umn-nexora.service", "state": "INACTIVE", "available": True}],
+            "containers": [], "personal_runners": [], "personal_runner_workflows": [],
+            "minecraft_instances": [], "registry_error": "", "runner_workflow_error": "",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "inventory", return_value=offline_inventory), \
+                 patch.object(control.threading, "Thread") as thread_factory:
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post(
+                    "/dashboard/critical-control/start-services",
+                    json={"csrf": "test-csrf"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.get_json()["accepted"])
+                thread_factory.assert_called_once()
+                thread_factory.return_value.start.assert_called_once()
+
     def test_service_stop_sets_offline_state_before_reporting_success(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
