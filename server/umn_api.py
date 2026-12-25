@@ -11993,6 +11993,14 @@ app.config["UMN_DASHBOARD_AUTH_CHECK"] = dashboard_authenticated
 app.config["UMN_DASHBOARD_CSRF_CHECK"] = dashboard_csrf_ok
 _umn_register_cloud_routes(app, _umn_cloud_send_email)
 
+from umn_critical_control import register_critical_control_routes as _umn_register_critical_control_routes
+_umn_register_critical_control_routes(
+    app, dashboard_authenticated, dashboard_csrf_ok, _dashboard_password,
+    load_registry, cancel_active_hosting_workflows, dispatch_instance_start,
+    _personal_runner_peers, _personal_runner_tailscale_snapshot,
+    _stop_personal_runner, _start_personal_runner,
+)
+
 
 @app.get("/api/v1/ai/capabilities/<instance_id>")
 def umn_ai_capabilities(instance_id):
