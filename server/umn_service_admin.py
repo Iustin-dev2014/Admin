@@ -225,7 +225,9 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
         return {"ok": True, "service": "cloud", "account_id": account_id, "action": action}
 
     if service == "nexora":
-        with _connect(NEXORA_DB) as db:
+        with closing(_connect(NEXORA_DB)) as db:
+            _ensure_nexora_account_limits(db)
+            db.commit()
             account = db.execute("SELECT username FROM accounts WHERE username=? COLLATE NOCASE", (account_id,)).fetchone()
             if not account:
                 raise ValueError("NEXORA account not found.")
