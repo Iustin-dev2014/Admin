@@ -247,6 +247,12 @@ def register_critical_control_routes(
             peers = []
             runner_error = type(exc).__name__ + ": " + str(exc)[:180]
         try:
+            runner_workflows = active_personal_runner_runs()
+            workflow_error = ""
+        except Exception as exc:
+            runner_workflows = []
+            workflow_error = type(exc).__name__ + ": " + str(exc)[:180]
+        try:
             registry = load_registry()
             instances = []
             for instance_id, item in (registry.get("instances") or {}).items():
@@ -370,8 +376,9 @@ def register_critical_control_routes(
             if action == "stop":
                 snapshot = tailscale_peer_snapshot()
                 peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
-                if peer is None:
-                    return jsonify(ok=False, error="Personal Runner is not present in the verified Tailscale inventory."), 404
+                active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
+                if peer is None and run_id not in active:
+                    return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
                 result = stop_personal_runner(run_id, snapshot)
             else:
                 result = start_personal_runner()
@@ -407,16 +414,17 @@ def register_critical_control_routes(
             active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
             active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
+            active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("online")]
             state = _state_file()
             if action == "full-stop":
-                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(online_runners), "minecraft_instances": active_instances, "created_at": int(time.time())}
+                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "created_at": int(time.time())}
                 state["last_full_stop_snapshot"] = snapshot
                 all_targets = set(active_services + active_containers)
                 state["offline_targets"] = sorted(all_targets)
                 _save_state(state)
                 _write_maintenance_map(all_targets)
-                total = len(active_instances) + len(online_runners) + len(active_containers) + len(active_services)
+                total = len(active_instances) + len(active_runner_workflows) + len(active_containers) + len(active_services)
                 _record_job(total=max(total, 1), message="Stopping Minecraft Hosting, Personal Runners, containers and services…")
                 for instance in active_instances:
                     try:
@@ -429,12 +437,12 @@ def register_critical_control_routes(
                     peer_snapshot = tailscale_peer_snapshot()
                 except Exception:
                     pass
-                for peer in online_runners:
+                for runner in active_runner_workflows:
                     try:
-                        stop_personal_runner(str(peer["run_id"]), peer_snapshot)
-                        _step("Personal Runner stop requested: " + str(peer["hostname"]))
+                        stop_personal_runner(str(runner["run_id"]), peer_snapshot)
+                        _step("Personal Runner stop requested: workflow " + str(runner["run_id"]))
                     except Exception as exc:
-                        _step("Personal Runner stop failed: " + str(exc)[:180], False)
+                        _step("Personal Runner stop failed: " + str(runner.get("run_id")) + " · " + str(exc)[:180], False)
                 for name in active_containers:
                     try:
                         result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
@@ -511,6 +519,11 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running":
                 return jsonify(ok=False, error="Another emergency operation is already running."), 409
+        persisted = _state_file()
+        if action == "full-stop" and persisted.get("last_full_stop_snapshot"):
+            return jsonify(ok=False, error="A Full Stop snapshot already exists. Use FULL START to restore it first."), 409
+        if action == "full-start" and not persisted.get("last_full_stop_snapshot"):
+            return jsonify(ok=False, error="There is no saved Full Stop snapshot to restore."), 409
             thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action)
