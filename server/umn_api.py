@@ -7099,12 +7099,12 @@ function criticalRow(root,title,details,state,action,handler){
 async function loadCriticalControl(){
  try{
   const d=await readApi(await fetch('/dashboard/critical-control/state',{cache:'no-store'}));
-  const services=d.services||[],containers=d.containers||[],minecraft=d.minecraft_instances||[],runners=d.personal_runners||[];
+  const services=d.services||[],containers=d.containers||[],minecraft=d.minecraft_instances||[],runners=d.personal_runners||[],runnerWorkflows=d.personal_runner_workflows||[];
   document.getElementById('criticalStatus').textContent='● LIVE · '+new Date().toLocaleTimeString();
   document.getElementById('criticalServiceCount').textContent=services.length;
   document.getElementById('criticalContainerCount').textContent=containers.length;
   document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
-  document.getElementById('criticalRunnerCount').textContent=runners.length;
+  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.length||runners.length;
   const serviceRoot=document.getElementById('criticalServices');serviceRoot.replaceChildren();
   services.forEach(x=>{
    const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='ACTIVE';
@@ -7122,9 +7122,12 @@ async function loadCriticalControl(){
   minecraft.forEach(x=>criticalRow(minecraftRoot,x.id,x.repository+' · run '+(x.run_id||'—')+' · '+(x.status||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalMinecraftAction(x.id,x.online?'stop':'start')));
   if(!minecraft.length)minecraftRoot.append(node('div','empty','No eligible Minecraft Hosting instances.'));
   const runnerRoot=document.getElementById('criticalRunners');runnerRoot.replaceChildren();
+  const peerRunIds=new Set(runners.map(x=>String(x.run_id)));
   runners.forEach(x=>criticalRow(runnerRoot,x.hostname,x.ip+' · workflow '+x.run_id+' · '+(x.last_seen||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalRunnerAction(x.run_id,x.online?'stop':'start')));
+  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),'STARTING','STOP',()=>criticalRunnerAction(x.run_id,'stop')));
   if(d.runner_error)runnerRoot.append(node('div','muted','Tailscale inventory: '+d.runner_error));
-  if(!runners.length&&!d.runner_error)runnerRoot.append(node('div','empty','No Personal Runner devices were found.'));
+  if(d.runner_workflow_error)runnerRoot.append(node('div','muted','GitHub Actions inventory: '+d.runner_workflow_error));
+  if(!runners.length&&!runnerWorkflows.length&&!d.runner_error&&!d.runner_workflow_error)runnerRoot.append(node('div','empty','No Personal Runner devices or active workflows were found.'));
   const protectedRoot=document.getElementById('criticalProtected');protectedRoot.replaceChildren();
   Object.entries(d.protected||{}).forEach(([k,v])=>protectedRoot.append(node('span','',k.replaceAll('_',' ').toUpperCase()),node('b','',v)));
   const job=d.job||{};document.getElementById('criticalJobBadge').textContent=(job.state||'idle').replaceAll('_',' ').toUpperCase();
