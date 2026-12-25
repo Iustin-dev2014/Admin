@@ -677,6 +677,10 @@ def install_bulwark_full(admin_ip):
 # are forwarded to the existing Admin Flask TLS listener on 8443.
 # Bind only to the Admin Tailscale IP: the runner's outbound-proxy owns
 # 127.0.0.2:443, which conflicts with a wildcard 0.0.0.0:443 listener.
+map $host $umn_critical_offline {{
+    default 0;
+    include /etc/nginx/umn/critical-control.map;
+}}
 server {{
     listen {admin_ip}:443 ssl;
     server_name mail.umn.internal;
@@ -1003,6 +1007,17 @@ server {{
     run(["sudo", "install", "-d", "-m", "0755", "/var/cache/nginx/umn-pypi"])
     run(["sudo", "install", "-m", "0644", str(pypi_cache), "/etc/nginx/conf.d/umn-nexora-pypi-cache.conf"])
     pypi_cache.unlink(missing_ok=True)
+
+    nginx_config = nginx_config.replace(
+        "server {\\n",
+        "server {\\n    if ($umn_critical_offline) { return 503 \\"503 SERVICE UNAVAILABLE\\"; }\\n",
+    )
+    run(["sudo", "install", "-d", "-m", "0755", "/etc/nginx/umn"])
+    if run(["sudo", "test", "-f", "/etc/nginx/umn/critical-control.map"], check=False).returncode:
+        empty_map = Path("/tmp/umn-critical-control.map")
+        empty_map.write_text("", encoding="utf-8")
+        run(["sudo", "install", "-m", "0644", str(empty_map), "/etc/nginx/umn/critical-control.map"])
+        empty_map.unlink(missing_ok=True)
 
     temporary_nginx = Path("/tmp/umn-bulwark-nginx.conf")
     temporary_nginx.write_text(nginx_config, encoding="utf-8")
