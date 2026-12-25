@@ -7,7 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
@@ -57,6 +59,42 @@ def _save_mailbox_registry(payload: dict[str, Any]) -> None:
             pass
 
 
+def _mail_api():
+    module = sys.modules.get("umn_api") or sys.modules.get("server.umn_api")
+    if module is None:
+        try:
+            import umn_api as module
+        except ImportError as exc:
+            raise RuntimeError("The UMN Mail administration API is not loaded.") from exc
+    return module
+
+
+def _mail_account(api, account_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    registry = _mailbox_registry()
+    entry = registry["mailboxes"].get(account_id)
+    if not isinstance(entry, dict) or entry.get("status") != "active":
+        raise ValueError("An active UMN Mailbox account is required.")
+    stalwart_id = str(entry.get("stalwart_id") or "")
+    if not stalwart_id:
+        raise RuntimeError("This mailbox has no verified Stalwart account identity.")
+    result = api.stalwart_jmap("x:Account/get", {"ids": [stalwart_id]})
+    items = result.get("list", []) if isinstance(result, dict) else []
+    if len(items) != 1 or str(items[0].get("id") or "") != stalwart_id:
+        raise RuntimeError("The mailbox could not be verified against Stalwart.")
+    return registry, entry, items[0]
+
+
+def _record_mail_admin_audit(registry: dict[str, Any], account_id: str, action: str, actor: str, detail: dict[str, Any]) -> None:
+    records = registry.setdefault("admin_audit", [])
+    if not isinstance(records, list):
+        records = []
+    records.append({
+        "account_id": account_id, "action": action, "actor": str(actor)[:80],
+        "created_at": int(time.time()), "detail": json.dumps(detail, ensure_ascii=False)[:400],
+    })
+    registry["admin_audit"] = records[-500:]
+
+
 def list_accounts(service: str) -> dict[str, Any]:
     service = str(service or "").lower()
     if service == "cloud":
@@ -101,6 +139,9 @@ def list_accounts(service: str) -> dict[str, Any]:
                 "account_id": str(account_id), "email": str(item.get("email") or ""),
                 "domain": str(item.get("domain") or ""), "localpart": str(item.get("localpart") or ""),
                 "status": str(item.get("status") or "unknown"),
+                "quota_bytes": int(item.get("quota_bytes") or 1073741824),
+                "selected_email": str(item.get("selected_email") or item.get("email") or ""),
+                "managed_aliases": item.get("managed_aliases") if isinstance(item.get("managed_aliases"), list) else [],
                 "created_at": item.get("created_at"), "updated_at": item.get("updated_at"),
                 "newsletter_subscribed": bool(item.get("newsletter_subscribed")),
                 "newsletter_consent_version": str(item.get("newsletter_consent_version") or ""),
@@ -112,7 +153,7 @@ def list_accounts(service: str) -> dict[str, Any]:
             })
         accounts.sort(key=lambda item: (item["email"].lower(), item["account_id"]))
         return {"ok": True, "service": "mail", "accounts": accounts,
-                "actions": ["set_newsletter"]}
+                "actions": ["set_newsletter", "set_quota", "add_alias", "remove_alias"]}
 
     raise ValueError("Unknown account service. Use cloud, nexora or mail.")
 
@@ -219,20 +260,79 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
         return {"ok": True, "service": "nexora", "account_id": username, "action": action}
 
     if service == "mail":
-        if action != "set_newsletter":
-            raise ValueError("Mail account action is not available through the mailbox registry.")
-        enabled = payload.get("enabled")
-        if enabled is not False:
-            raise ValueError("An administrator may unsubscribe a mailbox, but newsletter opt-in must be confirmed by the mailbox owner.")
+        api = _mail_api()
         with _MAILBOX_LOCK:
-            registry = _mailbox_registry()
-            item = registry["mailboxes"].get(account_id)
-            if not isinstance(item, dict):
-                raise ValueError("UMN Mailbox account not found.")
-            item["newsletter_subscribed"] = False
-            item["newsletter_updated_at"] = now
+            registry, item, stalwart = _mail_account(api, account_id)
+            stalwart_id = str(item["stalwart_id"])
+            if action == "set_newsletter":
+                enabled = payload.get("enabled")
+                if enabled is not False:
+                    raise ValueError("An administrator may unsubscribe a mailbox, but newsletter opt-in must be confirmed by the mailbox owner.")
+                item["newsletter_subscribed"] = False
+                item["newsletter_updated_at"] = now
+            elif action == "set_quota":
+                quota = int(payload.get("quota_bytes") or 0)
+                if quota < 1024 * 1024 or quota > CLOUD_MAX_ALLOCATION:
+                    raise ValueError("Mail quota must be between 1 MiB and 5 GiB.")
+                result = api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {"quotas/maxDiskQuota": quota}}})
+                if (result.get("notUpdated") or {}).get(stalwart_id):
+                    raise RuntimeError("Stalwart rejected the mailbox quota change.")
+                item["quota_bytes"] = quota
+            elif action == "add_alias":
+                localpart = str(payload.get("localpart") or "").strip().lower()
+                if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?", localpart)
+                        or ".." in localpart or ".-" in localpart or "-." in localpart
+                        or localpart in {"admin", "postmaster", "abuse", "root", "security", "hostmaster", "mailer-daemon"}):
+                    raise ValueError("Choose a valid, non-reserved mailbox alias.")
+                aliases = stalwart.get("aliases") if isinstance(stalwart.get("aliases"), dict) else {}
+                if any(str(alias.get("name") or "").lower() == localpart for alias in aliases.values() if isinstance(alias, dict)):
+                    raise ValueError("This mailbox alias already exists.")
+                primary = str(item.get("localpart") or item.get("email", "").split("@", 1)[0])
+                if localpart == primary:
+                    raise ValueError("The primary mailbox address is already assigned.")
+                numeric = [int(key) for key in aliases if str(key).isdigit()]
+                index = str(max(numeric, default=-1) + 1)
+                domain_id = api.find_stalwart_domain()
+                result = api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {
+                    "aliases/" + index: {"name": localpart, "domainId": domain_id}
+                }}})
+                if (result.get("notUpdated") or {}).get(stalwart_id):
+                    raise RuntimeError("Stalwart rejected the mailbox alias.")
+                try:
+                    password = api.decrypt_mail_password(str(item.get("password_ciphertext") or ""))
+                    api.verify_stalwart_mail_login(localpart + "@mail.umn.internal", password)
+                except Exception:
+                    api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {"aliases/" + index: None}}})
+                    raise
+                managed = item.get("managed_aliases") if isinstance(item.get("managed_aliases"), list) else []
+                managed.append({"localpart": localpart, "index": index})
+                item["managed_aliases"] = managed
+            elif action == "remove_alias":
+                localpart = str(payload.get("localpart") or "").strip().lower()
+                managed = item.get("managed_aliases") if isinstance(item.get("managed_aliases"), list) else []
+                selected = next((entry for entry in managed if str(entry.get("localpart") or "").lower() == localpart), None)
+                if not selected:
+                    raise ValueError("This alias is not registered as a managed alias for the mailbox.")
+                index = str(selected.get("index") or "")
+                result = api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {"aliases/" + index: None}}})
+                if (result.get("notUpdated") or {}).get(stalwart_id):
+                    raise RuntimeError("Stalwart refused to remove the mailbox alias.")
+                item["managed_aliases"] = [entry for entry in managed if entry is not selected]
+                if str(item.get("selected_email") or "").lower() == localpart + "@mail.umn.internal":
+                    item["selected_email"] = str(item.get("email") or "")
+                    item.pop("selected_alias_index", None)
+            else:
+                raise ValueError("Unsupported UMN Mail account action.")
+            item["updated_at"] = now
             registry["updated_at"] = now
+            _record_mail_admin_audit(registry, account_id, action, actor, payload)
             _save_mailbox_registry(registry)
+            try:
+                api.persist_paths([api.MAILBOXES_PATH], "DASHBIRD Admin: " + action + " for mailbox " + account_id)
+            except Exception:
+                # The durable local registry and Stalwart change are already committed.
+                # The Admin Vault sync worker will retry the snapshot.
+                pass
         return {"ok": True, "service": "mail", "account_id": account_id, "action": action}
 
     raise ValueError("Unknown account service. Use cloud, nexora or mail.")
