@@ -1,11 +1,33 @@
 """Regression tests for the standalone NEXORA signup service."""
+import tempfile
+from pathlib import Path
 from tornado.testing import AsyncHTTPTestCase
 from unittest.mock import patch
+from server import umn_vgpu
 from server.umn_nexora_signup import make_app
 
 class StandaloneSignupTests(AsyncHTTPTestCase):
     def get_app(self):
+        # The signup app registers the VGPU compatibility routes, which
+        # initialize SQLite. Keep each HTTP test hermetic and never touch the
+        # checkout's or a developer's persistent VGPU database.
+        self._vgpu_test_dir = tempfile.TemporaryDirectory(prefix="umn-vgpu-signup-test-")
+        self._vgpu_db_patch = patch.object(
+            umn_vgpu, "DB", Path(self._vgpu_test_dir.name) / "vgpu.sqlite3"
+        )
+        self._vgpu_db_patch.start()
         return make_app()
+
+    def tearDown(self):
+        try:
+            super().tearDown()
+        finally:
+            db_patch = getattr(self, "_vgpu_db_patch", None)
+            if db_patch is not None:
+                db_patch.stop()
+            temp_dir = getattr(self, "_vgpu_test_dir", None)
+            if temp_dir is not None:
+                temp_dir.cleanup()
 
     def test_signup_page_and_post_are_not_jupyterhub(self):
         response=self.fetch("/nexora/sign-up")
