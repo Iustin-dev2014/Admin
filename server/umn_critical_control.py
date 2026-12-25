@@ -434,7 +434,10 @@ def register_critical_control_routes(
             try:
                 _write_maintenance_map(offline)
             except Exception as exc:
-                return jsonify(ok=False, error="Service started, but Nginx maintenance map could not be refreshed: " + str(exc)[:300]), 503
+                offline.add(target_key)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                return jsonify(ok=False, error="Service started, but its OFFLINE maintenance gate could not be safely cleared: " + str(exc)[:300]), 503
         return jsonify(ok=True, action=action, type=target_type, name=name, state="OFFLINE" if action == "stop" else "ONLINE")
 
     @app.post("/dashboard/critical-control/runner")
@@ -557,7 +560,11 @@ def register_critical_control_routes(
                 try:
                     _write_maintenance_map(offline)
                 except Exception as exc:
-                    _step("Nginx maintenance map refresh failed: " + str(exc)[:180], False)
+                    offline.update(services)
+                    offline.update(containers)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    _step("Nginx maintenance map refresh failed; restored OFFLINE state: " + str(exc)[:160], False)
                 job = _job_snapshot()
                 if not any(not item.get("ok") for item in job.get("steps", [])):
                     state.pop("service_only_snapshot", None)
@@ -688,7 +695,11 @@ def register_critical_control_routes(
                 try:
                     _write_maintenance_map(offline)
                 except Exception as exc:
-                    _step("Nginx maintenance map refresh failed: " + str(exc)[:180], False)
+                    offline.update(services)
+                    offline.update(containers)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    _step("Nginx maintenance map refresh failed; application hosts remain OFFLINE: " + str(exc)[:150], False)
                 for instance in snapshot.get("minecraft_instances") or []:
                     try:
                         dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21"})
