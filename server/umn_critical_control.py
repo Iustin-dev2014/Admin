@@ -419,10 +419,15 @@ def register_critical_control_routes(
             state["offline_targets"] = sorted(offline)
             _save_state(state)
             try:
+                persist_control_state()
                 _write_maintenance_map(offline)
             except Exception as exc:
                 state["offline_targets"] = sorted(previous)
                 _save_state(state)
+                try:
+                    persist_control_state()
+                except Exception:
+                    app.logger.exception("Could not persist the rollback of an unsuccessful service stop.")
                 return jsonify(ok=False, error=str(exc)[:500]), 503
         result = _sudo(command, timeout=90)
         if result.returncode:
@@ -430,6 +435,7 @@ def register_critical_control_routes(
                 state["offline_targets"] = sorted(previous)
                 _save_state(state)
                 try:
+                    persist_control_state()
                     _write_maintenance_map(previous)
                 except Exception:
                     app.logger.exception("Could not roll back maintenance map after failed stop.")
@@ -439,11 +445,16 @@ def register_critical_control_routes(
             state["offline_targets"] = sorted(offline)
             _save_state(state)
             try:
+                persist_control_state()
                 _write_maintenance_map(offline)
             except Exception as exc:
                 offline.add(target_key)
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
+                try:
+                    persist_control_state()
+                except Exception:
+                    app.logger.exception("Could not persist the rollback of a failed service start.")
                 return jsonify(ok=False, error="Service started, but its OFFLINE maintenance gate could not be safely cleared: " + str(exc)[:300]), 503
         return jsonify(ok=True, action=action, type=target_type, name=name, state="OFFLINE" if action == "stop" else "ONLINE")
 
