@@ -16,11 +16,11 @@ from typing import Any, Callable
 
 LOGGER = logging.getLogger("umn-critical-control")
 PROTECTED_UNITS = {
-    "nginx.service", "tailscaled.service", "docker.service", "containerd.service",
+    "nginx.service", "umn-nginx.service", "tailscaled.service", "umn-tailscale.service", "docker.service", "containerd.service",
     "ssh.service", "sshd.service", "systemd-resolved.service", "systemd-networkd.service",
     "dbus.service", "cron.service", "umn-coredns.service", "umn-admin-api.service", "umn-admin-node.service",
 }
-PROTECTED_CONTAINERS = {"umn-coredns"}
+PROTECTED_CONTAINERS = {"umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node", "dashbird-admin"}
 SERVICE_PREFIXES = ("umn-",)
 EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "redis-server", "redis")
 UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,160}\.service$")
@@ -136,7 +136,7 @@ def _container_inventory() -> list[dict[str, Any]]:
             continue
         name, state, status = parts[:3]
         image = parts[3] if len(parts) > 3 else ""
-        if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS:
+        if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or name.startswith("umn-admin"):
             continue
         if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis"))):
             continue
