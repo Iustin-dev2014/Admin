@@ -64,9 +64,10 @@ class ServiceAdminTests(unittest.TestCase):
     def test_cloud_quota_and_session_revocation_are_applied(self):
         admin.apply_account_action("cloud", "cloud-1", "set_quota", {"quota_bytes": 200 * 1024 * 1024})
         admin.apply_account_action("cloud", "cloud-1", "revoke_sessions", {})
+        admin.apply_account_action("cloud", "cloud-1", "set_billing_owner", {"billing_owner":"finance-admin"})
         with sqlite3.connect(self.cloud) as db:
-            row = db.execute("SELECT quota_bytes,quota_source,session_version FROM accounts WHERE user_id='cloud-1'").fetchone()
-        self.assertEqual(row, (200 * 1024 * 1024, "manual", 3))
+            row = db.execute("SELECT quota_bytes,quota_source,session_version,billing_owner FROM accounts WHERE user_id='cloud-1'").fetchone()
+        self.assertEqual(row, (200 * 1024 * 1024, "manual", 3, "finance-admin"))
 
     def test_cloud_rejects_allocation_over_repository_limit(self):
         with self.assertRaisesRegex(ValueError, "5 GiB"):
