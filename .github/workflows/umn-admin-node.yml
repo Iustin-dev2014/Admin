@@ -745,6 +745,7 @@ jobs:
               --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-cpp.log" \
               --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
+              --setenv="LD_LIBRARY_PATH=$LD_LIBRARY_PATH" \
               /usr/local/bin/llama-server "${runtime_args[@]}" "$@"; then
               return 1
             fi
@@ -936,6 +937,7 @@ jobs:
                 --property="StandardOutput=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
                 --property="StandardError=append:$GITHUB_WORKSPACE/logs/llama-gemma.log" \
                 --setenv="OMP_NUM_THREADS=$THREADS" --setenv="OPENBLAS_NUM_THREADS=$THREADS" \
+                --setenv="LD_LIBRARY_PATH=$LD_LIBRARY_PATH" \
                 /usr/local/bin/llama-server \
                 --model "$GEMMA_FILE" --alias gemma4:e2b --host 127.0.0.1 --port 11436 \
                 --ctx-size 8192 --threads "$THREADS" --threads-batch "$THREADS" \

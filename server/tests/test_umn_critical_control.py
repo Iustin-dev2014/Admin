@@ -488,6 +488,7 @@ class CriticalControlTests(unittest.TestCase):
         self.assertLess(dependency_check, cached_binary_check)
         self.assertIn('export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin:', workflow)
         self.assertIn('MISSING_LLAMA_LIBS="$(ldd /usr/local/bin/llama-server', workflow)
+        self.assertGreaterEqual(workflow.count('--setenv="LD_LIBRARY_PATH=$LD_LIBRARY_PATH"'), 2)
 
     def test_online_site_action_persists_and_applies_nginx_online_override(self):
         with tempfile.TemporaryDirectory() as directory:
