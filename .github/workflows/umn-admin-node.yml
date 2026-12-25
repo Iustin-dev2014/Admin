@@ -552,9 +552,22 @@ jobs:
 
           # A cached llama-server still needs its shared system runtime libraries.
           # Install these independently of whether CMake is skipped on a cache hit.
-          if ! dpkg-query -W -f='${db:Status-Status}' libopenblas0 2>/dev/null | grep -qx installed; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends libopenblas0
+          # Install the concrete OpenBLAS provider package, not the virtual libopenblas0
+          # metapackage: llama-server links against libopenblas.so.0 at runtime.
+          if ! ldconfig -p 2>/dev/null | grep -q 'libopenblas\.so\.0'; then
+            APT_UPDATED_MARKER="${RUNNER_TEMP:-/tmp}/umn-apt-index-updated"
+            if [ ! -f "$APT_UPDATED_MARKER" ]; then
+              sudo apt-get update -qq
+              touch "$APT_UPDATED_MARKER"
+            fi
+            sudo apt-get install -y --no-install-recommends libopenblas-dev
+            sudo ldconfig
+          fi
+          if ! ldconfig -p 2>/dev/null | grep -q 'libopenblas\.so\.0'; then
+            echo "::error::OpenBLAS runtime provider is still unavailable after installing libopenblas-dev."
+            dpkg-query -W 'libopenblas*' 2>/dev/null || true
+            ldconfig -p 2>/dev/null | grep -i openblas || true
+            exit 1
           fi
 
           BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"

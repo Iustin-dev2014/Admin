@@ -481,6 +481,13 @@ class CriticalControlTests(unittest.TestCase):
         self.assertNotIn("admin.umn.internal", hosts)
 
 
+    def test_admin_llama_cache_installs_concrete_openblas_runtime_provider(self):
+        workflow = Path(".github/workflows/umn-admin-node.yml").read_text(encoding="utf-8")
+        runtime_section = workflow[workflow.index("# Install the concrete OpenBLAS provider package"):workflow.index('BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"')]
+        self.assertIn("libopenblas-dev", runtime_section)
+        self.assertIn("ldconfig -p", runtime_section)
+        self.assertIn("sudo ldconfig", runtime_section)
+
     def test_admin_llama_cache_installs_runtime_dependencies_even_on_cache_hit(self):
         workflow = Path(".github/workflows/umn-admin-node.yml").read_text(encoding="utf-8")
         dependency_check = workflow.index("libopenblas0")
