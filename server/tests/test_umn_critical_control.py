@@ -50,6 +50,20 @@ class CriticalControlTests(unittest.TestCase):
         state = self.client.get("/dashboard/critical-control/state")
         self.assertEqual(state.status_code, 403)
 
+    def test_elevation_survives_page_reload_and_state_refresh_for_five_minutes(self):
+        response = self.client.post(
+            "/dashboard/critical-control/reauth",
+            json={"password": "rotating-admin-password", "csrf": "test-csrf"},
+        )
+        self.assertEqual(response.status_code, 200)
+        with patch.object(control, "_unit_inventory", return_value=[]), \
+             patch.object(control, "_container_inventory", return_value=[]), \
+             patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \
+             patch.object(control, "_host_metrics", return_value={}):
+            self.assertEqual(self.client.get("/control-panel").status_code, 200)
+            self.assertEqual(self.client.get("/dashboard/critical-control/state").status_code, 200)
+            self.assertEqual(self.client.get("/control-panel").status_code, 200)
+
     def test_rotating_admin_password_grants_short_lived_elevation(self):
         response = self.client.post(
             "/dashboard/critical-control/reauth",
@@ -176,6 +190,25 @@ class CriticalControlTests(unittest.TestCase):
                 thread_factory.assert_called_once()
                 thread_factory.return_value.start.assert_called_once()
 
+    def test_oneshot_service_start_is_success_when_systemd_reports_success_and_inactive(self):
+        completed = subprocess.CompletedProcess([], 0, "inactive", "")
+        details = subprocess.CompletedProcess([], 0, "Type=oneshot\nResult=success\nExecMainStatus=0\n", "")
+        with patch.object(control, "_sudo", side_effect=[completed, details]):
+            self.assertEqual(control._wait_for_target_state("service", "phpsessionclean.service", "start", timeout=1), "completed (oneshot)")
+
+    def test_cancel_endpoint_requests_cancellation_of_running_operation(self):
+        with patch.object(control, "STATE_PATH", Path(tempfile.mkdtemp()) / "state.json"):
+            with control._LOCK:
+                control._JOB.update(state="running", action="full-stop")
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post("/dashboard/critical-control/cancel", json={"csrf": "test-csrf"})
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(control._CANCEL_EVENT.is_set())
+            control._CANCEL_EVENT.clear()
+            with control._LOCK:
+                control._JOB.update(state="idle")
+
     def test_control_panel_is_a_dedicated_authenticated_page(self):
         response = self.client.get("/control-panel")
         self.assertEqual(response.status_code, 200)
@@ -185,8 +218,12 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("STOP SELECTED", body)
         self.assertIn("FULL STOP · ALL APPLICATIONS", body)
         self.assertIn("Incorrect Admin DASHBIRD password", body)
-        self.assertIn("about:blank", body)
-        self.assertIn("Processing authentication...", body)
+        self.assertIn("id=\"cancelOperation\"", body)
+        self.assertIn("function filterInventory()", body)
+        self.assertIn("function exportOperations()", body)
+        self.assertIn("async()=>{const authenticated=await refresh(true);if(authenticated)startPolling();}", body)
+        self.assertIn("class=\"overlay hidden\" id=\"authOverlay\"", body)
+        self.assertNotIn("await new Promise(resolve=>setTimeout(resolve,3000))", body)
         self.assertNotIn("confirm(", body)
         self.assertNotIn("prompt(", body)
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
