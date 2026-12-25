@@ -160,6 +160,11 @@ def _write_repo_file(repository: str, path: str, content: str, token: str, branc
             f"Could not write {repository}/{path} (HTTP {response.status_code})"
             + ((": " + detail[:650]) if detail else ".")
         )
+    saved_content, _ = _read_repo_file(repository, path, token, branch)
+    if saved_content != content:
+        raise RuntimeError(
+            f"GitHub accepted the write for {repository}/{path}, but read-back verification did not match."
+        )
 
 
 def _runner_repo_registry() -> dict[str, Any]:
