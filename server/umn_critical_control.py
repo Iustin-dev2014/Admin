@@ -491,8 +491,16 @@ def register_critical_control_routes(
         run_id = str(payload.get("run_id") or "")
         if action not in {"start", "stop"} or not re.fullmatch(r"\d{6,20}", run_id):
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
+        state = _state_file()
+        offline = set(state.get("offline_targets") or [])
+        previous = set(offline)
+        target = "runner:" + run_id
         try:
             if action == "stop":
+                offline.add(target)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
                 try:
                     snapshot = tailscale_peer_snapshot()
                 except Exception:
@@ -500,19 +508,23 @@ def register_critical_control_routes(
                 peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
                 active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
                 if peer is None and run_id not in active:
-                    return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
-                result = stop_personal_runner(run_id, snapshot)
+                    raise RuntimeError("Personal Runner is not present in the verified workflow or Tailscale inventory.")
+                try:
+                    result = stop_personal_runner(run_id, snapshot)
+                except Exception:
+                    state["offline_targets"] = sorted(previous)
+                    _save_state(state)
+                    try:
+                        persist_control_state()
+                    except Exception:
+                        app.logger.exception("Could not persist the rollback of a failed Personal Runner stop.")
+                    raise
             else:
                 result = start_personal_runner()
-            state = _state_file()
-            offline = set(state.get("offline_targets") or [])
-            target = "runner:" + run_id
-            if action == "stop":
-                offline.add(target)
-            else:
                 offline.discard(target)
-            state["offline_targets"] = sorted(offline)
-            _save_state(state)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
             return jsonify(ok=True, action=action, result=result)
         except Exception as exc:
             app.logger.exception("Critical Control Personal Runner action failed.")
