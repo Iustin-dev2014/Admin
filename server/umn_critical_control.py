@@ -35,7 +35,7 @@ HOSTS_BY_SERVICE = {
     "umn-mail": ("mail.umn.internal",),
     "umn-nexora": ("nexora.umn.internal",),
     "umn-vgpu": ("vgpu.umn.internal",),
-    "umn-pypi": ("pypi.api.umn.internal",),
+    "umn-pypi": ("pypi.api.umn.internal",),\n    "umn-nexora-pypi": ("pypi.api.umn.internal",),
 }
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", "runtime/critical-control-state.json"))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
@@ -92,7 +92,7 @@ def _unit_inventory() -> list[dict[str, Any]]:
     units = sorted({line.split()[0] for line in result.stdout.splitlines() if line.split() and _is_managed_unit(line.split()[0])})
     found = []
     for unit in units:
-        detail = _sudo(["systemctl", "show", unit, "--no-pager", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "MemoryCurrent", "-p", "CPUUsageNSec", "-p", "Description", "-p", "UnitFileState"], timeout=12)
+        detail = _sudo(["systemctl", "show", unit, "--no-pager", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "MemoryCurrent", "-p", "CPUUsageNSec", "-p", "Description", "-p", "UnitFileState", "-p", "FragmentPath", "-p", "NRestarts", "-p", "ExecMainStartTimestamp", "-p", "Result", "-p", "TasksCurrent", "-p", "TasksMax", "-p", "MemoryMax", "-p", "CPUQuotaPerSecUSec"], timeout=12)
         values = {}
         for line in detail.stdout.splitlines():
             if "=" in line:
@@ -107,6 +107,15 @@ def _unit_inventory() -> list[dict[str, Any]]:
             "cpu_time_ns": int(values.get("CPUUsageNSec", "0") or 0) if values.get("CPUUsageNSec", "").isdigit() else 0,
             "description": values.get("Description", unit),
             "enabled": values.get("UnitFileState", "unknown"),
+            "load_state": values.get("LoadState", "unknown"),
+            "fragment_path": values.get("FragmentPath", ""),
+            "restarts": int(values.get("NRestarts", "0") or 0) if values.get("NRestarts", "").isdigit() else 0,
+            "started_at": values.get("ExecMainStartTimestamp", ""),
+            "result": values.get("Result", ""),
+            "tasks_current": values.get("TasksCurrent", ""),
+            "tasks_max": values.get("TasksMax", ""),
+            "memory_max": values.get("MemoryMax", ""),
+            "cpu_quota": values.get("CPUQuotaPerSecUSec", ""),
             "available": detail.returncode == 0,
         })
     return found
