@@ -189,9 +189,13 @@ def configure_personal_runner_repository(repository: str, display_name: str, con
         if not workflow.startswith(marker):
             workflow = marker + workflow
         target_token = github_app_token(repository, {"contents": "write", "actions": "write"})
+        existing_workflow, _ = _read_repo_file(repository, WORKFLOW_PATH, target_token, selected["default_branch"])
+        if existing_workflow and RUNNER_MANAGED_MARKER not in existing_workflow and repository.lower() != REPOSITORY.lower():
+            raise ValueError("This repository already has a workflow at the UMN Personal Runner path that is not marked as DASHBIRD-managed. Rename or review it before continuing.")
         identity = {"schema_version": 1, "managed_by": RUNNER_MANAGED_MARKER, "repository": repository, "name": display_name,
                     "workflow_path": WORKFLOW_PATH, "created_at": datetime.now(timezone.utc).isoformat()}
-        _write_repo_file(repository, WORKFLOW_PATH, workflow, target_token, selected["default_branch"], "Configure UMN Personal Runner workflow")
+        if repository.lower() != REPOSITORY.lower():
+            _write_repo_file(repository, WORKFLOW_PATH, workflow, target_token, selected["default_branch"], "Configure UMN Personal Runner workflow")
         _write_repo_file(repository, RUNNER_IDENTITY_PATH, json.dumps(identity, ensure_ascii=False, indent=2), target_token,
                          selected["default_branch"], "Add UMN Personal Runner repository identity")
         registry = _runner_repo_registry()
@@ -222,7 +226,8 @@ def remove_personal_runner_repository(repository: str, delete_repository: bool =
             except Exception:
                 LOGGER.info("Repository deletion is not permitted for %s; falling back to managed-file cleanup.", repository, exc_info=True)
         token = github_app_token(repository, {"contents": "write"})
-        identity_text, _ = _read_repo_file(repository, RUNNER_IDENTITY_PATH, token)
+        branch = _runner_repository_branch(repository)
+        identity_text, _ = _read_repo_file(repository, RUNNER_IDENTITY_PATH, token, branch)
         if not identity_text:
             raise ValueError("No UMN identity file exists; refusing to remove unrelated repository files.")
         identity = json.loads(identity_text)
@@ -230,11 +235,11 @@ def remove_personal_runner_repository(repository: str, delete_repository: bool =
             raise ValueError("Repository identity is not managed by DASHBIRD.")
         removed = 0
         for path in (WORKFLOW_PATH, RUNNER_IDENTITY_PATH):
-            _, sha = _read_repo_file(repository, path, token)
+            _, sha = _read_repo_file(repository, path, token, branch)
             if not sha:
                 continue
             response = requests.delete(f"https://api.github.com/repos/{repository}/contents/{path}", headers=_github_headers(token),
-                                       json={"message": "Remove DASHBIRD-managed Personal Runner configuration", "sha": sha, "branch": "main"}, timeout=25)
+                                       json={"message": "Remove DASHBIRD-managed Personal Runner configuration", "sha": sha, "branch": branch}, timeout=25)
             if response.status_code not in (200, 201):
                 raise RuntimeError(f"Could not clean {repository}/{path} (HTTP {response.status_code}).")
             removed += 1
