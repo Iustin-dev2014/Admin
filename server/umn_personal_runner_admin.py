@@ -646,8 +646,12 @@ def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
     api_key = str(os.environ.get("UMN_TS_USER_API_KEY", "")).strip()
     if not api_key:
         raise RuntimeError("UMN_TS_USER_API_KEY is unavailable; refusing Tailscale device cleanup.")
-    token = github_app_token()
-    workflow_id = _get_workflow_id(token)
+    verified_repositories: list[tuple[str, str, int]] = []
+    for repository in configured_personal_runner_repositories():
+        token = github_app_token(repository, {"actions": "read"})
+        workflow_id = _get_workflow_id(token, repository)
+        run_api = f"https://api.github.com/repos/{repository}/actions/runs"
+        verified_repositories.append((repository, token, workflow_id))
     snapshot = tailscale_peer_snapshot()
     peers_by_hostname = {
         str(peer.get("HostName") or "").split(".")[0]: peer
@@ -678,12 +682,19 @@ def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
         if last_seen is None or (datetime.now(timezone.utc) - last_seen).total_seconds() < 60:
             kept += 1
             continue
-        run_response = requests.get(f"{RUN_API}/{int(run_id)}", headers=_github_headers(token), timeout=15)
-        if run_response.status_code != 200:
-            kept += 1
-            continue
-        run = run_response.json()
-        if int(run.get("workflow_id") or 0) != workflow_id or run.get("status") != "completed":
+        verified_completed = False
+        for repository, token, workflow_id in verified_repositories:
+            run_api = f"https://api.github.com/repos/{repository}/actions/runs"
+            run_response = requests.get(f"{run_api}/{int(run_id)}", headers=_github_headers(token), timeout=15)
+            if run_response.status_code != 200:
+                continue
+            run = run_response.json()
+            if (str(run.get("path") or "") == WORKFLOW_PATH
+                    and int(run.get("workflow_id") or 0) == workflow_id
+                    and run.get("status") == "completed"):
+                verified_completed = True
+                break
+        if not verified_completed:
             kept += 1
             continue
         device_id = str(device.get("id") or device.get("nodeId") or "")
