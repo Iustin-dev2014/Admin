@@ -107,6 +107,7 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
     """Wait for the runner's ephemeral public key and publish an encrypted, run-bound Tailscale key."""
     repository = REPOSITORY
     headers = _github_headers(token)
+    expected_workflow_id = _get_workflow_id(token)
     deadline = time.monotonic() + 240
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < deadline:
@@ -115,7 +116,8 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
             raise RuntimeError(f"Could not inspect Personal Runner runs for key delivery (HTTP {response.status_code}).")
         matches = [
             item for item in response.json().get("workflow_runs", [])
-            if request_id in str(item.get("display_title") or item.get("name") or "")
+            if int(item.get("workflow_id") or 0) == expected_workflow_id
+            and request_id in str(item.get("display_title") or item.get("name") or "")
             and str(item.get("status") or "").lower() in {"queued", "in_progress", "waiting", "requested", "pending"}
         ]
         if matches:
