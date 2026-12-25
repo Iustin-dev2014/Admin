@@ -62,6 +62,212 @@ def github_app_token(repository: str = REPOSITORY, permissions: dict[str, str] |
     return str(response.json()["token"])
 
 
+
+RUNNER_REGISTRY_PATH = ".umn/personal-runner-repositories.json"
+RUNNER_IDENTITY_PATH = ".umn/personal-runner.json"
+RUNNER_MANAGED_MARKER = "UMN_DASHBIRD_MANAGED_PERSONAL_RUNNER"
+_REPOSITORY_CONFIG_LOCK = threading.RLock()
+
+
+def _app_jwt() -> str:
+    app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
+    private_key = str(os.environ.get("UMN_GH_APP_PRIVATE_KEY", "")).replace("\\r\\n", "\n").replace("\\n", "\n").strip()
+    if not app_id.isdigit() or len(private_key) < 64:
+        raise RuntimeError("UMN GitHub App credentials are unavailable for repository discovery.")
+    now = int(time.time())
+    token = jwt.encode({"iat": now - 60, "exp": now + 540, "iss": app_id}, private_key, algorithm="RS256")
+    return token.decode("ascii") if isinstance(token, bytes) else str(token)
+
+
+def _installed_repositories() -> list[dict[str, Any]]:
+    headers = _github_headers(_app_jwt())
+    installations = requests.get("https://api.github.com/app/installations", headers=headers, params={"per_page": 100}, timeout=20)
+    if installations.status_code != 200:
+        raise RuntimeError(f"GitHub App installation scan failed (HTTP {installations.status_code}).")
+    found: dict[str, dict[str, Any]] = {}
+    for installation in installations.json():
+        iid = int(installation.get("id") or 0)
+        if not iid:
+            continue
+        token_response = requests.post(f"https://api.github.com/app/installations/{iid}/access_tokens", headers=headers, json={}, timeout=20)
+        if token_response.status_code != 201:
+            raise RuntimeError(f"Could not authorize repository scan for installation {iid} (HTTP {token_response.status_code}).")
+        token = str(token_response.json().get("token") or "")
+        for page in range(1, 11):
+            response = requests.get("https://api.github.com/installation/repositories", headers=_github_headers(token), params={"per_page": 100, "page": page}, timeout=20)
+            if response.status_code != 200:
+                raise RuntimeError(f"Installed repository scan failed (HTTP {response.status_code}).")
+            items = response.json().get("repositories", [])
+            for item in items:
+                name = str(item.get("full_name") or "")
+                if name:
+                    found[name.lower()] = {"repository": name, "default_branch": str(item.get("default_branch") or "main"),
+                                           "private": bool(item.get("private")), "html_url": str(item.get("html_url") or "")}
+            if len(items) < 100:
+                break
+    return sorted(found.values(), key=lambda item: item["repository"].lower())
+
+
+def _read_repo_file(repository: str, path: str, token: str, branch: str = "main") -> tuple[str | None, str | None]:
+    response = requests.get(f"https://api.github.com/repos/{repository}/contents/{path}", headers=_github_headers(token), params={"ref": branch}, timeout=20)
+    if response.status_code == 404:
+        return None, None
+    if response.status_code != 200:
+        raise RuntimeError(f"Could not inspect {repository}/{path} (HTTP {response.status_code}).")
+    item = response.json()
+    content = base64.b64decode("".join(str(item.get("content") or "").split())).decode("utf-8")
+    return content, str(item.get("sha") or "")
+
+
+def _write_repo_file(repository: str, path: str, content: str, token: str, branch: str, message: str) -> None:
+    _, sha = _read_repo_file(repository, path, token, branch)
+    payload: dict[str, Any] = {"message": message, "content": base64.b64encode(content.encode("utf-8")).decode("ascii"), "branch": branch}
+    if sha:
+        payload["sha"] = sha
+    response = requests.put(f"https://api.github.com/repos/{repository}/contents/{path}", headers=_github_headers(token), json=payload, timeout=30)
+    if response.status_code not in (200, 201):
+        raise RuntimeError(f"Could not write {repository}/{path} (HTTP {response.status_code}).")
+
+
+def _runner_repo_registry() -> dict[str, Any]:
+    token = github_app_token(REPOSITORY, {"contents": "read"})
+    content, _ = _read_repo_file(REPOSITORY, RUNNER_REGISTRY_PATH, token)
+    if not content:
+        return {"schema_version": 1, "repositories": {REPOSITORY.lower(): {"repository": REPOSITORY, "name": "Primary Personal Runner", "managed": True}}}
+    payload = json.loads(content)
+    if not isinstance(payload, dict) or not isinstance(payload.get("repositories"), dict):
+        raise RuntimeError("Personal Runner repository registry has an invalid schema.")
+    payload["repositories"].setdefault(REPOSITORY.lower(), {"repository": REPOSITORY, "name": "Primary Personal Runner", "managed": True})
+    return payload
+
+
+def _save_runner_repo_registry(registry: dict[str, Any]) -> None:
+    token = github_app_token(REPOSITORY, {"contents": "write"})
+    _write_repo_file(REPOSITORY, RUNNER_REGISTRY_PATH, json.dumps(registry, ensure_ascii=False, indent=2), token, "main",
+                     "Update DASHBIRD Personal Runner repository registry")
+
+
+def list_personal_runner_repositories() -> dict[str, Any]:
+    installed = _installed_repositories()
+    configured = _runner_repo_registry().get("repositories") or {}
+    result = []
+    for item in installed:
+        repository = item["repository"]
+        token = github_app_token(repository, {"contents": "read"})
+        workflow, _ = _read_repo_file(repository, WORKFLOW_PATH, token, item["default_branch"])
+        identity, _ = _read_repo_file(repository, RUNNER_IDENTITY_PATH, token, item["default_branch"])
+        try:
+            identity_data = json.loads(identity) if identity else {}
+        except ValueError:
+            identity_data = {}
+        registered = configured.get(repository.lower()) or {}
+        result.append({**item, "name": str(registered.get("name") or identity_data.get("name") or repository.split("/", 1)[1]),
+                       "configured": bool(registered.get("managed") or identity_data.get("managed_by") == RUNNER_MANAGED_MARKER),
+                       "workflow_present": workflow is not None, "workflow_managed": bool(workflow and RUNNER_MANAGED_MARKER in workflow),
+                       "identity_present": identity is not None})
+    return {"ok": True, "repositories": result, "configured_count": sum(bool(item["configured"]) for item in result)}
+
+
+def configure_personal_runner_repository(repository: str, display_name: str, consent: bool = False) -> dict[str, Any]:
+    repository = str(repository or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+        raise ValueError("Choose exactly one valid owner/repository.")
+    if not consent:
+        raise ValueError("Explicit confirmation is required before writing repository files.")
+    display_name = str(display_name or repository.split("/", 1)[1]).strip()[:80]
+    if not display_name:
+        raise ValueError("Give this Personal Runner repository a display name.")
+    with _REPOSITORY_CONFIG_LOCK:
+        selected = next((item for item in _installed_repositories() if item["repository"].lower() == repository.lower()), None)
+        if not selected:
+            raise ValueError("The GitHub App is not installed on this repository. Install/authorize the bot first.")
+        source_token = github_app_token(REPOSITORY, {"contents": "read"})
+        workflow, _ = _read_repo_file(REPOSITORY, WORKFLOW_PATH, source_token, "main")
+        if not workflow or "workflow_dispatch:" not in workflow or "runner-public-key-" not in workflow:
+            raise RuntimeError("The canonical Admin-Runners workflow template failed identity validation.")
+        marker = "# " + RUNNER_MANAGED_MARKER + "\n"
+        if not workflow.startswith(marker):
+            workflow = marker + workflow
+        target_token = github_app_token(repository, {"contents": "write", "actions": "write"})
+        identity = {"schema_version": 1, "managed_by": RUNNER_MANAGED_MARKER, "repository": repository, "name": display_name,
+                    "workflow_path": WORKFLOW_PATH, "created_at": datetime.now(timezone.utc).isoformat()}
+        _write_repo_file(repository, WORKFLOW_PATH, workflow, target_token, selected["default_branch"], "Configure UMN Personal Runner workflow")
+        _write_repo_file(repository, RUNNER_IDENTITY_PATH, json.dumps(identity, ensure_ascii=False, indent=2), target_token,
+                         selected["default_branch"], "Add UMN Personal Runner repository identity")
+        registry = _runner_repo_registry()
+        registry.setdefault("repositories", {})[repository.lower()] = {"repository": repository, "name": display_name,
+                                                                       "managed": True, "workflow_path": WORKFLOW_PATH,
+                                                                       "default_branch": selected["default_branch"]}
+        _save_runner_repo_registry(registry)
+    return {"ok": True, "repository": repository, "name": display_name, "workflow_path": WORKFLOW_PATH,
+            "message": "Workflow and identity files configured successfully."}
+
+
+def remove_personal_runner_repository(repository: str, delete_repository: bool = False) -> dict[str, Any]:
+    repository = str(repository or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
+        raise ValueError("Invalid Personal Runner repository identity.")
+    if repository.lower() == REPOSITORY.lower():
+        raise ValueError("The primary Admin-Runners repository is protected.")
+    with _REPOSITORY_CONFIG_LOCK:
+        if delete_repository:
+            try:
+                token = github_app_token(repository, {"administration": "write"})
+                deleted = requests.delete(f"https://api.github.com/repos/{repository}", headers=_github_headers(token), timeout=25)
+                if deleted.status_code == 204:
+                    registry = _runner_repo_registry()
+                    registry.get("repositories", {}).pop(repository.lower(), None)
+                    _save_runner_repo_registry(registry)
+                    return {"ok": True, "deleted_repository": True, "cleaned_files": 0}
+            except Exception:
+                LOGGER.info("Repository deletion is not permitted for %s; falling back to managed-file cleanup.", repository, exc_info=True)
+        token = github_app_token(repository, {"contents": "write"})
+        identity_text, _ = _read_repo_file(repository, RUNNER_IDENTITY_PATH, token)
+        if not identity_text:
+            raise ValueError("No UMN identity file exists; refusing to remove unrelated repository files.")
+        identity = json.loads(identity_text)
+        if identity.get("managed_by") != RUNNER_MANAGED_MARKER:
+            raise ValueError("Repository identity is not managed by DASHBIRD.")
+        removed = 0
+        for path in (WORKFLOW_PATH, RUNNER_IDENTITY_PATH):
+            _, sha = _read_repo_file(repository, path, token)
+            if not sha:
+                continue
+            response = requests.delete(f"https://api.github.com/repos/{repository}/contents/{path}", headers=_github_headers(token),
+                                       json={"message": "Remove DASHBIRD-managed Personal Runner configuration", "sha": sha, "branch": "main"}, timeout=25)
+            if response.status_code not in (200, 201):
+                raise RuntimeError(f"Could not clean {repository}/{path} (HTTP {response.status_code}).")
+            removed += 1
+        registry = _runner_repo_registry()
+        registry.get("repositories", {}).pop(repository.lower(), None)
+        _save_runner_repo_registry(registry)
+    return {"ok": True, "deleted_repository": False, "cleaned_files": removed}
+
+
+def configured_personal_runner_repositories() -> list[str]:
+    registry = _runner_repo_registry()
+    values = [str(item.get("repository") or key) for key, item in (registry.get("repositories") or {}).items()
+              if isinstance(item, dict) and item.get("managed", True)]
+    if REPOSITORY not in values:
+        values.insert(0, REPOSITORY)
+    return sorted(set(values), key=lambda value: (value.lower() != REPOSITORY.lower(), value.lower()))
+
+
+def find_personal_runner_repository(run_id: str) -> str:
+    if not re.fullmatch(r"\\d{6,20}", str(run_id)):
+        raise ValueError("Invalid Personal Runner workflow run ID.")
+    for repository in configured_personal_runner_repositories():
+        try:
+            token = github_app_token(repository, {"actions": "read"})
+            response = requests.get(f"https://api.github.com/repos/{repository}/actions/runs/{int(run_id)}",
+                                    headers=_github_headers(token), timeout=15)
+            if response.status_code == 200 and response.json().get("path") == WORKFLOW_PATH:
+                return repository
+        except Exception:
+            LOGGER.debug("Could not locate Personal Runner run %s in %s.", run_id, repository, exc_info=True)
+    raise ValueError("Workflow run does not belong to a configured Personal Runner repository.")
+
+
 def tailscale_peer_snapshot() -> dict[str, Any]:
     result = subprocess.run(
         ["tailscale", "status", "--json"], text=True,
