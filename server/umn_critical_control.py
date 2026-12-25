@@ -320,6 +320,13 @@ def register_critical_control_routes(
         session["umn_critical_control_nonce"] = os.urandom(24).hex()
         return jsonify(ok=True, expires_in=300, message="Critical Control access confirmed.")
 
+    @app.get("/dashboard/critical-control/lockdown-status")
+    def critical_control_lockdown_status():
+        if not dashboard_authenticated():
+            abort(401)
+        state = _state_file()
+        return jsonify(ok=True, full_stop_active=bool(state.get("full_stop_active")))
+
     @app.get("/dashboard/critical-control/state")
     def critical_control_state():
         require_control()
