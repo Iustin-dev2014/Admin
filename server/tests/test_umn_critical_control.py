@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 from flask import Flask, session
 
 from server import umn_critical_control as control
+from server import umn_personal_runner_admin as runner_admin
 
 
 class CriticalControlTests(unittest.TestCase):
@@ -56,12 +57,13 @@ class CriticalControlTests(unittest.TestCase):
         state = self.client.get("/dashboard/critical-control/state")
         self.assertEqual(state.status_code, 403)
 
-    def test_elevation_survives_page_reload_and_state_refresh_for_five_minutes(self):
+    def test_elevation_survives_page_reload_and_state_refresh_for_ten_minutes(self):
         response = self.client.post(
             "/dashboard/critical-control/reauth",
             json={"password": "rotating-admin-password", "csrf": "test-csrf"},
         )
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["expires_in"], 600)
         with patch.object(control, "_unit_inventory", return_value=[]), \
              patch.object(control, "_container_inventory", return_value=[]), \
              patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \
@@ -278,7 +280,8 @@ class CriticalControlTests(unittest.TestCase):
         fetch_logs = Mock(return_value=expected)
         fake_module.find_personal_runner_repository = Mock(return_value="Iustin-dev2014/Admin-Runners")
         fake_module.fetch_github_run_logs = fetch_logs
-        with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
+        with patch.object(runner_admin, "find_personal_runner_repository", return_value="Iustin-dev2014/Admin-Runners"), \
+             patch.object(runner_admin, "fetch_github_run_logs", fetch_logs):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["logs"], "boot log")
@@ -291,7 +294,8 @@ class CriticalControlTests(unittest.TestCase):
         fake_module = types.ModuleType("server.umn_personal_runner_admin")
         fake_module.find_personal_runner_repository = Mock(return_value="Iustin-dev2014/Admin-Runners")
         fake_module.fetch_github_run_logs = Mock(return_value=expected)
-        with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
+        with patch.object(runner_admin, "find_personal_runner_repository", return_value="Iustin-dev2014/Admin-Runners"), \
+             patch.object(runner_admin, "fetch_github_run_logs", Mock(return_value=expected)):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
         self.assertEqual(response.status_code, 403)
 
