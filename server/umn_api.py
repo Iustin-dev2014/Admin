@@ -6625,7 +6625,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="gpus" onclick="showPage('gpus')"><span class="ico">▦</span><span class="navtxt">GPU Manager</span><span class="badge online">GPU</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
-<button data-page="critical-control" onclick="openCriticalControlGate()"><span class="ico">⛨</span><span class="navtxt">Emergency Control</span><span class="badge offline">MAX</span></button>
+<button onclick="window.location.href='/control-panel'"><span class="ico">⛨</span><span class="navtxt">Emergency Control</span><span class="badge offline">MAX</span></button>
 </nav></div>
 <div class="sidefoot"><div><span class="live-dot"></span><b>Admin Node</b></div><small class="muted">Private control plane</small><div class="muted" id="sideUpdated" style="font-size:10px;margin-top:8px">Waiting for registry…</div></div></aside>
 <div class="main">
@@ -6821,37 +6821,10 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="pagehead"><div><div class="eyebrow">OWNER-APPROVED RECOVERY</div><h1>Security Center</h1><p class="sub">Identity violations block runner API access until the authenticated owner explicitly approves recovery.</p></div><span class="badge offline" id="securityBadge">CHECKING</span></div>
 <section class="panel"><div class="panelhead"><h2>Security lock status</h2><button class="ghost" onclick="loadSecurityState()">Refresh</button></div><p id="securityStateText">Loading security state…</p><pre id="securityDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px"></pre>
 <label>Type APPROVE SECURITY RECOVERY to unlock<input id="securityConfirmation" maxlength="64" autocomplete="off"></label>
-<button class="danger" onclick="approveSec<section id="page-critical-control" class="hidden">
-<div class="pagehead"><div><div class="eyebrow">DASHBIRD · ROOT CONTROL PLANE</div><h1>Emergency Control</h1><p class="sub">Live inventory and lifecycle controls for UMN services, containers, Minecraft Hosting and Personal Runners.</p></div><div class="actions"><span id="criticalStatus" class="badge online">AUTHENTICATED · REFRESHING</span><button class="ghost" onclick="loadCriticalControl()">↻ Refresh</button></div></div>
-<div class="notice">The Admin DASHBIRD process, Nginx HTTPS gateway, Tailscale access and private DNS are protected and remain online. All other discovered UMN application services can be controlled below. Offline public service hosts return a plain 503 SERVICE UNAVAILABLE response.</div>
-<div class="stats">
-<div class="stat"><div class="statlabel">SYSTEM SERVICES</div><div class="statvalue" id="criticalServiceCount">—</div><div class="statfoot">systemd application units</div></div>
-<div class="stat"><div class="statlabel">CONTAINERS</div><div class="statvalue" id="criticalContainerCount">—</div><div class="statfoot">UMN-managed Docker containers</div></div>
-<div class="stat"><div class="statlabel">MINECRAFT HOSTING</div><div class="statvalue" id="criticalMinecraftCount">—</div><div class="statfoot">Registered eligible instances</div></div>
-<div class="stat"><div class="statlabel">PERSONAL RUNNERS</div><div class="statvalue" id="criticalRunnerCount">—</div><div class="statfoot">Verified Tailscale runner devices</div></div>
-</div>
-<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Admin Node · host telemetry</h2><span class="muted">Live hardware and OS state</span></div><div id="criticalHost" class="stats"><div class="empty">Loading host telemetry…</div></div></section>
-<section class="panel" style="margin-top:18px"><div class="panelhead"><div><h2>Global lifecycle</h2><p class="muted">Full Stop saves a recovery snapshot. Full Start restores only what was running before that stop.</p></div><span id="criticalJobBadge" class="badge">IDLE</span></div>
-<div class="actions"><button id="criticalStopServices" class="danger" onclick="runCriticalStopServices()">STOP SERVICES</button><button id="criticalStartServices" onclick="runCriticalStartServices()">START SERVICES</button><button id="criticalFullStop" class="danger" onclick="runCriticalFullStop()">⏻ FULL STOP · ALL APPLICATIONS</button><button id="criticalFullStart" onclick="runCriticalFullStart()">▶ FULL START · RESTORE SNAPSHOT</button></div>
-<div style="margin-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong id="criticalJobMessage">No emergency operation is running.</strong><span id="criticalJobPercent" class="muted">0%</span></div><div style="height:12px;border-radius:99px;background:#263957;overflow:hidden;margin-top:10px"><div id="criticalJobFill" style="height:100%;width:0%;background:linear-gradient(90deg,#4de1d2,#6c8cff);transition:width .25s ease"></div></div><div id="criticalJobSteps" class="activity" style="margin-top:14px;max-height:280px;overflow:auto"><div class="empty">Progress events will appear here in real time.</div></div></div>
-</section>
-<div class="layout2" style="margin-top:18px"><section class="panel"><div class="panelhead"><h2>systemd services</h2><span class="muted">Per-service controls</span></div><div id="criticalServices" class="runnerlist"><div class="empty">Loading service inventory…</div></div></section>
-<section class="panel"><div class="panelhead"><h2>Docker containers</h2><span class="muted">Per-container controls</span></div><div id="criticalContainers" class="runnerlist"><div class="empty">Loading container inventory…</div></div></section></div>
-<div class="layout2" style="margin-top:18px"><section class="panel"><div class="panelhead"><h2>Minecraft Hosting fleet</h2><span class="muted">GitHub Actions lifecycle</span></div><div id="criticalMinecraft" class="runnerlist"><div class="empty">Loading Minecraft inventory…</div></div></section>
-<section class="panel"><div class="panelhead"><h2>Personal Runners</h2><div class="actions"><span class="muted">Tailscale + workflow lifecycle</span><button onclick="runCriticalStartPersonalRunner()">START PERSONAL RUNNER</button></div></div><div id="criticalRunners" class="runnerlist"><div class="empty">Loading Personal Runner inventory…</div></div></section></div>
-<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Protected control-plane components</h2><span class="badge online">PRESERVED</span></div><div id="criticalProtected" class="runnerinfo"></div></section>
-</section>
-urityRecovery()">Approve security recovery</button>
+<button class="danger" onclick="approveSecurityRecovery()">Approve security recovery</button>
 <p class="muted">Only use this after verifying the repository, workflow ref, commit and owner identity shown above.</p></section></section>
-<section id="page-critical-unavailable" class="hidden" style="min-height:60vh;display:grid;place-items:center"><div class="panel" style="width:min(620px,100%);text-align:left"><div class="eyebrow">DASHBIRD · FULL STOP MODE</div><h1 style="font:700 28px ui-monospace,monospace;color:#ff6b83">503 SERVICE UNAVAILABLE</h1><p class="muted">All standard DASHBIRD tabs are temporarily unavailable while the UMN application fleet is stopped. Emergency Control remains active.</p><button onclick="openCriticalControlGate()">RETURN TO EMERGENCY CONTROL →</button></div></section>
 <section id="page-settings" class="hidden">
-<div class=<div id="criticalAuthModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="criticalAuthTitle" style="position:fixed;inset:0;z-index:12000;background:rgba(2,7,18,.88);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:20px">
- <div style="width:min(440px,100%);padding:30px;border:1px solid #49617f;border-radius:22px;background:linear-gradient(145deg,#182641,#0b1425);box-shadow:0 28px 100px #000b">
-  <div style="font-size:11px;letter-spacing:.18em;color:#7fe8d8;font-weight:900">DASHBIRD · PRIVILEGED ACCESS</div><h2 id="criticalAuthTitle" style="margin:12px 0 8px">Confirmă-ți identitatea</h2><p class="muted">Introdu parola Admin DASHBIRD generată pentru sesiunea curentă. Parola de recovery nu este acceptată.</p>
-  <form onsubmit="confirmCriticalControl();return false"><label for="criticalAdminPassword">Admin DASHBIRD password</label><input id="criticalAdminPassword" type="password" autocomplete="current-password" required maxlength="256" style="width:100%;margin:8px 0 12px"><p id="criticalAuthError" class="error" role="alert" style="min-height:20px"></p><div class="actions"><button type="submit">VERIFY IDENTITY →</button><button type="button" class="ghost" onclick="closeCriticalControlGate()">Cancel</button></div></form>
- </div>
-</div>
-"pagehead"><div><div class="eyebrow">CONTROL PLANE</div><h1>System status</h1><p class="sub">Central registry and Admin node information.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
+<div class="pagehead"><div><div class="eyebrow">CONTROL PLANE</div><h1>System status</h1><p class="sub">Central registry and Admin node information.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
 <div class="layout2"><section class="panel"><div class="panelhead"><h2>Registry health</h2><span class="badge online" id="healthBadge">CONNECTED</span></div><div class="runnerinfo"><span>Last registry update</span><b id="systemUpdated">—</b><span>Registered runners</span><b id="systemTotal">—</b><span>Registration epoch</span><b id="systemEpoch">—</b><span>Refresh interval</span><b>1 second</b></div></section>
 <section class="panel"><div class="panelhead"><h2>Master controls</h2></div><p class="muted">Reset is intentionally separated from routine runner actions and requires an exact confirmation phrase.</p><button class="danger" onclick="resetAllRunners()">Reset all runner state</button><button class="danger" onclick="nuclearPurge()">NUCLEAR PURGE · ERASE ADMIN + VAULT HISTORY</button></section></div>
 </section>
@@ -7038,7 +7011,6 @@ function renderDashbirdUpdateHistory(data){
 }
 
 function showPage(name){
- if(criticalFullStopMode&&name!=="critical-control"&&name!=="critical-unavailable")name="critical-unavailable";
  currentPage=name;
  document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));
  document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));
@@ -7054,155 +7026,6 @@ function showPage(name){
  if(name==='websites')loadWebsiteLicenses();
  if(name==='cloud')loadCloudManager();
  if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}
- if(name==='critical-control'){
-  loadCriticalControl();
-  if(!criticalControlTimer)criticalControlTimer=setInterval(()=>{if(currentPage==='critical-control')loadCriticalControl();},3000);
- }else if(criticalControlTimer){clearInterval(criticalControlTimer);criticalControlTimer=null;}
-}
-
-let criticalControlTimer=null;let criticalFullStopMode=false;
-function openCriticalControlGate(){
- const modal=document.getElementById('criticalAuthModal');
- document.getElementById('criticalAuthError').textContent='';
- document.getElementById('criticalAdminPassword').value='';
- modal.classList.remove('hidden');
- setTimeout(()=>document.getElementById('criticalAdminPassword').focus(),40);
-}
-function closeCriticalControlGate(){document.getElementById('criticalAuthModal').classList.add('hidden');}
-async function confirmCriticalControl(){
- const input=document.getElementById('criticalAdminPassword');
- const error=document.getElementById('criticalAuthError');
- const password=input.value||'';
- if(!password){error.textContent='Introdu parola Admin DASHBIRD.';return;}
- const processing=window.open('about:blank','_blank');
- if(!processing){error.textContent='Permite deschiderea filelor noi pentru a continua autentificarea.';return;}
- const started=Date.now();
- try{
-  processing.document.open();
-  processing.document.write('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:8px;background:#fff;color:#000;font:16px Arial,sans-serif">Processing authentication...</body></html>');
-  processing.document.close();
- }catch(e){try{processing.close();}catch(x){}error.textContent='Pagina de autentificare nu a putut fi pregătită.';return;}
- let failure='';
- try{await api('/dashboard/critical-control/reauth',{password});}
- catch(e){failure=e.message||'Authentication failed.';}
- await new Promise(resolve=>setTimeout(resolve,Math.max(0,3000-(Date.now()-started))));
- try{processing.close();}catch(e){}
- input.value='';
- if(failure){error.textContent=failure;input.focus();return;}
- closeCriticalControlGate();
- showPage('critical-control');
- await loadCriticalControl();
-}
-function criticalDuration(seconds){
- let value=Math.max(0,Number(seconds||0));const days=Math.floor(value/86400);value%=86400;const hours=Math.floor(value/3600);value%=3600;const minutes=Math.floor(value/60);
- return (days?days+'d ':'')+(hours?hours+'h ':'')+minutes+'m';
-}
-function criticalBytes(n){
- const v=Number(n||0);if(v<1024)return v+' B';const u=['KB','MB','GB','TB'];let x=v/1024,i=0;while(x>=1024&&i<u.length-1){x/=1024;i++;}return x.toFixed(1)+' '+u[i];
-}
-function criticalRow(root,title,details,state,action,handler,disabled=false){
- const row=node('div','activityrow');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)';
- const left=node('div','');left.style.minWidth='0';left.append(node('strong','',title));left.append(node('div','muted',details||''));left.append(node('span','badge '+(state==='ONLINE'?'online':'offline'),state));
- const button=node('button',action==='STOP'?'danger':'',action);button.onclick=handler;button.disabled=!!disabled;row.append(left,button);root.append(row);
-}
-async function loadCriticalControl(){
- try{
-  const d=await readApi(await fetch('/dashboard/critical-control/state',{cache:'no-store'}));
-  const services=d.services||[],containers=d.containers||[],minecraft=d.minecraft_instances||[],runners=d.personal_runners||[],runnerWorkflows=d.personal_runner_workflows||[];
-  criticalFullStopMode=!!d.full_stop_active;
-  document.getElementById('criticalStatus').textContent=criticalFullStopMode?'● FULL STOP MODE · CONTROL ONLY':'● LIVE · '+new Date().toLocaleTimeString();
-  document.getElementById('criticalServiceCount').textContent=services.length;
-  document.getElementById('criticalContainerCount').textContent=containers.length;
-  document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
-  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.filter(x=>!(d.offline_targets||[]).includes('runner:'+x.run_id)).length||runners.filter(x=>x.online).length;
-  const host=d.host||{},hostRoot=document.getElementById('criticalHost');hostRoot.replaceChildren();
-  const ramPercent=host.memory_total_bytes?Math.round(host.memory_used_bytes*100/host.memory_total_bytes):0;
-  const disk=host.disk||{},diskPercent=disk.total_bytes?Math.round(disk.used_bytes*100/disk.total_bytes):0;
-  const hostMetrics=[['HOST',host.hostname||'Admin Node'],['KERNEL',host.kernel||'—'],['CPU CORES',host.cpu_count||0],['LOAD AVG',(host.load_average||[]).join(' · ')||'—'],['RAM',criticalBytes(host.memory_used_bytes||0)+' / '+criticalBytes(host.memory_total_bytes||0)+' · '+ramPercent+'%'],['DISK',criticalBytes(disk.used_bytes||0)+' / '+criticalBytes(disk.total_bytes||0)+' · '+diskPercent+'%'],['FREE RAM',criticalBytes(host.memory_available_bytes||0)],['UPTIME',criticalDuration(host.uptime_seconds||0)]];
-  hostMetrics.forEach(([label,value])=>{const box=node('div','stat');box.append(node('div','statlabel',label),node('div','statvalue',String(value)));hostRoot.append(box);});
-  const serviceRoot=document.getElementById('criticalServices');serviceRoot.replaceChildren();
-  services.forEach(x=>{
-   const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='ACTIVE';
-   const cpuSeconds=(Number(x.cpu_time_ns||0)/1000000000).toFixed(2);
-   const details=(x.description||x.name)+' · PID '+(x.pid||0)+' · RAM '+criticalBytes(x.memory_bytes||0)+' · CPU '+cpuSeconds+'s · restarts '+(x.restarts||0)+' · tasks '+(x.tasks_current||'—')+'/'+(x.tasks_max||'—')+' · '+(x.enabled||'unknown')+' · '+(x.result||x.substate||'')+' · '+(x.started_at||'not started')+' · '+(x.fragment_path||'');
-   criticalRow(serviceRoot,x.name,details,stopped?'OFFLINE':'ONLINE',stopped?'START':'STOP',()=>criticalServiceAction('service',x.name,stopped?'start':'stop'));
-  });
-  if(!services.length)serviceRoot.append(node('div','empty','No eligible systemd services were found.'));
-  const containerRoot=document.getElementById('criticalContainers');containerRoot.replaceChildren();
-  containers.forEach(x=>{
-   const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='RUNNING';
-   const containerDetails=(x.image||'Docker container')+' · '+(x.status||'')+' · ID '+(x.container_id||'—')+' · ports '+(x.ports||'none')+' · health '+(x.health||'unknown')+' · restart '+(x.restart_policy||'unknown')+' · IP '+(x.network_ip||'—')+' · networks '+((x.networks||[]).join(', ')||'—')+' · mounts '+JSON.stringify(x.mounts||[]);
-   criticalRow(containerRoot,x.name,containerDetails,stopped?'OFFLINE':'ONLINE',stopped?'START':'STOP',()=>criticalServiceAction('container',x.name,stopped?'start':'stop'));
-  });
-  if(!containers.length)containerRoot.append(node('div','empty','No eligible containers were found.'));
-  const minecraftRoot=document.getElementById('criticalMinecraft');minecraftRoot.replaceChildren();
-  minecraft.forEach(x=>criticalRow(minecraftRoot,x.id,x.repository+' · run '+(x.run_id||'—')+' · '+(x.status||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalMinecraftAction(x.id,x.online?'stop':'start')));
-  if(!minecraft.length)minecraftRoot.append(node('div','empty','No eligible Minecraft Hosting instances.'));
-  const runnerRoot=document.getElementById('criticalRunners');runnerRoot.replaceChildren();
-  const peerRunIds=new Set(runners.map(x=>String(x.run_id)));
-  runners.forEach(x=>criticalRow(runnerRoot,x.hostname,x.ip+' · workflow '+x.run_id+' · '+(x.last_seen||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalRunnerAction(x.run_id,x.online?'stop':'start')));
-  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>{const stopped=(d.offline_targets||[]).includes('runner:'+x.run_id);criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),stopped?'STOPPING':'STARTING',stopped?'WAIT':'STOP',()=>{if(!stopped)criticalRunnerAction(x.run_id,'stop');},stopped);});
-  if(d.runner_error)runnerRoot.append(node('div','muted','Tailscale inventory: '+d.runner_error));
-  if(d.runner_workflow_error)runnerRoot.append(node('div','muted','GitHub Actions inventory: '+d.runner_workflow_error));
-  if(!runners.length&&!runnerWorkflows.length&&!d.runner_error&&!d.runner_workflow_error)runnerRoot.append(node('div','empty','No Personal Runner devices or active workflows were found.'));
-  const protectedRoot=document.getElementById('criticalProtected');protectedRoot.replaceChildren();
-  Object.entries(d.protected||{}).forEach(([k,v])=>protectedRoot.append(node('span','',k.replaceAll('_',' ').toUpperCase()),node('b','',v)));
-  const job=d.job||{};document.getElementById('criticalJobBadge').textContent=(job.state||'idle').replaceAll('_',' ').toUpperCase();
-  document.getElementById('criticalJobMessage').textContent=job.message||'No emergency operation is running.';
-  document.getElementById('criticalJobPercent').textContent=(job.progress||0)+'%';
-  document.getElementById('criticalJobFill').style.width=(job.progress||0)+'%';
-  const steps=document.getElementById('criticalJobSteps');steps.replaceChildren();
-  (job.steps||[]).slice().reverse().forEach(x=>{const row=node('div','activityrow');row.append(node('strong',x.ok?'':'error',x.ok?'✓':'✕'),node('span','',x.message),node('small','muted',new Date((x.at||0)*1000).toLocaleTimeString()));steps.append(row);});
-  if(!(job.steps||[]).length)steps.append(node('div','empty','Progress events will appear here in real time.'));
-  const running=job.state==='running';
-  document.getElementById('criticalStopServices').disabled=running||!d.can_stop_services||!!d.full_stop_active;
-  document.getElementById('criticalStartServices').disabled=running||!d.can_start_services||!!d.full_stop_active;
-  document.getElementById('criticalFullStop').disabled=running||!!d.can_full_start;
-  document.getElementById('criticalFullStart').disabled=running||!d.can_full_start;
- }catch(e){
-  document.getElementById('criticalStatus').textContent='● INVENTORY ERROR';
-  document.getElementById('criticalServices').replaceChildren(node('div','error',e.message));
- }
-}
-async function criticalServiceAction(type,name,action){
- if(!confirm((action==='stop'?'Stop ':'Start ')+name+'?'))return;
- try{await api('/dashboard/critical-control/service',{type,name,action});toast(name+' '+(action==='stop'?'is OFFLINE':'is ONLINE')+'.');await loadCriticalControl();}
- catch(e){toast(e.message,true);await loadCriticalControl();}
-}
-async function criticalMinecraftAction(instance_id,action){
- if(!confirm((action==='stop'?'Stop Minecraft Hosting instance ':'Start Minecraft Hosting instance ')+instance_id+'?'))return;
- try{await api('/dashboard/critical-control/minecraft',{instance_id,action});toast('Minecraft Hosting '+instance_id+' · '+action.toUpperCase()+' requested.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function runCriticalStartPersonalRunner(){
- try{await api('/dashboard/critical-control/runner',{action:'start'});toast('Personal Runner start dispatched.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function criticalRunnerAction(run_id,action){
- if(!confirm((action==='stop'?'Stop Personal Runner ':'Start a Personal Runner for ')+run_id+'?'))return;
- try{await api('/dashboard/critical-control/runner',{run_id,action});toast('Personal Runner '+action.toUpperCase()+' requested.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function runCriticalStopServices(){
- if(!confirm('STOP SERVICES: stop all active UMN application systemd services and managed Docker containers? Minecraft Hosting and Personal Runners will remain running.'))return;
- try{await api('/dashboard/critical-control/stop-services',{});toast('STOP SERVICES accepted. Live progress is displayed below.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function runCriticalStartServices(){
- if(!confirm('START SERVICES: restore the application services and containers saved by STOP SERVICES?'))return;
- try{await api('/dashboard/critical-control/start-services',{});toast('START SERVICES accepted. Live progress is displayed below.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function runCriticalFullStop(){
- if(!confirm('FULL STOP: this will stop all active Minecraft Hosting workflows, Personal Runners, UMN application services and managed containers. DASHBIRD, Nginx, Tailscale and private DNS remain online. Continue?'))return;
- if(prompt('Type FULL STOP UMN to confirm:')!=='FULL STOP UMN')return;
- try{await api('/dashboard/critical-control/full-stop',{});toast('FULL STOP accepted. Live progress is displayed below.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
-}
-async function runCriticalFullStart(){
- if(!confirm('FULL START: restore the services, containers and runner fleet saved by the last Full Stop?'))return;
- try{await api('/dashboard/critical-control/full-start',{});toast('FULL START accepted. Live progress is displayed below.');await loadCriticalControl();}
- catch(e){toast(e.message,true);}
 }
 
 let cloudUsersCache=[];
