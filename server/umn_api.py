@@ -6875,7 +6875,6 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <script>
 const csrf={{csrf_json}};
 window.addEventListener('load',restoreDashbirdUpdateState);
-window.addEventListener('load',async()=>{try{const r=await fetch('/dashboard/critical-control/lockdown-status',{cache:'no-store'});if(r.ok){const d=await r.json();criticalFullStopMode=!!d.full_stop_active;if(criticalFullStopMode)showPage('critical-unavailable');}}catch(e){}});
 let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
 
 let dashbirdUpdatePoll=null;
