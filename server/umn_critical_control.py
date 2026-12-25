@@ -156,6 +156,15 @@ def _host_metrics() -> dict[str, Any]:
     available_memory = memory.get("MemAvailable", memory.get("MemFree", 0))
     swap_total = memory.get("SwapTotal", 0)
     swap_free = memory.get("SwapFree", 0)
+    try:
+        process_count = sum(1 for entry in Path("/proc").iterdir() if entry.name.isdigit())
+    except OSError:
+        process_count = 0
+    try:
+        fs = os.statvfs("/")
+        inode_total, inode_free = int(fs.f_files), int(fs.f_ffree)
+    except OSError:
+        inode_total, inode_free = 0, 0
     cpu_model = ""
     try:
         for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
@@ -181,15 +190,20 @@ def _host_metrics() -> dict[str, Any]:
         "os_version": os_release.get("VERSION_ID", ""),
         "cpu_model": cpu_model,
         "cpu_count": os.cpu_count() or 0,
+        "process_count": process_count,
         "load_average": load_average,
         "uptime_seconds": int(uptime_seconds),
         "memory_total_bytes": total_memory,
         "memory_used_bytes": max(0, total_memory - available_memory),
         "memory_available_bytes": available_memory,
+        "memory_cached_bytes": memory.get("Cached", 0) + memory.get("SReclaimable", 0),
+        "memory_buffers_bytes": memory.get("Buffers", 0),
+        "memory_dirty_bytes": memory.get("Dirty", 0),
+        "swap_cached_bytes": memory.get("SwapCached", 0),
         "swap_total_bytes": swap_total,
         "swap_used_bytes": max(0, swap_total - swap_free),
         "swap_free_bytes": swap_free,
-        "disk": disk_data,
+        "disk": {**disk_data, "inodes_total": inode_total, "inodes_free": inode_free, "inodes_used": max(0, inode_total - inode_free)},
     }
 
 
@@ -208,6 +222,14 @@ def _unit_inventory() -> list[dict[str, Any]]:
         "WorkingDirectory", "Type", "Restart", "KillMode", "ActiveEnterTimestamp",
         "InactiveEnterTimestamp", "ExecMainStatus", "ControlPID", "InvocationID",
         "Slice", "TimeoutStartUSec", "TimeoutStopUSec",
+        "CPUWeight", "IOWeight", "MemoryPeak", "MemorySwapMax", "TasksAccounting",
+        "CPUAccounting", "MemoryAccounting", "IOAccounting", "ConditionResult", "AssertResult",
+        "UnitFilePreset", "RestartUSec", "StartLimitBurst", "StartLimitIntervalUSec",
+        "OOMPolicy", "Delegate", "PrivateTmp", "ProtectSystem", "ProtectHome",
+        "NoNewPrivileges", "IPAddressAllow", "IPAddressDeny", "RestrictAddressFamilies",
+        "SystemCallFilter", "ReadWritePaths", "ReadOnlyPaths", "InaccessiblePaths",
+        "After", "Before", "Requires", "Wants", "Conflicts", "PartOf", "BindsTo",
+        "TriggeredBy", "Triggers",
     ]
     command = ["systemctl", "show", "--no-pager"]
     for prop in properties:
@@ -271,6 +293,42 @@ def _unit_inventory() -> list[dict[str, Any]]:
             "slice": values.get("Slice", ""),
             "timeout_start": values.get("TimeoutStartUSec", ""),
             "timeout_stop": values.get("TimeoutStopUSec", ""),
+            "cpu_weight": values.get("CPUWeight", ""),
+            "io_weight": values.get("IOWeight", ""),
+            "memory_peak": values.get("MemoryPeak", ""),
+            "memory_swap_max": values.get("MemorySwapMax", ""),
+            "tasks_accounting": values.get("TasksAccounting", ""),
+            "cpu_accounting": values.get("CPUAccounting", ""),
+            "memory_accounting": values.get("MemoryAccounting", ""),
+            "io_accounting": values.get("IOAccounting", ""),
+            "condition_result": values.get("ConditionResult", ""),
+            "assert_result": values.get("AssertResult", ""),
+            "unit_file_preset": values.get("UnitFilePreset", ""),
+            "restart_interval": values.get("RestartUSec", ""),
+            "start_limit_burst": values.get("StartLimitBurst", ""),
+            "start_limit_interval": values.get("StartLimitIntervalUSec", ""),
+            "oom_policy": values.get("OOMPolicy", ""),
+            "delegate": values.get("Delegate", ""),
+            "private_tmp": values.get("PrivateTmp", ""),
+            "protect_system": values.get("ProtectSystem", ""),
+            "protect_home": values.get("ProtectHome", ""),
+            "no_new_privileges": values.get("NoNewPrivileges", ""),
+            "ip_address_allow": values.get("IPAddressAllow", ""),
+            "ip_address_deny": values.get("IPAddressDeny", ""),
+            "restrict_address_families": values.get("RestrictAddressFamilies", ""),
+            "system_call_filter": values.get("SystemCallFilter", ""),
+            "read_write_paths": values.get("ReadWritePaths", ""),
+            "read_only_paths": values.get("ReadOnlyPaths", ""),
+            "inaccessible_paths": values.get("InaccessiblePaths", ""),
+            "after": values.get("After", ""),
+            "before": values.get("Before", ""),
+            "requires": values.get("Requires", ""),
+            "wants": values.get("Wants", ""),
+            "conflicts": values.get("Conflicts", ""),
+            "part_of": values.get("PartOf", ""),
+            "binds_to": values.get("BindsTo", ""),
+            "triggered_by": values.get("TriggeredBy", ""),
+            "triggers": values.get("Triggers", ""),
             "available": unit in by_unit,
         })
     return found
