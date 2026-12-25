@@ -968,11 +968,15 @@ def register_critical_control_routes(
                 pid, ppid = int(fields[0]), int(fields[1])
                 if pid <= 0:
                     continue
+                command_line = fields[9][:1200]
+                command_line = re.sub(r"(?i)(tskey-[A-Za-z0-9_-]+|github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+)", "[REDACTED]", command_line)
+                command_line = re.sub(r"(?i)(--token[= ]+)\\S+", r"\\1[REDACTED]", command_line)
+                command_line = re.sub(r"(?i)(authorization:\\s*bearer\\s+)\\S+", r"\\1[REDACTED]", command_line)
                 processes.append({
                     "pid": pid, "ppid": ppid, "user": fields[2], "name": fields[3],
                     "cpu_percent": fields[4], "memory_percent": fields[5],
                     "rss_kib": fields[6], "state": fields[7], "elapsed": fields[8],
-                    "command": fields[9][:1200],
+                    "command": command_line,
                 })
             except (TypeError, ValueError):
                 continue
@@ -1012,9 +1016,11 @@ def register_critical_control_routes(
             current = next((item for item in read_process_inventory(kind, identifier) if item["pid"] == pid), None)
             if not current:
                 return jsonify(ok=False, error="The selected process no longer exists; refresh the Task Manager."), 409
-            protected_names = {"systemd", "sshd", "tailscaled", "dockerd", "containerd", "nginx",
-                               "coredns", "dbus-daemon", "systemd-resolve", "systemd-network"}
-            if current["name"] in protected_names or current["name"].startswith("umn-admin"):
+            protected_names = {"systemd", "systemd-journald", "systemd-udevd", "systemd-networkd",
+                               "systemd-resolved", "sshd", "tailscaled", "dockerd", "containerd", "nginx",
+                               "coredns", "dbus-daemon", "polkitd", "cron"}
+            if (current["name"] in protected_names or current["name"].startswith("umn-admin")
+                    or "umn_api.py" in current["command"] or "critical_control" in current["command"]):
                 return jsonify(ok=False, error="This process is protected because it provides remote recovery or network access."), 403
             command = ["kill", "-TERM", "--", str(pid)]
             result = _sudo(command, timeout=10) if address is None else _run(
