@@ -1031,10 +1031,8 @@ def register_critical_control_routes(
         try:
             from server.umn_personal_runner_admin import fetch_github_run_logs
             data = fetch_github_run_logs(repository, run_id)
-            if data.get("path") and data["path"] not in expected_paths:
+            if data.get("path") not in expected_paths:
                 return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
-            if kind == "personal" and data.get("workflow_path") not in expected_paths:
-                return jsonify(ok=False, error="The selected run does not belong to the Personal Runner workflow."), 403
             return jsonify(data)
         except Exception as exc:
             app.logger.exception("Could not retrieve GitHub device workflow logs.")
