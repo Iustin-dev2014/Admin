@@ -220,6 +220,14 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
+    def test_legacy_stop_services_endpoint_cannot_stop_everything_without_selection(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        with patch.object(control.threading, "Thread") as thread_factory:
+            response = self.client.post("/dashboard/critical-control/stop-services", json={"csrf": "test-csrf"})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("select the exact services", response.get_json()["error"])
+        thread_factory.assert_not_called()
     def test_service_stop_sets_offline_state_before_reporting_success(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
