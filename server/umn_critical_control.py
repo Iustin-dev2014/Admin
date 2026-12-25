@@ -440,6 +440,18 @@ def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60)
         time.sleep(1)
     raise TimeoutError(name + " did not reach the requested " + action.upper() + " state; last observed state=" + last)
 
+def _wait_for_tailscale_ip_online(ip: str, tailscale_snapshot: Callable[[], dict[str, Any]], timeout: int = 180) -> None:
+    if not ip:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        peers = (tailscale_snapshot() or {}).get("Peer") or {}
+        for peer in peers.values():
+            if ip in (peer.get("TailscaleIPs") or []) and peer.get("Online") is True:
+                return
+        time.sleep(2)
+    raise TimeoutError("Minecraft Hosting Tailscale device " + ip + " did not become online after its start request.")
+
 def _wait_for_tailscale_ip_offline(ip: str, tailscale_snapshot: Callable[[], dict[str, Any]], timeout: int = 90) -> None:
     if not ip:
         return
@@ -992,6 +1004,7 @@ def register_critical_control_routes(
                 _wait_for_tailscale_ip_offline(str(item.get("tailscale_ip") or ""), tailscale_peer_snapshot)
             else:
                 result = dispatch_instance_start(item)
+                _wait_for_tailscale_ip_online(str(item.get("tailscale_ip") or ""), tailscale_peer_snapshot)
                 offline.discard(target)
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
@@ -1291,7 +1304,8 @@ def register_critical_control_routes(
                     _step("Nginx maintenance map refresh failed; application hosts remain OFFLINE: " + str(exc)[:150], False)
                 for instance in snapshot.get("minecraft_instances") or []:
                     try:
-                        dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21"})
+                        dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21", "tailscale_ip": instance.get("tailscale_ip") or ""})
+                        _wait_for_tailscale_ip_online(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
                         offline.discard("minecraft:" + str(instance["id"]))
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
