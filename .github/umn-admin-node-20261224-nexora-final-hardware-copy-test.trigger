@@ -24,3 +24,11 @@ Latest verified changes to deploy:
 - Deploy the Personal Runner repository token permission validation and detailed GitHub API write errors. A workflow write is successful only after GitHub returns 200/201 and the saved file can be read back.
 - Keep the existing AI runtime v3, Gemma and AI-memory cache restore/save strategy intact. Do not interrupt a cache checkpoint or purge cache entries during this deployment.
 - Verify the live Admin Node result, Mail installation step and artifact, site-mode map update, and repository wizard permission behavior before reporting success.
+
+Final deployment revision: edfe0df97cf6e359c777d7b293bdeebc4ad96057 (plus the preceding Mail/site-mode fix d23b0049d76617e4256229928d39281a7dc8e6c3).
+- Apply the Mail site-mode decoupling: Nginx public site gates come only from explicit site_modes, never from offline service targets.
+- Verify Bulwark Full according to the persisted operator mode: HTTP 200 for online, the intended HTTP 503 for maintenance, or an intentionally empty HTTPS response for Nginx 444. Local Bulwark readiness and Stalwart JMAP/TLS checks remain mandatory.
+- Apply the Personal Runner GitHub App granted-permission check, detailed GitHub API errors, and post-write GET/read-back verification.
+- DASHBIRD Critical Control CI #241, #242 and Personal Runner Admin CI #59 must remain green.
+- Verify the v3 llama.cpp runtime cache is restored and the compiled llama-server is reused; CMake/C++ must be skipped when the cached binary exists.
+- Do not purge any existing caches, and do not alter user data, model files, Cloud objects, workspaces or service databases.
