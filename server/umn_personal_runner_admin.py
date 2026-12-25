@@ -1,13 +1,18 @@
 """Admin-side lifecycle controls for ephemeral UMN Personal Runners."""
 from __future__ import annotations
 
+import base64
+import io
 import ipaddress
+import json
 import logging
 import os
+import threading
 import re
 import secrets
 import subprocess
 import time
+import zipfile
 from datetime import datetime, timezone
 from typing import Any
 
@@ -48,7 +53,7 @@ def github_app_token() -> str:
     response = requests.post(
         f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
         headers=headers,
-        json={"repositories": ["Admin-Runners"], "permissions": {"actions": "write"}},
+        json={"repositories": ["Admin-Runners"], "permissions": {"actions": "write", "contents": "write"}},
         timeout=15,
     )
     if response.status_code != 201 or not response.json().get("token"):
@@ -98,7 +103,114 @@ def personal_runner_peers(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-def start_personal_runner(admin_ip: str | None = None) -> dict[str, str]:
+def _publish_one_use_runner_key(token: str, request_id: str) -> None:
+    """Wait for the runner's ephemeral public key and publish an encrypted, run-bound Tailscale key."""
+    repository = REPOSITORY
+    headers = _github_headers(token)
+    deadline = time.monotonic() + 240
+    selected_run: dict[str, Any] | None = None
+    while time.monotonic() < deadline:
+        response = requests.get(RUN_API, headers=headers, params={"per_page": 50}, timeout=20)
+        if response.status_code != 200:
+            raise RuntimeError(f"Could not inspect Personal Runner runs for key delivery (HTTP {response.status_code}).")
+        matches = [
+            item for item in response.json().get("workflow_runs", [])
+            if request_id in str(item.get("display_title") or item.get("name") or "")
+            and str(item.get("status") or "").lower() in {"queued", "in_progress", "waiting", "requested", "pending"}
+        ]
+        if matches:
+            selected_run = max(matches, key=lambda item: str(item.get("created_at") or ""))
+            run_id = int(selected_run.get("id") or 0)
+            artifacts = requests.get(f"{RUN_API}/{run_id}/artifacts", headers=headers, params={"per_page": 100}, timeout=20)
+            if artifacts.status_code != 200:
+                raise RuntimeError(f"Could not inspect Personal Runner public-key artifact (HTTP {artifacts.status_code}).")
+            expected = "runner-public-key-" + request_id
+            artifact = next((item for item in artifacts.json().get("artifacts", [])
+                             if item.get("name") == expected and not item.get("expired")), None)
+            if artifact:
+                archive = requests.get(
+                    f"https://api.github.com/repos/{REPOSITORY}/actions/artifacts/{int(artifact['id'])}/zip",
+                    headers=headers, timeout=30,
+                )
+                if archive.status_code != 200:
+                    raise RuntimeError(f"Could not download Personal Runner public-key artifact (HTTP {archive.status_code}).")
+                try:
+                    with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
+                        names = [name for name in bundle.namelist() if name.endswith("runner-public-key.json")]
+                        if len(names) != 1:
+                            raise ValueError("Expected exactly one runner-public-key.json.")
+                        public_data = json.loads(bundle.read(names[0]).decode("utf-8"))
+                except Exception as exc:
+                    raise RuntimeError("Personal Runner public-key artifact is invalid.") from exc
+                if public_data.get("request_id") != request_id or int(public_data.get("workflow_run_id") or 0) != run_id:
+                    raise RuntimeError("Personal Runner public key does not match the selected workflow run.")
+                from cryptography.hazmat.primitives import hashes, serialization
+                from cryptography.hazmat.primitives.asymmetric import padding
+                from server.umn_tailscale_auth import make_tailscale_authkey
+                public_key = serialization.load_pem_public_key(str(public_data.get("public_key_pem") or "").encode("ascii"))
+                auth_key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-personal-runner")
+                ciphertext = public_key.encrypt(
+                    auth_key.encode("ascii"),
+                    padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
+                )
+                auth_key = ""
+                branch = "umn-runner-auth-" + request_id
+                main_ref = requests.get(f"https://api.github.com/repos/{REPOSITORY}/git/ref/heads/main", headers=headers, timeout=20)
+                if main_ref.status_code != 200:
+                    raise RuntimeError(f"Could not read Admin-Runners main ref (HTTP {main_ref.status_code}).")
+                created = requests.post(
+                    f"https://api.github.com/repos/{REPOSITORY}/git/refs",
+                    headers=headers,
+                    json={"ref": "refs/heads/" + branch, "sha": main_ref.json()["object"]["sha"]},
+                    timeout=20,
+                )
+                if created.status_code != 201:
+                    raise RuntimeError(f"Could not create one-use runner key branch (HTTP {created.status_code}).")
+                payload = {"request_id": request_id, "workflow_run_id": run_id, "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii")}
+                published = requests.put(
+                    f"https://api.github.com/repos/{REPOSITORY}/contents/umn-runner-auth/" + request_id + ".json",
+                    headers=headers,
+                    json={"message": "Publish encrypted one-use Personal Runner enrollment response",
+                          "content": base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode(),
+                          "branch": branch},
+                    timeout=20,
+                )
+                if published.status_code not in (200, 201):
+                    requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                    raise RuntimeError(f"Could not publish encrypted one-use runner key (HTTP {published.status_code}).")
+                # Remove the temporary delivery branch as soon as the exact runner is online.
+                online_deadline = time.monotonic() + 150
+                while time.monotonic() < online_deadline:
+                    try:
+                        peers = personal_runner_peers(tailscale_peer_snapshot())
+                        if any(peer["run_id"] == str(run_id) and peer["online"] for peer in peers):
+                            requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                            LOGGER.info("One-use Tailscale key delivered; Personal Runner %s is online.", run_id)
+                            return
+                    except Exception:
+                        LOGGER.debug("Waiting for Personal Runner Tailscale registration.", exc_info=True)
+                    time.sleep(4)
+                requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                raise TimeoutError("Personal Runner received its encrypted key but did not appear online within 150 seconds.")
+        time.sleep(4)
+    raise TimeoutError("Personal Runner did not publish its run-bound public-key artifact within four minutes.")
+
+
+def _schedule_runner_key_delivery(token: str, request_id: str) -> None:
+    def worker() -> None:
+        try:
+            _publish_one_use_runner_key(token, request_id)
+        except Exception:
+            LOGGER.exception("Secure one-use key delivery failed for Personal Runner request %s.", request_id)
+    threading.Thread(target=worker, name="umn-runner-key-" + request_id, daemon=True).start()
+
+
+def start_personal_runner(
+    admin_ip: str | None = None,
+    require_avx512: bool = False,
+    avx512_retries_remaining: int = 0,
+    require_amx: bool = False,
+) -> dict[str, str]:
     address = str(admin_ip or os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
     try:
         parsed = ipaddress.ip_address(address)
@@ -106,6 +218,11 @@ def start_personal_runner(admin_ip: str | None = None) -> dict[str, str]:
         raise RuntimeError("Current Admin Tailscale IPv4 address is unavailable.") from exc
     if parsed.version != 4 or parsed not in ipaddress.ip_network("100.64.0.0/10"):
         raise RuntimeError("Current Admin Tailscale IPv4 address is outside the Tailscale CGNAT range.")
+    if not isinstance(require_avx512, bool) or not isinstance(require_amx, bool):
+        raise ValueError("CPU admission options must be boolean.")
+    retries = int(avx512_retries_remaining)
+    if retries < 0 or retries > 10:
+        raise ValueError("AVX-512 replacement budget must be between 0 and 10.")
     request_id = secrets.token_hex(8)
     token = github_app_token()
     response = requests.post(
@@ -115,14 +232,17 @@ def start_personal_runner(admin_ip: str | None = None) -> dict[str, str]:
             "request_id": request_id,
             "admin_tailscale_ip": address,
             "run_minutes": "340",
-            "require_avx512": "false",
-            "avx512_retries_remaining": "0",
+            "require_avx512": "true" if require_avx512 else "false",
+            "avx512_retries_remaining": str(retries),
+            "require_amx": "true" if require_amx else "false",
         }},
         timeout=20,
     )
     if response.status_code != 204:
         raise RuntimeError(f"GitHub rejected the Personal Runner start request (HTTP {response.status_code}).")
-    return {"request_id": request_id}
+    _schedule_runner_key_delivery(token, request_id)
+    return {"request_id": request_id, "key_delivery": "pending", "require_avx512": str(require_avx512).lower(),
+            "require_amx": str(require_amx).lower(), "avx512_retries_remaining": str(retries)}
 
 
 def _get_workflow_id(token: str) -> int:
