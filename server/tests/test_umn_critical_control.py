@@ -243,6 +243,7 @@ class CriticalControlTests(unittest.TestCase):
         expected = {"ok": True, "path": ".github/workflows/umn-personal-runner.yml", "logs": "boot log"}
         fake_module = types.ModuleType("server.umn_personal_runner_admin")
         fetch_logs = Mock(return_value=expected)
+        fake_module.find_personal_runner_repository = Mock(return_value="Iustin-dev2014/Admin-Runners")
         fake_module.fetch_github_run_logs = fetch_logs
         with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
@@ -255,6 +256,7 @@ class CriticalControlTests(unittest.TestCase):
             state["umn_critical_control_until"] = 9999999999
         expected = {"ok": True, "path": ".github/workflows/unrelated.yml", "logs": "not allowed"}
         fake_module = types.ModuleType("server.umn_personal_runner_admin")
+        fake_module.find_personal_runner_repository = Mock(return_value="Iustin-dev2014/Admin-Runners")
         fake_module.fetch_github_run_logs = Mock(return_value=expected)
         with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
