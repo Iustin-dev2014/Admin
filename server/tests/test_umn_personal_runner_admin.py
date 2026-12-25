@@ -121,20 +121,21 @@ class PersonalRunnerLogTests(unittest.TestCase):
 
 
 class PersonalRunnerCleanupTests(unittest.TestCase):
+    @patch.object(runners, "configured_personal_runner_repositories", return_value=[runners.REPOSITORY])
     @patch.object(runners, "github_app_token", return_value="app-token")
     @patch.object(runners, "_get_workflow_id", return_value=462857156)
     @patch.object(runners, "tailscale_peer_snapshot")
     @patch.object(runners.requests, "get")
     @patch.object(runners.requests, "delete")
     def test_cleanup_deletes_only_offline_tagged_devices_with_completed_official_workflow(
-        self, delete, get, peer_snapshot, workflow_id, token
+        self, delete, get, peer_snapshot, workflow_id, token, configured_repositories
     ):
         old = "2020-01-01T00:00:00Z"
         devices = [
             {"id": "device-stopped", "hostname": "umn-personal-runner-12345678",
              "tags": ["tag:umn-instance"], "lastSeen": old},
             {"id": "device-other-tag", "hostname": "umn-personal-runner-12345679",
-             "tags": ["tag:umn-instance"], "lastSeen": old},
+             "tags": ["tag:umn-gpu"], "lastSeen": old},
             {"id": "device-active", "hostname": "umn-personal-runner-12345680",
              "tags": ["tag:umn-instance"], "lastSeen": old},
             {"id": "device-running", "hostname": "umn-personal-runner-12345681",
@@ -144,8 +145,8 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
             "active": {"HostName": "umn-personal-runner-12345680", "Online": True}
         }}
         inventory_response = SimpleNamespace(status_code=200, json=lambda: {"devices": devices})
-        completed = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "completed"})
-        in_progress = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "in_progress"})
+        completed = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "completed", "path": runners.WORKFLOW_PATH})
+        in_progress = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "in_progress", "path": runners.WORKFLOW_PATH})
         get.side_effect = [inventory_response, completed, in_progress]
         delete.return_value = SimpleNamespace(status_code=200)
         with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
