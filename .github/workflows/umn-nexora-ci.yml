@@ -28,6 +28,8 @@ name: UMN NEXORA CI
   pull_request:
     branches: [main]
     paths:
+      - 'server/umn_nexora_spawner.py'
+      - 'server/tests/test_umn_nexora_spawner.py'
       - 'server/templates/nexora_home.html'
       - 'server/tests/test_nexora_home_content.py'
       - 'vgpu-driver/**'
