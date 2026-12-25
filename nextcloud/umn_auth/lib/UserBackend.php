@@ -131,34 +131,50 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
     private function initializeFirstLogin(string $uid): void {
         $userManager = \OC::$server->get(\OCP\IUserManager::class);
         $user = $userManager->get($uid);
-        if ($user === null || $user->getLastLogin() !== 0) {
+        if ($user === null) {
             return;
         }
+        $firstLogin = $user->getLastLogin() === 0;
 
-        // Nextcloud 34+ moved first-login filesystem setup behind ISetupManager.
+        // Ensure the native filesystem is mounted for every successful UMN
+        // authentication, not only users whose lastLogin happens to be zero.
+        // Existing UMN accounts can predate this backend and still lack a
+        // Nextcloud home after the OIDC-to-shared-identity migration.
         $config = \OC::$server->get(\OCP\IConfig::class);
         $version = $config->getSystemValueString('version', '0.0.0');
         if (version_compare($version, '34.0.0', '>=')) {
-            \OC::$server->get(\OCP\Files\ISetupManager::class)->setupForUser($user);
+            $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
+            if (!$setupManager->isSetupComplete($user)) {
+                $setupManager->setupForUser($user);
+            }
         } else {
             \OC_Util::setupFS($uid);
         }
+
         try {
             $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
-            \OC_Util::copySkeleton($uid, $userFolder);
-        } catch (\OCP\Files\NotFoundException|\OCP\Files\NotPermittedException) {
+            if ($firstLogin) {
+                \OC_Util::copySkeleton($uid, $userFolder);
+            }
+        } catch (\OCP\Files\NotFoundException|\OCP\Files\NotPermittedException $exception) {
             // The UMN Cloud WebDAV root can be unavailable or read-only for a
-            // given account; that must not turn a valid UMN password into HTTP 500.
+            // given account; log the storage issue without invalidating its password.
+            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
+                'UMN Cloud first-login filesystem setup could not access the user folder.',
+                ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
+            );
         }
 
-        $eventDispatcher = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
-        $eventDispatcher->dispatch(
-            \OCP\IUser::class . '::firstLogin',
-            new \Symfony\Component\EventDispatcher\GenericEvent($user)
-        );
-        $eventDispatcher->dispatchTyped(
-            new \OCP\User\Events\UserFirstTimeLoggedInEvent($user)
-        );
+        if ($firstLogin) {
+            $eventDispatcher = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
+            $eventDispatcher->dispatch(
+                \OCP\IUser::class . '::firstLogin',
+                new \Symfony\Component\EventDispatcher\GenericEvent($user)
+            );
+            $eventDispatcher->dispatchTyped(
+                new \OCP\User\Events\UserFirstTimeLoggedInEvent($user)
+            );
+        }
         $user->updateLastLoginTimestamp();
     }
 
