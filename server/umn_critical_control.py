@@ -130,7 +130,8 @@ def _is_managed_unit(unit: str) -> bool:
 def _is_managed_container(name: str) -> bool:
     # Expose every real Docker container to the owner, not only containers whose
     # names happen to match a historic UMN prefix. Recovery-critical containers
-    # remain explicitly protected from stop/start operations.
+    # remain explicitly protected from stop/start operations and are never killable
+    # through the root Task Manager.
     return bool(CONTAINER_RE.fullmatch(name)) and name not in PROTECTED_CONTAINERS and not name.startswith("umn-admin")
 
 
