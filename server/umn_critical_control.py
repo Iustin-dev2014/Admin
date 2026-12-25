@@ -737,14 +737,14 @@ def register_critical_control_routes(
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             abort(403)
-        with _LOCK:
-            if _JOB.get("state") == "running":
-                return jsonify(ok=False, error="Another emergency operation is already running."), 409
         persisted = _state_file()
         if action == "full-stop" and persisted.get("last_full_stop_snapshot"):
             return jsonify(ok=False, error="A Full Stop snapshot already exists. Use FULL START to restore it first."), 409
         if action == "full-start" and not persisted.get("last_full_stop_snapshot"):
             return jsonify(ok=False, error="There is no saved Full Stop snapshot to restore."), 409
+        with _LOCK:
+            if _JOB.get("state") == "running":
+                return jsonify(ok=False, error="Another emergency operation is already running."), 409
             thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action)
