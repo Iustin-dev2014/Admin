@@ -1010,7 +1010,7 @@ server {{
 
     nginx_config = nginx_config.replace(
         "server {\n",
-        "server {\n    if ($umn_critical_offline) { return 503 \"503 SERVICE UNAVAILABLE\"; }\n",
+        "server {\n    default_type text/html;\n    if ($umn_critical_offline) { return 503 '<!doctype html><html><head><meta charset=utf-8><title>UMN service offline</title></head><body><main><h1>Service temporarily unavailable</h1><p>This UMN application is intentionally stopped or under maintenance.</p><p>Open <a href=https://admin.umn.internal/control-panel>DASHBIRD Critical Control</a> to inspect and restore it.</p></main></body></html>'; }\n",
     )
     run(["sudo", "install", "-d", "-m", "0755", "/etc/nginx/umn"])
     control_state_path = Path(os.environ.get(
