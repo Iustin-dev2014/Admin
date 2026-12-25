@@ -274,7 +274,7 @@ def _runner_repository_branch(repository: str) -> str:
 
 
 def find_personal_runner_repository(run_id: str) -> str:
-    if not re.fullmatch(r"\\d{6,20}", str(run_id)):
+    if not re.fullmatch(r"\d{6,20}", str(run_id)):
         raise ValueError("Invalid Personal Runner workflow run ID.")
     for repository in configured_personal_runner_repositories():
         try:
