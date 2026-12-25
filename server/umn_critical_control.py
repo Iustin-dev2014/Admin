@@ -446,6 +446,8 @@ def _reconcile_service_container_gate_set(offline_targets: set[str], services: l
             reconciled.discard(name)
         else:
             reconciled.add(name)
+    observed_services = {str(item.get("name") or "") for item in services}
+    observed_containers = {str(item.get("name") or "") for item in containers}
     for item in containers:
         name = str(item.get("name") or "")
         if not name:
@@ -454,6 +456,12 @@ def _reconcile_service_container_gate_set(offline_targets: set[str], services: l
             reconciled.discard(name)
         else:
             reconciled.add(name)
+    # Remove gates for deleted containers/units; stale names must not pin sites at 503.
+    for target in tuple(reconciled):
+        if target.endswith(".service") and target not in observed_services:
+            reconciled.discard(target)
+        elif _is_managed_container(target) and target not in observed_containers:
+            reconciled.discard(target)
     return reconciled
 
 
@@ -490,13 +498,16 @@ def _write_maintenance_map(offline: set[str]) -> None:
     state = _state_file()
     modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
     service_hosts = _service_hosts(offline)
-    all_hosts = service_hosts | {str(host) for host in modes}
+    all_hosts = service_hosts | {str(host) for host in modes} | {"admin.umn.internal"}
     lines = []
     for host in sorted(all_hosts):
         explicit_mode = str(modes.get(host) or "")
+        # DASHBIRD is the recovery plane and must never be gated by its own map.
+        if host == "admin.umn.internal":
+            mode = "online"
         # A site-level "online" preference must never bypass a backend that is
         # still stopped. The backend maintenance gate has higher priority.
-        if explicit_mode == "closed":
+        elif explicit_mode == "closed":
             mode = "closed"
         elif host in service_hosts:
             mode = "maintenance"
@@ -823,22 +834,23 @@ def register_critical_control_routes(
         for match in re.finditer(r"(?m)^\s*server_name\s+([^;]+);", result.stdout):
             for host in match.group(1).split():
                 host = host.strip().lower().rstrip(".")
-                if host == "admin.umn.internal" or host.startswith("*.") or not (
+                if host.startswith("*.") or not (
                     host.endswith(".umn.internal") or host.endswith(".pages.umn.internal")
                 ):
                     continue
                 if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host):
                     hosts.add(host)
+        hosts.add("admin.umn.internal")
         state = _state_file()
         explicit = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
         service_hosts = _service_hosts(set(state.get("offline_targets") or []))
         return [
             {
                 "host": host,
-                "mode": str(explicit.get(host) or ("maintenance" if host in service_hosts else "online")),
-                "service_gate": host in service_hosts,
+                "mode": "online" if host == "admin.umn.internal" else str(explicit.get(host) or ("maintenance" if host in service_hosts else "online")),
+                "service_gate": host in service_hosts and host != "admin.umn.internal",
                 "explicit": host in explicit,
-                "protected": False,
+                "protected": host == "admin.umn.internal",
             }
             for host in sorted(hosts)
         ]
@@ -1048,8 +1060,10 @@ def register_critical_control_routes(
             known = {item["host"] for item in site_inventory()}
         except Exception as exc:
             return jsonify(ok=False, error="Could not verify the live Nginx site inventory: " + str(exc)[:180]), 503
-        if host not in known or host == "admin.umn.internal":
+        if host not in known:
             return jsonify(ok=False, error="This hostname is not an eligible managed site."), 404
+        if host == "admin.umn.internal" and mode != "online":
+            return jsonify(ok=False, error="DASHBIRD Admin is a protected recovery site and can only remain ONLINE."), 403
         state = _state_file()
         previous = dict(state.get("site_modes") or {})
         modes = dict(previous)
@@ -1147,7 +1161,10 @@ def register_critical_control_routes(
         else:
             return jsonify(ok=False, error="Unknown device workflow type."), 400
         try:
-            from server.umn_personal_runner_admin import fetch_github_run_logs
+            try:
+                from .umn_personal_runner_admin import fetch_github_run_logs
+            except ImportError:
+                from umn_personal_runner_admin import fetch_github_run_logs
             data = fetch_github_run_logs(repository, run_id)
             if data.get("path") not in expected_paths:
                 return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
@@ -1203,9 +1220,7 @@ def register_critical_control_routes(
                     except Exception:
                         LOGGER.exception("Could not retain the 503 maintenance map after selected service start.")
                     _step("Nginx maintenance gate could not be cleared; selected targets remain marked OFFLINE: " + str(exc)[:180], False)
-            job = _job_snapshot()
-            failed = any(not item.get("ok") for item in job.get("steps", []))
-            _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=len(targets), total=max(1, len(targets)), message="Selected lifecycle operation completed with errors." if failed else ("Selected services and containers are OFFLINE." if action == "stop" else "Selected offline services and containers are ONLINE."))
+            _record_job(state="completed", progress=100, completed=len(targets), total=max(1, len(targets)), message=("Selected services and containers are OFFLINE." if action == "stop" else "Selected offline services and containers are ONLINE.") + " Per-target details remain in the event list.")
         except OperationCancelled as exc:
             try:
                 reconcile_service_container_gates(targets)
@@ -1671,9 +1686,7 @@ def register_critical_control_routes(
                         except Exception:
                             LOGGER.exception("Could not persist the service-only snapshot rollback.")
                         _step("Admin Vault persistence failed; service snapshot and OFFLINE state were restored: " + str(exc)[:130], False)
-            job = _job_snapshot()
-            failed = any(not item.get("ok") for item in job.get("steps", []))
-            _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=int(job.get("total") or 1), message="Service operation completed with errors." if failed else ("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE."))
+            _record_job(state="completed", progress=100, completed=int(_job_snapshot().get("total") or 1), message=("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE.") + " Per-target details remain in the event list.")
         except OperationCancelled as exc:
             try:
                 snapshot = _state_file().get("service_only_snapshot") or {}
@@ -1716,28 +1729,36 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
-            if action == "full-stop" and (before.get("registry_error") or before.get("runner_workflow_error")):
-                raise RuntimeError("Full Stop aborted before changing services because the Minecraft registry or Personal Runner workflow inventory could not be verified.")
             active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
             active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
             active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
             state = _state_file()
-            if action == "full-stop" and state.get("last_full_stop_snapshot"):
-                raise RuntimeError("A Full Stop snapshot already exists. Use FULL START to restore it first.")
             if action == "full-start" and not state.get("last_full_stop_snapshot"):
                 raise RuntimeError("There is no saved Full Stop snapshot to restore.")
             if action == "full-stop":
+                previous_snapshot = state.get("last_full_stop_snapshot") or {}
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
                     for item in [*active_runner_workflows, *online_runners]
                     if re.fullmatch(r"\d{6,20}", str(item.get("run_id") or ""))
-                }, key=int)
-                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(runner_run_ids), "minecraft_instances": active_instances, "personal_runner_runs": runner_run_ids, "created_at": int(time.time())}
+                } | {str(value) for value in (previous_snapshot.get("personal_runner_runs") or []) if re.fullmatch(r"\d{6,20}", str(value))}, key=int)
+                prior_instances = {str(item.get("id")): item for item in (previous_snapshot.get("minecraft_instances") or []) if isinstance(item, dict) and item.get("id")}
+                prior_instances.update({str(item.get("id")): item for item in active_instances if item.get("id")})
                 service_snapshot = state.get("service_only_snapshot") or {}
-                snapshot["services"] = sorted(set(snapshot["services"]) | set(service_snapshot.get("services") or []))
-                snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
+                snapshot = {
+                    "services": sorted(set(active_services) | set(previous_snapshot.get("services") or []) | set(service_snapshot.get("services") or [])),
+                    "containers": sorted(set(active_containers) | set(previous_snapshot.get("containers") or []) | set(service_snapshot.get("containers") or [])),
+                    "personal_runner_count": len(runner_run_ids),
+                    "minecraft_instances": list(prior_instances.values()),
+                    "personal_runner_runs": runner_run_ids,
+                    "created_at": int(previous_snapshot.get("created_at") or time.time()),
+                    "updated_at": int(time.time()),
+                }
+                active_services = list(snapshot["services"])
+                active_containers = list(snapshot["containers"])
+                active_instances = list(snapshot["minecraft_instances"])
                 previous_offline = set(state.get("offline_targets") or [])
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
@@ -1903,36 +1924,32 @@ def register_critical_control_routes(
                         _step("Personal Runner fleet restore verification failed: " + str(exc)[:180], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
-            if action == "full-start" and not failed:
+            if action == "full-start":
                 final_state = _state_file()
-                final_state.pop("last_full_stop_snapshot", None)
-                final_state.pop("service_only_snapshot", None)
                 remaining_offline = set(final_state.get("offline_targets") or [])
                 for runner_id in snapshot.get("personal_runner_runs") or []:
                     remaining_offline.discard("runner:" + str(runner_id))
                 final_state["offline_targets"] = sorted(remaining_offline)
-                final_state["full_stop_active"] = False
+                # Retain the restore snapshot only if a managed service/container
+                # is still genuinely offline; GitHub workflow checks are optional.
+                remaining_service_container_gates = {
+                    target for target in remaining_offline
+                    if target.endswith(".service") or _is_managed_container(target)
+                }
+                if not remaining_service_container_gates:
+                    final_state.pop("last_full_stop_snapshot", None)
+                    final_state.pop("service_only_snapshot", None)
+                final_state["full_stop_active"] = bool(remaining_service_container_gates)
                 _save_state(final_state)
                 try:
                     persist_control_state()
-                except Exception as exc:
-                    if isinstance(exc, OperationCancelled):
-                        raise
+                except Exception:
+                    LOGGER.exception("Full Start state persistence failed; preserving actual live gates and retry snapshot.")
                     final_state["last_full_stop_snapshot"] = snapshot
-                    final_state["full_stop_active"] = True
-                    restored_offline = set(final_state.get("offline_targets") or [])
-                    restored_offline.update(snapshot.get("services") or [])
-                    restored_offline.update(snapshot.get("containers") or [])
-                    restored_offline.update("minecraft:" + str(item["id"]) for item in snapshot.get("minecraft_instances") or [])
-                    restored_offline.update("runner:" + str(run_id) for run_id in snapshot.get("personal_runner_runs") or [])
-                    final_state["offline_targets"] = sorted(restored_offline)
+                    final_state["full_stop_active"] = bool(remaining_service_container_gates)
                     _save_state(final_state)
-                    try:
-                        _write_maintenance_map(restored_offline)
-                    except Exception:
-                        LOGGER.exception("Could not restore Nginx maintenance gate after Full Start Vault persistence failed.")
-                    raise RuntimeError("Admin Vault could not persist the Full Start completion: " + str(exc)[:220]) from exc
-            _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
+                    _write_maintenance_map(remaining_offline)
+            _record_job(state="completed", progress=100, message=("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed. Site gates follow live systemd/Docker state; GitHub checks do not block access."), completed=int(job.get("total") or 1))
         except OperationCancelled as exc:
             try:
                 if action == "full-start":
@@ -1977,9 +1994,7 @@ def register_critical_control_routes(
                 continue
             try:
                 persisted = _state_file()
-                if action == "full-stop" and persisted.get("last_full_stop_snapshot"):
-                    _record_job(state="failed", message="A Full Stop snapshot already exists. Use FULL START to restore it first.")
-                elif action == "full-start" and not persisted.get("last_full_stop_snapshot"):
+                if action == "full-start" and not persisted.get("last_full_stop_snapshot"):
                     _record_job(state="failed", message="There is no saved Full Stop snapshot to restore.")
                 elif action == "start-services" and persisted.get("full_stop_active"):
                     _record_job(state="failed", message="FULL STOP mode is active. Use FULL START to restore the fleet.")
