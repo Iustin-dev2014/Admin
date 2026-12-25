@@ -363,5 +363,41 @@ class CriticalControlTests(unittest.TestCase):
         self.assertNotIn("admin.umn.internal", hosts)
 
 
+    def test_start_services_clears_recovered_explicit_503_modes_but_keeps_closed_sites(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                control._save_state({"site_modes": {
+                    "nexora.umn.internal": "maintenance",
+                    "mail.umn.internal": "closed",
+                    "cloud.umn.internal": "maintenance",
+                }})
+                control._clear_recovered_site_maintenance(set())
+                modes = control._state_file()["site_modes"]
+                self.assertNotIn("nexora.umn.internal", modes)
+                self.assertNotIn("cloud.umn.internal", modes)
+                self.assertEqual(modes["mail.umn.internal"], "closed")
+
+    def test_backend_maintenance_gate_overrides_site_level_enable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            map_path = Path(directory) / "critical-control.map"
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+                 patch.object(control, "NGINX_MAP_PATH", str(map_path)):
+                control._save_state({"site_modes": {"nexora.umn.internal": "online"}})
+                def sudo(args, timeout=25):
+                    if args[0] == "install":
+                        Path(args[-1]).write_text(Path(args[-2]).read_text(encoding="utf-8"), encoding="utf-8")
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                with patch.object(control, "_sudo", side_effect=sudo):
+                    control._write_maintenance_map({"umn-nexora.service"})
+                self.assertIn('"nexora.umn.internal" "maintenance";', map_path.read_text(encoding="utf-8"))
+
+    def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
+        response = self.client.get("/control-panel")
+        body = response.get_data(as_text=True)
+        self.assertIn("let inventoryData=null, selected=new Map(), busy=false, refreshInFlight=false", body)
+        self.assertIn("async function refresh(force){if(refreshInFlight)return false;", body)
+        self.assertNotIn("async function refresh(force){if(busy)return false;", body)
+
+
 if __name__ == "__main__":
     unittest.main()
