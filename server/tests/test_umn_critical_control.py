@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -9,7 +11,6 @@ from unittest.mock import Mock, patch
 from flask import Flask, session
 
 from server import umn_critical_control as control
-from server import umn_personal_runner_admin
 
 
 class CriticalControlTests(unittest.TestCase):
@@ -239,7 +240,10 @@ class CriticalControlTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
         expected = {"ok": True, "path": ".github/workflows/umn-personal-runner.yml", "logs": "boot log"}
-        with patch("server.umn_personal_runner_admin.fetch_github_run_logs", return_value=expected) as fetch_logs:
+        fake_module = types.ModuleType("server.umn_personal_runner_admin")
+        fetch_logs = Mock(return_value=expected)
+        fake_module.fetch_github_run_logs = fetch_logs
+        with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["logs"], "boot log")
@@ -249,7 +253,9 @@ class CriticalControlTests(unittest.TestCase):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
         expected = {"ok": True, "path": ".github/workflows/unrelated.yml", "logs": "not allowed"}
-        with patch("server.umn_personal_runner_admin.fetch_github_run_logs", return_value=expected):
+        fake_module = types.ModuleType("server.umn_personal_runner_admin")
+        fake_module.fetch_github_run_logs = Mock(return_value=expected)
+        with patch.dict(sys.modules, {"server.umn_personal_runner_admin": fake_module}):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
         self.assertEqual(response.status_code, 403)
 
