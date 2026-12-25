@@ -13,7 +13,7 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         snapshot = {"Peer": {
             "a": {"HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.97"], "Online": True, "ID": "node-a"},
-            "b": {"HostName": "umn-personal-runner-12345679", "Tags": ["tag:umn-instance"],
+            "b": {"HostName": "umn-personal-runner-12345679", "Tags": ["tag:umn-gpu"],
                   "TailscaleIPs": ["100.101.113.98"], "Online": True},
             "c": {"HostName": "other-device", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.99"], "Online": True},
@@ -42,6 +42,19 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         self.assertEqual(payload["inputs"]["require_avx512"], "false")
         self.assertEqual(payload["inputs"]["require_amx"], "false")
         self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "0")
+
+    @patch.object(runners, "configured_personal_runner_repositories", return_value=[runners.REPOSITORY, "Iustin-dev2014/Runner-Pool"])
+    @patch.object(runners, "_runner_repository_branch", return_value="develop")
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "post")
+    def test_start_dispatches_to_the_selected_configured_repository(self, post, token, branch, configured):
+        post.return_value = SimpleNamespace(status_code=204, text="")
+        with patch.object(runners, "_schedule_runner_key_delivery") as delivery:
+            result = runners.start_personal_runner("100.99.238.119", repository="Iustin-dev2014/Runner-Pool")
+        self.assertIn("/repos/Iustin-dev2014/Runner-Pool/actions/workflows/", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"]["ref"], "develop")
+        self.assertEqual(result["repository"], "Iustin-dev2014/Runner-Pool")
+        delivery.assert_called_once_with("app-token", result["request_id"], "Iustin-dev2014/Runner-Pool")
 
     @patch.object(runners, "github_app_token", return_value="app-token")
     @patch.object(runners.requests, "post")
