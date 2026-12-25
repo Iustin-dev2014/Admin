@@ -1051,21 +1051,14 @@ server {{
         "rabbitmq": ("nexora.umn.internal",),
         "minio": ("cloud.umn.internal",),
     }
-    offline_hosts = set()
-    for target in offline_targets:
-        service_key = target[:-8] if target.endswith(".service") else target
-        offline_hosts.update(control_hosts.get(service_key, ()))
-        if service_key.startswith("postgresql@"):
-            offline_hosts.update(control_hosts["postgresql"])
-        for prefix in ("redis", "php", "rabbitmq"):
-            if service_key.startswith(prefix):
-                offline_hosts.update(control_hosts[prefix])
     site_modes = control_state.get("site_modes") if isinstance(control_state.get("site_modes"), dict) else {}
-    all_site_hosts = offline_hosts | {str(host) for host in site_modes}
+    # Public site gates are operator intent, not a side effect of stopped
+    # backend services. STOP ALL supplies the explicit 503/444/SKIP choice.
+    all_site_hosts = {str(host) for host in site_modes if str(host) != "admin.umn.internal"}
     maintenance_map = Path("/tmp/umn-critical-control.map")
     maintenance_map.write_text(
         "".join(
-            f'"{host}" "{site_modes.get(host) or ("maintenance" if host in offline_hosts else "online")}";\n'
+            f'"{host}" "{site_modes.get(host) or "online"}";\\n'
             for host in sorted(all_site_hosts)
         ),
         encoding="utf-8",
@@ -1374,31 +1367,69 @@ def verify_cloud_https_routes(admin_ip):
     print("[UMN Cloud] Cloud and legacy WebDAV HTTPS routes verified independently of Mail.", flush=True)
 
 
+def _mail_public_site_mode():
+    """Return the operator-selected public mode for Mail, defaulting to online."""
+    state_path = Path(os.environ.get(
+        "UMN_CRITICAL_CONTROL_STATE",
+        str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json"),
+    ))
+    if not state_path.is_file():
+        return "online"
+    try:
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise RuntimeError("Could not read the persisted DASHBIRD site-mode state for Mail HTTPS verification.") from exc
+    site_modes = state.get("site_modes") if isinstance(state, dict) else {}
+    mode = str((site_modes or {}).get("mail.umn.internal") or "online").strip().lower()
+    if mode not in {"online", "maintenance", "closed"}:
+        raise RuntimeError("DASHBIRD contains an unsupported public mode for mail.umn.internal: " + mode)
+    if mode != "online":
+        map_path = Path("/etc/nginx/umn/critical-control.map")
+        expected = f'"mail.umn.internal" "{mode}";'
+        try:
+            map_text = map_path.read_text(encoding="utf-8")
+        except Exception as exc:
+            raise RuntimeError("The Mail public site gate is selected but the Nginx site-mode map is unavailable.") from exc
+        if expected not in map_text:
+            raise RuntimeError("The Mail public site gate does not match the persisted DASHBIRD mode: " + mode)
+    return mode
+
+
 def verify_bulwark_full(admin_ip):
-    """Require a trusted TLS handshake and the Full edition's healthy API."""
+    """Verify Bulwark's backend and the operator-selected public HTTPS mode."""
     context = ssl.create_default_context(cafile=str(MAIL_CA_CERT))
     context.check_hostname = True
     context.verify_mode = ssl.CERT_REQUIRED
+    public_mode = _mail_public_site_mode()
     last_status = "no HTTP response"
     deadline = time.time() + 120
     while time.time() < deadline:
         try:
             raw = socket.create_connection((admin_ip, BULWARK_HTTPS_PORT), timeout=8)
             with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
-                # /api/ready is Bulwark's documented readiness endpoint:
-                # 200 means the instance can serve; 503 means it is not ready.
                 tls.sendall(
-                    b"GET /api/ready HTTP/1.1\r\n"
-                    b"Host: mail.umn.internal\r\n"
-                    b"Connection: close\r\n\r\n"
+                    b"GET /api/ready HTTP/1.1\\r\\n"
+                    b"Host: mail.umn.internal\\r\\n"
+                    b"Connection: close\\r\\n\\r\\n"
                 )
                 response = tls.makefile("rb").read()
-                status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
-                # status_line is text; response remains bytes.
-                if " 200 " in status_line:
+                status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+                if public_mode == "online" and " 200 " in status_line:
                     print(
                         f"[UMN Mail] Bulwark Full trusted HTTPS and /api/ready verified on "
                         f"mail.umn.internal:{BULWARK_HTTPS_PORT}.",
+                        flush=True,
+                    )
+                    return
+                if public_mode == "maintenance" and " 503 " in status_line and b"Service temporarily unavailable" in response:
+                    print(
+                        "[UMN Mail] Bulwark Full backend is healthy; public HTTPS correctly remains gated with HTTP 503 by DASHBIRD.",
+                        flush=True,
+                    )
+                    return
+                if public_mode == "closed" and response == b"":
+                    print(
+                        "[UMN Mail] Bulwark Full backend is healthy; public HTTPS correctly remains closed with Nginx 444 by DASHBIRD.",
                         flush=True,
                     )
                     return
@@ -1409,10 +1440,9 @@ def verify_bulwark_full(admin_ip):
     logs = run(["sudo", "docker", "logs", "--tail", "60", "umn-bulwark"], check=False)
     detail = (logs.stdout or "") + (logs.stderr or "")
     raise RuntimeError(
-        f"Bulwark Full did not pass trusted HTTPS health check on port {BULWARK_HTTPS_PORT}: "
-        + last_status + "\nContainer log:\n" + detail[-5000:]
+        f"Bulwark Full did not match the trusted HTTPS policy ({public_mode}) on port {BULWARK_HTTPS_PORT}: "
+        + last_status + "\\nContainer log:\\n" + detail[-5000:]
     )
-
 
 def park_bulwark_lite(password):
     """Make Full's origin usable first, then disable Lite without deleting its data."""
