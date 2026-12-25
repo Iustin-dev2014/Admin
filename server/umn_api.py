@@ -60,6 +60,7 @@ from umn_personal_runner_admin import (
     start_personal_runner as _start_personal_runner,
     stop_personal_runner as _stop_personal_runner,
     personal_runner_cleanup_worker as _personal_runner_cleanup_worker,
+    active_personal_runner_runs as _active_personal_runner_runs,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12159,7 +12160,7 @@ _umn_register_critical_control_routes(
     app, dashboard_authenticated, dashboard_csrf_ok, _dashboard_password,
     load_registry, cancel_active_hosting_workflows, dispatch_instance_start,
     _personal_runner_peers, _personal_runner_tailscale_snapshot,
-    _stop_personal_runner, _start_personal_runner,
+    _stop_personal_runner, _start_personal_runner, _active_personal_runner_runs,
 )
 
 
