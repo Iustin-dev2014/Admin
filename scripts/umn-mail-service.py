@@ -1060,9 +1060,14 @@ server {{
         for prefix in ("redis", "php", "rabbitmq"):
             if service_key.startswith(prefix):
                 offline_hosts.update(control_hosts[prefix])
+    site_modes = control_state.get("site_modes") if isinstance(control_state.get("site_modes"), dict) else {}
+    all_site_hosts = offline_hosts | {str(host) for host in site_modes}
     maintenance_map = Path("/tmp/umn-critical-control.map")
     maintenance_map.write_text(
-        "".join(f'"{host}" 1;\n' for host in sorted(offline_hosts)),
+        "".join(
+            f'"{host}" "{site_modes.get(host) or ("maintenance" if host in offline_hosts else "online")}";\n'
+            for host in sorted(all_site_hosts)
+        ),
         encoding="utf-8",
     )
     run(["sudo", "install", "-m", "0644", str(maintenance_map), "/etc/nginx/umn/critical-control.map"])
