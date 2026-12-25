@@ -476,13 +476,24 @@ class CriticalControlTests(unittest.TestCase):
         self.assertNotIn("admin.umn.internal", hosts)
 
 
-    def test_online_site_action_persists_explicit_online_before_backend_reconciliation(self):
+    def test_online_site_action_persists_and_applies_nginx_online_override(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
-                 patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "server_name nexora.umn.internal;\n", "")), \
-                 patch.object(control, "inventory", return_value={"services": [{"name": "umn-nexora.service", "state": "INACTIVE"}], "containers": []}), \
-                 patch.object(control, "sync_admin_vault_snapshot"), \
-                 patch.object(control, "_write_maintenance_map"):
+            map_path = Path(directory) / "critical-control.map"
+
+            def sudo(args, timeout=25):
+                if args[:2] == ["nginx", "-T"]:
+                    return subprocess.CompletedProcess(args, 0, "server_name nexora.umn.internal;\\n", "")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+                 patch.object(control, "NGINX_MAP_PATH", str(map_path)), \\
+                 patch.object(control, "_sudo", side_effect=sudo), \\
+                 patch.object(control, "_unit_inventory", return_value=[{"name": "umn-nexora.service", "state": "INACTIVE"}]), \\
+                 patch.object(control, "_container_inventory", return_value=[]), \\
+                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \\
+                 patch.object(control, "_host_metrics", return_value={}), \\
+                 patch.object(control, "load_personal_runner_admin_module", return_value=Mock(personal_runner_lifecycle=lambda: [])), \\
+                 patch.object(control, "sync_admin_vault_snapshot"):
                 control._save_state({"site_modes": {"nexora.umn.internal": "closed"}, "offline_targets": []})
                 with self.client.session_transaction() as state:
                     state["umn_critical_control_until"] = 9999999999
@@ -494,6 +505,7 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.get_json()["mode"], "online")
                 saved = control._state_file()
                 self.assertEqual(saved["site_modes"]["nexora.umn.internal"], "online")
+                self.assertIn('"nexora.umn.internal" "online";', map_path.read_text(encoding="utf-8"))
 
     def test_full_stop_site_policy_is_queued_with_the_operation(self):
         with tempfile.TemporaryDirectory() as directory:

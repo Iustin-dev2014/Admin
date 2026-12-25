@@ -64,9 +64,24 @@ def github_app_token(repository: str = REPOSITORY, permissions: dict[str, str] |
         json={"repositories": [repository.split("/", 1)[1]], "permissions": permissions or {"actions": "write", "contents": "write"}},
         timeout=15,
     )
-    if response.status_code != 201 or not response.json().get("token"):
-        raise RuntimeError(f"GitHub App could not mint the Admin-Runners Actions token (HTTP {response.status_code}).")
-    return str(response.json()["token"])
+    token_data = response.json() if response.content else {}
+    if response.status_code != 201 or not token_data.get("token"):
+        detail = str(token_data.get("message") or response.text or "").strip()[:500]
+        raise RuntimeError(
+            f"GitHub App could not mint the repository token (HTTP {response.status_code})."
+            + ((" GitHub: " + detail) if detail else "")
+        )
+    granted = token_data.get("permissions") or {}
+    missing = []
+    for permission, required in (permissions or {"actions": "write", "contents": "write"}).items():
+        actual = str(granted.get(permission) or "").lower()
+        sufficient = actual == "write" or (required == "read" and actual == "read")
+        if not sufficient:
+            missing.append(permission + "=" + required + " (granted " + (actual or "none") + ")")
+    if missing:
+        raise RuntimeError("GitHub App installation token lacks required permission(s): " + ", ".join(missing)
+                           + ". Reauthorize the App installation with these repository permissions.")
+    return str(token_data["token"])
 
 
 
@@ -133,7 +148,18 @@ def _write_repo_file(repository: str, path: str, content: str, token: str, branc
         payload["sha"] = sha
     response = requests.put(f"https://api.github.com/repos/{repository}/contents/{path}", headers=_github_headers(token), json=payload, timeout=30)
     if response.status_code not in (200, 201):
-        raise RuntimeError(f"Could not write {repository}/{path} (HTTP {response.status_code}).")
+        try:
+            error_payload = response.json()
+            detail = str(error_payload.get("message") or "")
+            errors = error_payload.get("errors") or []
+            if errors:
+                detail += " · " + json.dumps(errors, ensure_ascii=False, sort_keys=True)[:350]
+        except Exception:
+            detail = str(response.text or "")
+        raise RuntimeError(
+            f"Could not write {repository}/{path} (HTTP {response.status_code})"
+            + ((": " + detail[:650]) if detail else ".")
+        )
 
 
 def _runner_repo_registry() -> dict[str, Any]:
