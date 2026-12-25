@@ -136,7 +136,13 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         }
 
         // Nextcloud 34+ moved first-login filesystem setup behind ISetupManager.
-        \OC::$server->get(\OCP\Files\ISetupManager::class)->setupForUser($user);
+        $config = \OC::$server->get(\OCP\IConfig::class);
+        $version = $config->getSystemValueString('version', '0.0.0');
+        if (version_compare($version, '34.0.0', '>=')) {
+            \OC::$server->get(\OCP\Files\ISetupManager::class)->setupForUser($user);
+        } else {
+            \OC_Util::setupFS($uid);
+        }
         $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
         try {
             \OC_Util::copySkeleton($uid, $userFolder);
