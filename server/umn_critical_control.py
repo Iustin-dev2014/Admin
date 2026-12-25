@@ -791,6 +791,8 @@ def register_critical_control_routes(
                         _save_state(state)
                     _step(("Service" if kind == "service" else "Container") + " " + ("OFFLINE" if action == "stop" else "ONLINE") + ": " + name)
                 except Exception as exc:
+                    if isinstance(exc, OperationCancelled):
+                        raise
                     _step(kind.title() + " " + action + " failed: " + name + " · " + str(exc)[:220], False)
             if action == "start":
                 try:
@@ -799,6 +801,8 @@ def register_critical_control_routes(
                     _save_state(state)
                     persist_control_state()
                 except Exception as exc:
+                    if isinstance(exc, OperationCancelled):
+                        raise
                     offline.update(item["name"] for item in targets)
                     state["offline_targets"] = sorted(offline)
                     _save_state(state)
@@ -819,6 +823,8 @@ def register_critical_control_routes(
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
+            if isinstance(exc, OperationCancelled):
+                raise
             LOGGER.exception("DASHBIRD selected service operation failed.")
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
             _CANCEL_EVENT.clear()
@@ -1169,6 +1175,8 @@ def register_critical_control_routes(
                 try:
                     _write_maintenance_map(offline)
                 except Exception as exc:
+                    if isinstance(exc, OperationCancelled):
+                        raise
                     offline.update(services)
                     offline.update(containers)
                     state["offline_targets"] = sorted(offline)
@@ -1181,6 +1189,8 @@ def register_critical_control_routes(
                     try:
                         persist_control_state()
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         state["service_only_snapshot"] = snapshot
                         offline.update(services)
                         offline.update(containers)
@@ -1207,6 +1217,8 @@ def register_critical_control_routes(
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
+            if isinstance(exc, OperationCancelled):
+                raise
             LOGGER.exception("DASHBIRD %s operation failed.", action)
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
             _CANCEL_EVENT.clear()
@@ -1300,6 +1312,8 @@ def register_critical_control_routes(
                         _wait_for_tailscale_ip_offline(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
                         _step("Minecraft Hosting workflow and Tailscale device OFFLINE: " + instance["id"])
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Minecraft Hosting stop failed for " + instance["id"] + ": " + str(exc)[:180], False)
                 peer_snapshot = None
                 try:
@@ -1322,6 +1336,8 @@ def register_critical_control_routes(
                         _wait_for_personal_runner_peer_offline(runner_run_id, tailscale_peer_snapshot, personal_runner_peers)
                         _step("Personal Runner workflow and Tailscale device OFFLINE: " + runner_run_id)
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Personal Runner stop failed: " + runner_run_id + " · " + str(exc)[:180], False)
                 for name in active_containers:
                     _check_cancelled()
@@ -1332,6 +1348,8 @@ def register_critical_control_routes(
                         _wait_for_target_state("container", name, "stop", timeout=60)
                         _step("Container OFFLINE: " + name)
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Container stop failed: " + name + " · " + str(exc)[:180], False)
                 for name in active_services:
                     _check_cancelled()
@@ -1342,6 +1360,8 @@ def register_critical_control_routes(
                         _wait_for_target_state("service", name, "stop", timeout=90)
                         _step("Service OFFLINE: " + name)
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Service stop failed: " + name + " · " + str(exc)[:180], False)
             else:
                 snapshot = state.get("last_full_stop_snapshot") or {}
@@ -1362,6 +1382,8 @@ def register_critical_control_routes(
                         _save_state(state)
                         _step("Service ONLINE: " + name)
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Service start failed: " + name + " · " + str(exc)[:180], False)
                 for name in containers:
                     _check_cancelled()
@@ -1375,10 +1397,14 @@ def register_critical_control_routes(
                         _save_state(state)
                         _step("Container ONLINE: " + name)
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Container start failed: " + name + " · " + str(exc)[:180], False)
                 try:
                     _write_maintenance_map(offline)
                 except Exception as exc:
+                    if isinstance(exc, OperationCancelled):
+                        raise
                     offline.update(services)
                     offline.update(containers)
                     state["offline_targets"] = sorted(offline)
@@ -1394,6 +1420,8 @@ def register_critical_control_routes(
                         _save_state(state)
                         _step("Minecraft Hosting START dispatched: " + instance["id"])
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
                 runner_target_count = int(snapshot.get("personal_runner_count") or 0)
                 for index in range(runner_target_count):
@@ -1402,12 +1430,16 @@ def register_critical_control_routes(
                         start_personal_runner()
                         _step("Personal Runner START dispatched: " + str(index + 1))
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Personal Runner start failed: " + str(exc)[:180], False)
                 if runner_target_count:
                     try:
                         _wait_for_personal_runner_count(runner_target_count, active_personal_runner_runs)
                         _step("Personal Runner fleet restored: " + str(runner_target_count) + " active workflows")
                     except Exception as exc:
+                        if isinstance(exc, OperationCancelled):
+                            raise
                         _step("Personal Runner fleet restore verification failed: " + str(exc)[:180], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
@@ -1424,6 +1456,8 @@ def register_critical_control_routes(
                 try:
                     persist_control_state()
                 except Exception as exc:
+                    if isinstance(exc, OperationCancelled):
+                        raise
                     final_state["last_full_stop_snapshot"] = snapshot
                     final_state["full_stop_active"] = True
                     restored_offline = set(final_state.get("offline_targets") or [])
@@ -1448,6 +1482,8 @@ def register_critical_control_routes(
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
+            if isinstance(exc, OperationCancelled):
+                raise
             LOGGER.exception("DASHBIRD %s operation failed.", action)
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
             _CANCEL_EVENT.clear()
