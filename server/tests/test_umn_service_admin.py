@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,7 +93,7 @@ class ServiceAdminTests(unittest.TestCase):
             stalwart_jmap=lambda method, args: {"list":[{"id":"stalwart-1"}]} if method=="x:Account/get" else {},
             persist_paths=lambda paths, message: None, MAILBOXES_PATH=self.mail,
         )
-        with patch.dict("sys.modules", {"umn_api":api}):
+        with patch.dict(sys.modules, {"umn_api":api}):
             admin.apply_account_action("mail", "mail-1", "set_quota", {"quota_bytes":2*1024*1024*1024})
         data = json.loads(self.mail.read_text(encoding="utf-8"))
         self.assertEqual(data["mailboxes"]["mail-1"]["quota_bytes"],2*1024*1024*1024)
