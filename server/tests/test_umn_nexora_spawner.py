@@ -463,6 +463,37 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
         self.assertEqual(env["UMN_VGPU_MODE"], "cpu")
 
+    def test_persisted_mtx_2080_and_3060_preferences_are_injected_into_spawn_environment(self):
+        import sqlite3
+        from server import umn_nexora_hub
+        for model in ("mtx2080", "mtx3060"):
+            with self.subTest(model=model):
+                db = sqlite3.connect(":memory:")
+                db.row_factory = sqlite3.Row
+                db.execute("""CREATE TABLE nexora_accelerator_settings(
+                    username TEXT PRIMARY KEY COLLATE NOCASE, mode TEXT NOT NULL,
+                    instance_id TEXT NOT NULL, profile TEXT NOT NULL,
+                    updated_at INTEGER NOT NULL, accelerator_model TEXT NOT NULL)""")
+                db.execute(
+                    "INSERT INTO nexora_accelerator_settings VALUES(?,?,?,?,?,?)",
+                    ("test-user", "vgpu", "", "compute", 1, model),
+                )
+                spawner = UMNNexoraSpawner()
+                spawner.user = SimpleNamespace(name="test-user")
+                spawner.runner = {"kind": "personal"}
+                spawner.get_env = lambda: {
+                    "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
+                    "JUPYTERHUB_API_TOKEN": "test-token",
+                }
+                with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+                    with patch.object(umn_nexora_hub, "connect", return_value=db):
+                        env = spawner_module.singleuser_environment(spawner)
+                self.assertEqual(env["UMN_VGPU_MODE"], "vgpu")
+                self.assertEqual(env["UMN_VGPU_MODEL"], model)
+                self.assertEqual(env["UMN_VGPU_PROFILE"], "compute")
+                self.assertEqual(env["UMN_VGPU_THREADS"], "4")
+                db.close()
+
     @patch("server.umn_nexora_spawner.snapshot", return_value=True)
     @patch("server.umn_nexora_spawner.command")
     def test_stale_container_is_checkpointed_before_removal(self, mocked_command, mocked_snapshot):
