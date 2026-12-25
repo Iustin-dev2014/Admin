@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import tempfile
+import shutil
 import threading
 import time
 from datetime import datetime, timezone
@@ -85,6 +86,44 @@ def _is_managed_unit(unit: str) -> bool:
         return False
     base = unit[:-8]
     return base.startswith(SERVICE_PREFIXES) or any(base == p or base.startswith(p) for p in EXTRA_SERVICE_PATTERNS)
+
+
+def _host_metrics() -> dict[str, Any]:
+    memory: dict[str, int] = {}
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
+            key, raw = line.split(":", 1)
+            value = raw.strip().split()[0]
+            if value.isdigit():
+                memory[key] = int(value) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        load_average = [round(float(value), 2) for value in os.getloadavg()]
+    except (OSError, AttributeError):
+        load_average = []
+    try:
+        uptime_seconds = float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        uptime_seconds = 0.0
+    try:
+        disk = shutil.disk_usage("/")
+        disk_data = {"total_bytes": disk.total, "used_bytes": disk.used, "free_bytes": disk.free}
+    except OSError:
+        disk_data = {"total_bytes": 0, "used_bytes": 0, "free_bytes": 0}
+    total_memory = memory.get("MemTotal", 0)
+    available_memory = memory.get("MemAvailable", memory.get("MemFree", 0))
+    return {
+        "hostname": os.uname().nodename if hasattr(os, "uname") else os.environ.get("HOSTNAME", "Admin Node"),
+        "kernel": os.uname().release if hasattr(os, "uname") else "",
+        "cpu_count": os.cpu_count() or 0,
+        "load_average": load_average,
+        "uptime_seconds": int(uptime_seconds),
+        "memory_total_bytes": total_memory,
+        "memory_used_bytes": max(0, total_memory - available_memory),
+        "memory_available_bytes": available_memory,
+        "disk": disk_data,
+    }
 
 
 def _unit_inventory() -> list[dict[str, Any]]:
@@ -401,7 +440,7 @@ def register_critical_control_routes(
             if "runner:" + str(peer.get("run_id") or "") in offline_targets:
                 peer["online"] = False
         return {
-            "ok": True, "services": services, "containers": containers,
+            "ok": True, "host": _host_metrics(), "services": services, "containers": containers,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
