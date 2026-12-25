@@ -441,7 +441,7 @@ jobs:
           echo "[UMN AI Cache] One-time migration: removing only obsolete llama.cpp and AI-memory namespaces."
           mapfile -t CACHE_IDS < <(
             gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
-              --jq '.actions_caches[] | select(.key | test("^(umn-admin-llamacpp-|umn-permanent-20261219-ai-runtime-|umn-admin-ai-memory-|umn-permanent-20261219-ai-memory-)")) | .id' | sort -u
+              --jq '.actions_caches[] | select(.key | test("^(umn-admin-llamacpp-|umn-permanent-20261219-ai-runtime-)")) | .id' | sort -u
           )
           for cache_id in "${CACHE_IDS[@]}"; do
             [ -n "$cache_id" ] || continue
