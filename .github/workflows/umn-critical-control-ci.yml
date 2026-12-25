@@ -36,5 +36,15 @@ jobs:
         run: python -m pip install --disable-pip-version-check Flask
       - name: Compile Emergency Control modules
         run: python -m py_compile server/umn_critical_control.py server/umn_api.py server/umn_personal_runner_admin.py scripts/umn-mail-service.py
+      - name: Syntax-check the dedicated Critical Control browser script
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          page = Path("server/templates/control_panel.html").read_text(encoding="utf-8")
+          script = page.split("<script>", 1)[1].split("</script>", 1)[0].replace("__CSRF__", '"test-csrf"')
+          Path("/tmp/umn-control-panel.js").write_text(script, encoding="utf-8")
+          PY
+          node --check /tmp/umn-control-panel.js
       - name: Run Emergency Control security tests
         run: python -m unittest server.tests.test_umn_critical_control -v
