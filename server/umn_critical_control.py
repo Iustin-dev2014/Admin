@@ -292,7 +292,8 @@ def register_critical_control_routes(
             "personal_runners": peers, "minecraft_instances": instances,
             "runner_error": runner_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
-            "can_full_start": bool(state.get("last_full_stop_snapshot")),\n            "full_stop_active": bool(state.get("full_stop_active")),
+            "can_full_start": bool(state.get("last_full_stop_snapshot")),
+            "full_stop_active": bool(state.get("full_stop_active")),
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
         }
