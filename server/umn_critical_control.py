@@ -591,6 +591,7 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running":
                 return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Service operation queued…", steps=[])
             thread = threading.Thread(target=run_services_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action)
@@ -622,7 +623,8 @@ def register_critical_control_routes(
                 snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
-                all_targets = set(snapshot["services"] + snapshot["containers"])
+                all_targets = set(state.get("offline_targets") or [])
+                all_targets.update(snapshot["services"] + snapshot["containers"])
                 all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
                 all_targets.update("runner:" + str(item["run_id"]) for item in active_runner_workflows)
                 state["offline_targets"] = sorted(all_targets)
@@ -632,7 +634,7 @@ def register_critical_control_routes(
                 _record_job(total=max(total, 1), message="Stopping Minecraft Hosting, Personal Runners, containers and services…")
                 for instance in active_instances:
                     try:
-                        cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": "refs/heads/main"})
+                        cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": instance.get("ref") or "refs/heads/main"})
                         _step("Minecraft Hosting stop requested: " + instance["id"])
                     except Exception as exc:
                         _step("Minecraft Hosting stop failed for " + instance["id"] + ": " + str(exc)[:180], False)
@@ -745,6 +747,7 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running":
                 return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Emergency operation queued…", steps=[])
             thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action)
