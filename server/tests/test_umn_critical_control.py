@@ -223,6 +223,7 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("function exportOperations()", body)
         self.assertIn("async()=>{const authenticated=await refresh(true);if(authenticated)startPolling();}", body)
         self.assertIn("class=\"overlay hidden\" id=\"authOverlay\"", body)
+        self.assertNotIn("window.open('about:blank'", body)
         self.assertNotIn("await new Promise(resolve=>setTimeout(resolve,3000))", body)
         self.assertNotIn("confirm(", body)
         self.assertNotIn("prompt(", body)
