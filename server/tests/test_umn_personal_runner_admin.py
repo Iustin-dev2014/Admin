@@ -86,6 +86,40 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
 
+class PersonalRunnerLogTests(unittest.TestCase):
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "get")
+    def test_fetch_logs_returns_run_identity_jobs_and_recent_output(self, get, token):
+        run = SimpleNamespace(status_code=200, json=lambda: {
+            "id": 12345678, "path": ".github/workflows/umn-personal-runner.yml",
+            "status": "in_progress", "conclusion": None, "html_url": "https://github.com/example/run/12345678",
+        })
+        jobs = SimpleNamespace(status_code=200, json=lambda: {"jobs": [
+            {"id": 987654, "name": "Join Tailnet", "status": "in_progress", "conclusion": None}
+        ]})
+        logs = SimpleNamespace(status_code=200, content=b"runner is booting", text="runner is booting")
+        get.side_effect = [run, jobs, logs]
+        result = runners.fetch_github_run_logs(
+            "Iustin-dev2014/Admin-Runners", "12345678", ".github/workflows/umn-personal-runner.yml"
+        )
+        self.assertEqual(result["path"], ".github/workflows/umn-personal-runner.yml")
+        self.assertEqual(result["jobs"][0]["name"], "Join Tailnet")
+        self.assertIn("runner is booting", result["logs"])
+        self.assertEqual(get.call_count, 3)
+
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "get")
+    def test_fetch_logs_rejects_wrong_workflow_identity(self, get, token):
+        get.return_value = SimpleNamespace(status_code=200, json=lambda: {
+            "id": 12345678, "path": ".github/workflows/other.yml"
+        })
+        with self.assertRaisesRegex(ValueError, "expected UMN device workflow"):
+            runners.fetch_github_run_logs(
+                "Iustin-dev2014/Admin-Runners", "12345678", ".github/workflows/umn-personal-runner.yml"
+            )
+        self.assertEqual(get.call_count, 1)
+
+
 class PersonalRunnerCleanupTests(unittest.TestCase):
     @patch.object(runners, "github_app_token", return_value="app-token")
     @patch.object(runners, "_get_workflow_id", return_value=462857156)
