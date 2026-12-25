@@ -268,6 +268,21 @@ class CriticalControlTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
 
+    def test_task_manager_redacts_tokens_from_process_command_lines(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        ps_output = (
+            "PID PPID USER COMMAND %CPU %MEM RSS STAT ELAPSED ARGS\n"
+            "222 1 root python 1.0 0.1 2048 S 00:01 python worker.py --token ghp_abcdefghijklmnopqrstuvwxyz123456\n"
+        )
+        with patch.dict(os.environ, {"GITHUB_RUN_ID": "12345678"}, clear=False):
+            with patch.object(control, "_sudo", return_value=subprocess.CompletedProcess(["ps"], 0, ps_output, "")):
+                response = self.client.get("/dashboard/critical-control/task-manager?kind=admin&id=12345678")
+        self.assertEqual(response.status_code, 200)
+        command = response.get_json()["processes"][0]["command"]
+        self.assertIn("[REDACTED]", command)
+        self.assertNotIn("ghp_abcdefghijklmnopqrstuvwxyz123456", command)
+
     def test_control_panel_exposes_device_logs_and_root_task_manager(self):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
