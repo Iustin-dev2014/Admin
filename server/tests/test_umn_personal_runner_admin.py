@@ -30,14 +30,32 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
     @patch.object(runners.requests, "post")
     def test_start_dispatches_official_workflow_with_admin_ip_and_safe_defaults(self, post, token):
         post.return_value = SimpleNamespace(status_code=204, text="")
-        with patch.dict(os.environ, {}, clear=False):
-            result = runners.start_personal_runner("100.99.238.119")
+        with patch.object(runners, "_schedule_runner_key_delivery") as delivery:
+            with patch.dict(os.environ, {}, clear=False):
+                result = runners.start_personal_runner("100.99.238.119")
+            delivery.assert_called_once_with("app-token", result["request_id"])
         self.assertRegex(result["request_id"], r"^[a-f0-9]{16}$")
+        self.assertEqual(result["key_delivery"], "pending")
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["inputs"]["admin_tailscale_ip"], "100.99.238.119")
         self.assertEqual(payload["inputs"]["run_minutes"], "340")
         self.assertEqual(payload["inputs"]["require_avx512"], "false")
+        self.assertEqual(payload["inputs"]["require_amx"], "false")
         self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "0")
+
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    @patch.object(runners.requests, "post")
+    def test_start_passes_avx512_and_intel_amx_admission_options(self, post, token):
+        post.return_value = SimpleNamespace(status_code=204, text="")
+        with patch.object(runners, "_schedule_runner_key_delivery") as delivery:
+            result = runners.start_personal_runner(
+                "100.99.238.119", require_avx512=True, avx512_retries_remaining=3, require_amx=True
+            )
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["inputs"]["require_avx512"], "true")
+        self.assertEqual(payload["inputs"]["require_amx"], "true")
+        self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "3")
+        delivery.assert_called_once_with("app-token", result["request_id"])
 
     def test_start_rejects_non_tailnet_admin_address_before_dispatch(self):
         with patch.object(runners, "github_app_token") as token:
