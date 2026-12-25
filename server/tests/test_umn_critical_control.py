@@ -213,6 +213,25 @@ class CriticalControlTests(unittest.TestCase):
             with control._LOCK:
                 control._JOB.update(state="idle")
 
+    def test_live_gate_reconciliation_clears_stale_503_for_already_active_services(self):
+        offline = {"umn-nexora.service", "umn-cloud.service", "umn-nextcloud"}
+        services = [
+            {"name": "umn-nexora.service", "state": "ACTIVE"},
+            {"name": "umn-cloud.service", "state": "INACTIVE"},
+        ]
+        containers = [{"name": "umn-nextcloud", "state": "RUNNING"}]
+        reconciled = control._reconcile_service_container_gate_set(offline, services, containers)
+        self.assertNotIn("umn-nexora.service", reconciled)
+        self.assertIn("umn-cloud.service", reconciled)
+        self.assertNotIn("umn-nextcloud", reconciled)
+
+    def test_control_panel_global_actions_remain_enabled_during_jobs(self):
+        response = self.client.get("/control-panel")
+        body = response.get_data(as_text=True)
+        self.assertIn("$('fullStop').disabled=false", body)
+        self.assertIn("$('fullStart').disabled=false", body)
+        self.assertIn("$('startServices').disabled=false", body)
+
     def test_control_panel_is_a_dedicated_authenticated_page(self):
         response = self.client.get("/control-panel")
         self.assertEqual(response.status_code, 200)
