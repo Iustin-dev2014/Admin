@@ -90,7 +90,7 @@ class ServiceAdminTests(unittest.TestCase):
         from types import SimpleNamespace
         api = SimpleNamespace(
             stalwart_jmap=lambda method, args: {"list":[{"id":"stalwart-1"}]} if method=="x:Account/get" else {},
-            persist_paths=lambda paths, message: None,
+            persist_paths=lambda paths, message: None, MAILBOXES_PATH=self.mail,
         )
         with patch.dict("sys.modules", {"umn_api":api}):
             admin.apply_account_action("mail", "mail-1", "set_quota", {"quota_bytes":2*1024*1024*1024})
@@ -109,7 +109,7 @@ class ServiceAdminTests(unittest.TestCase):
             stalwart_jmap=jmap, find_stalwart_domain=lambda:"domain-1",
             decrypt_mail_password=lambda value:"test-password",
             verify_stalwart_mail_login=lambda address,password: self.assertEqual(address,"alice2@mail.umn.internal"),
-            persist_paths=lambda paths,message: None,
+            persist_paths=lambda paths,message: None, MAILBOXES_PATH=self.mail,
         )
         with patch.dict("sys.modules", {"umn_api":api}):
             admin.apply_account_action("mail","mail-1","add_alias",{"localpart":"alice2"})
