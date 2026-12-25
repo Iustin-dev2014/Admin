@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - "server/umn_critical_control.py"
+      - "server/umn_personal_runner_admin.py"
+      - "server/tests/test_umn_personal_runner_admin.py"
       - "server/templates/control_panel.html"
       - "server/tests/test_umn_critical_control.py"
       - "server/umn_api.py"
@@ -33,7 +35,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install test dependency
-        run: python -m pip install --disable-pip-version-check Flask
+        run: python -m pip install --disable-pip-version-check Flask PyJWT requests cryptography
       - name: Compile Emergency Control modules
         run: python -m py_compile server/umn_critical_control.py server/umn_api.py server/umn_personal_runner_admin.py scripts/umn-mail-service.py
       - name: Syntax-check the dedicated Critical Control browser script
@@ -48,3 +50,5 @@ jobs:
           node --check /tmp/umn-control-panel.js
       - name: Run Emergency Control security tests
         run: python -m unittest server.tests.test_umn_critical_control -v
+      - name: Run Personal Runner lifecycle and key-delivery tests
+        run: python -m unittest server.tests.test_umn_personal_runner_admin -v
