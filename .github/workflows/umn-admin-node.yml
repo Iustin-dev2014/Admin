@@ -480,8 +480,13 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
+          # Actions cache entries are immutable. Use a stable permanent
+          # namespace with a unique run/attempt snapshot so AI memory updates
+          # are persisted instead of silently reusing the first saved database.
+          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
+            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-
+            umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
             umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
             umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
 
@@ -4287,4 +4292,4 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
+          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
