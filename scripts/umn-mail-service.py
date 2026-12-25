@@ -1034,7 +1034,6 @@ server {{
         "nexora": ("nexora.umn.internal",),
         "jupyterhub": ("nexora.umn.internal",),
         "jupyter": ("nexora.umn.internal",),
-        "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
         "bulwark": ("mail.umn.internal",),
         "vgpu": ("vgpu.umn.internal",),
         "pypi": ("pypi.api.umn.internal",),
@@ -1053,6 +1052,9 @@ server {{
         offline_hosts.update(control_hosts.get(service_key, ()))
         if service_key.startswith("postgresql@"):
             offline_hosts.update(control_hosts["postgresql"])
+        for prefix in ("redis", "php", "rabbitmq"):
+            if service_key.startswith(prefix):
+                offline_hosts.update(control_hosts[prefix])
     maintenance_map = Path("/tmp/umn-critical-control.map")
     maintenance_map.write_text(
         "".join(f'"{host}" 1;\n' for host in sorted(offline_hosts)),
