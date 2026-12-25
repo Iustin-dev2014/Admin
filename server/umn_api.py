@@ -6625,7 +6625,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <button data-page="gpus" onclick="showPage('gpus')"><span class="ico">▦</span><span class="navtxt">GPU Manager</span><span class="badge online">GPU</span></button>
 <button data-page="security" onclick="showPage('security')"><span class="ico">🛡</span><span class="navtxt">Security</span><span class="badge offline">OWNER</span></button>
 <button data-page="settings" onclick="showPage('settings')"><span class="ico">⚙</span><span class="navtxt">System</span></button>
-<button onclick="window.location.href='/control-panel'"><span class="ico">⛨</span><span class="navtxt">Emergency Control</span><span class="badge offline">MAX</span></button>
+<button onclick="window.location.href='/control-panel'"><span class="ico">⛨</span><span class="navtxt">Emergency Control</span><span class="badge offline">MAX</span></button>\n<!-- Critical Control is isolated at /control-panel; its inventory and polling never enter the main dashboard DOM. -->
 </nav></div>
 <div class="sidefoot"><div><span class="live-dot"></span><b>Admin Node</b></div><small class="muted">Private control plane</small><div class="muted" id="sideUpdated" style="font-size:10px;margin-top:8px">Waiting for registry…</div></div></aside>
 <div class="main">
