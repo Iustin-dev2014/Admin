@@ -12,8 +12,10 @@ import threading
 import re
 import secrets
 import subprocess
+import tempfile
 import time
 import zipfile
+from pathlib import Path
 from datetime import datetime, timezone
 from typing import Any
 
@@ -27,6 +29,11 @@ WORKFLOW_API = f"https://api.github.com/repos/{REPOSITORY}/actions/workflows/umn
 RUN_API = f"https://api.github.com/repos/{REPOSITORY}/actions/runs"
 DEVICE_API = "https://api.tailscale.com/api/v2"
 RUNNER_HOST_RE = re.compile(r"^umn-personal-runner-(\d+)(?:-avx512)?$")
+RUNNER_LIFECYCLE_PATH = Path(os.environ.get("UMN_PERSONAL_RUNNER_LIFECYCLE_PATH", str(Path(__file__).resolve().parents[1] / "database" / "personal-runner-lifecycle.json")))
+_RUNNER_LIFECYCLE_LOCK = threading.RLock()
+RUNNER_OFFLINE_GRACE_SECONDS = 15
+RUNNER_DELETING_DISPLAY_SECONDS = 5
+RUNNER_DELETED_DISPLAY_SECONDS = 5
 
 
 def _github_headers(token: str) -> dict[str, str]:
@@ -641,8 +648,47 @@ def _parse_utc(value: Any) -> datetime | None:
         return None
 
 
+def _load_runner_lifecycle_state() -> dict[str, dict[str, Any]]:
+    try:
+        payload = json.loads(RUNNER_LIFECYCLE_PATH.read_text(encoding="utf-8"))
+        entries = payload.get("runners", {}) if isinstance(payload, dict) else {}
+        return {str(key): dict(value) for key, value in entries.items() if isinstance(value, dict)}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _save_runner_lifecycle_state(entries: dict[str, dict[str, Any]]) -> None:
+    RUNNER_LIFECYCLE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".personal-runner-lifecycle-", dir=str(RUNNER_LIFECYCLE_PATH.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump({"schema_version": 1, "runners": entries}, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, RUNNER_LIFECYCLE_PATH)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def personal_runner_lifecycle() -> list[dict[str, Any]]:
+    """Expose short-lived Deleting/Deleted states to the live Control Panel."""
+    now = time.time()
+    with _RUNNER_LIFECYCLE_LOCK:
+        entries = _load_runner_lifecycle_state()
+        entries = {
+            key: value for key, value in entries.items()
+            if str(value.get("status") or "") != "deleted"
+            or now - float(value.get("updated_at") or 0) < RUNNER_DELETED_DISPLAY_SECONDS
+        }
+        _save_runner_lifecycle_state(entries)
+        return sorted((dict(value) for value in entries.values()), key=lambda item: int(item.get("run_id") or 0), reverse=True)
+
+
 def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
-    """Delete only offline, tagged runner devices whose exact workflow is confirmed completed."""
+    """Delete confirmed-offline runner devices after a 15-second grace and exact workflow verification."""
     api_key = str(os.environ.get("UMN_TS_USER_API_KEY", "")).strip()
     if not api_key:
         raise RuntimeError("UMN_TS_USER_API_KEY is unavailable; refusing Tailscale device cleanup.")
@@ -650,7 +696,6 @@ def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
     for repository in configured_personal_runner_repositories():
         token = github_app_token(repository, {"actions": "read"})
         workflow_id = _get_workflow_id(token, repository)
-        run_api = f"https://api.github.com/repos/{repository}/actions/runs"
         verified_repositories.append((repository, token, workflow_id))
     snapshot = tailscale_peer_snapshot()
     peers_by_hostname = {
@@ -665,54 +710,87 @@ def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
     if not isinstance(devices, list):
         raise RuntimeError("Tailscale returned an invalid device inventory; no devices were changed.")
     deleted = kept = 0
-    for device in devices:
-        if not isinstance(device, dict):
-            continue
-        tags = {str(value) for value in (device.get("tags") or [])}
-        hostname = str(device.get("hostname") or device.get("name") or "").split(".")[0]
-        match = RUNNER_HOST_RE.fullmatch(hostname)
-        if "tag:umn-instance" not in tags or not match:
-            continue
-        run_id = match.group(1)
-        peer = peers_by_hostname.get(hostname)
-        if peer and peer.get("Online") is True:
-            kept += 1
-            continue
-        last_seen = _parse_utc(device.get("lastSeen") or device.get("last_seen"))
-        if last_seen is None or (datetime.now(timezone.utc) - last_seen).total_seconds() < 60:
-            kept += 1
-            continue
-        verified_completed = False
-        for repository, token, workflow_id in verified_repositories:
-            run_api = f"https://api.github.com/repos/{repository}/actions/runs"
-            run_response = requests.get(f"{run_api}/{int(run_id)}", headers=_github_headers(token), timeout=15)
-            if run_response.status_code != 200:
+    now = time.time()
+    with _RUNNER_LIFECYCLE_LOCK:
+        lifecycle = _load_runner_lifecycle_state()
+        for device in devices:
+            if not isinstance(device, dict):
                 continue
-            run = run_response.json()
-            if (str(run.get("path") or "") == WORKFLOW_PATH
-                    and int(run.get("workflow_id") or 0) == workflow_id
-                    and run.get("status") == "completed"):
-                verified_completed = True
-                break
-        if not verified_completed:
-            kept += 1
-            continue
-        device_id = str(device.get("id") or device.get("nodeId") or "")
-        if not device_id:
-            kept += 1
-            continue
-        removal = requests.delete(f"{DEVICE_API}/device/{device_id}", auth=(api_key, ""), timeout=20)
-        if removal.status_code in (200, 204, 404):
-            deleted += 1
-            LOGGER.warning("Removed stopped ephemeral Personal Runner device %s (workflow run %s) from Tailscale.", hostname, run_id)
-        else:
-            LOGGER.error("Tailscale refused removal of stopped Personal Runner device %s (HTTP %s).", hostname, removal.status_code)
-            kept += 1
+            tags = {str(value) for value in (device.get("tags") or [])}
+            hostname = str(device.get("hostname") or device.get("name") or "").split(".")[0]
+            match = RUNNER_HOST_RE.fullmatch(hostname)
+            if "tag:umn-instance" not in tags or not match:
+                continue
+            run_id = match.group(1)
+            peer = peers_by_hostname.get(hostname)
+            if peer and peer.get("Online") is True:
+                lifecycle.pop(run_id, None)
+                kept += 1
+                continue
+            last_seen = _parse_utc(device.get("lastSeen") or device.get("last_seen"))
+            offline_seconds = (datetime.now(timezone.utc) - last_seen).total_seconds() if last_seen else -1
+            if last_seen is None or offline_seconds < RUNNER_OFFLINE_GRACE_SECONDS:
+                kept += 1
+                continue
+            verified_repository = ""
+            for repository, token, workflow_id in verified_repositories:
+                run_response = requests.get(
+                    f"https://api.github.com/repos/{repository}/actions/runs/{int(run_id)}",
+                    headers=_github_headers(token), timeout=15,
+                )
+                if run_response.status_code != 200:
+                    continue
+                run = run_response.json()
+                if (str(run.get("path") or "") == WORKFLOW_PATH
+                        and int(run.get("workflow_id") or 0) == workflow_id
+                        and str(run.get("status") or "").lower() == "completed"):
+                    verified_repository = repository
+                    break
+            if not verified_repository:
+                kept += 1
+                continue
+            device_id = str(device.get("id") or device.get("nodeId") or "")
+            if not device_id:
+                kept += 1
+                continue
+            previous = lifecycle.get(run_id) or {}
+            if str(previous.get("status") or "") != "deleting" or str(previous.get("device_id") or "") != device_id:
+                lifecycle[run_id] = {
+                    "run_id": run_id, "hostname": hostname, "device_id": device_id,
+                    "repository": verified_repository, "status": "deleting",
+                    "updated_at": now, "delete_after": now + RUNNER_DELETING_DISPLAY_SECONDS,
+                }
+                _save_runner_lifecycle_state(lifecycle)
+                kept += 1
+                LOGGER.info("Personal Runner %s confirmed offline for %.1fs; entering Deleting state.", hostname, offline_seconds)
+                continue
+            if now < float(previous.get("delete_after") or now):
+                kept += 1
+                continue
+            removal = requests.delete(f"{DEVICE_API}/device/{device_id}", auth=(api_key, ""), timeout=20)
+            if removal.status_code in (200, 204, 404):
+                lifecycle[run_id] = {
+                    "run_id": run_id, "hostname": hostname, "device_id": device_id,
+                    "repository": verified_repository, "status": "deleted", "updated_at": now,
+                }
+                deleted += 1
+                LOGGER.warning("Removed stopped ephemeral Personal Runner device %s (workflow run %s) from Tailscale.", hostname, run_id)
+            else:
+                lifecycle[run_id] = {
+                    "run_id": run_id, "hostname": hostname, "device_id": device_id,
+                    "repository": verified_repository, "status": "delete_failed", "updated_at": now,
+                }
+                LOGGER.error("Tailscale refused removal of stopped ephemeral Personal Runner device %s (HTTP %s).", hostname, removal.status_code)
+                kept += 1
+        for run_id, item in list(lifecycle.items()):
+            if str(item.get("status") or "") == "deleted" and now - float(item.get("updated_at") or 0) >= RUNNER_DELETED_DISPLAY_SECONDS:
+                lifecycle.pop(run_id, None)
+        _save_runner_lifecycle_state(lifecycle)
     return {"deleted": deleted, "kept": kept}
 
 
 def personal_runner_cleanup_worker() -> None:
-    """Reconcile stopped ephemeral runner devices once per minute; failures fail closed."""
+    """Reconcile confirmed stopped ephemeral runner devices every five seconds; failures fail closed."""
     while True:
         try:
             result = cleanup_stopped_personal_runner_devices()
@@ -720,4 +798,4 @@ def personal_runner_cleanup_worker() -> None:
                 LOGGER.info("Personal Runner Tailscale cleanup removed %s stale device(s); kept %s.", result["deleted"], result["kept"])
         except Exception:
             LOGGER.exception("Personal Runner Tailscale cleanup pass failed; no unverified device was removed.")
-        time.sleep(60)
+        time.sleep(5)
