@@ -15,6 +15,8 @@ class CriticalControlTests(unittest.TestCase):
     def setUp(self):
         control._CANCEL_EVENT.clear()
         with control._LOCK:
+            control._GLOBAL_OPERATION_QUEUE.clear()
+            control._GLOBAL_QUEUE_ACTIVE = False
             control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
         self.vault_sync = Mock()
         self.registry = {"instances": {}}
@@ -134,7 +136,7 @@ class CriticalControlTests(unittest.TestCase):
                     "/dashboard/critical-control/full-stop",
                     json={"csrf": "test-csrf"},
                 )
-                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.status_code, 202)
                 self.assertTrue(response.get_json()["accepted"])
                 thread_factory.assert_called_once()
                 thread_factory.return_value.start.assert_called_once()
