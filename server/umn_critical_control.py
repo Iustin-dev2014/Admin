@@ -64,6 +64,16 @@ NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
 _CANCEL_EVENT = threading.Event()
+
+class OperationCancelled(RuntimeError):
+    """Raised between lifecycle steps after the operator requests cancellation."""
+
+
+def _check_cancelled() -> None:
+    if _CANCEL_EVENT.is_set():
+        raise OperationCancelled("Cancellation requested. The current operation stopped between safe lifecycle steps.")
+
+
 _JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
 _AUTH_FAILURES: dict[str, list[float]] = {}
 
@@ -430,6 +440,7 @@ def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60)
     deadline = time.monotonic() + timeout
     last = "unknown"
     while time.monotonic() < deadline:
+        _check_cancelled()
         if kind == "service":
             result = _sudo(["systemctl", "show", "--property=ActiveState", "--value", name], timeout=10)
             if result.returncode:
@@ -447,7 +458,7 @@ def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60)
                         if "=" in line:
                             key, value = line.split("=", 1)
                             properties[key] = value.strip().lower()
-                    if properties.get("Type") == "oneshot" and properties.get("Result") == "success" and properties.get("ExecMainStatus") == "0":
+                    if properties.get("Type") == "oneshot" and properties.get("Result") == "success" and properties.get("ExecMainStatus", "0") in {"", "0"}:
                         return "completed (oneshot)"
         else:
             result = _sudo(["docker", "inspect", "--format", "{{.State.Running}}", name], timeout=10)
@@ -765,6 +776,7 @@ def register_critical_control_routes(
                 persist_control_state()
                 _write_maintenance_map(offline)
             for item in targets:
+                _check_cancelled()
                 name = item["name"]
                 kind = item["type"]
                 try:
@@ -798,9 +810,33 @@ def register_critical_control_routes(
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=len(targets), total=max(1, len(targets)), message="Selected lifecycle operation completed with errors." if failed else ("Selected services and containers are OFFLINE." if action == "stop" else "Selected offline services and containers are ONLINE."))
+        except OperationCancelled as exc:
+            state = _state_file()
+            try:
+                _write_maintenance_map(set(state.get("offline_targets") or []))
+            except Exception:
+                LOGGER.exception("Could not reconcile the maintenance map after selected-operation cancellation.")
+            _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
+            _CANCEL_EVENT.clear()
         except Exception as exc:
             LOGGER.exception("DASHBIRD selected service operation failed.")
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+            _CANCEL_EVENT.clear()
+
+    @app.post("/dashboard/critical-control/cancel")
+    def critical_control_cancel():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        with _LOCK:
+            if _JOB.get("state") != "running":
+                return jsonify(ok=False, error="There is no lifecycle operation running to cancel."), 409
+            _CANCEL_EVENT.set()
+            _JOB["message"] = "Cancellation requested. Finishing the current safe step…"
+            _JOB["updated_at"] = int(time.time())
+        return jsonify(ok=True, accepted=True, message="Cancellation requested; the active step will finish or reach its bounded timeout before the job stops.")
+
 
     @app.post("/dashboard/critical-control/selection")
     def critical_control_selection():
@@ -854,6 +890,7 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
+            _CANCEL_EVENT.clear()
             _JOB.update(state="running", action="selected-" + action, progress=0, completed=0, total=len(targets), message="Selected lifecycle operation queued…", steps=[])
             thread = threading.Thread(target=run_selection_action, args=(action, targets), name="umn-critical-selected-" + action, daemon=True)
             thread.start()
@@ -1071,12 +1108,14 @@ def register_critical_control_routes(
                     raise
                 _record_job(total=max(1, len(services) + len(containers)), message="Stopping all UMN application services and containers…")
                 for name in containers:
+                    _check_cancelled()
                     result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
                     if result.returncode:
                         _step("Container stop failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
                     else:
                         _step("Container OFFLINE: " + name)
                 for name in services:
+                    _check_cancelled()
                     result = _sudo(["systemctl", "stop", name], timeout=45)
                     if result.returncode:
                         _step("Service stop failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
@@ -1103,15 +1142,22 @@ def register_critical_control_routes(
                 _write_maintenance_map(offline)
                 _record_job(total=max(1, len(services) + len(containers)), message="Starting OFFLINE UMN application services and containers…")
                 for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
+                    _check_cancelled()
                     result = _sudo(["systemctl", "start", name], timeout=60)
                     if result.returncode:
                         _step("Service start failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
                     else:
+                        try:
+                            _wait_for_target_state("service", name, "start", timeout=30)
+                        except Exception as verify_error:
+                            _step("Service start verification failed: " + name + " · " + str(verify_error)[:180], False)
+                            continue
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
                         _step("Service ONLINE: " + name)
                 for name in containers:
+                    _check_cancelled()
                     result = _sudo(["docker", "start", name], timeout=45)
                     if result.returncode:
                         _step("Container start failed: " + name + " · " + (result.stderr or result.stdout)[-180:], False)
@@ -1152,9 +1198,18 @@ def register_critical_control_routes(
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=int(job.get("total") or 1), message="Service operation completed with errors." if failed else ("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE."))
+        except OperationCancelled as exc:
+            state = _state_file()
+            try:
+                _write_maintenance_map(set(state.get("offline_targets") or []))
+            except Exception:
+                LOGGER.exception("Could not reconcile the maintenance map after service-operation cancellation.")
+            _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
+            _CANCEL_EVENT.clear()
         except Exception as exc:
             LOGGER.exception("DASHBIRD %s operation failed.", action)
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+            _CANCEL_EVENT.clear()
 
     def launch_services_action(action: str):
         require_control()
@@ -1174,6 +1229,7 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
+            _CANCEL_EVENT.clear()
             _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Service operation queued…", steps=[])
             thread = threading.Thread(target=run_services_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
@@ -1238,6 +1294,7 @@ def register_critical_control_routes(
                 total = len(active_instances) + len(runner_run_ids) + len(active_containers) + len(active_services)
                 _record_job(total=max(total, 1), message="Stopping every active Minecraft instance, Personal Runner workflow/device, container and application service…")
                 for instance in active_instances:
+                    _check_cancelled()
                     try:
                         cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": instance.get("ref") or "refs/heads/main"})
                         _wait_for_tailscale_ip_offline(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
@@ -1252,6 +1309,7 @@ def register_critical_control_routes(
                 peer_by_run = {str(item.get("run_id") or ""): item for item in online_runners}
                 active_runner_ids = {str(item.get("run_id") or "") for item in active_runner_workflows}
                 for runner_run_id in runner_run_ids:
+                    _check_cancelled()
                     try:
                         peer = peer_by_run.get(runner_run_id)
                         if peer and peer.get("online") and peer.get("ip"):
@@ -1266,6 +1324,7 @@ def register_critical_control_routes(
                     except Exception as exc:
                         _step("Personal Runner stop failed: " + runner_run_id + " · " + str(exc)[:180], False)
                 for name in active_containers:
+                    _check_cancelled()
                     try:
                         result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
                         if result.returncode:
@@ -1275,6 +1334,7 @@ def register_critical_control_routes(
                     except Exception as exc:
                         _step("Container stop failed: " + name + " · " + str(exc)[:180], False)
                 for name in active_services:
+                    _check_cancelled()
                     try:
                         result = _sudo(["systemctl", "stop", name], timeout=45)
                         if result.returncode:
@@ -1291,6 +1351,7 @@ def register_critical_control_routes(
                 total = len(services) + len(containers) + len(snapshot.get("minecraft_instances") or []) + int(snapshot.get("personal_runner_count") or 0)
                 _record_job(total=max(total, 1), message="Restoring the services and runner fleet from the last Full Stop snapshot…")
                 for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
+                    _check_cancelled()
                     try:
                         result = _sudo(["systemctl", "start", name], timeout=60)
                         if result.returncode:
@@ -1303,6 +1364,7 @@ def register_critical_control_routes(
                     except Exception as exc:
                         _step("Service start failed: " + name + " · " + str(exc)[:180], False)
                 for name in containers:
+                    _check_cancelled()
                     try:
                         result = _sudo(["docker", "start", name], timeout=45)
                         if result.returncode:
@@ -1323,6 +1385,7 @@ def register_critical_control_routes(
                     _save_state(state)
                     _step("Nginx maintenance map refresh failed; application hosts remain OFFLINE: " + str(exc)[:150], False)
                 for instance in snapshot.get("minecraft_instances") or []:
+                    _check_cancelled()
                     try:
                         dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21", "tailscale_ip": instance.get("tailscale_ip") or ""})
                         _wait_for_tailscale_ip_online(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
@@ -1334,6 +1397,7 @@ def register_critical_control_routes(
                         _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
                 runner_target_count = int(snapshot.get("personal_runner_count") or 0)
                 for index in range(runner_target_count):
+                    _check_cancelled()
                     try:
                         start_personal_runner()
                         _step("Personal Runner START dispatched: " + str(index + 1))
@@ -1375,9 +1439,18 @@ def register_critical_control_routes(
                         LOGGER.exception("Could not restore Nginx maintenance gate after Full Start Vault persistence failed.")
                     raise RuntimeError("Admin Vault could not persist the Full Start completion: " + str(exc)[:220]) from exc
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
+        except OperationCancelled as exc:
+            state = _state_file()
+            try:
+                _write_maintenance_map(set(state.get("offline_targets") or []))
+            except Exception:
+                LOGGER.exception("Could not reconcile the maintenance map after Full Stop/Start cancellation.")
+            _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
+            _CANCEL_EVENT.clear()
         except Exception as exc:
             LOGGER.exception("DASHBIRD %s operation failed.", action)
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+            _CANCEL_EVENT.clear()
 
     def launch_full_action(action: str):
         require_control()
@@ -1392,6 +1465,7 @@ def register_critical_control_routes(
         with _LOCK:
             if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
+            _CANCEL_EVENT.clear()
             _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Emergency operation queued…", steps=[])
             thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
