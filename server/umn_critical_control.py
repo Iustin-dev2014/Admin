@@ -224,7 +224,7 @@ def _container_inventory() -> list[dict[str, Any]]:
         ports = parts[5] if len(parts) > 5 else ""
         if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or name.startswith("umn-admin"):
             continue
-        if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark"))):
+        if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark", "php", "apache", "memcached"))):
             continue
         found.append({"id": name, "type": "container", "name": name, "container_id": short_id, "state": state.upper(), "status": status, "image": image, "ports": ports, "available": True})
     if found:
