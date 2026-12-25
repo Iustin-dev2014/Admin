@@ -189,7 +189,7 @@ class CriticalControlTests(unittest.TestCase):
                     "/dashboard/critical-control/start-services",
                     json={"csrf": "test-csrf"},
                 )
-                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.status_code, 202)
                 self.assertTrue(response.get_json()["accepted"])
                 thread_factory.assert_called_once()
                 thread_factory.return_value.start.assert_called_once()
@@ -350,7 +350,8 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("default_type text/html;", source)
         self.assertIn("return 503 '<!doctype html>", source)
         self.assertIn("https://admin.umn.internal/control-panel", source)
-        self.assertIn("map $host $umn_critical_offline", source)
+        self.assertIn("map $host $umn_critical_mode", source)
+        self.assertIn('if ($umn_critical_mode = "closed") { return 444; }', source)
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
