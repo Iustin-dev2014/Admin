@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "server/umn_critical_control.py"
+      - "server/templates/control_panel.html"
       - "server/tests/test_umn_critical_control.py"
       - "server/umn_api.py"
       - "scripts/umn-mail-service.py"
