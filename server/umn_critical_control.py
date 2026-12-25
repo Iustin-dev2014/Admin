@@ -534,6 +534,7 @@ def _wait_for_tailscale_ip_online(ip: str, tailscale_snapshot: Callable[[], dict
         return
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        _check_cancelled()
         peers = (tailscale_snapshot() or {}).get("Peer") or {}
         for peer in peers.values():
             if ip in (peer.get("TailscaleIPs") or []) and peer.get("Online") is True:
@@ -546,6 +547,7 @@ def _wait_for_tailscale_ip_offline(ip: str, tailscale_snapshot: Callable[[], dic
         return
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        _check_cancelled()
         peers = (tailscale_snapshot() or {}).get("Peer") or {}
         found = None
         for peer in peers.values():
@@ -560,6 +562,7 @@ def _wait_for_tailscale_ip_offline(ip: str, tailscale_snapshot: Callable[[], dic
 def _wait_for_personal_runner_peer_offline(run_id: str, tailscale_snapshot: Callable[[], dict[str, Any]], peer_parser: Callable[[dict[str, Any]], list[dict[str, Any]]], timeout: int = 90) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        _check_cancelled()
         peers = peer_parser(tailscale_snapshot())
         peer = next((item for item in peers if str(item.get("run_id") or "") == str(run_id)), None)
         if peer is None or peer.get("online") is not True:
@@ -570,6 +573,7 @@ def _wait_for_personal_runner_peer_offline(run_id: str, tailscale_snapshot: Call
 def _wait_for_personal_runner_stopped(run_id: str, active_runs: Callable[[], list[dict[str, Any]]], timeout: int = 90) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        _check_cancelled()
         active = {str(item.get("run_id") or "") for item in active_runs()}
         if run_id not in active:
             return
@@ -582,6 +586,7 @@ def _wait_for_personal_runner_count(expected: int, active_runs: Callable[[], lis
         return
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        _check_cancelled()
         if len(active_runs()) >= expected:
             return
         time.sleep(2)
