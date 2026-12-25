@@ -1,0 +1,467 @@
+"""DASHBIRD emergency control plane: separately re-authenticated service inventory and lifecycle."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+LOGGER = logging.getLogger("umn-critical-control")
+PROTECTED_UNITS = {
+    "nginx.service", "tailscaled.service", "docker.service", "containerd.service",
+    "ssh.service", "sshd.service", "systemd-resolved.service", "systemd-networkd.service",
+    "dbus.service", "cron.service", "umn-admin-api.service", "umn-admin-node.service",
+}
+PROTECTED_CONTAINERS = {"umn-coredns"}
+SERVICE_PREFIXES = ("umn-",)
+EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "redis-server", "redis")
+UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,160}\.service$")
+CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+HOSTS_BY_SERVICE = {
+    "umn-cloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+    "umn-nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+    "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+    "postgresql": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
+    "stalwart": ("mail.umn.internal",),
+    "umn-bulwark": ("mail.umn.internal",),
+    "umn-mail": ("mail.umn.internal",),
+    "umn-nexora": ("nexora.umn.internal",),
+    "umn-vgpu": ("vgpu.umn.internal",),
+    "umn-pypi": ("pypi.api.umn.internal",),
+}
+STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", "runtime/critical-control-state.json"))
+NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
+_LOCK = threading.RLock()
+_JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
+_AUTH_FAILURES: dict[str, list[float]] = {}
+
+
+def _run(args: list[str], timeout: int = 25) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout, check=False)
+
+
+def _sudo(args: list[str], timeout: int = 25) -> subprocess.CompletedProcess[str]:
+    return _run(["sudo", "-n", *args], timeout=timeout)
+
+
+def _state_file() -> dict[str, Any]:
+    try:
+        value = json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_state(value: dict[str, Any]) -> None:
+    STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".critical-control-", dir=str(STATE_PATH.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(value, handle, ensure_ascii=False, separators=(",", ":"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, STATE_PATH)
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def _is_managed_unit(unit: str) -> bool:
+    if not UNIT_RE.fullmatch(unit) or unit in PROTECTED_UNITS:
+        return False
+    if unit.startswith("umn-admin") or unit.startswith("tailscaled"):
+        return False
+    base = unit[:-8]
+    return base.startswith(SERVICE_PREFIXES) or any(base == p or base.startswith(p) for p in EXTRA_SERVICE_PATTERNS)
+
+
+def _unit_inventory() -> list[dict[str, Any]]:
+    result = _sudo(["systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager"], timeout=20)
+    if result.returncode:
+        raise RuntimeError("systemd inventory unavailable: " + (result.stderr or result.stdout)[-500:])
+    units = sorted({line.split()[0] for line in result.stdout.splitlines() if line.split() and _is_managed_unit(line.split()[0])})
+    found = []
+    for unit in units:
+        detail = _sudo(["systemctl", "show", unit, "--no-pager", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "MemoryCurrent", "-p", "CPUUsageNSec", "-p", "Description", "-p", "UnitFileState"], timeout=12)
+        values = {}
+        for line in detail.stdout.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value
+        active = values.get("ActiveState", "unknown")
+        found.append({
+            "id": unit, "type": "service", "name": unit,
+            "state": active.upper(), "substate": values.get("SubState", "unknown"),
+            "pid": int(values.get("MainPID", "0") or 0),
+            "memory_bytes": int(values.get("MemoryCurrent", "0") or 0) if values.get("MemoryCurrent", "").isdigit() else 0,
+            "cpu_time_ns": int(values.get("CPUUsageNSec", "0") or 0) if values.get("CPUUsageNSec", "").isdigit() else 0,
+            "description": values.get("Description", unit),
+            "enabled": values.get("UnitFileState", "unknown"),
+            "available": detail.returncode == 0,
+        })
+    return found
+
+
+def _container_inventory() -> list[dict[str, Any]]:
+    result = _sudo(["docker", "ps", "-a", "--no-trunc", "--format", "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}"], timeout=20)
+    if result.returncode:
+        if "docker" in (result.stderr + result.stdout).lower():
+            raise RuntimeError("Docker inventory unavailable: " + (result.stderr or result.stdout)[-500:])
+        return []
+    found = []
+    for line in result.stdout.splitlines():
+        parts = line.split("\t", 3)
+        if len(parts) < 3:
+            continue
+        name, state, status = parts[:3]
+        image = parts[3] if len(parts) > 3 else ""
+        if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS:
+            continue
+        if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis"))):
+            continue
+        found.append({"id": name, "type": "container", "name": name, "state": state.upper(), "status": status, "image": image, "available": True})
+    return found
+
+
+def _service_hosts(offline: set[str]) -> set[str]:
+    hosts: set[str] = set()
+    for item in offline:
+        key = item.removesuffix(".service")
+        hosts.update(HOSTS_BY_SERVICE.get(key, ()))
+    return hosts
+
+
+def _write_maintenance_map(offline: set[str]) -> None:
+    hosts = sorted(_service_hosts(offline))
+    body = "".join('"' + host + '" 1;\n' for host in hosts)
+    fd, temporary = tempfile.mkstemp(prefix="umn-critical-map-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(body)
+            handle.flush()
+            os.fsync(handle.fileno())
+        installed = _sudo(["install", "-D", "-m", "0644", temporary, NGINX_MAP_PATH], timeout=15)
+        if installed.returncode:
+            raise RuntimeError("Could not install the Nginx maintenance map: " + (installed.stderr or installed.stdout)[-500:])
+        checked = _sudo(["nginx", "-t"], timeout=20)
+        if checked.returncode:
+            raise RuntimeError("Nginx rejected the maintenance map: " + (checked.stderr or checked.stdout)[-900:])
+        reloaded = _sudo(["systemctl", "reload", "nginx"], timeout=20)
+        if reloaded.returncode:
+            raise RuntimeError("Nginx could not reload the maintenance map: " + (reloaded.stderr or reloaded.stdout)[-900:])
+    finally:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def _record_job(**updates: Any) -> None:
+    with _LOCK:
+        _JOB.update(updates)
+        _JOB["updated_at"] = int(time.time())
+        snapshot = dict(_JOB)
+        snapshot["steps"] = list(_JOB.get("steps", []))
+    state = _state_file()
+    state["job"] = snapshot
+    _save_state(state)
+
+
+def _step(message: str, ok: bool = True) -> None:
+    with _LOCK:
+        steps = list(_JOB.get("steps", []))
+        steps.append({"at": int(time.time()), "message": message, "ok": bool(ok)})
+        _JOB["steps"] = steps[-200:]
+        _JOB["completed"] = int(_JOB.get("completed", 0)) + 1
+        total = max(1, int(_JOB.get("total", 1)))
+        _JOB["progress"] = min(99, int(_JOB["completed"] * 100 / total))
+        _JOB["message"] = message
+    _record_job()
+
+
+def _job_snapshot() -> dict[str, Any]:
+    with _LOCK:
+        return {**_JOB, "steps": list(_JOB.get("steps", []))}
+
+
+def _elevated(session: Any) -> bool:
+    try:
+        return int(session.get("umn_critical_control_until", 0)) >= int(time.time())
+    except (TypeError, ValueError):
+        return False
+
+
+def _auth_failure_key(request: Any) -> str:
+    return str(getattr(request, "remote_addr", "") or "unknown")[:80]
+
+
+def register_critical_control_routes(
+    app: Any,
+    dashboard_authenticated: Callable[[], bool],
+    dashboard_csrf_ok: Callable[..., bool],
+    dashboard_password: str,
+    load_registry: Callable[[], dict[str, Any]],
+    cancel_active_hosting_workflows: Callable[[dict[str, Any]], list[dict[str, Any]]],
+    dispatch_instance_start: Callable[[dict[str, Any]], dict[str, Any]],
+    personal_runner_peers: Callable[[dict[str, Any]], list[dict[str, Any]]],
+    tailscale_peer_snapshot: Callable[[], dict[str, Any]],
+    stop_personal_runner: Callable[..., dict[str, Any]],
+    start_personal_runner: Callable[..., dict[str, Any]],
+) -> None:
+    from flask import abort, jsonify, request, session
+
+    def require_control() -> None:
+        if not dashboard_authenticated():
+            abort(401)
+        if not _elevated(session):
+            abort(403, description="Fresh Admin password confirmation required.")
+
+    def inventory() -> dict[str, Any]:
+        services = _unit_inventory()
+        containers = _container_inventory()
+        try:
+            peers = personal_runner_peers(tailscale_peer_snapshot())
+            runner_error = ""
+        except Exception as exc:
+            peers = []
+            runner_error = type(exc).__name__ + ": " + str(exc)[:180]
+        try:
+            registry = load_registry()
+            instances = []
+            for instance_id, item in (registry.get("instances") or {}).items():
+                if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
+                    continue
+                instances.append({
+                    "id": str(instance_id), "repository": str(item.get("repository") or ""),
+                    "online": bool(item.get("online") or item.get("last_seen")),
+                    "status": str(item.get("minecraft_status") or item.get("status") or "unknown"),
+                    "run_id": str(item.get("run_id") or ""),
+                    "last_seen": str(item.get("last_seen") or ""),
+                })
+            registry_error = ""
+        except Exception as exc:
+            instances = []
+            registry_error = type(exc).__name__ + ": " + str(exc)[:180]
+        state = _state_file()
+        return {
+            "ok": True, "services": services, "containers": containers,
+            "personal_runners": peers, "minecraft_instances": instances,
+            "runner_error": runner_error, "registry_error": registry_error,
+            "offline_targets": sorted(state.get("offline_targets") or []),
+            "job": _job_snapshot(),
+            "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
+        }
+
+    @app.post("/dashboard/critical-control/reauth")
+    def critical_control_reauth():
+        if not dashboard_authenticated():
+            abort(401)
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        key = _auth_failure_key(request)
+        now = time.time()
+        recent = [stamp for stamp in _AUTH_FAILURES.get(key, []) if now - stamp < 900]
+        _AUTH_FAILURES[key] = recent
+        if len(recent) >= 5:
+            return jsonify(ok=False, error="Too many failed confirmations. Try again in 15 minutes."), 429
+        supplied = payload.get("password", "")
+        import hmac
+        if not isinstance(supplied, str) or not dashboard_password or not hmac.compare_digest(supplied, dashboard_password):
+            recent.append(now)
+            _AUTH_FAILURES[key] = recent
+            return jsonify(ok=False, error="Incorrect Admin DASHBIRD password. The recovery password is not accepted here."), 401
+        _AUTH_FAILURES.pop(key, None)
+        session["umn_critical_control_until"] = int(now) + 300
+        session["umn_critical_control_nonce"] = os.urandom(24).hex()
+        return jsonify(ok=True, expires_in=300, message="Critical Control access confirmed.")
+
+    @app.get("/dashboard/critical-control/state")
+    def critical_control_state():
+        require_control()
+        try:
+            return jsonify(inventory())
+        except Exception as exc:
+            app.logger.exception("Critical Control inventory failed.")
+            return jsonify(ok=False, error="Inventory failed: " + type(exc).__name__ + ": " + str(exc)[:240]), 503
+
+    @app.post("/dashboard/critical-control/service")
+    def critical_control_service():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        target_type = str(payload.get("type") or "")
+        name = str(payload.get("name") or "")
+        action = str(payload.get("action") or "")
+        if action not in {"start", "stop"} or target_type not in {"service", "container"}:
+            return jsonify(ok=False, error="Invalid lifecycle action."), 400
+        if target_type == "service" and (not _is_managed_unit(name)):
+            return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
+        if target_type == "container" and (not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or not name.startswith(("umn-", "nextcloud", "stalwart", "redis"))):
+            return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
+        command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
+        target_key = name
+        state = _state_file()
+        offline = set(state.get("offline_targets") or [])
+        previous = set(offline)
+        if action == "stop":
+            offline.add(target_key)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
+            try:
+                _write_maintenance_map(offline)
+            except Exception as exc:
+                state["offline_targets"] = sorted(previous)
+                _save_state(state)
+                return jsonify(ok=False, error=str(exc)[:500]), 503
+        result = _sudo(command, timeout=90)
+        if result.returncode:
+            if action == "stop":
+                state["offline_targets"] = sorted(previous)
+                _save_state(state)
+                try:
+                    _write_maintenance_map(previous)
+                except Exception:
+                    app.logger.exception("Could not roll back maintenance map after failed stop.")
+            return jsonify(ok=False, error=(result.stderr or result.stdout)[-700:]), 502
+        if action == "start":
+            offline.discard(target_key)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
+            try:
+                _write_maintenance_map(offline)
+            except Exception as exc:
+                return jsonify(ok=False, error="Service started, but Nginx maintenance map could not be refreshed: " + str(exc)[:300]), 503
+        return jsonify(ok=True, action=action, type=target_type, name=name, state="OFFLINE" if action == "stop" else "ONLINE")
+
+    def run_full_action(action: str) -> None:
+        try:
+            _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
+            before = inventory()
+            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
+            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
+            online_runners = [x for x in before["personal_runners"] if x.get("online")]
+            active_instances = [x for x in before["minecraft_instances"] if x.get("online")]
+            state = _state_file()
+            if action == "full-stop":
+                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(online_runners), "minecraft_instances": active_instances, "created_at": int(time.time())}
+                state["last_full_stop_snapshot"] = snapshot
+                all_targets = set(active_services + active_containers)
+                state["offline_targets"] = sorted(all_targets)
+                _save_state(state)
+                _write_maintenance_map(all_targets)
+                total = len(active_instances) + len(online_runners) + len(active_containers) + len(active_services)
+                _record_job(total=max(total, 1), message="Stopping Minecraft Hosting, Personal Runners, containers and services…")
+                for instance in active_instances:
+                    try:
+                        cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": "refs/heads/main"})
+                        _step("Minecraft Hosting stop requested: " + instance["id"])
+                    except Exception as exc:
+                        _step("Minecraft Hosting stop failed for " + instance["id"] + ": " + str(exc)[:180], False)
+                peer_snapshot = None
+                try:
+                    peer_snapshot = tailscale_peer_snapshot()
+                except Exception:
+                    pass
+                for peer in online_runners:
+                    try:
+                        stop_personal_runner(str(peer["run_id"]), peer_snapshot)
+                        _step("Personal Runner stop requested: " + str(peer["hostname"]))
+                    except Exception as exc:
+                        _step("Personal Runner stop failed: " + str(exc)[:180], False)
+                for name in active_containers:
+                    try:
+                        result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
+                        if result.returncode:
+                            raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _step("Container OFFLINE: " + name)
+                    except Exception as exc:
+                        _step("Container stop failed: " + name + " · " + str(exc)[:180], False)
+                for name in active_services:
+                    try:
+                        result = _sudo(["systemctl", "stop", name], timeout=45)
+                        if result.returncode:
+                            raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _step("Service OFFLINE: " + name)
+                    except Exception as exc:
+                        _step("Service stop failed: " + name + " · " + str(exc)[:180], False)
+            else:
+                snapshot = state.get("last_full_stop_snapshot") or {}
+                services = list(snapshot.get("services") or [])
+                containers = list(snapshot.get("containers") or [])
+                offline = set(state.get("offline_targets") or [])
+                total = len(services) + len(containers) + len(snapshot.get("minecraft_instances") or []) + int(snapshot.get("personal_runner_count") or 0)
+                _record_job(total=max(total, 1), message="Restoring the services and runner fleet from the last Full Stop snapshot…")
+                for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
+                    try:
+                        result = _sudo(["systemctl", "start", name], timeout=60)
+                        if result.returncode:
+                            raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Service ONLINE: " + name)
+                    except Exception as exc:
+                        _step("Service start failed: " + name + " · " + str(exc)[:180], False)
+                for name in containers:
+                    try:
+                        result = _sudo(["docker", "start", name], timeout=45)
+                        if result.returncode:
+                            raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Container ONLINE: " + name)
+                    except Exception as exc:
+                        _step("Container start failed: " + name + " · " + str(exc)[:180], False)
+                try:
+                    _write_maintenance_map(offline)
+                except Exception as exc:
+                    _step("Nginx maintenance map refresh failed: " + str(exc)[:180], False)
+                for instance in snapshot.get("minecraft_instances") or []:
+                    try:
+                        dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": "refs/heads/main", "java_version": "21"})
+                        _step("Minecraft Hosting START dispatched: " + instance["id"])
+                    except Exception as exc:
+                        _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
+                for index in range(int(snapshot.get("personal_runner_count") or 0)):
+                    try:
+                        start_personal_runner()
+                        _step("Personal Runner START dispatched: " + str(index + 1))
+                    except Exception as exc:
+                        _step("Personal Runner start failed: " + str(exc)[:180], False)
+            job = _job_snapshot()
+            failed = any(not item.get("ok") for item in job.get("steps", []))
+            _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
+        except Exception as exc:
+            LOGGER.exception("DASHBIRD %s operation failed.", action)
+            _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+
+    def launch_full_action(action: str):
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        with _LOCK:
+            if _JOB.get("state") == "running":
+                return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
+            thread.start()
+        return jsonify(ok=True, accepted=True, action=action)
+
+    @app.post("/dashboard/critical-control/full-stop")
+    def critical_control_full_stop():
+        return launch_full_action("full-stop")
+
+    @app.post("/dashboard/critical-control/full-start")
+    def critical_control_full_start():
+        return launch_full_action("full-start")
