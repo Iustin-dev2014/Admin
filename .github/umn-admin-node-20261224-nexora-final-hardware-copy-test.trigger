@@ -1,1 +1,1 @@
-Restart Admin Node after fixing the Nextcloud DAV smoke password argument, correcting the Nextcloud-dependent Mail health regression expectation, and making UMN Cloud upload progress retry transient Nextcloud/Admin cache status failures with a cache-busted app release.
+Restart Admin Node using the cached llama.cpp executable without rebuilding when the detected GPU backend differs; skip all CMake, C++ and build-dependency installation when the verified cached binary exists.
