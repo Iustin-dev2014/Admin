@@ -1022,7 +1022,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('force_cpu_rotation=(mode=="cpu" and bool(driver.get("installed")))', hub)
         self.assertIn("if previous==target and not force_cpu_rotation and active_runtime_matches:", hub)
         self.assertIn("active_runtime_matches=False", hub)
-        self.assertIn("docker inspect", hub)
+        self.assertIn('["docker","inspect"', hub)
         self.assertIn('await self.stop_single_user(user,"")', hub)
         self.assertIn("Accelerator container verification failed", hub)
         self.assertIn("NEXORA native accelerator transition", hub)
