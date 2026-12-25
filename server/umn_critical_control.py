@@ -572,6 +572,8 @@ def register_critical_control_routes(
         if not dashboard_csrf_ok(payload):
             abort(403)
         persisted = _state_file()
+        if persisted.get("full_stop_active"):
+            return jsonify(ok=False, error="FULL STOP mode is active. Use FULL START to restore the fleet."), 409
         if action == "stop-services" and persisted.get("service_only_snapshot"):
             return jsonify(ok=False, error="A STOP SERVICES snapshot already exists. Use START SERVICES to restore it first."), 409
         if action == "start-services" and not persisted.get("service_only_snapshot"):
