@@ -13,6 +13,7 @@ from server import umn_critical_control as control
 
 class CriticalControlTests(unittest.TestCase):
     def setUp(self):
+        control._CANCEL_EVENT.clear()
         with control._LOCK:
             control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
         self.vault_sync = Mock()
@@ -300,26 +301,19 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("Select the exact services", response.get_json()["error"])
         thread_factory.assert_not_called()
-    def test_service_stop_sets_offline_state_before_reporting_success(self):
-        with tempfile.TemporaryDirectory() as directory:
-            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
-                 patch.object(control, "_write_maintenance_map") as write_map, \
-                 patch.object(control, "_sudo", side_effect=[
-                     subprocess.CompletedProcess([], 0, "", ""),
-                     subprocess.CompletedProcess([], 0, "inactive", ""),
-                 ]) as sudo:
-                with self.client.session_transaction() as state:
-                    state["umn_critical_control_until"] = 9999999999
-                response = self.client.post(
-                    "/dashboard/critical-control/service",
-                    json={"type": "service", "name": "umn-nexora.service", "action": "stop", "csrf": "test-csrf"},
-                )
-                self.assertEqual(response.status_code, 200)
-                self.assertTrue(response.get_json()["accepted"])
-                self.assertIn("umn-nexora.service", control._state_file()["offline_targets"])
-                write_map.assert_called_once()
-                self.vault_sync.assert_called_once()
-                self.assertEqual(sudo.call_args_list[0].args[0][-2:], ["stop", "umn-nexora.service"])
+    def test_service_stop_is_queued_without_blocking_the_control_panel(self):
+        with patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"type": "service", "name": "umn-nexora.service", "action": "stop", "csrf": "test-csrf"},
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.get_json()["accepted"])
+            thread_factory.assert_called_once()
+            self.assertEqual(thread_factory.call_args.kwargs["args"], ("service", "umn-nexora.service", "stop"))
+            thread_factory.return_value.start.assert_called_once()
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
