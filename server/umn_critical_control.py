@@ -1951,8 +1951,18 @@ def register_critical_control_routes(
                 offline = set(state.get("offline_targets") or [])
                 total = len(services) + len(containers) + len(snapshot.get("minecraft_instances") or []) + int(snapshot.get("personal_runner_count") or 0)
                 _record_job(total=max(total, 1), message="Restoring the services and runner fleet from the last Full Stop snapshot…")
+                try:
+                    known_service_names = {str(item.get("name") or "") for item in _unit_inventory()}
+                except Exception:
+                    known_service_names = None
                 for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
                     _check_cancelled()
+                    if known_service_names is not None and name not in known_service_names:
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Skipped stale Full Stop snapshot entry; systemd unit is no longer installed: " + name)
+                        continue
                     try:
                         result = _sudo(["systemctl", "start", name], timeout=60)
                         if result.returncode:
