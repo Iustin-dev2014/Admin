@@ -351,7 +351,7 @@ def register_critical_control_routes(
             abort(403)
         action = str(payload.get("action") or "")
         run_id = str(payload.get("run_id") or "")
-        if action not in {"start", "stop"} or not re.fullmatch(r"\\d{6,20}", run_id):
+        if action not in {"start", "stop"} or not re.fullmatch(r"\d{6,20}", run_id):
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
         try:
             if action == "stop":
