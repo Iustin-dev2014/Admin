@@ -17,6 +17,8 @@ on:
   pull_request:
     paths:
       - "server/umn_critical_control.py"
+      - "server/umn_service_admin.py"
+      - "server/tests/test_umn_service_admin.py"
       - "server/umn_personal_runner_admin.py"
       - "server/tests/test_umn_personal_runner_admin.py"
       - "server/templates/control_panel.html"
