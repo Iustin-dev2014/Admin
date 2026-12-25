@@ -6842,6 +6842,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 </section>
 urityRecovery()">Approve security recovery</button>
 <p class="muted">Only use this after verifying the repository, workflow ref, commit and owner identity shown above.</p></section></section>
+<section id="page-critical-unavailable" class="hidden" style="min-height:60vh;display:grid;place-items:center"><div class="panel" style="width:min(620px,100%);text-align:left"><div class="eyebrow">DASHBIRD · FULL STOP MODE</div><h1 style="font:700 28px ui-monospace,monospace;color:#ff6b83">503 SERVICE UNAVAILABLE</h1><p class="muted">All standard DASHBIRD tabs are temporarily unavailable while the UMN application fleet is stopped. Emergency Control remains active.</p><button onclick="openCriticalControlGate()">RETURN TO EMERGENCY CONTROL →</button></div></section>
 <section id="page-settings" class="hidden">
 <div class=<div id="criticalAuthModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="criticalAuthTitle" style="position:fixed;inset:0;z-index:12000;background:rgba(2,7,18,.88);backdrop-filter:blur(12px);display:flex;align-items:center;justify-content:center;padding:20px">
  <div style="width:min(440px,100%);padding:30px;border:1px solid #49617f;border-radius:22px;background:linear-gradient(145deg,#182641,#0b1425);box-shadow:0 28px 100px #000b">
@@ -6899,7 +6900,9 @@ urityRecovery()">Approve security recovery</button>
 </div>
 <script>
 const csrf={{csrf_json}};
-window.addEventListener('load',restoreDashbirdUpdateState);let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
+window.addEventListener('load',restoreDashbirdUpdateState);
+window.addEventListener('load',async()=>{try{const r=await fetch('/dashboard/critical-control/lockdown-status',{cache:'no-store'});if(r.ok){const d=await r.json();criticalFullStopMode=!!d.full_stop_active;if(criticalFullStopMode)showPage('critical-unavailable');}}catch(e){}});
+let snapshot={instances:[],commands:[],updated_at:null,total:0,online:0,registration_epoch:1};let currentPage='overview';let refreshHandle=null;let refreshInFlight=false;let liveLogCache={};let sshSessions={};let sshSessionId=null;let sshPollHandle=null;let sshPollBusy=false;
 
 let dashbirdUpdatePoll=null;
 let dashbirdUpdatePending=null;
@@ -7034,6 +7037,7 @@ function renderDashbirdUpdateHistory(data){
 }
 
 function showPage(name){
+ if(criticalFullStopMode&&name!=="critical-control"&&name!=="critical-unavailable")name="critical-unavailable";
  currentPage=name;
  document.querySelectorAll('[id^="page-"]').forEach(x=>x.classList.toggle('hidden',x.id!=='page-'+name));
  document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.page===name));
@@ -7055,7 +7059,7 @@ function showPage(name){
  }else if(criticalControlTimer){clearInterval(criticalControlTimer);criticalControlTimer=null;}
 }
 
-let criticalControlTimer=null;
+let criticalControlTimer=null;let criticalFullStopMode=false;
 function openCriticalControlGate(){
  const modal=document.getElementById('criticalAuthModal');
  document.getElementById('criticalAuthError').textContent='';
@@ -7100,7 +7104,8 @@ async function loadCriticalControl(){
  try{
   const d=await readApi(await fetch('/dashboard/critical-control/state',{cache:'no-store'}));
   const services=d.services||[],containers=d.containers||[],minecraft=d.minecraft_instances||[],runners=d.personal_runners||[],runnerWorkflows=d.personal_runner_workflows||[];
-  document.getElementById('criticalStatus').textContent='● LIVE · '+new Date().toLocaleTimeString();
+  criticalFullStopMode=!!d.full_stop_active;
+  document.getElementById('criticalStatus').textContent=criticalFullStopMode?'● FULL STOP MODE · CONTROL ONLY':'● LIVE · '+new Date().toLocaleTimeString();
   document.getElementById('criticalServiceCount').textContent=services.length;
   document.getElementById('criticalContainerCount').textContent=containers.length;
   document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
