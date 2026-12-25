@@ -368,6 +368,7 @@ def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: 
         "ok": True,
         "run_id": str(run_id),
         "repository": repository,
+        "path": str(run.get("path") or ""),
         "name": str(run.get("name") or ""),
         "display_title": str(run.get("display_title") or run.get("name") or ""),
         "status": str(run.get("status") or "unknown"),
