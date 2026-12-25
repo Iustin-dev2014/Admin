@@ -451,9 +451,9 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
  if selected is not None:
   model=str(prewarm_vgpu_model or "").strip().lower()
   if model=="mtx3060":
-   if status_callback:status_callback("pregătire cache MTX 3060","Etapa 1/14 · Verificare cache-ul MTX 3060 pregătit de Admin Node și distribuire checksum-verificată către runner înainte de alocarea sesiunii…",10)
+   if status_callback:status_callback("pregătire cache MTX 3060","Etapa 1/13 · Verificare cache-ul MTX 3060 pregătit de Admin Node și distribuire checksum-verificată către runner înainte de alocarea sesiunii…",10)
    ensure_vgpu_models(selected,model)
-   if status_callback:status_callback("cache MTX 3060 gata","Etapa 1/14 · RealVisXL, FastWan și engine-ul MTX 3060 sunt deja disponibile local pe runner; pasul de descărcare din spawn este eliminat.",13)
+   if status_callback:status_callback("cache MTX 3060 gata","Etapa 1/13 · RealVisXL, FastWan și engine-ul MTX 3060 sunt deja disponibile local pe runner; pasul de descărcare din spawn este eliminat.",13)
   return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
  if target=="personal" and failures:
@@ -1399,7 +1399,7 @@ class UMNNexoraSpawner(Spawner):
   # Stop and checkpoint any published One-Shot page before restoring the notebook workspace.
   from server.umn_nexora_pages_runtime import stop_user_pages
   stop_user_pages(user)
-  self._publish_stage("selectare runner","Etapa 1/14 · Selectare/rezervare runner UMN: fiecare sesiune cere 16 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
+  self._publish_stage("selectare runner","Etapa 1/13 · Selectare/rezervare runner UMN: fiecare sesiune cere 16 GiB backing RAM/swap plus 2,5 GiB RAM fizică rezervată hostului…",5)
   previous=self.runner
   if previous:
    # Do not abandon a previous runner/container if its workspace checkpoint
@@ -1415,17 +1415,17 @@ class UMNNexoraSpawner(Spawner):
   try:avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))
   except (TypeError,ValueError):avx512_retry_count=0
   self.runner=select_runner(target=target,status_callback=self._publish_stage,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count,prewarm_vgpu_model=selected_vgpu_model);r=self.runner
-  self._publish_stage("curățare runner","Etapa 2/14 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
+  self._publish_stage("curățare runner","Etapa 2/13 · Runner selectat: "+r["id"]+". Curățare resurse NEXORA vechi și verificare checkpoint…",12)
   cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self._publish_stage("verificare capacitate","Etapa 3/14 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
+  self._publish_stage("verificare capacitate","Etapa 3/13 · Verificare backing combinat de 16 GiB RAM/swap și rezervă fizică de 2,5 GiB pentru host…",19)
   self.spawn_status=f"Runner selectat: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM fizic liber: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; limită planificată: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pregătește runtime-ul…"
   self.log.info("NEXORA SPAWN selected runner=%s kind=%s planned_ram=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r["kind"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   excluded=set()
   while True:
-   self._publish_stage("verificare runtime gVisor","Etapa 4/14 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
-   self._publish_stage("pregătire imagine Docker","Etapa 5/14 · Verificare imagine NEXORA preîncărcată…",33);ensure_image(r)
+   self._publish_stage("verificare runtime gVisor","Etapa 4/13 · Verificare runtime gVisor/runsc și disponibilitatea Docker…",26);ensure_runtime(r)
+   self._publish_stage("pregătire imagine Docker","Etapa 5/13 · Verificare imagine NEXORA preîncărcată…",33);ensure_image(r)
    try:
-    self._publish_stage("pregătire backing storage","Etapa 6/14 · Pregătire backing storage de 10 GiB pentru workspace…",40);ensure_workspace_swap(r)
+    self._publish_stage("pregătire backing storage","Etapa 6/13 · Pregătire backing storage de 10 GiB pentru workspace…",40);ensure_workspace_swap(r)
    except Exception as exc:
     excluded.add(r["id"])
     self.spawn_status=f"Runnerul {r['id']} nu poate asigura 10 GiB de backing storage după pregătirea imaginii; se caută alt runner UMN…"
@@ -1435,7 +1435,6 @@ class UMNNexoraSpawner(Spawner):
     cleanup_user_resources(r,user,self.container_name,logger=self.log)
     continue
    if capacity(r)>=0:
-    self._publish_stage("revalidare resurse","Etapa 7/14 · Capacitate reverificată: "+str(r.get("memory_limit"))+" memory limit, susținut de RAM+swap și 2,5 GiB RAM fizică rezervată hostului; cache-ul MTX 3060 a fost deja pregătit de Admin Node la etapa 1…",47)
     break
    excluded.add(r["id"])
    self.spawn_status=f"Runnerul {r['id']} nu mai poate păstra backing-ul combinat de 16 GiB și rezerva de 2,5 GiB RAM fizică pentru host după pregătire; se caută alt runner UMN…"
@@ -1446,8 +1445,8 @@ class UMNNexoraSpawner(Spawner):
   self.spawn_status=f"Runner activ: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB; swap liber înainte de lansare: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
   self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
   self.container_name="umn-nexora-"+safe(user,28)
-  self._publish_stage("creare rețea izolată","Etapa 8/14 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
-  self._publish_stage("configurare firewall","Etapa 9/14 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True,self.internet_enabled)
+  self._publish_stage("creare rețea izolată","Etapa 7/13 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
+  self._publish_stage("configurare firewall","Etapa 8/13 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True,self.internet_enabled)
   bind="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   env=singleuser_environment(self)
   from server.umn_nexora_features import issue_pages_token
@@ -1475,7 +1474,7 @@ class UMNNexoraSpawner(Spawner):
    args.extend([IMAGE])
   else:
    args.extend([IMAGE,"jupyterhub-singleuser","--ip=0.0.0.0","--port=8888","--ServerApp.allow_remote_access=True","--ServerApp.root_dir=/workspace"])
-  self._publish_stage("creare container Docker","Etapa 10/14 · Creare container gVisor cu UID "+("0" if self.root_mode else "1000")+", limite CPU/RAM și workspace separat…",68);self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
+  self._publish_stage("creare container Docker","Etapa 9/13 · Creare container gVisor cu UID "+("0" if self.root_mode else "1000")+", limite CPU/RAM și workspace separat…",68);self.container_id=command(r,args,timeout=180).stdout.decode().strip()[:64]
   if not re.fullmatch(r"[a-f0-9]{12,64}",self.container_id):raise RuntimeError("Docker returned an invalid NEXORA container ID.")
   page_mapping=command(r,["docker","port",self.container_id,"8080/tcp"],timeout=20).stdout.decode().strip().splitlines()
   if not page_mapping or ":" not in page_mapping[0]:raise RuntimeError("Docker did not publish the NEXORA Pages HTTP port.")
@@ -1485,7 +1484,7 @@ class UMNNexoraSpawner(Spawner):
   memory_raw=command(r,["docker","inspect","-f","{{.HostConfig.Memory}}",self.container_id],timeout=20).stdout.decode().strip()
   self.allocated_memory_bytes=int(memory_raw)
   allocated_gib=self.allocated_memory_bytes/(1024**3)
-  self._publish_stage("verificare securitate și limite",f"Etapa 11/14 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.",75)
+  self._publish_stage("verificare securitate și limite",f"Etapa 10/13 · Audit Docker: UID, gVisor, capabilități, filesystem, RAM, swap și CPU. RAM alocată efectiv: {allocated_gib:.1f} GiB | RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB.",75)
   if self.allocated_memory_bytes!=16*1024**3:raise RuntimeError(f"Docker applied {self.allocated_memory_bytes} bytes; NEXORA requires an exact 16 GiB memory limit.")
   host_config=json.loads(command(r,["docker","inspect","-f","{{json .HostConfig}}",self.container_id],timeout=20).stdout.decode())
   if int(host_config.get("MemorySwap") or 0)!=21*1024**3:raise RuntimeError(f"Docker applied MemorySwap={host_config.get('MemorySwap')}; NEXORA requires 16 GiB RAM plus 5 GiB swap backing.")
@@ -1526,12 +1525,12 @@ class UMNNexoraSpawner(Spawner):
   capacity_evidence=spawn_capacity_evidence(r,allocated_gib)
   self.spawn_status=f"Runner activ: {r['id']} ({runner_label}) | {capacity_evidence}."
   self.log.info("NEXORA SPAWN allocation confirmed user=%s runner=%s runner_kind=%s allocated_ram_bytes=%s allocated_ram_gib=%.2f available_before_launch_mib=%s",user,r["id"],r["kind"],self.allocated_memory_bytes,allocated_gib,r.get("available_memory_mib","unknown"))
-  self._publish_stage("detectare port container","Etapa 12/14 · Container securizat. Detectare port 8888 și verificare PID 1…",82);p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
+  self._publish_stage("detectare port container","Etapa 11/13 · Container securizat. Detectare port 8888 și verificare PID 1…",82);p=command(r,["docker","port",self.container_id,"8888/tcp"],timeout=20).stdout.decode().strip().splitlines()[0]
   self.port=int(p.rsplit(":",1)[1]);self.host="127.0.0.1" if r["kind"]=="admin" else r["ip"]
   # Do not hand an unresponsive container to JupyterHub. Wait until the
   # single-user HTTP listener is actually accepting connections, and capture
   # Docker's original exit state/logs before cleanup can remove the container.
-  self._publish_stage("așteptare pornire JupyterLab",f"Etapa 13/14 · Pornire JupyterLab și verificare TCP/HTTP reală pe portul 8888… | {capacity_evidence}",88)
+  self._publish_stage("așteptare pornire JupyterLab",f"Etapa 12/13 · Pornire JupyterLab și verificare TCP/HTTP reală pe portul 8888… | {capacity_evidence}",88)
   deadline=time.monotonic()+150
   last_probe=""
   while time.monotonic()<deadline:
@@ -1569,7 +1568,7 @@ class UMNNexoraSpawner(Spawner):
    raise RuntimeError("NEXORA single-user server did not open TCP port 8888 within 150 seconds. Last probe: "+last_probe+"\nContainer logs:\n"+detail[-12000:]+"\nROOT/Jupyter process diagnostics:\n"+diag[-18000:])
   # A listening TCP socket is not enough: verify the private Hub API path
   # and the single-user server token before publishing the session as ready.
-  self._publish_stage("verificare autentificare Hub","Etapa 13/14 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
+  self._publish_stage("verificare autentificare Hub","Etapa 12/13 · Verificare HTTP și autentificare între JupyterLab și Hub-ul privat…",92)
   hub_probe_code = (
    "import json,os,sys,urllib.request,urllib.error\n"
    "base=os.environ.get('JUPYTERHUB_API_URL','').rstrip('/')\n"
@@ -1599,7 +1598,7 @@ class UMNNexoraSpawner(Spawner):
   except Exception as exc:raise RuntimeError("Private JupyterHub API probe returned invalid diagnostic JSON: "+hub_probe_output[-1200:]) from exc
   if hub_probe_result.get("hub_user_matches") is not True:
    raise RuntimeError("JupyterLab reached the Hub API, but the Hub authenticated a different user; refusing to publish this server as ready.")
-  self._publish_stage("restaurare workspace","Etapa 14/14 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore_warning=restore_or_reset(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
+  self._publish_stage("restaurare workspace","Etapa 13/13 · JupyterLab răspunde. Restaurare workspace criptat și verificare checkpoint…",95);restore_warning=restore_or_reset(r,self.container_id,user,root_mode=self.root_mode);self.last_snapshot=time.time()
   if not self.session_started_at:
    self.session_started_at=int(time.time());self.session_budget_seconds=300;self.session_deadline=self.session_started_at+300
   from server.umn_nexora_hub import connect
