@@ -1,1 +1,1 @@
-Restart Admin Node with the corrected llama.cpp cache-v2 lifecycle: reuse an existing compiled binary regardless of backend-marker mismatch, install build dependencies only when the binary is absent, save the compiled executable under a fresh immutable cache key, then retire the superseded runtime cache.
+Restart Admin Node with a clean permanent AI cache namespace: purge every legacy llama.cpp and AI memory cache, restore only the fresh v3 runtime key and dedicated Gemma key, verify the compiled llama-server binary, and save it immediately after Qwen3 health verification.
