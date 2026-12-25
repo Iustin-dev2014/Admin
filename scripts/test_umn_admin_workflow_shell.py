@@ -71,9 +71,9 @@ if "umn-nexora-" in purge_script or "umn-admin-pip-" in purge_script:
 memory_key = memory_save.get("with", {}).get("key", "")
 if "umn-permanent-20261225-ai-memory-v3-" not in memory_key or "${{ github.run_id }}" not in memory_key or "${{ github.run_attempt }}" not in memory_key:
     raise SystemExit("Persistent AI memory must use a versioned permanent snapshot key per run and attempt.")
+restore_keys = memory_restore.get("with", {}).get("restore-keys", "")
 if "umn-permanent-20261225-ai-memory-v3-" not in restore_keys:
     raise SystemExit("Each Admin restart must restore the latest permanent AI memory snapshot.")
-restore_keys = memory_restore.get("with", {}).get("restore-keys", "")
 if "umn-permanent-20261219-ai-memory-" not in restore_keys:
     raise SystemExit("The first migration must restore the previous permanent memory cache before retiring it.")
 print("PASS: one-time cache migration marker protects permanent AI, NEXORA and Cloud caches.")
