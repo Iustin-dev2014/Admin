@@ -468,7 +468,7 @@ class CriticalControlTests(unittest.TestCase):
         self.assertNotIn("admin.umn.internal", hosts)
 
 
-    def test_start_services_clears_recovered_explicit_503_modes_but_keeps_closed_sites(self):
+    def test_operator_selected_site_modes_persist_until_explicitly_changed(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
                 control._save_state({"site_modes": {
@@ -478,11 +478,11 @@ class CriticalControlTests(unittest.TestCase):
                 }})
                 control._clear_recovered_site_maintenance(set())
                 modes = control._state_file()["site_modes"]
-                self.assertNotIn("nexora.umn.internal", modes)
-                self.assertNotIn("cloud.umn.internal", modes)
+                self.assertEqual(modes["nexora.umn.internal"], "maintenance")
+                self.assertEqual(modes["cloud.umn.internal"], "maintenance")
                 self.assertEqual(modes["mail.umn.internal"], "closed")
 
-    def test_backend_maintenance_gate_overrides_site_level_enable(self):
+    def test_backend_health_does_not_override_explicit_site_mode_or_create_maintenance(self):
         with tempfile.TemporaryDirectory() as directory:
             map_path = Path(directory) / "critical-control.map"
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
@@ -494,6 +494,10 @@ class CriticalControlTests(unittest.TestCase):
                         return subprocess.CompletedProcess(args, 0, "", "")
                     with patch.object(control, "_sudo", side_effect=sudo):
                         control._write_maintenance_map({"umn-nexora.service"})
+                    self.assertIn('"nexora.umn.internal" "online";', map_path.read_text(encoding="utf-8"))
+                    control._save_state({"site_modes": {"nexora.umn.internal": "maintenance"}})
+                    with patch.object(control, "_sudo", side_effect=sudo):
+                        control._write_maintenance_map(set())
                     self.assertIn('"nexora.umn.internal" "maintenance";', map_path.read_text(encoding="utf-8"))
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
