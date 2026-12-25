@@ -538,7 +538,8 @@ def register_critical_control_routes(
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
             "can_full_start": bool(state.get("last_full_stop_snapshot")),
-            "can_start_services": bool(state.get("service_only_snapshot")),
+            "can_start_services": bool(state.get("service_only_snapshot")) or any(x.get("available") and x.get("state") != "ACTIVE" for x in services) or any(x.get("state") != "RUNNING" for x in containers),
+            "can_stop_services": not bool(state.get("service_only_snapshot")) and (any(x.get("state") == "ACTIVE" for x in services) or any(x.get("state") == "RUNNING" for x in containers)),
             "full_stop_active": bool(state.get("full_stop_active")),
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
@@ -798,10 +799,24 @@ def register_critical_control_routes(
                         _step("Service OFFLINE: " + name)
             else:
                 snapshot = state.get("service_only_snapshot") or {}
+                if not snapshot:
+                    services = [x["name"] for x in before["services"] if x.get("available") and x["state"] != "ACTIVE"]
+                    containers = [x["name"] for x in before["containers"] if x["state"] != "RUNNING"]
+                    if not services and not containers:
+                        _record_job(state="completed", progress=100, completed=1, total=1, message="All managed UMN application services are already ONLINE.")
+                        return
+                    snapshot = {"services": services, "containers": containers, "created_at": int(time.time())}
+                    state["service_only_snapshot"] = snapshot
                 services = list(snapshot.get("services") or [])
                 containers = list(snapshot.get("containers") or [])
                 offline = set(state.get("offline_targets") or [])
-                _record_job(total=max(1, len(services) + len(containers)), message="Starting previously active UMN application services and containers…")
+                offline.update(services)
+                offline.update(containers)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
+                _write_maintenance_map(offline)
+                _record_job(total=max(1, len(services) + len(containers)), message="Starting OFFLINE UMN application services and containers…")
                 for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
                     result = _sudo(["systemctl", "start", name], timeout=60)
                     if result.returncode:
