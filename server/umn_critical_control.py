@@ -506,6 +506,10 @@ def register_critical_control_routes(
                         _step("Personal Runner start failed: " + str(exc)[:180], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
+            if action == "full-start" and not failed:
+                final_state = _state_file()
+                final_state.pop("last_full_stop_snapshot", None)
+                _save_state(final_state)
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
         except Exception as exc:
             LOGGER.exception("DASHBIRD %s operation failed.", action)
