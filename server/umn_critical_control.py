@@ -574,6 +574,8 @@ def register_critical_control_routes(
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        response.headers["Vary"] = "Cookie"
         return response
 
     def inventory() -> dict[str, Any]:
@@ -604,21 +606,16 @@ def register_critical_control_routes(
             registry_error = type(exc).__name__ + ": " + str(exc)[:180]
         state = _state_file()
         offline_targets = set(state.get("offline_targets") or [])
+        # Keep observed process/device state separate from the requested 503 gate.
+        # A failed stop must never be displayed as OFFLINE merely because it was requested.
         for service in services:
-            if service["name"] in offline_targets:
-                service["state"] = "INACTIVE"
-                service["substate"] = "emergency-stop-requested"
-                service["result"] = "OFFLINE · Emergency Control"
+            service["maintenance_gate"] = service["name"] in offline_targets
         for container in containers:
-            if container["name"] in offline_targets:
-                container["state"] = "EXITED"
-                container["status"] = "OFFLINE · Emergency Control"
+            container["maintenance_gate"] = container["name"] in offline_targets
         for instance in instances:
-            if "minecraft:" + instance["id"] in offline_targets:
-                instance["online"] = False
+            instance["maintenance_gate"] = "minecraft:" + instance["id"] in offline_targets
         for peer in peers:
-            if "runner:" + str(peer.get("run_id") or "") in offline_targets:
-                peer["online"] = False
+            peer["maintenance_gate"] = "runner:" + str(peer.get("run_id") or "") in offline_targets
         return {
             "ok": True, "host": _host_metrics(), "services": services, "containers": containers,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
@@ -1107,7 +1104,12 @@ def register_critical_control_routes(
             active_instances = [x for x in before["minecraft_instances"] if x.get("online")]
             state = _state_file()
             if action == "full-stop":
-                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "personal_runner_runs": [str(item.get("run_id") or "") for item in active_runner_workflows], "created_at": int(time.time())}
+                runner_run_ids = sorted({
+                    str(item.get("run_id") or "")
+                    for item in [*active_runner_workflows, *online_runners]
+                    if re.fullmatch(r"\\d{6,20}", str(item.get("run_id") or ""))
+                }, key=int)
+                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(runner_run_ids), "minecraft_instances": active_instances, "personal_runner_runs": runner_run_ids, "created_at": int(time.time())}
                 service_snapshot = state.get("service_only_snapshot") or {}
                 snapshot["services"] = sorted(set(snapshot["services"]) | set(service_snapshot.get("services") or []))
                 snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
@@ -1133,8 +1135,8 @@ def register_critical_control_routes(
                     except Exception:
                         LOGGER.exception("Could not persist Full Stop preflight rollback.")
                     raise
-                total = len(active_instances) + len(active_runner_workflows) + len(active_containers) + len(active_services)
-                _record_job(total=max(total, 1), message="Stopping Minecraft Hosting, Personal Runners, containers and services…")
+                total = len(active_instances) + len(runner_run_ids) + len(active_containers) + len(active_services)
+                _record_job(total=max(total, 1), message="Stopping every active Minecraft instance, Personal Runner workflow/device, container and application service…")
                 for instance in active_instances:
                     try:
                         cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": instance.get("ref") or "refs/heads/main"})
@@ -1146,13 +1148,19 @@ def register_critical_control_routes(
                     peer_snapshot = tailscale_peer_snapshot()
                 except Exception:
                     peer_snapshot = {"Peer": {}}
-                for runner in active_runner_workflows:
+                peer_by_run = {str(item.get("run_id") or ""): item for item in online_runners}
+                for runner_run_id in runner_run_ids:
                     try:
-                        stop_personal_runner(str(runner["run_id"]), peer_snapshot)
-                        _wait_for_personal_runner_stopped(str(runner["run_id"]), active_personal_runner_runs)
-                        _step("Personal Runner OFFLINE: workflow " + str(runner["run_id"]))
+                        peer = peer_by_run.get(runner_run_id)
+                        if peer and peer.get("online") and peer.get("ip"):
+                            signal = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), "touch", "/run/umn-personal-runner.stop"], timeout=12)
+                            if signal.returncode:
+                                raise RuntimeError("Personal Runner graceful-stop signal failed: " + (signal.stderr or signal.stdout)[-220:])
+                        stop_personal_runner(runner_run_id, peer_snapshot)
+                        _wait_for_personal_runner_stopped(runner_run_id, active_personal_runner_runs)
+                        _step("Personal Runner workflow stopped: " + runner_run_id)
                     except Exception as exc:
-                        _step("Personal Runner stop failed: " + str(runner.get("run_id")) + " · " + str(exc)[:180], False)
+                        _step("Personal Runner stop failed: " + runner_run_id + " · " + str(exc)[:180], False)
                 for name in active_containers:
                     try:
                         result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
