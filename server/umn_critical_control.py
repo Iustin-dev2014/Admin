@@ -1961,6 +1961,11 @@ def register_critical_control_routes(
                     offline = _reconcile_service_container_gate_set(
                         offline, observed.get("services", []), observed.get("containers", [])
                     )
+                    # Clear stale manual 503 entries as soon as the mapped
+                    # systemd/Docker backend is live. Optional health tests and
+                    # GitHub job conclusions are not site-availability gates.
+                    _clear_recovered_site_maintenance(offline)
+                    state = _state_file()
                     state["offline_targets"] = sorted(offline)
                     _save_state(state)
                     _write_maintenance_map(offline)
@@ -1973,11 +1978,13 @@ def register_critical_control_routes(
                     _check_cancelled()
                     try:
                         dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21", "tailscale_ip": instance.get("tailscale_ip") or ""})
-                        _wait_for_tailscale_ip_online(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
+                        # Minecraft provisioning is an independent GitHub
+                        # workflow; dispatch it and let live workflow/peer
+                        # telemetry report readiness without blocking Full Start.
                         offline.discard("minecraft:" + str(instance["id"]))
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
-                        _step("Minecraft Hosting START dispatched: " + instance["id"])
+                        _step("Minecraft Hosting START dispatched; provisioning continues asynchronously: " + instance["id"])
                     except Exception as exc:
                         if isinstance(exc, OperationCancelled):
                             raise
