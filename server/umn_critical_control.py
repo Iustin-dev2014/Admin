@@ -1863,6 +1863,10 @@ def register_critical_control_routes(
                     peer_snapshot = {"Peer": {}}
                 peer_by_run = {str(item.get("run_id") or ""): item for item in online_runners}
                 active_runner_ids = {str(item.get("run_id") or "") for item in active_runner_workflows}
+                runner_repository_by_id = {
+                    str(item.get("run_id") or ""): str(item.get("repository") or "Iustin-dev2014/Admin-Runners")
+                    for item in active_runner_workflows if item.get("run_id")
+                }
                 for runner_run_id in runner_run_ids:
                     _check_cancelled()
                     try:
@@ -1872,7 +1876,10 @@ def register_critical_control_routes(
                             signal = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), *remote_action], timeout=15)
                             if signal.returncode:
                                 raise RuntimeError("Personal Runner shutdown signal failed: " + (signal.stderr or signal.stdout)[-220:])
-                        stop_personal_runner(runner_run_id, peer_snapshot)
+                        stop_personal_runner(
+                            runner_run_id, peer_snapshot,
+                            repository=runner_repository_by_id.get(runner_run_id, "Iustin-dev2014/Admin-Runners"),
+                        )
                         _wait_for_personal_runner_stopped(runner_run_id, active_personal_runner_runs)
                         _wait_for_personal_runner_peer_offline(runner_run_id, tailscale_peer_snapshot, personal_runner_peers)
                         _step("Personal Runner workflow and Tailscale device OFFLINE: " + runner_run_id)
