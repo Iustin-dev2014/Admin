@@ -1,6 +1,7 @@
 """DASHBIRD emergency control plane: separately re-authenticated service inventory and lifecycle."""
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import os
@@ -132,6 +133,42 @@ def _container_inventory() -> list[dict[str, Any]]:
     return found
 
 
+_RUNNER_CACHE_LOCK = threading.RLock()
+_RUNNER_CACHE: dict[str, Any] = {"expires": 0.0, "peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}
+
+
+def _cached_runner_inventory(
+    personal_runner_peers: Callable[[dict[str, Any]], list[dict[str, Any]]],
+    tailscale_peer_snapshot: Callable[[], dict[str, Any]],
+    active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
+) -> dict[str, Any]:
+    now = time.time()
+    with _RUNNER_CACHE_LOCK:
+        if now >= float(_RUNNER_CACHE.get("expires") or 0):
+            try:
+                peers = personal_runner_peers(tailscale_peer_snapshot())
+                runner_error = ""
+            except Exception as exc:
+                peers = []
+                runner_error = type(exc).__name__ + ": " + str(exc)[:180]
+            try:
+                workflows = active_personal_runner_runs()
+                workflow_error = ""
+            except Exception as exc:
+                workflows = []
+                workflow_error = type(exc).__name__ + ": " + str(exc)[:180]
+            _RUNNER_CACHE.update({
+                "expires": now + 3.0, "peers": peers, "workflows": workflows,
+                "runner_error": runner_error, "workflow_error": workflow_error,
+            })
+        return {
+            "peers": copy.deepcopy(_RUNNER_CACHE["peers"]),
+            "workflows": copy.deepcopy(_RUNNER_CACHE["workflows"]),
+            "runner_error": _RUNNER_CACHE["runner_error"],
+            "workflow_error": _RUNNER_CACHE["workflow_error"],
+        }
+
+
 def _service_hosts(offline: set[str]) -> set[str]:
     hosts: set[str] = set()
     for item in offline:
@@ -257,18 +294,11 @@ def register_critical_control_routes(
     def inventory() -> dict[str, Any]:
         services = _unit_inventory()
         containers = _container_inventory()
-        try:
-            peers = personal_runner_peers(tailscale_peer_snapshot())
-            runner_error = ""
-        except Exception as exc:
-            peers = []
-            runner_error = type(exc).__name__ + ": " + str(exc)[:180]
-        try:
-            runner_workflows = active_personal_runner_runs()
-            workflow_error = ""
-        except Exception as exc:
-            runner_workflows = []
-            workflow_error = type(exc).__name__ + ": " + str(exc)[:180]
+        runner_data = _cached_runner_inventory(personal_runner_peers, tailscale_peer_snapshot, active_personal_runner_runs)
+        peers = runner_data["peers"]
+        runner_workflows = runner_data["workflows"]
+        runner_error = runner_data["runner_error"]
+        workflow_error = runner_data["workflow_error"]
         try:
             registry = load_registry()
             instances = []
