@@ -444,20 +444,22 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
   try:
    ensure_workspace_swap(runner)
    strict_score=capacity(runner)
-   if strict_score>=0:
-    if model=="mtx3060":
-     if status_callback:status_callback("pregătire cache MTX 3060","Etapa 1/13 · Verificare cache-ul MTX 3060 pregătit de Admin Node și distribuire checksum-verificată către runner înainte de alocarea sesiunii…",10)
-     try:
-      ensure_vgpu_models(runner,model)
-     except RunnerIneligibleError as exc:
-      failures.append(f"{runner['id']}: MTX 3060 cache transfer capacity failed: {exc}")
-      continue
-     if status_callback:status_callback("cache MTX 3060 gata","Etapa 1/13 · RealVisXL, FastWan și engine-ul MTX 3060 sunt deja disponibile local pe runner; pasul de descărcare din spawn este eliminat.",13)
-    selected=runner
-    break
-   failures.append(f"{runner['id']}: {runner.get('capacity_error','insufficient RAM/swap backing after provisioning')}")
   except Exception as exc:
-   failures.append(f"{runner['id']}: swap/cache preparation failed: {type(exc).__name__}: {exc}")
+   failures.append(f"{runner['id']}: swap backing failed: {type(exc).__name__}: {exc}")
+   continue
+  if strict_score<0:
+   failures.append(f"{runner['id']}: {runner.get('capacity_error','insufficient RAM/swap backing after provisioning')}")
+   continue
+  if model=="mtx3060":
+   if status_callback:status_callback("pregătire cache MTX 3060","Etapa 1/13 · Verificare cache-ul MTX 3060 pregătit de Admin Node și distribuire checksum-verificată către runner înainte de alocarea sesiunii…",10)
+   try:
+    ensure_vgpu_models(runner,model)
+   except RunnerIneligibleError as exc:
+    failures.append(f"{runner['id']}: MTX 3060 cache transfer capacity failed: {exc}")
+    continue
+   if status_callback:status_callback("cache MTX 3060 gata","Etapa 1/13 · RealVisXL, FastWan și engine-ul MTX 3060 sunt deja disponibile local pe runner; pasul de descărcare din spawn este eliminat.",13)
+  selected=runner
+  break
  if selected is not None:return selected
  detail="; ".join(failures) if failures else "no registered, online, authorized UMN runner was discovered"
  if target=="personal" and failures:
