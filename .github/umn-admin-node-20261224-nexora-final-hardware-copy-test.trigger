@@ -15,3 +15,12 @@ AI cache requirements:
 - Never delete or purge any GitHub Actions cache entry during this deployment.
 
 Run the full Admin Node regression and service health checks. Report exact cache restore, compile-skip, NEXORA, Cloud, Mail, Personal Runner, site-mode and Critical Control evidence. Do not claim deployment success until the workflow and live checks finish successfully.
+
+Latest verified changes to deploy:
+- DASHBIRD Critical Control CI #239 is green. Deploy the site-mode recovery fix and the Full Stop / Full Start website-policy dialogs.
+- Full Stop must apply exactly the selected 503, 444 or SKIP policy to every managed website except admin.umn.internal.
+- Full Start must apply exactly the selected START ALL SITES ONLINE or SKIP policy to every managed website except admin.umn.internal, without allowing individual application health failures to veto the explicit ONLINE override.
+- UMN Mail installation diagnostics must be retained as the umn-mail-install-diagnostics artifact whenever installation fails. Preserve the full install log so the exact failing command and response are available.
+- Deploy the Personal Runner repository token permission validation and detailed GitHub API write errors. A workflow write is successful only after GitHub returns 200/201 and the saved file can be read back.
+- Keep the existing AI runtime v3, Gemma and AI-memory cache restore/save strategy intact. Do not interrupt a cache checkpoint or purge cache entries during this deployment.
+- Verify the live Admin Node result, Mail installation step and artifact, site-mode map update, and repository wizard permission behavior before reporting success.
