@@ -1966,8 +1966,18 @@ def register_critical_control_routes(
                         if isinstance(exc, OperationCancelled):
                             raise
                         _step("Service start failed: " + name + " · " + str(exc)[:180], False)
+                try:
+                    known_container_names = {str(item.get("name") or "") for item in _container_inventory()}
+                except Exception:
+                    known_container_names = None
                 for name in containers:
                     _check_cancelled()
+                    if known_container_names is not None and name not in known_container_names:
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        _step("Skipped stale Full Stop snapshot entry; Docker container no longer exists: " + name)
+                        continue
                     try:
                         result = _sudo(["docker", "start", name], timeout=45)
                         if result.returncode:
@@ -1980,7 +1990,14 @@ def register_critical_control_routes(
                     except Exception as exc:
                         if isinstance(exc, OperationCancelled):
                             raise
-                        _step("Container start failed: " + name + " · " + str(exc)[:180], False)
+                        error_text = str(exc)
+                        if "No such container" in error_text:
+                            offline.discard(name)
+                            state["offline_targets"] = sorted(offline)
+                            _save_state(state)
+                            _step("Skipped stale Full Stop snapshot entry; Docker container no longer exists: " + name)
+                        else:
+                            _step("Container start warning (live-state reconciliation follows): " + name + " · " + error_text[:180], False)
                 try:
                     observed = inventory()
                     offline = _reconcile_service_container_gate_set(
