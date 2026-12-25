@@ -4,7 +4,7 @@
   <name>UMN Shared Identity</name>
   <summary>Authenticate Nextcloud directly against the UMN Cloud accounts database.</summary>
   <description>Uses the shared UMN accounts table as the single source of truth for usernames, email addresses and password hashes. It never creates or stores a second local UMN password.</description>
-  <version>1.1.0</version>
+  <version>1.1.1</version>
   <namespace>UMNAuth</namespace>
   <bootstrap>OCA\UMNAuth\AppInfo\Application</bootstrap>
   <category>security</category>
