@@ -310,15 +310,15 @@ def personal_runner_peers(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-def _publish_one_use_runner_key(token: str, request_id: str) -> None:
+def _publish_one_use_runner_key(token: str, request_id: str, repository: str = REPOSITORY) -> None:
     """Wait for the runner's ephemeral public key and publish an encrypted, run-bound Tailscale key."""
-    repository = REPOSITORY
     headers = _github_headers(token)
-    expected_workflow_id = _get_workflow_id(token)
+    run_api = f"https://api.github.com/repos/{repository}/actions/runs"
+    expected_workflow_id = _get_workflow_id(token, repository)
     deadline = time.monotonic() + 240
     selected_run: dict[str, Any] | None = None
     while time.monotonic() < deadline:
-        response = requests.get(RUN_API, headers=headers, params={"per_page": 50}, timeout=20)
+        response = requests.get(run_api, headers=headers, params={"per_page": 50}, timeout=20)
         if response.status_code != 200:
             raise RuntimeError(f"Could not inspect Personal Runner runs for key delivery (HTTP {response.status_code}).")
         matches = [
@@ -330,7 +330,7 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
         if matches:
             selected_run = max(matches, key=lambda item: str(item.get("created_at") or ""))
             run_id = int(selected_run.get("id") or 0)
-            artifacts = requests.get(f"{RUN_API}/{run_id}/artifacts", headers=headers, params={"per_page": 100}, timeout=20)
+            artifacts = requests.get(f"{run_api}/{run_id}/artifacts", headers=headers, params={"per_page": 100}, timeout=20)
             if artifacts.status_code != 200:
                 raise RuntimeError(f"Could not inspect Personal Runner public-key artifact (HTTP {artifacts.status_code}).")
             expected = "runner-public-key-" + request_id
@@ -338,7 +338,7 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                              if item.get("name") == expected and not item.get("expired")), None)
             if artifact:
                 archive = requests.get(
-                    f"https://api.github.com/repos/{REPOSITORY}/actions/artifacts/{int(artifact['id'])}/zip",
+                    f"https://api.github.com/repos/{repository}/actions/artifacts/{int(artifact['id'])}/zip",
                     headers=headers, timeout=30,
                 )
                 if archive.status_code != 200:
@@ -376,11 +376,11 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                 )
                 auth_key = ""
                 branch = "umn-runner-auth-" + request_id
-                main_ref = requests.get(f"https://api.github.com/repos/{REPOSITORY}/git/ref/heads/main", headers=headers, timeout=20)
+                main_ref = requests.get(f"https://api.github.com/repos/{repository}/git/ref/heads/main", headers=headers, timeout=20)
                 if main_ref.status_code != 200:
                     raise RuntimeError(f"Could not read Admin-Runners main ref (HTTP {main_ref.status_code}).")
                 created = requests.post(
-                    f"https://api.github.com/repos/{REPOSITORY}/git/refs",
+                    f"https://api.github.com/repos/{repository}/git/refs",
                     headers=headers,
                     json={"ref": "refs/heads/" + branch, "sha": main_ref.json()["object"]["sha"]},
                     timeout=20,
@@ -389,7 +389,7 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                     raise RuntimeError(f"Could not create one-use runner key branch (HTTP {created.status_code}).")
                 payload = {"request_id": request_id, "workflow_run_id": run_id, "ciphertext_b64": base64.b64encode(ciphertext).decode("ascii")}
                 published = requests.put(
-                    f"https://api.github.com/repos/{REPOSITORY}/contents/umn-runner-auth/" + request_id + ".json",
+                    f"https://api.github.com/repos/{repository}/contents/umn-runner-auth/" + request_id + ".json",
                     headers=headers,
                     json={"message": "Publish encrypted one-use Personal Runner enrollment response",
                           "content": base64.b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode(),
@@ -397,7 +397,7 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                     timeout=20,
                 )
                 if published.status_code not in (200, 201):
-                    requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                    requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/" + branch, headers=headers, timeout=15)
                     raise RuntimeError(f"Could not publish encrypted one-use runner key (HTTP {published.status_code}).")
                 # Remove the temporary delivery branch as soon as the exact runner is online.
                 online_deadline = time.monotonic() + 150
@@ -405,22 +405,22 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                     try:
                         peers = personal_runner_peers(tailscale_peer_snapshot())
                         if any(peer["run_id"] == str(run_id) and peer["online"] for peer in peers):
-                            requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                            requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/" + branch, headers=headers, timeout=15)
                             LOGGER.info("One-use Tailscale key delivered; Personal Runner %s is online.", run_id)
                             return
                     except Exception:
                         LOGGER.debug("Waiting for Personal Runner Tailscale registration.", exc_info=True)
                     time.sleep(4)
-                requests.delete(f"https://api.github.com/repos/{REPOSITORY}/git/refs/heads/" + branch, headers=headers, timeout=15)
+                requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/" + branch, headers=headers, timeout=15)
                 raise TimeoutError("Personal Runner received its encrypted key but did not appear online within 150 seconds.")
         time.sleep(4)
     raise TimeoutError("Personal Runner did not publish its run-bound public-key artifact within four minutes.")
 
 
-def _schedule_runner_key_delivery(token: str, request_id: str) -> None:
+def _schedule_runner_key_delivery(token: str, request_id: str, repository: str = REPOSITORY) -> None:
     def worker() -> None:
         try:
-            _publish_one_use_runner_key(token, request_id)
+            _publish_one_use_runner_key(token, request_id, repository)
         except Exception:
             LOGGER.exception("Secure one-use key delivery failed for Personal Runner request %s.", request_id)
     threading.Thread(target=worker, name="umn-runner-key-" + request_id, daemon=True).start()
@@ -431,6 +431,7 @@ def start_personal_runner(
     require_avx512: bool = False,
     avx512_retries_remaining: int = 0,
     require_amx: bool = False,
+    repository: str = REPOSITORY,
 ) -> dict[str, str]:
     address = str(admin_ip or os.environ.get("UMN_ADMIN_TAILSCALE_IP", "")).strip()
     try:
@@ -444,10 +445,14 @@ def start_personal_runner(
     retries = int(avx512_retries_remaining)
     if retries < 0 or retries > 10:
         raise ValueError("AVX-512 replacement budget must be between 0 and 10.")
+    repository = str(repository or REPOSITORY).strip()
+    if repository not in configured_personal_runner_repositories():
+        raise ValueError("Selected repository is not configured for UMN Personal Runners.")
     request_id = secrets.token_hex(8)
-    token = github_app_token()
+    token = github_app_token(repository)
+    workflow_api = f"https://api.github.com/repos/{repository}/actions/workflows/umn-personal-runner.yml"
     response = requests.post(
-        WORKFLOW_API + "/dispatches",
+        workflow_api + "/dispatches",
         headers=_github_headers(token),
         json={"ref": "main", "inputs": {
             "request_id": request_id,
@@ -461,13 +466,14 @@ def start_personal_runner(
     )
     if response.status_code != 204:
         raise RuntimeError(f"GitHub rejected the Personal Runner start request (HTTP {response.status_code}).")
-    _schedule_runner_key_delivery(token, request_id)
-    return {"request_id": request_id, "key_delivery": "pending", "require_avx512": str(require_avx512).lower(),
+    _schedule_runner_key_delivery(token, request_id, repository)
+    return {"request_id": request_id, "repository": repository, "key_delivery": "pending", "require_avx512": str(require_avx512).lower(),
             "require_amx": str(require_amx).lower(), "avx512_retries_remaining": str(retries)}
 
 
-def _get_workflow_id(token: str) -> int:
-    response = requests.get(WORKFLOW_API, headers=_github_headers(token), timeout=15)
+def _get_workflow_id(token: str, repository: str = REPOSITORY) -> int:
+    workflow_api = f"https://api.github.com/repos/{repository}/actions/workflows/umn-personal-runner.yml"
+    response = requests.get(workflow_api, headers=_github_headers(token), timeout=15)
     if response.status_code != 200:
         raise RuntimeError(f"Could not verify the official Personal Runner workflow (HTTP {response.status_code}).")
     payload = response.json()
@@ -476,12 +482,13 @@ def _get_workflow_id(token: str) -> int:
     return int(payload["id"])
 
 
-def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None, repository: str = REPOSITORY) -> dict[str, Any]:
     if not re.fullmatch(r"\d{6,20}", str(run_id)):
         raise ValueError("Invalid Personal Runner workflow run ID.")
-    token = github_app_token()
-    workflow_id = _get_workflow_id(token)
-    run_response = requests.get(f"{RUN_API}/{int(run_id)}", headers=_github_headers(token), timeout=15)
+    token = github_app_token(repository)
+    workflow_id = _get_workflow_id(token, repository)
+    run_api = f"https://api.github.com/repos/{repository}/actions/runs"
+    run_response = requests.get(f"{run_api}/{int(run_id)}", headers=_github_headers(token), timeout=15)
     if run_response.status_code != 200:
         raise RuntimeError(f"Could not verify Personal Runner workflow run {run_id} (HTTP {run_response.status_code}).")
     run = run_response.json()
@@ -504,7 +511,7 @@ def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) ->
         except Exception:
             LOGGER.exception("Graceful stop signal failed for Personal Runner workflow %s.", run_id)
     response = requests.post(
-        f"{RUN_API}/{int(run_id)}/cancel", headers=_github_headers(token), timeout=15,
+        f"{run_api}/{int(run_id)}/cancel", headers=_github_headers(token), timeout=15,
     )
     if response.status_code not in (202, 409):
         raise RuntimeError(f"GitHub rejected the Personal Runner stop request (HTTP {response.status_code}).")
@@ -512,33 +519,36 @@ def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) ->
 
 
 def active_personal_runner_runs() -> list[dict[str, Any]]:
-    """Return only active runs of the verified UMN Personal Runner workflow."""
-    token = github_app_token()
-    workflow_id = _get_workflow_id(token)
+    """Return active runs across all registered UMN Personal Runner repositories."""
     found: list[dict[str, Any]] = []
-    for page in range(1, 6):
-        response = requests.get(
-            RUN_API, headers=_github_headers(token),
-            params={"per_page": 100, "page": page}, timeout=20,
-        )
-        if response.status_code != 200:
-            raise RuntimeError(f"Personal Runner Actions inventory failed (HTTP {response.status_code}).")
-        items = response.json().get("workflow_runs", [])
-        for item in items:
-            if int(item.get("workflow_id") or 0) != workflow_id:
-                continue
-            if str(item.get("status") or "").lower() not in {"queued", "in_progress", "waiting", "requested", "pending"}:
-                continue
-            found.append({
-                "run_id": str(item.get("id") or ""),
-                "status": str(item.get("status") or ""),
-                "html_url": str(item.get("html_url") or ""),
-                "created_at": str(item.get("created_at") or ""),
-            })
-        if len(items) < 100:
-            break
+    errors = []
+    for repository in configured_personal_runner_repositories():
+        try:
+            token = github_app_token(repository, {"actions": "read"})
+            workflow_id = _get_workflow_id(token, repository)
+            run_api = f"https://api.github.com/repos/{repository}/actions/runs"
+            for page in range(1, 6):
+                response = requests.get(run_api, headers=_github_headers(token),
+                                        params={"per_page": 100, "page": page}, timeout=20)
+                if response.status_code != 200:
+                    raise RuntimeError(f"Actions inventory failed (HTTP {response.status_code}).")
+                items = response.json().get("workflow_runs", [])
+                for item in items:
+                    if int(item.get("workflow_id") or 0) != workflow_id:
+                        continue
+                    if str(item.get("status") or "").lower() not in {"queued", "in_progress", "waiting", "requested", "pending"}:
+                        continue
+                    found.append({"run_id": str(item.get("id") or ""), "repository": repository,
+                                  "status": str(item.get("status") or ""), "html_url": str(item.get("html_url") or ""),
+                                  "created_at": str(item.get("created_at") or "")})
+                if len(items) < 100:
+                    break
+        except Exception as exc:
+            errors.append(repository + ": " + str(exc)[:120])
+            LOGGER.warning("Could not read Personal Runner workflows in %s.", repository, exc_info=True)
+    if not found and errors:
+        raise RuntimeError("No configured Personal Runner repository could be read: " + " | ".join(errors[:3]))
     return found
-
 
 def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: str | None = None) -> dict[str, Any]:
     """Fetch GitHub Actions progress and recent logs without requiring a Tailscale connection."""
