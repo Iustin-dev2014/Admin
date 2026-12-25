@@ -38,7 +38,7 @@ HOSTS_BY_SERVICE = {
     "umn-pypi": ("pypi.api.umn.internal",),
     "umn-nexora-pypi": ("pypi.api.umn.internal",),
 }
-STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "runtime" / "critical-control-state.json")))
+STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
 _JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
@@ -276,6 +276,7 @@ def register_critical_control_routes(
     stop_personal_runner: Callable[..., dict[str, Any]],
     start_personal_runner: Callable[..., dict[str, Any]],
     active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
+    sync_admin_vault_snapshot: Callable[[], Any],
 ) -> None:
     from flask import Response, abort, jsonify, request, session
 
@@ -294,6 +295,12 @@ def register_critical_control_routes(
         if path.startswith("/dashboard/") or path.startswith("/api/dashboard/"):
             return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
         return None
+
+    def persist_control_state() -> None:
+        try:
+            sync_admin_vault_snapshot()
+        except Exception as exc:
+            raise RuntimeError("Admin Vault could not persist the emergency recovery state: " + str(exc)[:240]) from exc
 
     def require_control() -> None:
         if not dashboard_authenticated():
