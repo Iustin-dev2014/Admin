@@ -449,7 +449,10 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
         try:
             if action == "stop":
-                snapshot = tailscale_peer_snapshot()
+                try:
+                    snapshot = tailscale_peer_snapshot()
+                except Exception:
+                    snapshot = {"Peer": {}}
                 peer = next((item for item in personal_runner_peers(snapshot) if item["run_id"] == run_id), None)
                 active = {str(item.get("run_id") or "") for item in active_personal_runner_runs()}
                 if peer is None and run_id not in active:
@@ -597,6 +600,8 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
+            if action == "full-stop" and (before.get("registry_error") or before.get("runner_workflow_error")):
+                raise RuntimeError("Full Stop aborted before changing services because the Minecraft registry or Personal Runner workflow inventory could not be verified.")
             active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
             active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
@@ -628,7 +633,7 @@ def register_critical_control_routes(
                 try:
                     peer_snapshot = tailscale_peer_snapshot()
                 except Exception:
-                    pass
+                    peer_snapshot = {"Peer": {}}
                 for runner in active_runner_workflows:
                     try:
                         stop_personal_runner(str(runner["run_id"]), peer_snapshot)
