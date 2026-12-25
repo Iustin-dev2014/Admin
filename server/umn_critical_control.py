@@ -2067,8 +2067,10 @@ def register_critical_control_routes(
                 elif action == "start-services" and persisted.get("full_stop_active"):
                     _record_job(state="failed", message="FULL STOP mode is active. Use FULL START to restore the fleet.")
                 elif action == "stop-services" and persisted.get("full_stop_active"):
-                    _record_job(state="completed", progress=100, completed=1, total=1,
-                                message="FULL STOP is already active; application services remain stopped and gated.")
+                    # Stop Services remains an actionable command even after a
+                    # Full Stop snapshot exists. Reconcile/stop any newly started
+                    # application targets instead of returning a blocking no-op.
+                    run_services_action(action)
                 elif action == "full-stop":
                     run_full_action(action)
                 elif action == "full-start":
