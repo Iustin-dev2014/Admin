@@ -397,7 +397,7 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                     raise RuntimeError("Stalwart rejected the mailbox alias.")
                 try:
                     password = api.decrypt_mail_password(str(item.get("password_ciphertext") or ""))
-                    api.verify_stalwart_mail_login(localpart + "@mail.umn.internal", password)
+                    api.verify_stalwart_mail_login(localpart + "@" + str(getattr(api, "MAIL_DOMAIN", "mail.umn.internal")), password)
                 except Exception:
                     api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {"aliases/" + index: None}}})
                     raise
@@ -415,7 +415,7 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                 if (result.get("notUpdated") or {}).get(stalwart_id):
                     raise RuntimeError("Stalwart refused to remove the mailbox alias.")
                 item["managed_aliases"] = [entry for entry in managed if entry is not selected]
-                if str(item.get("selected_email") or "").lower() == localpart + "@mail.umn.internal":
+                if str(item.get("selected_email") or "").lower() == localpart + "@" + str(getattr(api, "MAIL_DOMAIN", "mail.umn.internal")).lower():
                     item["selected_email"] = str(item.get("email") or "")
                     item.pop("selected_alias_index", None)
             else:
