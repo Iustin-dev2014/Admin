@@ -6830,6 +6830,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="stat"><div class="statlabel">MINECRAFT HOSTING</div><div class="statvalue" id="criticalMinecraftCount">—</div><div class="statfoot">Registered eligible instances</div></div>
 <div class="stat"><div class="statlabel">PERSONAL RUNNERS</div><div class="statvalue" id="criticalRunnerCount">—</div><div class="statfoot">Verified Tailscale runner devices</div></div>
 </div>
+<section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Admin Node · host telemetry</h2><span class="muted">Live hardware and OS state</span></div><div id="criticalHost" class="stats"><div class="empty">Loading host telemetry…</div></div></section>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><div><h2>Global lifecycle</h2><p class="muted">Full Stop saves a recovery snapshot. Full Start restores only what was running before that stop.</p></div><span id="criticalJobBadge" class="badge">IDLE</span></div>
 <div class="actions"><button id="criticalStopServices" class="danger" onclick="runCriticalStopServices()">STOP SERVICES</button><button id="criticalStartServices" onclick="runCriticalStartServices()">START SERVICES</button><button id="criticalFullStop" class="danger" onclick="runCriticalFullStop()">⏻ FULL STOP · ALL APPLICATIONS</button><button id="criticalFullStart" onclick="runCriticalFullStart()">▶ FULL START · RESTORE SNAPSHOT</button></div>
 <div style="margin-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong id="criticalJobMessage">No emergency operation is running.</strong><span id="criticalJobPercent" class="muted">0%</span></div><div style="height:12px;border-radius:99px;background:#263957;overflow:hidden;margin-top:10px"><div id="criticalJobFill" style="height:100%;width:0%;background:linear-gradient(90deg,#4de1d2,#6c8cff);transition:width .25s ease"></div></div><div id="criticalJobSteps" class="activity" style="margin-top:14px;max-height:280px;overflow:auto"><div class="empty">Progress events will appear here in real time.</div></div></div>
@@ -7092,6 +7093,10 @@ async function confirmCriticalControl(){
  showPage('critical-control');
  await loadCriticalControl();
 }
+function criticalDuration(seconds){
+ let value=Math.max(0,Number(seconds||0));const days=Math.floor(value/86400);value%=86400;const hours=Math.floor(value/3600);value%=3600;const minutes=Math.floor(value/60);
+ return (days?days+'d ':'')+(hours?hours+'h ':'')+minutes+'m';
+}
 function criticalBytes(n){
  const v=Number(n||0);if(v<1024)return v+' B';const u=['KB','MB','GB','TB'];let x=v/1024,i=0;while(x>=1024&&i<u.length-1){x/=1024;i++;}return x.toFixed(1)+' '+u[i];
 }
@@ -7110,6 +7115,11 @@ async function loadCriticalControl(){
   document.getElementById('criticalContainerCount').textContent=containers.length;
   document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
   document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.filter(x=>!(d.offline_targets||[]).includes('runner:'+x.run_id)).length||runners.length;
+  const host=d.host||{},hostRoot=document.getElementById('criticalHost');hostRoot.replaceChildren();
+  const ramPercent=host.memory_total_bytes?Math.round(host.memory_used_bytes*100/host.memory_total_bytes):0;
+  const disk=host.disk||{},diskPercent=disk.total_bytes?Math.round(disk.used_bytes*100/disk.total_bytes):0;
+  const hostMetrics=[['HOST',host.hostname||'Admin Node'],['KERNEL',host.kernel||'—'],['CPU CORES',host.cpu_count||0],['LOAD AVG',(host.load_average||[]).join(' · ')||'—'],['RAM',criticalBytes(host.memory_used_bytes||0)+' / '+criticalBytes(host.memory_total_bytes||0)+' · '+ramPercent+'%'],['DISK',criticalBytes(disk.used_bytes||0)+' / '+criticalBytes(disk.total_bytes||0)+' · '+diskPercent+'%'],['FREE RAM',criticalBytes(host.memory_available_bytes||0)],['UPTIME',criticalDuration(host.uptime_seconds||0)]];
+  hostMetrics.forEach(([label,value])=>{const box=node('div','stat');box.append(node('div','statlabel',label),node('div','statvalue',String(value)));hostRoot.append(box);});
   const serviceRoot=document.getElementById('criticalServices');serviceRoot.replaceChildren();
   services.forEach(x=>{
    const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='ACTIVE';
