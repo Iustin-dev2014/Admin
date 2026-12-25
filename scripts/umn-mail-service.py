@@ -1031,6 +1031,21 @@ server {{
         "umn-vgpu": ("vgpu.umn.internal",),
         "umn-pypi": ("pypi.api.umn.internal",),
         "umn-nexora-pypi": ("pypi.api.umn.internal",),
+        "nexora": ("nexora.umn.internal",),
+        "jupyterhub": ("nexora.umn.internal",),
+        "jupyter": ("nexora.umn.internal",),
+        "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+        "bulwark": ("mail.umn.internal",),
+        "vgpu": ("vgpu.umn.internal",),
+        "pypi": ("pypi.api.umn.internal",),
+        "redis": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
+        "mariadb": ("cloud.umn.internal",),
+        "mysql": ("cloud.umn.internal",),
+        "memcached": ("cloud.umn.internal",),
+        "php": ("cloud.umn.internal",),
+        "apache2": ("cloud.umn.internal",),
+        "rabbitmq": ("nexora.umn.internal",),
+        "minio": ("cloud.umn.internal",),
     }
     offline_hosts = set()
     for target in offline_targets:
