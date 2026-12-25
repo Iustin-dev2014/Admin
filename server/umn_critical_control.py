@@ -592,7 +592,7 @@ def register_critical_control_routes(
             active_instances = [x for x in before["minecraft_instances"] if x.get("online")]
             state = _state_file()
             if action == "full-stop":
-                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "created_at": int(time.time())}
+                snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(active_runner_workflows), "minecraft_instances": active_instances, "personal_runner_runs": [str(item.get("run_id") or "") for item in active_runner_workflows], "created_at": int(time.time())}
                 service_snapshot = state.get("service_only_snapshot") or {}
                 snapshot["services"] = sorted(set(snapshot["services"]) | set(service_snapshot.get("services") or []))
                 snapshot["containers"] = sorted(set(snapshot["containers"]) | set(service_snapshot.get("containers") or []))
@@ -693,6 +693,10 @@ def register_critical_control_routes(
                 final_state = _state_file()
                 final_state.pop("last_full_stop_snapshot", None)
                 final_state.pop("service_only_snapshot", None)
+                remaining_offline = set(final_state.get("offline_targets") or [])
+                for runner_id in snapshot.get("personal_runner_runs") or []:
+                    remaining_offline.discard("runner:" + str(runner_id))
+                final_state["offline_targets"] = sorted(remaining_offline)
                 final_state["full_stop_active"] = False
                 _save_state(final_state)
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, message="Operation completed with errors." if failed else ("FULL STOP completed. DASHBIRD control plane remains online." if action == "full-stop" else "FULL START completed."), completed=int(job.get("total") or 1))
