@@ -263,7 +263,8 @@ def register_critical_control_routes(
                     "online": bool(item.get("online") is True or _recent_heartbeat(item.get("last_seen"))),
                     "status": str(item.get("minecraft_status") or item.get("status") or "unknown"),
                     "run_id": str(item.get("run_id") or ""),
-                    "last_seen": str(item.get("last_seen") or ""), "ref": str(item.get("ref") or "refs/heads/main"),\n                    "java_version": str(item.get("java_version") or "21"),
+                    "last_seen": str(item.get("last_seen") or ""), "ref": str(item.get("ref") or "refs/heads/main"),
+                    "java_version": str(item.get("java_version") or "21"),
                 })
             registry_error = ""
         except Exception as exc:
