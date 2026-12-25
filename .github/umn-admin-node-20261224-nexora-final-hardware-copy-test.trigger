@@ -32,3 +32,10 @@ Final deployment revision: edfe0df97cf6e359c777d7b293bdeebc4ad96057 (plus the pr
 - DASHBIRD Critical Control CI #241, #242 and Personal Runner Admin CI #59 must remain green.
 - Verify the v3 llama.cpp runtime cache is restored and the compiled llama-server is reused; CMake/C++ must be skipped when the cached binary exists.
 - Do not purge any existing caches, and do not alter user data, model files, Cloud objects, workspaces or service databases.
+
+URGENT llama.cpp cached-runtime repair (commit 693952ddb9b3ad5010bb85384de6702ceb025de0):
+- Install the concrete libopenblas-dev provider package on cache hits, not the virtual libopenblas0 package name.
+- Run ldconfig and require ldconfig -p to show libopenblas.so.0 before launching llama-server.
+- Keep the cached llama-server binary; do not rebuild CMake/C++ and do not purge any cache.
+- Verify ldd has no "not found" entries and llama-server --version succeeds before starting Qwen3/Gemma services.
+- Preserve the systemd-run LD_LIBRARY_PATH propagation and verify Qwen3 health.
