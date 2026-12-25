@@ -483,37 +483,23 @@ def _service_hosts(offline: set[str]) -> set[str]:
 
 
 def _clear_recovered_site_maintenance(offline_targets: set[str]) -> None:
-    """Clear stale per-site 503 modes once their mapped application backends recovered."""
-    state = _state_file()
-    modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
-    service_hosts = _service_hosts(offline_targets)
-    state["site_modes"] = {
-        str(host): str(mode)
-        for host, mode in modes.items()
-        if str(mode) != "maintenance" or str(host) in service_hosts
-    }
-    _save_state(state)
+    """Keep operator-selected site modes until the operator explicitly changes them."""
+    return None
 
 
 def _write_maintenance_map(offline: set[str]) -> None:
     state = _state_file()
     modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
-    service_hosts = _service_hosts(offline)
-    all_hosts = service_hosts | {str(host) for host in modes} | {"admin.umn.internal"}
+    # Backend health and service stop state are telemetry, not operator intent.
+    # Only an explicit per-host selection may produce HTTP 503 or Nginx 444.
+    all_hosts = {str(host) for host in modes} | {"admin.umn.internal"}
     lines = []
     for host in sorted(all_hosts):
         explicit_mode = str(modes.get(host) or "")
-        # DASHBIRD is the recovery plane and must never be gated by its own map.
         if host == "admin.umn.internal":
             mode = "online"
-        # A site-level "online" preference must never bypass a backend that is
-        # still stopped. The backend maintenance gate has higher priority.
-        elif explicit_mode == "closed":
-            mode = "closed"
-        elif host in service_hosts:
-            mode = "maintenance"
-        elif explicit_mode == "maintenance":
-            mode = "maintenance"
+        elif explicit_mode in {"closed", "maintenance"}:
+            mode = explicit_mode
         else:
             mode = "online"
         lines.append('"' + host + '" "' + mode + '";\n')
@@ -697,7 +683,7 @@ def restore_critical_control_maintenance_map() -> set[str]:
     state = _state_file()
     offline = set(state.get("offline_targets") or [])
     _write_maintenance_map(offline)
-    return _service_hosts(offline)
+    return set()
 
 
 def register_critical_control_routes(
@@ -847,12 +833,11 @@ def register_critical_control_routes(
         hosts.add("admin.umn.internal")
         state = _state_file()
         explicit = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
-        service_hosts = _service_hosts(set(state.get("offline_targets") or []))
         return [
             {
                 "host": host,
-                "mode": "online" if host == "admin.umn.internal" else str(explicit.get(host) or ("maintenance" if host in service_hosts else "online")),
-                "service_gate": host in service_hosts and host != "admin.umn.internal",
+                "mode": "online" if host == "admin.umn.internal" else str(explicit.get(host) or "online"),
+                "service_gate": False,
                 "explicit": host in explicit,
                 "protected": host == "admin.umn.internal",
             }
@@ -1128,9 +1113,9 @@ def register_critical_control_routes(
             _AUTH_FAILURES[key] = recent
             return jsonify(ok=False, error="Incorrect Admin DASHBIRD password. The recovery password is not accepted here."), 401
         _AUTH_FAILURES.pop(key, None)
-        session["umn_critical_control_until"] = int(now) + 300
+        session["umn_critical_control_until"] = int(now) + 600
         session["umn_critical_control_nonce"] = os.urandom(24).hex()
-        return jsonify(ok=True, expires_in=300, message="Critical Control access confirmed.")
+        return jsonify(ok=True, expires_in=600, message="Critical Control access confirmed.")
 
     @app.get("/dashboard/critical-control/lockdown-status")
     def critical_control_lockdown_status():
