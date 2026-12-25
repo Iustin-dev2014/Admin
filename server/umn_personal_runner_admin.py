@@ -263,6 +263,8 @@ def configured_personal_runner_repositories() -> list[str]:
 
 
 def _runner_repository_branch(repository: str) -> str:
+    if repository.lower() == REPOSITORY.lower():
+        return "main"
     try:
         item = (_runner_repo_registry().get("repositories") or {}).get(repository.lower()) or {}
         branch = str(item.get("default_branch") or "main")
