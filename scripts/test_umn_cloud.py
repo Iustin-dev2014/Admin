@@ -789,7 +789,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertNotIn("steps.umn-nexora-service.outcome", mail_delivery_step)
         mail_health_step = workflow[workflow.index("name: Verify UMN Mail and shared HTTPS ingress after Nextcloud"):workflow.index("name: Diagnose shared HTTPS ingress independently of Mail")]
         self.assertIn("steps.umn-mail-service.outcome == 'success'", mail_health_step)
-        self.assertNotIn("steps.umn-nextcloud-service.outcome", mail_health_step)
+        self.assertIn("steps.umn-nextcloud-service.outcome == 'success'", mail_health_step)
         self.assertIn("UMN shared identity database is not readable by the Nextcloud PHP user", workflow)
         self.assertIn("umask 0002", workflow)
         self.assertIn("nextcloud_permission_probe", workflow)
@@ -819,6 +819,9 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("umn-nextcloud-cache-token:/run/umn-cloud-cache-bridge.token:ro", workflow)
         progress_js = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "js" / "cache-progress.js").read_text(encoding="utf-8")
         self.assertIn("renderTransfer(event.loaded, event.total, speed, url)", progress_js)
+        self.assertIn("function retryPoll(message)", progress_js)
+        self.assertIn("Waiting for Admin to register the file snapshot.", progress_js)
+        self.assertIn("progress service returned HTTP", progress_js)
         bridge = (Path(__file__).resolve().parents[1] / ".github" / "actions" / "umn-cloud-cache" / "bridge.js").read_text(encoding="utf-8")
         self.assertIn('stdio:["ignore",workerLogFd,workerLogFd]', bridge)
 
