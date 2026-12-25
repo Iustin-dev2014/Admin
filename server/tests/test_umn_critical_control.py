@@ -483,6 +483,10 @@ class CriticalControlTests(unittest.TestCase):
             def sudo(args, timeout=25):
                 if args[:2] == ["nginx", "-T"]:
                     return subprocess.CompletedProcess(args, 0, "server_name nexora.umn.internal;\\n", "")
+                if args and args[0] == "install":
+                    source, destination = Path(args[-2]), Path(args[-1])
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
                 return subprocess.CompletedProcess(args, 0, "", "")
 
             with (
