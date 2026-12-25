@@ -417,6 +417,39 @@ def _step(message: str, ok: bool = True) -> None:
     _record_job()
 
 
+def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60) -> str:
+    if action not in {"start", "stop"} or kind not in {"service", "container"}:
+        raise ValueError("Invalid target-state verification request.")
+    deadline = time.monotonic() + timeout
+    last = "unknown"
+    while time.monotonic() < deadline:
+        if kind == "service":
+            result = _sudo(["systemctl", "show", "--property=ActiveState", "--value", name], timeout=10)
+            if result.returncode:
+                raise RuntimeError("Could not verify systemd state for " + name + ": " + (result.stderr or result.stdout)[-220:])
+            last = (result.stdout or "").strip().lower() or "unknown"
+            done = last == "active" if action == "start" else last in {"inactive", "failed"}
+        else:
+            result = _sudo(["docker", "inspect", "--format", "{{.State.Running}}", name], timeout=10)
+            if result.returncode:
+                raise RuntimeError("Could not verify Docker state for " + name + ": " + (result.stderr or result.stdout)[-220:])
+            last = (result.stdout or "").strip().lower() or "unknown"
+            done = last == "true" if action == "start" else last == "false"
+        if done:
+            return last
+        time.sleep(1)
+    raise TimeoutError(name + " did not reach the requested " + action.upper() + " state; last observed state=" + last)
+
+def _wait_for_personal_runner_peer_offline(run_id: str, tailscale_snapshot: Callable[[], dict[str, Any]], peer_parser: Callable[[dict[str, Any]], list[dict[str, Any]]], timeout: int = 90) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        peers = peer_parser(tailscale_snapshot())
+        peer = next((item for item in peers if str(item.get("run_id") or "") == str(run_id)), None)
+        if peer is None or peer.get("online") is not True:
+            return
+        time.sleep(2)
+    raise TimeoutError("Personal Runner Tailscale device " + str(run_id) + " remained online after its workflow stop request.")
+
 def _wait_for_personal_runner_stopped(run_id: str, active_runs: Callable[[], list[dict[str, Any]]], timeout: int = 90) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -688,6 +721,7 @@ def register_critical_control_routes(
                     result = _sudo(command, timeout=90 if kind == "service" else 45)
                     if result.returncode:
                         raise RuntimeError((result.stderr or result.stdout)[-360:])
+                    _wait_for_target_state(kind, name, action, timeout=90)
                     if action == "start":
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
@@ -820,6 +854,10 @@ def register_critical_control_routes(
                 except Exception:
                     app.logger.exception("Could not roll back maintenance map after failed stop.")
             return jsonify(ok=False, error=(result.stderr or result.stdout)[-700:]), 502
+        try:
+            _wait_for_target_state(target_type, name, action, timeout=90)
+        except Exception as exc:
+            return jsonify(ok=False, error="Lifecycle command returned but the live target state was not verified: " + str(exc)[:360]), 502
         if action == "start":
             offline.discard(target_key)
             state["offline_targets"] = sorted(offline)
@@ -881,6 +919,7 @@ def register_critical_control_routes(
                     raise
                 result = stop_personal_runner(run_id, snapshot)
                 _wait_for_personal_runner_stopped(run_id, active_personal_runner_runs)
+                _wait_for_personal_runner_peer_offline(run_id, tailscale_peer_snapshot, personal_runner_peers)
             else:
                 result = start_personal_runner()
                 offline.discard(target)
@@ -1158,7 +1197,8 @@ def register_critical_control_routes(
                                 raise RuntimeError("Personal Runner graceful-stop signal failed: " + (signal.stderr or signal.stdout)[-220:])
                         stop_personal_runner(runner_run_id, peer_snapshot)
                         _wait_for_personal_runner_stopped(runner_run_id, active_personal_runner_runs)
-                        _step("Personal Runner workflow stopped: " + runner_run_id)
+                        _wait_for_personal_runner_peer_offline(runner_run_id, tailscale_peer_snapshot, personal_runner_peers)
+                        _step("Personal Runner workflow and Tailscale device OFFLINE: " + runner_run_id)
                     except Exception as exc:
                         _step("Personal Runner stop failed: " + runner_run_id + " · " + str(exc)[:180], False)
                 for name in active_containers:
@@ -1166,6 +1206,7 @@ def register_critical_control_routes(
                         result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
                         if result.returncode:
                             raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _wait_for_target_state("container", name, "stop", timeout=60)
                         _step("Container OFFLINE: " + name)
                     except Exception as exc:
                         _step("Container stop failed: " + name + " · " + str(exc)[:180], False)
@@ -1174,6 +1215,7 @@ def register_critical_control_routes(
                         result = _sudo(["systemctl", "stop", name], timeout=45)
                         if result.returncode:
                             raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _wait_for_target_state("service", name, "stop", timeout=90)
                         _step("Service OFFLINE: " + name)
                     except Exception as exc:
                         _step("Service stop failed: " + name + " · " + str(exc)[:180], False)
@@ -1189,6 +1231,7 @@ def register_critical_control_routes(
                         result = _sudo(["systemctl", "start", name], timeout=60)
                         if result.returncode:
                             raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _wait_for_target_state("service", name, "start", timeout=90)
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
@@ -1200,6 +1243,7 @@ def register_critical_control_routes(
                         result = _sudo(["docker", "start", name], timeout=45)
                         if result.returncode:
                             raise RuntimeError((result.stderr or result.stdout)[-300:])
+                        _wait_for_target_state("container", name, "start", timeout=60)
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
