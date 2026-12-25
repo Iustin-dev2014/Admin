@@ -440,6 +440,22 @@ def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60)
         time.sleep(1)
     raise TimeoutError(name + " did not reach the requested " + action.upper() + " state; last observed state=" + last)
 
+def _wait_for_tailscale_ip_offline(ip: str, tailscale_snapshot: Callable[[], dict[str, Any]], timeout: int = 90) -> None:
+    if not ip:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        peers = (tailscale_snapshot() or {}).get("Peer") or {}
+        found = None
+        for peer in peers.values():
+            if ip in (peer.get("TailscaleIPs") or []):
+                found = peer
+                break
+        if found is None or found.get("Online") is not True:
+            return
+        time.sleep(2)
+    raise TimeoutError("Minecraft Hosting Tailscale device " + ip + " remained online after its workflow stop request.")
+
 def _wait_for_personal_runner_peer_offline(run_id: str, tailscale_snapshot: Callable[[], dict[str, Any]], peer_parser: Callable[[dict[str, Any]], list[dict[str, Any]]], timeout: int = 90) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -633,7 +649,7 @@ def register_critical_control_routes(
                     "online": observed_online,
                     "lifecycle_active": observed_online or (observed_status.lower() == "starting" and bool(run_id)),
                     "status": observed_status, "run_id": run_id,
-                    "last_seen": str(item.get("last_seen") or ""), "ref": str(item.get("ref") or "refs/heads/main"),
+                    "last_seen": str(item.get("last_seen") or ""), "tailscale_ip": str(item.get("tailscale_ip") or ""), "ref": str(item.get("ref") or "refs/heads/main"),
                     "java_version": str(item.get("java_version") or "21"),
                 })
             registry_error = ""
@@ -973,6 +989,7 @@ def register_critical_control_routes(
                     _save_state(state)
                     raise
                 result = cancel_active_hosting_workflows(item)
+                _wait_for_tailscale_ip_offline(str(item.get("tailscale_ip") or ""), tailscale_peer_snapshot)
             else:
                 result = dispatch_instance_start(item)
                 offline.discard(target)
@@ -1190,7 +1207,8 @@ def register_critical_control_routes(
                 for instance in active_instances:
                     try:
                         cancel_active_hosting_workflows({"repository": instance["repository"], "run_id": instance["run_id"], "ref": instance.get("ref") or "refs/heads/main"})
-                        _step("Minecraft Hosting stop requested: " + instance["id"])
+                        _wait_for_tailscale_ip_offline(str(instance.get("tailscale_ip") or ""), tailscale_peer_snapshot)
+                        _step("Minecraft Hosting workflow and Tailscale device OFFLINE: " + instance["id"])
                     except Exception as exc:
                         _step("Minecraft Hosting stop failed for " + instance["id"] + ": " + str(exc)[:180], False)
                 peer_snapshot = None
