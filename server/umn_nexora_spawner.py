@@ -178,6 +178,37 @@ def spawn_capacity_evidence(r,allocated_gib):
          f"swap liber înainte de lansare: {int(r.get('swap_free_mib',0))} MiB | "
          f"capacitate combinată după rezerva hostului: {int(r.get('combined_available_mib',0))} MiB")
 
+def apply_user_resource_limits(r, username):
+ """Apply audited per-account caps without ever exceeding the runner's fixed class ceiling."""
+ result=dict(r)
+ db_path=Path(os.environ.get("UMN_NEXORA_DB_PATH",NEXORA_ROOT/"nexora.sqlite3"))
+ row=None
+ if db_path.is_file():
+  try:
+   with sqlite3.connect(str(db_path),timeout=10) as db:
+    db.row_factory=sqlite3.Row
+    columns={item[1] for item in db.execute("PRAGMA table_info(account_limits)")}
+    if {"username","cpu_limit","memory_gib","workspace_limit_mib"}.issubset(columns):
+     row=db.execute("SELECT cpu_limit,memory_gib,workspace_limit_mib FROM account_limits WHERE username=? COLLATE NOCASE",(str(username),)).fetchone()
+  except sqlite3.Error:
+   row=None
+ runner_cpu=PERSONAL_RUNNER_CPUS if result.get("kind")=="personal" else DEFAULT_CPUS
+ if row:
+  try:requested_cpu=float(row["cpu_limit"])
+  except (TypeError,ValueError):requested_cpu=runner_cpu
+  try:requested_memory=max(2,min(MAX_CONTAINER_MEMORY_GIB,int(row["memory_gib"])))
+  except (TypeError,ValueError):requested_memory=MAX_CONTAINER_MEMORY_GIB
+  try:workspace_mib=max(256,min(10240,int(row["workspace_limit_mib"])))
+  except (TypeError,ValueError):workspace_mib=10240
+  result["cpu_limit"]=min(runner_cpu,max(0.5,requested_cpu))
+  result["memory_limit"]=f"{requested_memory}g"
+  result["workspace_limit"]=f"{workspace_mib}m"
+ else:
+  result["cpu_limit"]=runner_cpu
+  result["memory_limit"]=f"{MAX_CONTAINER_MEMORY_GIB}g"
+  result["workspace_limit"]=WORKSPACE_LIMIT
+ return result
+
 
 
 def _admin_source_github_token():
@@ -1453,8 +1484,10 @@ class UMNNexoraSpawner(Spawner):
    self.spawn_stage="selectare runner alternativ"
    self.runner=select_runner(exclude_ids=excluded,target=target,require_avx512=require_avx512,avx512_retry_count=avx512_retry_count);r=self.runner
    cleanup_user_resources(r,user,self.container_name,logger=self.log)
-  self.spawn_status=f"Runner activ: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). RAM disponibilă înainte de lansare: {r.get('available_memory_mib',0)} MiB; swap liber înainte de lansare: {r.get('swap_free_mib',0)} MiB; capacitate combinată după rezerva hostului: {r.get('combined_available_mib',0)} MiB; rezervare container: {r.get('memory_limit',DEFAULT_MEMORY)}. Se pornește serverul…"
-  self.log.info("NEXORA SPAWN refreshed capacity runner=%s ram_limit=%s physical_available_mib=%s swap_free_mib=%s combined_after_reserve_mib=%s",r["id"],r.get("memory_limit",DEFAULT_MEMORY),r.get("available_memory_mib","unknown"),r.get("swap_free_mib","unknown"),r.get("combined_available_mib","unknown"))
+  r=apply_user_resource_limits(r,user)
+  self.runner=r
+  self.spawn_status=f"Runner activ: {r['id']} ({ {'admin':'Admin Node','minecraft':'Minecraft Hosting','personal':'Personal Runners'}.get(r['kind'],r['kind']) }). CPU: {r.get('cpu_limit')} vCPU; RAM: {r.get('memory_limit',DEFAULT_MEMORY)}; workspace: {r.get('workspace_limit',WORKSPACE_LIMIT)}; RAM disponibilă: {r.get('available_memory_mib',0)} MiB; swap liber: {r.get('swap_free_mib',0)} MiB. Se pornește serverul…"
+  self.log.info("NEXORA SPAWN per-account limits runner=%s user=%s cpu_limit=%s memory_limit=%s workspace_limit=%s",r["id"],user,r.get("cpu_limit"),r.get("memory_limit"),r.get("workspace_limit"))
   self.container_name="umn-nexora-"+safe(user,28)
   self._publish_stage("creare rețea izolată","Etapa 7/13 · Creare rețea Docker izolată și adresă privată dedicată…",54);self.network,self.bridge,self.subnet,self.container_ip=network(r,user)
   self._publish_stage("configurare firewall","Etapa 8/13 · Aplicare reguli firewall per utilizator…",61);firewall(r,user,self.bridge,self.subnet,self.container_ip,True,self.internet_enabled)
@@ -1472,7 +1505,7 @@ class UMNNexoraSpawner(Spawner):
    *private_host_args(),"--cpus",str(r.get("cpu_limit",DEFAULT_CPUS)),"--memory",memory_limit,"--memory-swap",memory_swap_limit,"--pids-limit","256",
    *container_security_args(self.root_mode),
    "--user","0:0" if self.root_mode else "1000:1000",
-   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={WORKSPACE_LIMIT},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
+   "--tmpfs",f"/workspace:rw,nosuid,nodev,size={r.get("workspace_limit",WORKSPACE_LIMIT)},uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/home/nexora:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/tmp:rw,nosuid,nodev,size=1g,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}",
    "--tmpfs",f"/run:rw,nosuid,nodev,size=64m,uid={0 if self.root_mode else 1000},gid={0 if self.root_mode else 1000}"]
