@@ -131,14 +131,41 @@ def _unit_inventory() -> list[dict[str, Any]]:
     if result.returncode:
         raise RuntimeError("systemd inventory unavailable: " + (result.stderr or result.stdout)[-500:])
     units = sorted({line.split()[0] for line in result.stdout.splitlines() if line.split() and _is_managed_unit(line.split()[0])})
+    if not units:
+        return []
+    properties = [
+        "Id", "LoadState", "ActiveState", "SubState", "MainPID", "MemoryCurrent",
+        "CPUUsageNSec", "Description", "UnitFileState", "FragmentPath", "NRestarts",
+        "ExecMainStartTimestamp", "Result", "TasksCurrent", "TasksMax", "MemoryMax",
+        "CPUQuotaPerSecUSec",
+    ]
+    command = ["systemctl", "show", "--no-pager"]
+    for prop in properties:
+        command.extend(["-p", prop])
+    detail = _sudo([*command, *units], timeout=35)
+    if detail.returncode:
+        raise RuntimeError("systemd detail inventory unavailable: " + (detail.stderr or detail.stdout)[-500:])
+    blocks: list[dict[str, str]] = []
+    current: dict[str, str] = {}
+    for line in detail.stdout.splitlines():
+        if not line.strip():
+            if current:
+                blocks.append(current)
+                current = {}
+            continue
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key == "Id" and current.get("Id"):
+            blocks.append(current)
+            current = {}
+        current[key] = value
+    if current:
+        blocks.append(current)
+    by_unit = {item.get("Id", ""): item for item in blocks}
     found = []
     for unit in units:
-        detail = _sudo(["systemctl", "show", unit, "--no-pager", "-p", "LoadState", "-p", "ActiveState", "-p", "SubState", "-p", "MainPID", "-p", "MemoryCurrent", "-p", "CPUUsageNSec", "-p", "Description", "-p", "UnitFileState", "-p", "FragmentPath", "-p", "NRestarts", "-p", "ExecMainStartTimestamp", "-p", "Result", "-p", "TasksCurrent", "-p", "TasksMax", "-p", "MemoryMax", "-p", "CPUQuotaPerSecUSec"], timeout=12)
-        values = {}
-        for line in detail.stdout.splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                values[key] = value
+        values = by_unit.get(unit, {})
         active = values.get("ActiveState", "unknown")
         found.append({
             "id": unit, "type": "service", "name": unit,
@@ -157,7 +184,7 @@ def _unit_inventory() -> list[dict[str, Any]]:
             "tasks_max": values.get("TasksMax", ""),
             "memory_max": values.get("MemoryMax", ""),
             "cpu_quota": values.get("CPUQuotaPerSecUSec", ""),
-            "available": detail.returncode == 0,
+            "available": unit in by_unit,
         })
     return found
 
