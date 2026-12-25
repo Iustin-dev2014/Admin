@@ -75,10 +75,14 @@ class ServiceAdminTests(unittest.TestCase):
     def test_nexora_sanction_and_session_budget_are_audited(self):
         admin.apply_account_action("nexora", "alice", "set_sanction", {"status":"banned","reason":"policy violation"}, actor="owner")
         admin.apply_account_action("nexora", "alice", "set_session_budget", {"budget_seconds":900})
+        admin.apply_account_action("nexora", "alice", "set_resource_limits", {"cpu_limit":2,"memory_gib":8,"workspace_limit_mib":2048}, actor="owner")
         result = admin.list_accounts("nexora")
         account = result["accounts"][0]
         self.assertEqual(account["sanction_status"], "banned")
         self.assertEqual(account["session_budget_seconds"], 900)
+        self.assertEqual(account["cpu_limit"], 2)
+        self.assertEqual(account["memory_gib"], 8)
+        self.assertEqual(account["workspace_limit_mib"], 2048)
         self.assertEqual(account["active_jobs"], 1)
 
     def test_mail_action_changes_only_newsletter_metadata(self):
