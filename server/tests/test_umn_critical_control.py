@@ -226,6 +226,14 @@ class CriticalControlTests(unittest.TestCase):
                 instance = response.get_json()["minecraft_instances"][0]
                 self.assertFalse(instance["online"])
                 self.assertTrue(instance["lifecycle_active"])
+    def test_minecraft_tailscale_state_is_verified_before_lifecycle_success(self):
+        snapshots = iter([
+            {"Peer": {"minecraft": {"TailscaleIPs": ["100.64.0.10"], "Online": True}}},
+            {"Peer": {"minecraft": {"TailscaleIPs": ["100.64.0.10"], "Online": False}}},
+        ])
+        with patch.object(control.time, "sleep"):
+            control._wait_for_tailscale_ip_offline("100.64.0.10", lambda: next(snapshots), timeout=2)
+            control._wait_for_tailscale_ip_online("100.64.0.10", lambda: {"Peer": {"minecraft": {"TailscaleIPs": ["100.64.0.10"], "Online": True}}}, timeout=1)
     def test_selection_endpoint_queues_only_the_chosen_online_service(self):
         inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
