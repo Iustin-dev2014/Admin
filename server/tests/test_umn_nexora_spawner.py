@@ -16,6 +16,26 @@ except ImportError:
 
 @unittest.skipIf(UMNNexoraSpawner is None, "NEXORA spawner tests require JupyterHub dependencies")
 class NexoraSpawnerPortTests(unittest.TestCase):
+    def test_per_account_limits_are_applied_with_runner_class_caps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database=Path(directory)/"nexora.sqlite3"
+            import sqlite3
+            with sqlite3.connect(database) as db:
+                db.execute("CREATE TABLE account_limits(username TEXT PRIMARY KEY,cpu_limit REAL,memory_gib INTEGER,workspace_limit_mib INTEGER)")
+                db.execute("INSERT INTO account_limits VALUES('alice',4.0,8,2048)")
+            with patch.dict(os.environ,{"UMN_NEXORA_DB_PATH":str(database)}):
+                admin=spawner_module.apply_user_resource_limits({"kind":"admin","cpu_limit":3.0},"alice")
+                personal=spawner_module.apply_user_resource_limits({"kind":"personal","cpu_limit":4.0},"alice")
+            self.assertEqual((admin["cpu_limit"],admin["memory_limit"],admin["workspace_limit"]),(3.0,"8g","2048m"))
+            self.assertEqual((personal["cpu_limit"],personal["memory_limit"],personal["workspace_limit"]),(4.0,"8g","2048m"))
+
+    def test_default_account_limits_keep_existing_runner_policy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ,{"UMN_NEXORA_DB_PATH":str(Path(directory)/"missing.sqlite3")}):
+                result=spawner_module.apply_user_resource_limits({"kind":"admin"},"alice")
+        self.assertEqual(result["cpu_limit"],3.0)
+        self.assertEqual(result["memory_limit"],"16g")
+        self.assertEqual(result["workspace_limit"],spawner_module.WORKSPACE_LIMIT)
     @patch.object(spawner_module, "host")
     def test_network_creation_is_serialized_and_reuses_an_existing_valid_network(self, mocked_host):
         mocked_host.return_value = SimpleNamespace(stdout=("bridge|brnx"+hashlib.sha256(b"iustin").hexdigest()[:8]+"|false|172.20.0.0/16").encode("utf-8"))
