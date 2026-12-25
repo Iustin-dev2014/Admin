@@ -105,6 +105,12 @@ def _is_managed_unit(unit: str) -> bool:
     if unit.startswith("umn-admin") or unit.startswith("tailscaled"):
         return False
     base = unit[:-8]
+    # systemd lists template definitions such as apache2@.service alongside
+    # concrete instances. "systemctl show apache2@.service" is invalid:
+    # only query an instantiated unit (apache2@site.service), never the bare
+    # template. This prevents one template from failing the whole inventory.
+    if "@" in base and not base.split("@", 1)[1]:
+        return False
     return base.startswith(SERVICE_PREFIXES) or any(base == p or base.startswith(p) for p in EXTRA_SERVICE_PATTERNS)
 
 
