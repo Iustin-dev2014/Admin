@@ -124,23 +124,48 @@ def _unit_inventory() -> list[dict[str, Any]]:
 
 
 def _container_inventory() -> list[dict[str, Any]]:
-    result = _sudo(["docker", "ps", "-a", "--no-trunc", "--format", "{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}"], timeout=20)
+    result = _sudo(["docker", "ps", "-a", "--no-trunc", "--format", "{{.ID}}\\t{{.Names}}\\t{{.State}}\\t{{.Status}}\\t{{.Image}}\\t{{.Ports}}"], timeout=20)
     if result.returncode:
         if "docker" in (result.stderr + result.stdout).lower():
             raise RuntimeError("Docker inventory unavailable: " + (result.stderr or result.stdout)[-500:])
         return []
     found = []
     for line in result.stdout.splitlines():
-        parts = line.split("\t", 3)
-        if len(parts) < 3:
+        parts = line.split("\\t", 5)
+        if len(parts) < 4:
             continue
-        name, state, status = parts[:3]
-        image = parts[3] if len(parts) > 3 else ""
+        short_id, name, state, status = parts[:4]
+        image = parts[4] if len(parts) > 4 else ""
+        ports = parts[5] if len(parts) > 5 else ""
         if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or name.startswith("umn-admin"):
             continue
         if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis"))):
             continue
-        found.append({"id": name, "type": "container", "name": name, "state": state.upper(), "status": status, "image": image, "available": True})
+        found.append({"id": name, "type": "container", "name": name, "container_id": short_id, "state": state.upper(), "status": status, "image": image, "ports": ports, "available": True})
+    if found:
+        inspected = _sudo(["docker", "inspect", *[item["name"] for item in found]], timeout=30)
+        if inspected.returncode == 0:
+            try:
+                details = json.loads(inspected.stdout)
+                by_name = {str(item.get("Name") or "").lstrip("/"): item for item in details if isinstance(item, dict)}
+                for item in found:
+                    detail = by_name.get(item["name"], {})
+                    state_data = detail.get("State") or {}
+                    host_config = detail.get("HostConfig") or {}
+                    network_data = detail.get("NetworkSettings") or {}
+                    item.update({
+                        "created": str(detail.get("Created") or ""),
+                        "restart_policy": str((host_config.get("RestartPolicy") or {}).get("Name") or "no"),
+                        "health": str(((state_data.get("Health") or {}).get("Status")) or "not-configured"),
+                        "exit_code": state_data.get("ExitCode"),
+                        "started_at": str(state_data.get("StartedAt") or ""),
+                        "finished_at": str(state_data.get("FinishedAt") or ""),
+                        "network_ip": str(network_data.get("IPAddress") or ""),
+                        "networks": sorted((network_data.get("Networks") or {}).keys()),
+                        "mounts": [{"source": str(m.get("Source") or ""), "destination": str(m.get("Destination") or ""), "rw": bool(m.get("RW"))} for m in (detail.get("Mounts") or [])],
+                    })
+            except (TypeError, ValueError):
+                LOGGER.exception("Could not decode detailed Docker inventory.")
     return found
 
 
