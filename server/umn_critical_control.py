@@ -185,6 +185,8 @@ def _service_hosts(offline: set[str]) -> set[str]:
     for item in offline:
         key = item.removesuffix(".service")
         hosts.update(HOSTS_BY_SERVICE.get(key, ()))
+        if key.startswith("postgresql@"):
+            hosts.update(HOSTS_BY_SERVICE["postgresql"])
     return hosts
 
 
@@ -318,6 +320,14 @@ def register_critical_control_routes(
         if getattr(g, "umn_critical_control_action_lock", False):
             g.umn_critical_control_action_lock = False
             _SINGLE_ACTION_LOCK.release()
+
+    persisted_job = (_state_file().get("job") or {})
+    if persisted_job.get("state") == "running":
+        with _LOCK:
+            _JOB.update(persisted_job)
+            _JOB["state"] = "interrupted"
+            _JOB["message"] = "The previous Admin process restarted during this operation. Review the live inventory, then use START SERVICES or FULL START to recover."
+            _JOB["updated_at"] = int(time.time())
 
     def persist_control_state() -> None:
         try:
