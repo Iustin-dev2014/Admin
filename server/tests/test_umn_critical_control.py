@@ -226,7 +226,7 @@ class CriticalControlTests(unittest.TestCase):
         with patch.object(control.threading, "Thread") as thread_factory:
             response = self.client.post("/dashboard/critical-control/stop-services", json={"csrf": "test-csrf"})
         self.assertEqual(response.status_code, 409)
-        self.assertIn("select the exact services", response.get_json()["error"])
+        self.assertIn("Select the exact services", response.get_json()["error"])
         thread_factory.assert_not_called()
     def test_service_stop_sets_offline_state_before_reporting_success(self):
         with tempfile.TemporaryDirectory() as directory:
