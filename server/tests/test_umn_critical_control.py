@@ -114,6 +114,13 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(items[0]["state"], "INACTIVE")
         self.assertEqual(sudo.call_count, 2)
 
+    def test_every_valid_docker_container_is_exposed_except_recovery_critical_containers(self):
+        self.assertTrue(control._is_managed_container("custom-third-party-app"))
+        self.assertTrue(control._is_managed_container("redis-backup"))
+        self.assertFalse(control._is_managed_container("umn-coredns"))
+        self.assertFalse(control._is_managed_container("dashbird-admin"))
+        self.assertFalse(control._is_managed_container("bad name"))
+
     def test_only_managed_application_units_are_exposed(self):
         self.assertTrue(control._is_managed_unit("umn-nexora.service"))
         self.assertTrue(control._is_managed_unit("postgresql.service"))
