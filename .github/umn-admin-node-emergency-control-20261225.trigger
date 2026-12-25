@@ -1,0 +1,1 @@
+Deploy DASHBIRD Emergency Control with rotating Admin-password reauthentication, Admin Vault-backed recovery snapshots, detailed systemd/Docker/Minecraft/Personal Runner inventory, STOP SERVICES/START SERVICES, FULL STOP/FULL START, durable Nginx 503 maintenance routing, and the cleaned NEXORA Home page. Run full Admin Node verification and keep the Admin control plane online.
