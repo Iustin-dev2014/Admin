@@ -684,6 +684,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(identity_backend.count("email_verified_at > 0"), 3)
         self.assertNotIn("email_verified_at IS NOT NULL", identity_backend)
         self.assertIn("initializeFirstLogin", identity_backend)
+        self.assertIn("return $this->findByIdentity((string)$uid) !== null;", identity_backend)
         self.assertIn("ISetupManager::class)", identity_backend)
         self.assertIn("isSetupComplete($user)", identity_backend)
         self.assertIn("setupManager->setupForUser($user)", identity_backend)
