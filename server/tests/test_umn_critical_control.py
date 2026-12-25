@@ -85,6 +85,23 @@ class CriticalControlTests(unittest.TestCase):
         self.assertFalse(control._is_managed_unit("umn-admin-api.service"))
         self.assertFalse(control._is_managed_unit("random.service"))
 
+    def test_inventory_exposes_active_runner_workflows_for_full_stop(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "_unit_inventory", return_value=[]), \
+                 patch.object(control, "_container_inventory", return_value=[]), \
+                 patch.object(control, "_cached_runner_inventory", return_value={
+                     "peers": [], "workflows": [{"run_id": "123456789", "status": "in_progress"}],
+                     "runner_error": "", "workflow_error": "",
+                 }):
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.get("/dashboard/critical-control/state")
+                self.assertEqual(response.status_code, 200)
+                data = response.get_json()
+                self.assertEqual(data["personal_runner_workflows"][0]["run_id"], "123456789")
+                self.assertEqual(data["runner_workflow_error"], "")
+
     def test_full_stop_returns_503_for_other_tabs_but_keeps_control_status(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
