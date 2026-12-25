@@ -36,8 +36,8 @@ def _github_headers(token: str) -> dict[str, str]:
     }
 
 
-def github_app_token() -> str:
-    """Mint a short-lived token limited to Actions operations in Admin-Runners."""
+def github_app_token(repository: str = REPOSITORY, permissions: dict[str, str] | None = None) -> str:
+    """Mint a short-lived GitHub App token scoped to one approved repository."""
     app_id = str(os.environ.get("UMN_GH_APP_ID", "")).strip()
     private_key = str(os.environ.get("UMN_GH_APP_PRIVATE_KEY", "")).replace("\\r\\n", "\n").replace("\\n", "\n").strip()
     if not app_id.isdigit() or len(private_key) < 64:
@@ -47,13 +47,13 @@ def github_app_token() -> str:
     if isinstance(app_jwt, bytes):
         app_jwt = app_jwt.decode("ascii")
     headers = _github_headers(app_jwt)
-    installation = requests.get(f"https://api.github.com/repos/{REPOSITORY}/installation", headers=headers, timeout=15)
+    installation = requests.get(f"https://api.github.com/repos/{repository}/installation", headers=headers, timeout=15)
     if installation.status_code != 200:
         raise RuntimeError(f"GitHub App installation lookup failed (HTTP {installation.status_code}).")
     response = requests.post(
         f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
         headers=headers,
-        json={"repositories": ["Admin-Runners"], "permissions": {"actions": "write", "contents": "write"}},
+        json={"repositories": [repository.split("/", 1)[1]], "permissions": permissions or {"actions": "write", "contents": "write"}},
         timeout=15,
     )
     if response.status_code != 201 or not response.json().get("token"):
@@ -317,6 +317,67 @@ def active_personal_runner_runs() -> list[dict[str, Any]]:
         if len(items) < 100:
             break
     return found
+
+
+def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: str | None = None) -> dict[str, Any]:
+    """Fetch GitHub Actions progress and recent logs without requiring a Tailscale connection."""
+    if not re.fullmatch(r"\d{6,20}", str(run_id)):
+        raise ValueError("Invalid GitHub Actions run ID.")
+    token = github_app_token(repository, {"actions": "read"})
+    headers = _github_headers(token)
+    base = f"https://api.github.com/repos/{repository}/actions"
+    response = requests.get(f"{base}/runs/{int(run_id)}", headers=headers, timeout=20)
+    if response.status_code != 200:
+        raise RuntimeError(f"GitHub workflow run lookup failed (HTTP {response.status_code}).")
+    run = response.json()
+    if expected_workflow_path and str(run.get("path") or "") != expected_workflow_path:
+        raise ValueError("The selected run does not belong to the expected UMN device workflow.")
+    jobs_response = requests.get(f"{base}/runs/{int(run_id)}/jobs", headers=headers, params={"per_page": 100}, timeout=20)
+    if jobs_response.status_code != 200:
+        raise RuntimeError(f"GitHub workflow job inventory failed (HTTP {jobs_response.status_code}).")
+    jobs = []
+    log_parts = []
+    for job in jobs_response.json().get("jobs", []):
+        jobs.append({
+            "id": int(job.get("id") or 0),
+            "name": str(job.get("name") or "Unnamed job"),
+            "status": str(job.get("status") or "unknown"),
+            "conclusion": str(job.get("conclusion") or ""),
+            "started_at": str(job.get("started_at") or ""),
+            "completed_at": str(job.get("completed_at") or ""),
+        })
+        job_id = int(job.get("id") or 0)
+        if not job_id:
+            continue
+        try:
+            log_response = requests.get(f"{base}/jobs/{job_id}/logs", headers=headers, timeout=25)
+            if log_response.status_code != 200 or not log_response.content:
+                continue
+            raw = log_response.content
+            try:
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    names = [name for name in archive.namelist() if name.lower().endswith(".txt")]
+                    for name in names:
+                        log_parts.append(f"===== {job.get('name')} · {name} =====\n" + archive.read(name).decode("utf-8", "replace"))
+            except zipfile.BadZipFile:
+                log_parts.append(f"===== {job.get('name')} =====\n" + log_response.text)
+        except requests.RequestException:
+            LOGGER.debug("GitHub log retrieval temporarily unavailable for job %s.", job_id, exc_info=True)
+    logs = "\n".join(log_parts)
+    return {
+        "ok": True,
+        "run_id": str(run_id),
+        "repository": repository,
+        "name": str(run.get("name") or ""),
+        "display_title": str(run.get("display_title") or run.get("name") or ""),
+        "status": str(run.get("status") or "unknown"),
+        "conclusion": str(run.get("conclusion") or ""),
+        "html_url": str(run.get("html_url") or ""),
+        "created_at": str(run.get("created_at") or ""),
+        "updated_at": str(run.get("updated_at") or ""),
+        "jobs": jobs,
+        "logs": logs[-24000:],
+    }
 
 
 def _parse_utc(value: Any) -> datetime | None:
