@@ -181,7 +181,7 @@ def spawn_capacity_evidence(r,allocated_gib):
 def apply_user_resource_limits(r, username):
  """Apply audited per-account caps without ever exceeding the runner's fixed class ceiling."""
  result=dict(r)
- db_path=Path(os.environ.get("UMN_NEXORA_DB_PATH",NEXORA_ROOT/"nexora.sqlite3"))
+ db_path=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-cloud-data"/"nexora"/"nexora.sqlite3"))
  row=None
  if db_path.is_file():
   try:
