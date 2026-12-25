@@ -63,6 +63,7 @@ STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
+_CANCEL_EVENT = threading.Event()
 _JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
 _AUTH_FAILURES: dict[str, list[float]] = {}
 
@@ -435,6 +436,19 @@ def _wait_for_target_state(kind: str, name: str, action: str, timeout: int = 60)
                 raise RuntimeError("Could not verify systemd state for " + name + ": " + (result.stderr or result.stdout)[-220:])
             last = (result.stdout or "").strip().lower() or "unknown"
             done = last == "active" if action == "start" else last in {"inactive", "failed"}
+            # systemd oneshot units run, exit successfully, then return to
+            # inactive. A successful phpsessionclean invocation is complete.
+            if action == "start" and last == "inactive":
+                details = _sudo(["systemctl", "show", "--no-pager", name,
+                                 "--property=Type", "--property=Result", "--property=ExecMainStatus"], timeout=10)
+                if details.returncode == 0:
+                    properties = {}
+                    for line in (details.stdout or "").splitlines():
+                        if "=" in line:
+                            key, value = line.split("=", 1)
+                            properties[key] = value.strip().lower()
+                    if properties.get("Type") == "oneshot" and properties.get("Result") == "success" and properties.get("ExecMainStatus") == "0":
+                        return "completed (oneshot)"
         else:
             result = _sudo(["docker", "inspect", "--format", "{{.State.Running}}", name], timeout=10)
             if result.returncode:
