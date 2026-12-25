@@ -1,6 +1,8 @@
 """Tests for safe Personal Runner SSH and ephemeral Tailscale lifecycle controls."""
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -175,16 +177,25 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
         inventory_response = SimpleNamespace(status_code=200, json=lambda: {"devices": devices})
         completed = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "completed", "path": runners.WORKFLOW_PATH})
         in_progress = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 462857156, "status": "in_progress", "path": runners.WORKFLOW_PATH})
-        get.side_effect = [inventory_response, completed, in_progress]
+        get.side_effect = [inventory_response, completed, in_progress] * 2
         delete.return_value = SimpleNamespace(status_code=200)
-        with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
-            result = runners.cleanup_stopped_personal_runner_devices()
-        self.assertEqual(result, {"deleted": 1, "kept": 2})
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(runners, "RUNNER_LIFECYCLE_PATH", Path(directory) / "lifecycle.json"):
+                with patch.object(runners.time, "time", side_effect=[1000, 1006]):
+                    with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
+                        first = runners.cleanup_stopped_personal_runner_devices()
+                        self.assertEqual(first, {"deleted": 0, "kept": 3})
+                        state = runners.personal_runner_lifecycle()
+                        self.assertEqual(state[0]["status"], "deleting")
+                        second = runners.cleanup_stopped_personal_runner_devices()
+                        self.assertEqual(second, {"deleted": 1, "kept": 2})
+                        state = runners.personal_runner_lifecycle()
+                        self.assertEqual(state[0]["status"], "deleted")
         delete.assert_called_once_with(
             "https://api.tailscale.com/api/v2/device/device-stopped",
             auth=("test-api-key", ""), timeout=20,
         )
-        self.assertEqual(get.call_count, 3)
+        self.assertEqual(get.call_count, 6)
 
     @patch.object(runners, "github_app_token", return_value="app-token")
     @patch.object(runners.requests, "post")
