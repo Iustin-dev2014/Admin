@@ -103,6 +103,28 @@ class ServiceAdminTests(unittest.TestCase):
         data = json.loads(self.mail.read_text(encoding="utf-8"))
         self.assertEqual(data["mailboxes"]["mail-1"]["quota_bytes"],2*1024*1024*1024)
 
+    def test_mail_suspend_and_reactivate_preserve_original_permissions(self):
+        from types import SimpleNamespace
+        calls=[]
+        def jmap(method,args):
+            calls.append((method,args))
+            if method=="x:Account/get":
+                return {"list":[{"id":"stalwart-1","permissions":{"@type":"Inherit"}}]}
+            return {}
+        api=SimpleNamespace(stalwart_jmap=jmap,persist_paths=lambda paths,message:None,MAILBOXES_PATH=self.mail)
+        with patch.dict(sys.modules,{"umn_api":api}):
+            admin.apply_account_action("mail","mail-1","set_status",{"status":"suspended"})
+            suspended=json.loads(self.mail.read_text(encoding="utf-8"))
+            self.assertEqual(suspended["mailboxes"]["mail-1"]["status"],"suspended")
+            self.assertEqual(suspended["mailboxes"]["mail-1"]["admin_suspend_original_permissions"],{"@type":"Inherit"})
+            admin.apply_account_action("mail","mail-1","set_status",{"status":"active"})
+        restored=json.loads(self.mail.read_text(encoding="utf-8"))
+        self.assertEqual(restored["mailboxes"]["mail-1"]["status"],"active")
+        self.assertNotIn("admin_suspend_original_permissions",restored["mailboxes"]["mail-1"])
+        updates=[call[1]["update"]["stalwart-1"] for call in calls if call[0]=="x:Account/set"]
+        self.assertTrue(updates[0]["permissions"]["disabledPermissions"]["authenticate"])
+        self.assertEqual(updates[1]["permissions"],{"@type":"Inherit"})
+
     def test_mail_alias_is_verified_before_it_is_saved(self):
         from types import SimpleNamespace
         calls=[]
