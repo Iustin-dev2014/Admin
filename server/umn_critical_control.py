@@ -1036,14 +1036,25 @@ def register_critical_control_routes(
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
-            if action == "stop":
-                state["offline_targets"] = sorted(previous)
+            try:
+                if action == "stop":
+                    if target_type == "service":
+                        observed = _sudo(["systemctl", "show", "--property=ActiveState", "--value", name], timeout=10)
+                        online = observed.returncode == 0 and (observed.stdout or "").strip().lower() == "active"
+                    else:
+                        observed = _sudo(["docker", "inspect", "--format", "{{.State.Running}}", name], timeout=10)
+                        online = observed.returncode == 0 and (observed.stdout or "").strip().lower() == "true"
+                    reconciled = set(previous) if online else set(previous) | {target_key}
+                else:
+                    # A failed START keeps the maintenance gate until a later
+                    # verified start succeeds; never expose an unverified target.
+                    reconciled = set(_state_file().get("offline_targets") or []) | {target_key}
+                state["offline_targets"] = sorted(reconciled)
                 _save_state(state)
-                try:
-                    persist_control_state()
-                    _write_maintenance_map(previous)
-                except Exception:
-                    LOGGER.exception("Could not roll back maintenance state after failed individual stop.")
+                persist_control_state()
+                _write_maintenance_map(reconciled)
+            except Exception:
+                LOGGER.exception("Could not reconcile maintenance state after failed individual lifecycle operation.")
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
             _CANCEL_EVENT.clear()
 
