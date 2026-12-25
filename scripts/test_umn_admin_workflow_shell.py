@@ -53,7 +53,8 @@ cache_marker_save = by_name.get("Save one-time legacy cache migration marker")
 legacy_retire = by_name.get("Retire legacy UMN service cache keys once after migration")
 memory_restore = by_name.get("Restore persistent UMN AI memory and response cache")
 memory_save = by_name.get("Persist permanent UMN AI memory cache between Admin workflow runs")
-if not all((cache_marker, cache_purge, cache_marker_save, legacy_retire, memory_restore, memory_save)):
+memory_checkpoint = by_name.get("Save permanent UMN AI memory checkpoint before long-lived service loop")
+if not all((cache_marker, cache_purge, cache_marker_save, legacy_retire, memory_restore, memory_save, memory_checkpoint)):
     raise SystemExit("Admin workflow is missing the one-time permanent cache migration stages.")
 if cache_purge.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
     raise SystemExit("Legacy AI cache purge must run only when the permanent migration marker is absent.")
@@ -64,6 +65,8 @@ if cache_step_order.index("Persist permanent UMN AI memory cache between Admin w
     raise SystemExit("The new permanent memory snapshot must be saved before retiring its legacy source.")
 if cache_step_order.index("Retire legacy UMN service cache keys once after migration") >= cache_step_order.index("Save one-time legacy cache migration marker"):
     raise SystemExit("The migration marker must be saved only after legacy retirement has completed.")
+if cache_step_order.index("Save permanent UMN AI memory checkpoint before long-lived service loop") >= cache_step_order.index("Keep UMN Admin services available"):
+    raise SystemExit("AI memory checkpoint must be saved before the long-lived service loop begins.")
 if legacy_retire.get("if") != "${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}":
     raise SystemExit("Legacy cache retirement must run only once, after migration.")
 purge_script = cache_purge.get("run", "")
@@ -74,11 +77,14 @@ if "umn-permanent-20261225-ai-memory-" in purge_script or "umn-permanent-2026121
 if "umn-nexora-" in purge_script or "umn-admin-pip-" in purge_script:
     raise SystemExit("The one-time AI migration must not delete reusable NEXORA or pip caches.")
 memory_key = memory_save.get("with", {}).get("key", "")
-if "umn-permanent-20261225-ai-memory-v3-" not in memory_key or "${{ github.run_id }}" not in memory_key or "${{ github.run_attempt }}" not in memory_key:
-    raise SystemExit("Persistent AI memory must use a versioned permanent snapshot key per run and attempt.")
+if "umn-permanent-20261225-ai-memory-v3-" not in memory_key or "-final-" not in memory_key or "${{ github.run_id }}" not in memory_key or "${{ github.run_attempt }}" not in memory_key:
+    raise SystemExit("Final AI memory must use a versioned permanent snapshot key per run and attempt.")
+checkpoint_key = memory_checkpoint.get("with", {}).get("key", "")
+if "-checkpoint-" not in checkpoint_key or "${{ github.run_id }}" not in checkpoint_key or "${{ github.run_attempt }}" not in checkpoint_key:
+    raise SystemExit("AI memory must be checkpointed before the long-lived service loop.")
 restore_keys = memory_restore.get("with", {}).get("restore-keys", "")
-if "umn-permanent-20261225-ai-memory-v3-" not in restore_keys:
-    raise SystemExit("Each Admin restart must restore the latest permanent AI memory snapshot.")
+if "-final-" not in restore_keys or "-checkpoint-" not in restore_keys:
+    raise SystemExit("Each Admin restart must restore the latest final or checkpoint AI memory snapshot.")
 if "umn-permanent-20261219-ai-memory-" not in restore_keys:
     raise SystemExit("The first migration must restore the previous permanent memory cache before retiring it.")
 print("PASS: one-time cache migration marker protects permanent AI, NEXORA and Cloud caches.")
