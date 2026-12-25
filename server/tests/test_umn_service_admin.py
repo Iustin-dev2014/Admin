@@ -39,7 +39,7 @@ class ServiceAdminTests(unittest.TestCase):
                 INSERT INTO nexora_sessions VALUES('alice',10,500,300);
                 INSERT INTO jobs VALUES('job-1','alice','running');
             """)
-        self.mail.write_text(json.dumps({"schema_version":1,"mailboxes":{"mail-1":{"email":"alice@mail.umn.internal","status":"active","newsletter_subscribed":False}}}),encoding="utf-8")
+        self.mail.write_text(json.dumps({"schema_version":1,"mailboxes":{"mail-1":{"email":"alice@mail.umn.internal","status":"active","newsletter_subscribed":True}}}),encoding="utf-8")
         self.stack = (
             patch.object(admin, "CLOUD_DB", self.cloud),
             patch.object(admin, "NEXORA_DB", self.nexora),
@@ -81,9 +81,9 @@ class ServiceAdminTests(unittest.TestCase):
         self.assertEqual(account["active_jobs"], 1)
 
     def test_mail_action_changes_only_newsletter_metadata(self):
-        admin.apply_account_action("mail", "mail-1", "set_newsletter", {"enabled":True})
+        admin.apply_account_action("mail", "mail-1", "set_newsletter", {"enabled":False})
         data = json.loads(self.mail.read_text(encoding="utf-8"))
-        self.assertTrue(data["mailboxes"]["mail-1"]["newsletter_subscribed"])
+        self.assertFalse(data["mailboxes"]["mail-1"]["newsletter_subscribed"])
         self.assertNotIn("password_ciphertext", admin.list_accounts("mail")["accounts"][0])
 
 
