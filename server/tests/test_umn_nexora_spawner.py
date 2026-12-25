@@ -1056,11 +1056,12 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             runner = spawner_module.select_runner(target="admin", status_callback=status, prewarm_vgpu_model="mtx3060")
         self.assertEqual(runner["kind"], "admin")
         mocked_models.assert_called_once_with(runner, "mtx3060")
-        self.assertTrue(any("Etapa 1/14" in str(call.args) for call in status.call_args_list))
+        self.assertTrue(any("Etapa 1/13" in str(call.args) for call in status.call_args_list))
 
     def test_mtx3060_model_download_is_not_a_separate_spawn_stage(self):
         source = (Path(__file__).resolve().parents[1] / "umn_nexora_spawner.py").read_text(encoding="utf-8")
-        self.assertNotIn("Etapa 7/14 · Pregătire cache persistent read-only", source)
+        self.assertNotIn("Etapa 7/14", source)
+        self.assertNotIn("Etapa 7/13 · Pregătire cache persistent read-only", source)
         self.assertIn("prewarm_vgpu_model=selected_vgpu_model", source)
         self.assertIn("Etapa 1/14 · Verificare cache-ul MTX 3060", source)
     def test_mtx3060_model_cache_is_a_read_only_mount_and_mtx2080_has_none(self):
