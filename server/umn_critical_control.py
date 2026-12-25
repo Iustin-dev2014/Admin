@@ -1535,7 +1535,12 @@ def register_critical_control_routes(
                 active_runs = active_personal_runner_runs()
                 active = {str(item.get("run_id") or "") for item in active_runs}
                 repository = next((str(item.get("repository") or "") for item in active_runs
-                                   if str(item.get("run_id") or "") == run_id), "Iustin-dev2014/Admin-Runners")
+                                   if str(item.get("run_id") or "") == run_id), "")
+                if not repository:
+                    try:
+                        repository = load_personal_runner_admin_module().find_personal_runner_repository(run_id)
+                    except Exception:
+                        repository = "Iustin-dev2014/Admin-Runners"
                 if peer is None and run_id not in active:
                     return jsonify(ok=False, error="Personal Runner is not present in the verified workflow or Tailscale inventory."), 404
                 if peer and peer.get("online") and peer.get("ip") and run_id not in active:
@@ -1810,12 +1815,18 @@ def register_critical_control_routes(
                 prior_instances = {str(item.get("id")): item for item in (previous_snapshot.get("minecraft_instances") or []) if isinstance(item, dict) and item.get("id")}
                 prior_instances.update({str(item.get("id")): item for item in active_instances if item.get("id")})
                 service_snapshot = state.get("service_only_snapshot") or {}
+                runner_repositories = dict(previous_snapshot.get("personal_runner_repositories") or {})
+                runner_repositories.update({
+                    str(item.get("run_id") or ""): str(item.get("repository") or "Iustin-dev2014/Admin-Runners")
+                    for item in active_runner_workflows if item.get("run_id")
+                })
                 snapshot = {
                     "services": sorted(set(active_services) | set(previous_snapshot.get("services") or []) | set(service_snapshot.get("services") or [])),
                     "containers": sorted(set(active_containers) | set(previous_snapshot.get("containers") or []) | set(service_snapshot.get("containers") or [])),
                     "personal_runner_count": len(runner_run_ids),
                     "minecraft_instances": list(prior_instances.values()),
                     "personal_runner_runs": runner_run_ids,
+                    "personal_runner_repositories": runner_repositories,
                     "created_at": int(previous_snapshot.get("created_at") or time.time()),
                     "updated_at": int(time.time()),
                 }
@@ -1975,11 +1986,15 @@ def register_critical_control_routes(
                             raise
                         _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
                 runner_target_count = int(snapshot.get("personal_runner_count") or 0)
+                previous_runner_ids = list(snapshot.get("personal_runner_runs") or [])
+                previous_runner_repositories = snapshot.get("personal_runner_repositories") or {}
                 for index in range(runner_target_count):
                     _check_cancelled()
                     try:
-                        start_personal_runner()
-                        _step("Personal Runner START dispatched: " + str(index + 1))
+                        previous_id = str(previous_runner_ids[index]) if index < len(previous_runner_ids) else ""
+                        repository = str(previous_runner_repositories.get(previous_id) or "Iustin-dev2014/Admin-Runners")
+                        start_personal_runner(repository=repository)
+                        _step("Personal Runner START dispatched: " + str(index + 1) + " · " + repository)
                     except Exception as exc:
                         if isinstance(exc, OperationCancelled):
                             raise
