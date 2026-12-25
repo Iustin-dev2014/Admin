@@ -1,1 +1,1 @@
-Restart Admin Node after fixing vGPU cache ownership, NEXORA test database isolation, portable CPU profile regression checks, vGPU runtime assertions, and Nextcloud-dependent Mail ingress health gating.
+Restart Admin Node after fixing the Nextcloud DAV smoke password argument, correcting the Nextcloud-dependent Mail health regression expectation, and making UMN Cloud upload progress retry transient Nextcloud/Admin cache status failures with a cache-busted app release.
