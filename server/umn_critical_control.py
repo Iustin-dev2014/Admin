@@ -1128,7 +1128,11 @@ def register_critical_control_routes(
 
     @app.post("/dashboard/critical-control/stop-services")
     def critical_control_stop_services():
-        return launch_services_action("stop-services")
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        return jsonify(ok=False, error="Global STOP SERVICES is disabled. Select the exact services and containers you want to stop, then use STOP SELECTED."), 409
 
     @app.post("/dashboard/critical-control/start-services")
     def critical_control_start_services():
