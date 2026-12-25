@@ -203,6 +203,18 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(data["containers"][0]["state"], "RUNNING")
                 self.assertTrue(data["containers"][0]["maintenance_gate"])
 
+    def test_minecraft_starting_instance_is_included_in_lifecycle_inventory(self):
+        registry = {"instances": {"mc-1": {"repository": "Iustin-dev2014/Minecraft-Hosting", "status": "starting", "online": False, "run_id": "1234567890", "last_seen": "2000-01-01T00:00:00Z"}}}
+        with (
+            patch.object(control, "_unit_inventory", return_value=[]),
+            patch.object(control, "_container_inventory", return_value=[]),
+            patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}),
+            patch.object(control, "_host_metrics", return_value={}),
+            patch.object(control, "load_registry", return_value=registry),
+        ):
+            data = control.inventory()
+        self.assertFalse(data["minecraft_instances"][0]["online"])
+        self.assertTrue(data["minecraft_instances"][0]["lifecycle_active"])
     def test_selection_endpoint_queues_only_the_chosen_online_service(self):
         inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
