@@ -737,13 +737,13 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("/sbin/init", dockerfile)
         self.assertNotIn("systemd", dockerfile.lower())
 
-    def test_spawn_progress_has_fourteen_real_provisioning_stages_without_artificial_waits(self):
+    def test_spawn_progress_has_thirteen_real_provisioning_stages_without_artificial_waits(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
         self.assertIn("def _publish_stage(self,stage,message,progress):", source)
         self.assertNotIn("time.sleep(min(0.9,12-elapsed))", source)
-        self.assertIn('Etapa 1/14', source)
-        self.assertIn('Etapa 14/14', source)
+        self.assertIn('Etapa 1/13', source)
+        self.assertIn('Etapa 13/13', source)
         self.assertIn('"progress":max(1,min(100,int(self.spawn_progress or 1)))', source)
         self.assertIn("RAM alocată efectiv: {allocated_gib:.1f} GiB", source)
         self.assertIn("RAM disponibilă înainte de lansare: {r.get", source)
@@ -1051,7 +1051,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
     @patch.object(spawner_module, "ensure_workspace_swap")
     @patch.object(spawner_module, "capacity", return_value=1)
     def test_mtx3060_cache_is_prepared_during_initial_runner_selection(self, mocked_capacity, mocked_swap, mocked_models):
-        status = Mock()
+        status = MagicMock()
         with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
             runner = spawner_module.select_runner(target="admin", status_callback=status, prewarm_vgpu_model="mtx3060")
         self.assertEqual(runner["kind"], "admin")
@@ -1063,7 +1063,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("Etapa 7/14", source)
         self.assertNotIn("Etapa 7/13 · Pregătire cache persistent read-only", source)
         self.assertIn("prewarm_vgpu_model=selected_vgpu_model", source)
-        self.assertIn("Etapa 1/14 · Verificare cache-ul MTX 3060", source)
+        self.assertIn("Etapa 1/13 · Verificare cache-ul MTX 3060", source)
     def test_mtx3060_model_cache_is_a_read_only_mount_and_mtx2080_has_none(self):
         with patch.object(spawner_module, "VGPU_MODEL_CACHE_ROOT", Path("/var/lib/umn-nexora/vgpu-models")):
             self.assertEqual(spawner_module.vgpu_model_mount_args("mtx2080"), [])
