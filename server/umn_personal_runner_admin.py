@@ -460,7 +460,7 @@ def start_personal_runner(
     if retries < 0 or retries > 10:
         raise ValueError("AVX-512 replacement budget must be between 0 and 10.")
     repository = str(repository or REPOSITORY).strip()
-    if repository not in configured_personal_runner_repositories():
+    if repository.lower() != REPOSITORY.lower() and repository not in configured_personal_runner_repositories():
         raise ValueError("Selected repository is not configured for UMN Personal Runners.")
     request_id = secrets.token_hex(8)
     token = github_app_token(repository)
