@@ -1161,10 +1161,24 @@ def register_critical_control_routes(
         else:
             return jsonify(ok=False, error="Unknown device workflow type."), 400
         try:
+            # The Admin Node may load this module either as a package module
+            # (server.umn_critical_control) or directly from its runtime path.
+            # Resolve the sibling file explicitly as the final fallback so
+            # View Logs never depends on a top-level package named "server".
             try:
                 from .umn_personal_runner_admin import fetch_github_run_logs
-            except ImportError:
-                from umn_personal_runner_admin import fetch_github_run_logs
+            except (ImportError, ValueError):
+                try:
+                    from umn_personal_runner_admin import fetch_github_run_logs
+                except ImportError:
+                    import importlib.util
+                    runner_module_path = Path(__file__).with_name("umn_personal_runner_admin.py")
+                    runner_spec = importlib.util.spec_from_file_location("_umn_personal_runner_admin_runtime", runner_module_path)
+                    if runner_spec is None or runner_spec.loader is None:
+                        raise RuntimeError("Personal Runner log module could not be located beside the Admin API.")
+                    runner_module = importlib.util.module_from_spec(runner_spec)
+                    runner_spec.loader.exec_module(runner_module)
+                    fetch_github_run_logs = runner_module.fetch_github_run_logs
             data = fetch_github_run_logs(repository, run_id)
             if data.get("path") not in expected_paths:
                 return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
@@ -1913,15 +1927,13 @@ def register_critical_control_routes(
                     except Exception as exc:
                         if isinstance(exc, OperationCancelled):
                             raise
-                        _step("Personal Runner start failed: " + str(exc)[:180], False)
+                        _step("Personal Runner start request could not be dispatched: " + str(exc)[:180], False)
+                # A Personal Runner is a separate GitHub-hosted workflow and may
+                # take several minutes to provision. Do not hold Full Start at
+                # 99% waiting for a peer that is intentionally booting in the
+                # background; workflow/peer status is monitored independently.
                 if runner_target_count:
-                    try:
-                        _wait_for_personal_runner_count(runner_target_count, active_personal_runner_runs)
-                        _step("Personal Runner fleet restored: " + str(runner_target_count) + " active workflows")
-                    except Exception as exc:
-                        if isinstance(exc, OperationCancelled):
-                            raise
-                        _step("Personal Runner fleet restore verification failed: " + str(exc)[:180], False)
+                    _step("Personal Runner workflows continue booting asynchronously; Full Start does not wait for Tailscale registration.")
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
             if action == "full-start":
