@@ -23,7 +23,7 @@ PROTECTED_UNITS = {
 }
 PROTECTED_CONTAINERS = {"umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node", "dashbird-admin"}
 SERVICE_PREFIXES = ("umn-",)
-EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "redis-server", "redis")
+EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "bulwark", "redis", "jupyterhub", "jupyter", "nexora", "nextcloud", "vgpu", "pypi", "minio", "ollama", "llama", "rabbitmq", "mariadb", "mysql", "memcached", "php", "apache2")
 UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,160}\.service$")
 CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 HOSTS_BY_SERVICE = {
@@ -38,6 +38,21 @@ HOSTS_BY_SERVICE = {
     "umn-vgpu": ("vgpu.umn.internal",),
     "umn-pypi": ("pypi.api.umn.internal",),
     "umn-nexora-pypi": ("pypi.api.umn.internal",),
+    "nexora": ("nexora.umn.internal",),
+    "jupyterhub": ("nexora.umn.internal",),
+    "jupyter": ("nexora.umn.internal",),
+    "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
+    "bulwark": ("mail.umn.internal",),
+    "vgpu": ("vgpu.umn.internal",),
+    "pypi": ("pypi.api.umn.internal",),
+    "redis": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
+    "mariadb": ("cloud.umn.internal",),
+    "mysql": ("cloud.umn.internal",),
+    "memcached": ("cloud.umn.internal",),
+    "php": ("cloud.umn.internal",),
+    "apache2": ("cloud.umn.internal",),
+    "rabbitmq": ("nexora.umn.internal",),
+    "minio": ("cloud.umn.internal",),
 }
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
