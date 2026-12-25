@@ -11,13 +11,13 @@ from server import umn_personal_runner_admin as runners
 class PersonalRunnerInventoryTests(unittest.TestCase):
     def test_inventory_accepts_only_exact_tagged_runner_hostname_and_tailnet_ip(self):
         snapshot = {"Peer": {
-            "a": {"HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+            "a": {"HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.97"], "Online": True, "ID": "node-a"},
             "b": {"HostName": "umn-personal-runner-12345679", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.98"], "Online": True},
-            "c": {"HostName": "other-device", "Tags": ["tag:umn-personal-runner"],
+            "c": {"HostName": "other-device", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.99"], "Online": True},
-            "d": {"HostName": "umn-personal-runner-not-a-run-id", "Tags": ["tag:umn-personal-runner"],
+            "d": {"HostName": "umn-personal-runner-not-a-run-id", "Tags": ["tag:umn-instance"],
                   "TailscaleIPs": ["100.101.113.100"], "Online": True},
         }}
         result = runners.personal_runner_peers(snapshot)
@@ -33,7 +33,7 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         with patch.object(runners, "_schedule_runner_key_delivery") as delivery:
             with patch.dict(os.environ, {}, clear=False):
                 result = runners.start_personal_runner("100.99.238.119")
-            delivery.assert_called_once_with("app-token", result["request_id"])
+            delivery.assert_called_once_with("app-token", result["request_id"], runners.REPOSITORY)
         self.assertRegex(result["request_id"], r"^[a-f0-9]{16}$")
         self.assertEqual(result["key_delivery"], "pending")
         payload = post.call_args.kwargs["json"]
@@ -55,7 +55,7 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         self.assertEqual(payload["inputs"]["require_avx512"], "true")
         self.assertEqual(payload["inputs"]["require_amx"], "true")
         self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "3")
-        delivery.assert_called_once_with("app-token", result["request_id"])
+        delivery.assert_called_once_with("app-token", result["request_id"], runners.REPOSITORY)
 
     def test_start_rejects_non_tailnet_admin_address_before_dispatch(self):
         with patch.object(runners, "github_app_token") as token:
@@ -73,7 +73,7 @@ class PersonalRunnerInventoryTests(unittest.TestCase):
         run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
         post.return_value = SimpleNamespace(status_code=202, text="")
         snapshot = {"Peer": {"a": {
-            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-instance"],
             "TailscaleIPs": ["100.101.113.97"], "Online": True,
         }}}
         result = runners.stop_personal_runner("12345678", snapshot)
@@ -132,13 +132,13 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
         old = "2020-01-01T00:00:00Z"
         devices = [
             {"id": "device-stopped", "hostname": "umn-personal-runner-12345678",
-             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+             "tags": ["tag:umn-instance"], "lastSeen": old},
             {"id": "device-other-tag", "hostname": "umn-personal-runner-12345679",
              "tags": ["tag:umn-instance"], "lastSeen": old},
             {"id": "device-active", "hostname": "umn-personal-runner-12345680",
-             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+             "tags": ["tag:umn-instance"], "lastSeen": old},
             {"id": "device-running", "hostname": "umn-personal-runner-12345681",
-             "tags": ["tag:umn-personal-runner"], "lastSeen": old},
+             "tags": ["tag:umn-instance"], "lastSeen": old},
         ]
         peer_snapshot.return_value = {"Peer": {
             "active": {"HostName": "umn-personal-runner-12345680", "Online": True}
@@ -165,7 +165,7 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
     def test_stop_refuses_to_cancel_non_personal_runner_workflow(self, get, workflow_id, run, post, token):
         get.return_value = SimpleNamespace(status_code=200, json=lambda: {"workflow_id": 999999, "status": "in_progress"})
         snapshot = {"Peer": {"a": {
-            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-personal-runner"],
+            "HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-instance"],
             "TailscaleIPs": ["100.101.113.97"], "Online": True,
         }}}
         with self.assertRaisesRegex(ValueError, "official UMN Personal Runner workflow"):
