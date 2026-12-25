@@ -166,6 +166,9 @@ class CriticalControlTests(unittest.TestCase):
                 allowed = self.client.get("/dashboard/critical-control/lockdown-status")
                 self.assertEqual(allowed.status_code, 200)
                 self.assertTrue(allowed.get_json()["full_stop_active"])
+                panel = self.client.get("/control-panel")
+                self.assertEqual(panel.status_code, 200)
+                self.assertIn("DASHBIRD", panel.get_data(as_text=True))
 
     def test_start_services_can_restore_individually_offline_services(self):
         offline_inventory = {
@@ -220,7 +223,11 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("FULL STOP · ALL APPLICATIONS", body)
         self.assertIn("Incorrect Admin DASHBIRD password", body)
         self.assertIn("id=\"cancelOperation\"", body)
+        self.assertIn("id=\"startServices\"", body)
+        self.assertIn("id=\"pollToggle\"", body)
+        self.assertIn("function togglePolling()", body)
         self.assertIn("function filterInventory()", body)
+        self.assertIn("EXPORT FULL DIAGNOSTICS JSON", body)
         self.assertIn("function exportOperations()", body)
         self.assertIn("async()=>{const authenticated=await refresh(true);if(authenticated)startPolling();}", body)
         self.assertIn("class=\"overlay hidden\" id=\"authOverlay\"", body)
@@ -314,6 +321,13 @@ class CriticalControlTests(unittest.TestCase):
             thread_factory.assert_called_once()
             self.assertEqual(thread_factory.call_args.kwargs["args"], ("service", "umn-nexora.service", "stop"))
             thread_factory.return_value.start.assert_called_once()
+
+    def test_stopped_sites_receive_a_valid_html_503_with_control_panel_recovery_link(self):
+        source = (Path(__file__).resolve().parents[2] / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
+        self.assertIn("default_type text/html;", source)
+        self.assertIn("return 503 '<!doctype html>", source)
+        self.assertIn("https://admin.umn.internal/control-panel", source)
+        self.assertIn("map $host $umn_critical_offline", source)
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
