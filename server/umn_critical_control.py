@@ -23,6 +23,7 @@ PROTECTED_UNITS = {
 }
 PROTECTED_CONTAINERS = {"umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node", "dashbird-admin"}
 SERVICE_PREFIXES = ("umn-",)
+MANAGED_CONTAINER_PREFIXES = ("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark", "php", "apache", "memcached")
 EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "bulwark", "redis", "jupyterhub", "jupyter", "nexora", "nextcloud", "vgpu", "pypi", "minio", "ollama", "llama", "rabbitmq", "mariadb", "mysql", "memcached", "php", "apache2")
 UNIT_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,160}\.service$")
 CONTAINER_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -107,6 +108,10 @@ def _is_managed_unit(unit: str) -> bool:
     return base.startswith(SERVICE_PREFIXES) or any(base == p or base.startswith(p) for p in EXTRA_SERVICE_PATTERNS)
 
 
+def _is_managed_container(name: str) -> bool:
+    return bool(CONTAINER_RE.fullmatch(name)) and name not in PROTECTED_CONTAINERS and not name.startswith("umn-admin") and name.startswith(MANAGED_CONTAINER_PREFIXES)
+
+
 def _host_metrics() -> dict[str, Any]:
     memory: dict[str, int] = {}
     try:
@@ -132,15 +137,41 @@ def _host_metrics() -> dict[str, Any]:
         disk_data = {"total_bytes": 0, "used_bytes": 0, "free_bytes": 0}
     total_memory = memory.get("MemTotal", 0)
     available_memory = memory.get("MemAvailable", memory.get("MemFree", 0))
+    swap_total = memory.get("SwapTotal", 0)
+    swap_free = memory.get("SwapFree", 0)
+    cpu_model = ""
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
+            if line.lower().startswith(("model name", "hardware")) and ":" in line:
+                cpu_model = line.split(":", 1)[1].strip()
+                if cpu_model:
+                    break
+    except OSError:
+        pass
+    os_release: dict[str, str] = {}
+    try:
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                os_release[key] = value.strip().strip('"')
+    except OSError:
+        pass
     return {
         "hostname": os.uname().nodename if hasattr(os, "uname") else os.environ.get("HOSTNAME", "Admin Node"),
         "kernel": os.uname().release if hasattr(os, "uname") else "",
+        "architecture": os.uname().machine if hasattr(os, "uname") else "",
+        "os_name": os_release.get("PRETTY_NAME", os_release.get("NAME", "Unknown OS")),
+        "os_version": os_release.get("VERSION_ID", ""),
+        "cpu_model": cpu_model,
         "cpu_count": os.cpu_count() or 0,
         "load_average": load_average,
         "uptime_seconds": int(uptime_seconds),
         "memory_total_bytes": total_memory,
         "memory_used_bytes": max(0, total_memory - available_memory),
         "memory_available_bytes": available_memory,
+        "swap_total_bytes": swap_total,
+        "swap_used_bytes": max(0, swap_total - swap_free),
+        "swap_free_bytes": swap_free,
         "disk": disk_data,
     }
 
@@ -156,7 +187,10 @@ def _unit_inventory() -> list[dict[str, Any]]:
         "Id", "LoadState", "ActiveState", "SubState", "MainPID", "MemoryCurrent",
         "CPUUsageNSec", "Description", "UnitFileState", "FragmentPath", "NRestarts",
         "ExecMainStartTimestamp", "Result", "TasksCurrent", "TasksMax", "MemoryMax",
-        "CPUQuotaPerSecUSec",
+        "CPUQuotaPerSecUSec", "ExecStart", "ExecStop", "ExecReload", "User", "Group",
+        "WorkingDirectory", "Type", "Restart", "KillMode", "ActiveEnterTimestamp",
+        "InactiveEnterTimestamp", "ExecMainStatus", "ControlPID", "InvocationID",
+        "Slice", "TimeoutStartUSec", "TimeoutStopUSec",
     ]
     command = ["systemctl", "show", "--no-pager"]
     for prop in properties:
@@ -203,6 +237,23 @@ def _unit_inventory() -> list[dict[str, Any]]:
             "tasks_max": values.get("TasksMax", ""),
             "memory_max": values.get("MemoryMax", ""),
             "cpu_quota": values.get("CPUQuotaPerSecUSec", ""),
+            "exec_start": values.get("ExecStart", "")[:3000],
+            "exec_stop": values.get("ExecStop", "")[:2000],
+            "exec_reload": values.get("ExecReload", "")[:1200],
+            "user": values.get("User", ""),
+            "group": values.get("Group", ""),
+            "working_directory": values.get("WorkingDirectory", ""),
+            "service_type": values.get("Type", ""),
+            "restart_policy": values.get("Restart", ""),
+            "kill_mode": values.get("KillMode", ""),
+            "active_since": values.get("ActiveEnterTimestamp", ""),
+            "inactive_since": values.get("InactiveEnterTimestamp", ""),
+            "exec_main_status": values.get("ExecMainStatus", ""),
+            "control_pid": int(values.get("ControlPID", "0") or 0) if values.get("ControlPID", "").isdigit() else 0,
+            "invocation_id": values.get("InvocationID", ""),
+            "slice": values.get("Slice", ""),
+            "timeout_start": values.get("TimeoutStartUSec", ""),
+            "timeout_stop": values.get("TimeoutStopUSec", ""),
             "available": unit in by_unit,
         })
     return found
@@ -222,9 +273,7 @@ def _container_inventory() -> list[dict[str, Any]]:
         short_id, name, state, status = parts[:4]
         image = parts[4] if len(parts) > 4 else ""
         ports = parts[5] if len(parts) > 5 else ""
-        if not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or name.startswith("umn-admin"):
-            continue
-        if not (name.startswith(("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark", "php", "apache", "memcached"))):
+        if not _is_managed_container(name):
             continue
         found.append({"id": name, "type": "container", "name": name, "container_id": short_id, "state": state.upper(), "status": status, "image": image, "ports": ports, "available": True})
     if found:
@@ -247,6 +296,20 @@ def _container_inventory() -> list[dict[str, Any]]:
                         "finished_at": str(state_data.get("FinishedAt") or ""),
                         "network_ip": str(network_data.get("IPAddress") or ""),
                         "networks": sorted((network_data.get("Networks") or {}).keys()),
+                        "network_mode": str(host_config.get("NetworkMode") or ""),
+                        "memory_limit_bytes": int(host_config.get("Memory") or 0),
+                        "nano_cpus": int(host_config.get("NanoCpus") or 0),
+                        "pids_limit": int(host_config.get("PidsLimit") or 0),
+                        "privileged": bool(host_config.get("Privileged")),
+                        "read_only_rootfs": bool(host_config.get("ReadonlyRootfs")),
+                        "cap_drop": list(host_config.get("CapDrop") or []),
+                        "security_options": list(host_config.get("SecurityOpt") or []),
+                        "command": " ".join(str(x) for x in (detail.get("Config") or {}).get("Cmd") or [])[:1600],
+                        "entrypoint": " ".join(str(x) for x in (detail.get("Config") or {}).get("Entrypoint") or [])[:1200],
+                        "labels": dict((detail.get("Config") or {}).get("Labels") or {}),
+                        "port_bindings": network_data.get("Ports") or {},
+                        "oom_killed": bool(state_data.get("OOMKilled")),
+                        "health_log": list(((state_data.get("Health") or {}).get("Log") or [])[-5:]),
                         "mounts": [{"source": str(m.get("Source") or ""), "destination": str(m.get("Destination") or ""), "rw": bool(m.get("RW"))} for m in (detail.get("Mounts") or [])],
                     })
             except (TypeError, ValueError):
@@ -598,7 +661,7 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
         if target_type == "service" and (not _is_managed_unit(name)):
             return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
-        if target_type == "container" and (not CONTAINER_RE.fullmatch(name) or name in PROTECTED_CONTAINERS or not name.startswith(("umn-", "nextcloud", "stalwart", "redis"))):
+        if target_type == "container" and not _is_managed_container(name):
             return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
         command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
         target_key = name
