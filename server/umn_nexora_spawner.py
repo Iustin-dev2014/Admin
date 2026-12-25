@@ -1239,23 +1239,47 @@ def singleuser_environment(spawner):
   raise RuntimeError("Unknown NEXORA accelerator mode; refusing to start.")
  return env
 
+def _docker_object_missing(result):
+ detail=(result.stderr or result.stdout).decode("utf-8","replace")
+ return result.returncode!=0 and bool(re.search(r"no such (?:object|container)|no such container",detail,re.I))
+
+
+def remove_managed_container(r,user,container_ref,logger=None):
+ """Checkpoint, remove and verify one user's container before clearing Hub state."""
+ probe=command(r,["docker","inspect","-f",'{{ index .Config.Labels "umn.nexora.user" }}',container_ref],timeout=20,check=False)
+ if probe.returncode!=0:
+  if _docker_object_missing(probe):return False
+  detail=(probe.stderr or probe.stdout).decode("utf-8","replace")[-1200:]
+  raise RuntimeError("Could not verify ownership of the NEXORA container before removal: "+detail)
+ owner=probe.stdout.decode("utf-8","replace").strip()
+ if owner!=user:
+  raise RuntimeError("A container-name collision was detected: the existing container owner label does not match; it was preserved.")
+ # Preserve the last container until its complete workspace has been
+ # checkpointed successfully. If the container is stopped or unreadable,
+ # fail closed instead of deleting its only remaining copy of user data.
+ if not snapshot(r,container_ref,user):
+  raise RuntimeError("Existing NEXORA container could not be checkpointed; it was preserved to prevent workspace data loss.")
+
+ last_error=""
+ for attempt in range(4):
+  removed=command(r,["docker","rm","-f",container_ref],timeout=60,check=False)
+  if removed.returncode:
+   last_error=(removed.stderr or removed.stdout).decode("utf-8","replace")[-1200:]
+  verify=command(r,["docker","inspect","-f","{{.Id}}",container_ref],timeout=20,check=False)
+  if verify.returncode!=0:
+   if _docker_object_missing(verify):
+    if logger:logger.info("Checkpointed and verified removal of managed NEXORA container %s.",container_ref)
+    return True
+   detail=(verify.stderr or verify.stdout).decode("utf-8","replace")[-1200:]
+   raise RuntimeError("Could not verify NEXORA container removal: "+detail)
+  if attempt<3:time.sleep(0.5)
+ raise RuntimeError("Docker still reports the NEXORA container after four forced-removal attempts; it was not cleared from Hub state. "+last_error)
+
+
 def cleanup_user_resources(r,user,container_name,network_name=None,bridge=None,subnet=None,container_ip=None,logger=None):
  """Idempotently remove only this user's managed NEXORA runtime resources."""
  if not r:return
- if container_name:
-  probe=command(r,["docker","inspect","-f",'{{ index .Config.Labels "umn.nexora.user" }}',container_name],timeout=20,check=False)
-  if probe.returncode==0:
-   owner=probe.stdout.decode("utf-8","replace").strip()
-   if owner==user:
-    # Preserve the last container until its complete workspace has been
-    # checkpointed successfully. If the container is stopped or unreadable,
-    # fail closed instead of deleting its only remaining copy of user data.
-    if not snapshot(r,container_name,user):
-     raise RuntimeError("Existing NEXORA container could not be checkpointed; it was preserved to prevent workspace data loss.")
-    command(r,["docker","rm","-f",container_name],timeout=60,check=False)
-    if logger:logger.info("Checkpointed and removed stale managed NEXORA container %s.",container_name)
-   else:
-    raise RuntimeError("A container-name collision was detected: the existing container owner label does not match; it was preserved.")
+ if container_name:remove_managed_container(r,user,container_name,logger)
  if bridge and subnet and container_ip:
   try:firewall(r,user,bridge,subnet,container_ip,False)
   except Exception:
@@ -1677,16 +1701,13 @@ class UMNNexoraSpawner(Spawner):
  async def stop(self,now=False):await asyncio.to_thread(self._stop)
  def _stop(self):
   if self.runner and self.container_id:
-   # Never destroy the only live copy of a workspace when checkpointing
-   # fails. Keep the spawner state/container intact so recovery can retry.
-   checkpointed=snapshot(self.runner,self.container_id,self.user.name)
-   if not checkpointed:
-    raise RuntimeError("NEXORA workspace checkpoint failed; the container and its data were preserved.")
+   # Never clear JupyterHub state until Docker confirms that the container
+   # has been removed. A failed rm must not let root-mode restart reuse its name.
+   remove_managed_container(self.runner,self.user.name,self.container_id,self.log)
    try:
     from server.umn_nexora_features import deactivate_pages
     deactivate_pages(self.user.name)
    except Exception:self.log.exception("NEXORA Pages route cleanup failed during session stop.")
-   command(self.runner,["docker","rm","-f",self.container_id],timeout=60,check=False)
    if self.network:
     command(self.runner,["docker","network","rm",self.network],timeout=30,check=False)
    try:firewall(self.runner,self.user.name,self.bridge,self.subnet,self.container_ip,False)
