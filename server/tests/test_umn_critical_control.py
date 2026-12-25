@@ -185,10 +185,10 @@ class CriticalControlTests(unittest.TestCase):
 
     def test_inventory_never_fakes_offline_before_a_target_really_stops(self):
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
-                 patch.object(control, "_unit_inventory", return_value=[{"name": "umn-nexora.service", "state": "ACTIVE"}]), \\
-                 patch.object(control, "_container_inventory", return_value=[{"name": "umn-nexora-api", "state": "RUNNING"}]), \\
-                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \\
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "_unit_inventory", return_value=[{"name": "umn-nexora.service", "state": "ACTIVE"}]), \
+                 patch.object(control, "_container_inventory", return_value=[{"name": "umn-nexora-api", "state": "RUNNING"}]), \
+                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \
                  patch.object(control, "_host_metrics", return_value={}):
                 control._save_state({"offline_targets": ["umn-nexora.service", "umn-nexora-api"]})
                 with self.client.session_transaction() as state:
@@ -204,11 +204,11 @@ class CriticalControlTests(unittest.TestCase):
     def test_selection_endpoint_queues_only_the_chosen_online_service(self):
         inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
-            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
-                 patch.object(control, "_unit_inventory", return_value=inventory["services"]), \\
-                 patch.object(control, "_container_inventory", return_value=[]), \\
-                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \\
-                 patch.object(control, "_host_metrics", return_value={}), \\
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "_unit_inventory", return_value=inventory["services"]), \
+                 patch.object(control, "_container_inventory", return_value=[]), \
+                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \
+                 patch.object(control, "_host_metrics", return_value={}), \
                  patch.object(control.threading, "Thread") as thread_factory:
                 with self.client.session_transaction() as state:
                     state["umn_critical_control_until"] = 9999999999
