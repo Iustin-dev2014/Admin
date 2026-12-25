@@ -329,6 +329,27 @@ def _step(message: str, ok: bool = True) -> None:
     _record_job()
 
 
+def _wait_for_personal_runner_stopped(run_id: str, active_runs: Callable[[], list[dict[str, Any]]], timeout: int = 90) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        active = {str(item.get("run_id") or "") for item in active_runs()}
+        if run_id not in active:
+            return
+        time.sleep(2)
+    raise TimeoutError("Personal Runner workflow " + run_id + " did not reach a completed state within " + str(timeout) + " seconds.")
+
+
+def _wait_for_personal_runner_count(expected: int, active_runs: Callable[[], list[dict[str, Any]]], timeout: int = 120) -> None:
+    if expected <= 0:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if len(active_runs()) >= expected:
+            return
+        time.sleep(2)
+    raise TimeoutError("Personal Runner fleet did not restore the expected " + str(expected) + " active workflows within " + str(timeout) + " seconds.")
+
+
 def _job_snapshot() -> dict[str, Any]:
     with _LOCK:
         return {**_JOB, "steps": list(_JOB.get("steps", []))}
@@ -621,6 +642,7 @@ def register_critical_control_routes(
                 try:
                     persist_control_state()
                     result = stop_personal_runner(run_id, snapshot)
+                    _wait_for_personal_runner_stopped(run_id, active_personal_runner_runs)
                 except Exception:
                     state["offline_targets"] = sorted(previous)
                     _save_state(state)
@@ -881,7 +903,8 @@ def register_critical_control_routes(
                 for runner in active_runner_workflows:
                     try:
                         stop_personal_runner(str(runner["run_id"]), peer_snapshot)
-                        _step("Personal Runner stop requested: workflow " + str(runner["run_id"]))
+                        _wait_for_personal_runner_stopped(str(runner["run_id"]), active_personal_runner_runs)
+                        _step("Personal Runner OFFLINE: workflow " + str(runner["run_id"]))
                     except Exception as exc:
                         _step("Personal Runner stop failed: " + str(runner.get("run_id")) + " · " + str(exc)[:180], False)
                 for name in active_containers:
@@ -946,12 +969,19 @@ def register_critical_control_routes(
                         _step("Minecraft Hosting START dispatched: " + instance["id"])
                     except Exception as exc:
                         _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
-                for index in range(int(snapshot.get("personal_runner_count") or 0)):
+                runner_target_count = int(snapshot.get("personal_runner_count") or 0)
+                for index in range(runner_target_count):
                     try:
                         start_personal_runner()
                         _step("Personal Runner START dispatched: " + str(index + 1))
                     except Exception as exc:
                         _step("Personal Runner start failed: " + str(exc)[:180], False)
+                if runner_target_count:
+                    try:
+                        _wait_for_personal_runner_count(runner_target_count, active_personal_runner_runs)
+                        _step("Personal Runner fleet restored: " + str(runner_target_count) + " active workflows")
+                    except Exception as exc:
+                        _step("Personal Runner fleet restore verification failed: " + str(exc)[:180], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
             if action == "full-start" and not failed:
