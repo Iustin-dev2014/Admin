@@ -469,8 +469,17 @@ def _service_hosts(offline: set[str]) -> set[str]:
 
 
 def _write_maintenance_map(offline: set[str]) -> None:
-    hosts = sorted(_service_hosts(offline))
-    body = "".join('"' + host + '" 1;\n' for host in hosts)
+    state = _state_file()
+    modes = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
+    service_hosts = _service_hosts(offline)
+    all_hosts = service_hosts | {str(host) for host in modes}
+    lines = []
+    for host in sorted(all_hosts):
+        mode = str(modes.get(host) or ("maintenance" if host in service_hosts else "online"))
+        if mode not in {"online", "maintenance", "closed"}:
+            mode = "maintenance"
+        lines.append('"' + host + '" "' + mode + '";\n')
+    body = "".join(lines)
     fd, temporary = tempfile.mkstemp(prefix="umn-critical-map-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
@@ -780,9 +789,43 @@ def register_critical_control_routes(
         response.headers["Vary"] = "Cookie"
         return response
 
+    def site_inventory() -> list[dict[str, Any]]:
+        result = _sudo(["nginx", "-T"], timeout=25)
+        if result.returncode:
+            raise RuntimeError("Nginx site inventory unavailable: " + (result.stderr or result.stdout)[-400:])
+        hosts: set[str] = set()
+        for match in re.finditer(r"(?m)^\s*server_name\s+([^;]+);", result.stdout):
+            for host in match.group(1).split():
+                host = host.strip().lower().rstrip(".")
+                if host == "admin.umn.internal" or host.startswith("*.") or not (
+                    host.endswith(".umn.internal") or host.endswith(".pages.umn.internal")
+                ):
+                    continue
+                if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host):
+                    hosts.add(host)
+        state = _state_file()
+        explicit = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
+        service_hosts = _service_hosts(set(state.get("offline_targets") or []))
+        return [
+            {
+                "host": host,
+                "mode": str(explicit.get(host) or ("maintenance" if host in service_hosts else "online")),
+                "service_gate": host in service_hosts,
+                "explicit": host in explicit,
+                "protected": False,
+            }
+            for host in sorted(hosts)
+        ]
+
     def inventory() -> dict[str, Any]:
         services = _unit_inventory()
         containers = _container_inventory()
+        try:
+            sites = site_inventory()
+            site_error = ""
+        except Exception as exc:
+            sites = []
+            site_error = type(exc).__name__ + ": " + str(exc)[:180]
         runner_data = _cached_runner_inventory(personal_runner_peers, tailscale_peer_snapshot, active_personal_runner_runs)
         peers = runner_data["peers"]
         runner_workflows = runner_data["workflows"]
@@ -824,6 +867,7 @@ def register_critical_control_routes(
         return {
             "ok": True, "host": _host_metrics(), "services": services, "containers": containers,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
+            "sites": sites, "site_error": site_error,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
             "queued_operations": list(_GLOBAL_OPERATION_QUEUE),
@@ -834,6 +878,44 @@ def register_critical_control_routes(
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
         }
+
+    @app.post("/dashboard/critical-control/site")
+    def critical_control_site():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        host = str(payload.get("host") or "").strip().lower().rstrip(".")
+        mode = str(payload.get("mode") or "")
+        if mode not in {"online", "maintenance", "closed"}:
+            return jsonify(ok=False, error="Site mode must be online, maintenance or closed."), 400
+        try:
+            known = {item["host"] for item in site_inventory()}
+        except Exception as exc:
+            return jsonify(ok=False, error="Could not verify the live Nginx site inventory: " + str(exc)[:180]), 503
+        if host not in known or host == "admin.umn.internal":
+            return jsonify(ok=False, error="This hostname is not an eligible managed site."), 404
+        state = _state_file()
+        previous = dict(state.get("site_modes") or {})
+        modes = dict(previous)
+        if mode == "online":
+            modes.pop(host, None)
+        else:
+            modes[host] = mode
+        state["site_modes"] = modes
+        _save_state(state)
+        try:
+            sync_admin_vault_snapshot()
+            _write_maintenance_map(set(state.get("offline_targets") or []))
+        except Exception as exc:
+            state["site_modes"] = previous
+            _save_state(state)
+            try:
+                _write_maintenance_map(set(state.get("offline_targets") or []))
+            except Exception:
+                LOGGER.exception("Could not restore the previous per-site maintenance map.")
+            return jsonify(ok=False, error="Could not persist/apply the site mode: " + str(exc)[:220]), 502
+        return jsonify(ok=True, host=host, mode=mode, effective_mode=("maintenance" if host in _service_hosts(set(state.get("offline_targets") or [])) and mode == "online" else mode))
 
     @app.post("/dashboard/critical-control/reauth")
     def critical_control_reauth():
@@ -1409,11 +1491,7 @@ def register_critical_control_routes(
 
     @app.post("/dashboard/critical-control/stop-services")
     def critical_control_stop_services():
-        require_control()
-        payload = request.get_json(silent=True) or {}
-        if not dashboard_csrf_ok(payload):
-            abort(403)
-        return jsonify(ok=False, error="Global STOP SERVICES is disabled. Select the exact services and containers you want to stop, then use STOP SELECTED."), 409
+        return launch_services_action("stop-services")
 
     @app.post("/dashboard/critical-control/start-services")
     def critical_control_start_services():
@@ -1690,11 +1768,14 @@ def register_critical_control_routes(
                     _record_job(state="failed", message="There is no saved Full Stop snapshot to restore.")
                 elif action == "start-services" and persisted.get("full_stop_active"):
                     _record_job(state="failed", message="FULL STOP mode is active. Use FULL START to restore the fleet.")
+                elif action == "stop-services" and persisted.get("full_stop_active"):
+                    _record_job(state="completed", progress=100, completed=1, total=1,
+                                message="FULL STOP is already active; application services remain stopped and gated.")
                 elif action == "full-stop":
                     run_full_action(action)
                 elif action == "full-start":
                     run_full_action(action)
-                elif action == "start-services":
+                elif action in {"start-services", "stop-services"}:
                     run_services_action(action)
                 else:
                     _record_job(state="failed", message="Unsupported queued lifecycle action: " + action)
@@ -1704,7 +1785,7 @@ def register_critical_control_routes(
 
     def enqueue_global_operation(action: str) -> dict[str, Any]:
         global _GLOBAL_QUEUE_ACTIVE
-        if action not in {"full-stop", "full-start", "start-services"}:
+        if action not in {"full-stop", "full-start", "start-services", "stop-services"}:
             raise ValueError("Unsupported global lifecycle action.")
         with _LOCK:
             _GLOBAL_OPERATION_QUEUE.append(action)
