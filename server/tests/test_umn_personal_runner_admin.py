@@ -181,7 +181,7 @@ class PersonalRunnerCleanupTests(unittest.TestCase):
         delete.return_value = SimpleNamespace(status_code=200)
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(runners, "RUNNER_LIFECYCLE_PATH", Path(directory) / "lifecycle.json"):
-                with patch.object(runners.time, "time", side_effect=[1000, 1006]):
+                with patch.object(runners.time, "time", side_effect=[1000, 1000, 1006]):
                     with patch.dict(os.environ, {"UMN_TS_USER_API_KEY": "test-api-key"}, clear=False):
                         first = runners.cleanup_stopped_personal_runner_devices()
                         self.assertEqual(first, {"deleted": 0, "kept": 3})
