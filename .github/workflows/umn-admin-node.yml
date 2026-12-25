@@ -426,7 +426,7 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-permanent-20261219-ai-runtime-${{ runner.os }}-${{ runner.arch }}
+          key: umn-permanent-20261225-ai-runtime-v2-${{ runner.os }}-${{ runner.arch }}
           restore-keys: |
             umn-admin-llamacpp-qwen-gemma4-q4-runtime-${{ runner.os }}-${{ runner.arch }}-
             umn-admin-llamacpp-qwen3-4b-q4km-runtime-${{ runner.os }}-${{ runner.arch }}-
@@ -958,7 +958,7 @@ jobs:
           path: |
             .umn-ai-models
             .umn-llama.cpp
-          key: umn-permanent-20261219-ai-runtime-${{ runner.os }}-${{ runner.arch }}
+          key: umn-permanent-20261225-ai-runtime-v2-${{ runner.os }}-${{ runner.arch }}
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -4221,6 +4221,7 @@ jobs:
             "umn-admin-pip-${RUNNER_OS}-"
             "umn-admin-llamacpp-qwen-gemma4-q4-runtime-${RUNNER_OS}-${RUNNER_ARCH}-"
             "umn-admin-llamacpp-qwen3-4b-q4km-${RUNNER_OS}-${RUNNER_ARCH}-"
+            "umn-permanent-20261219-ai-runtime-${RUNNER_OS}-${RUNNER_ARCH}"
             "umn-admin-ai-memory-${RUNNER_OS}-${RUNNER_ARCH}-"
             "umn-nexora-${RUNNER_OS}-${RUNNER_ARCH}-"
             "umn-nexora-image-${RUNNER_OS}-${RUNNER_ARCH}-"
