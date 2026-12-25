@@ -32,7 +32,7 @@ RUNNER_HOST_RE = re.compile(r"^umn-personal-runner-(\d+)(?:-avx512)?$")
 RUNNER_LIFECYCLE_PATH = Path(os.environ.get("UMN_PERSONAL_RUNNER_LIFECYCLE_PATH", str(Path(__file__).resolve().parents[1] / "database" / "personal-runner-lifecycle.json")))
 _RUNNER_LIFECYCLE_LOCK = threading.RLock()
 RUNNER_OFFLINE_GRACE_SECONDS = 15
-RUNNER_DELETING_DISPLAY_SECONDS = 5
+RUNNER_DELETING_DISPLAY_SECONDS = 8
 RUNNER_DELETED_DISPLAY_SECONDS = 10
 
 
