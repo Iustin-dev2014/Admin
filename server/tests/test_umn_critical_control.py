@@ -13,6 +13,8 @@ from server import umn_critical_control as control
 
 class CriticalControlTests(unittest.TestCase):
     def setUp(self):
+        with control._LOCK:
+            control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
         self.app = Flask(__name__)
         self.app.secret_key = "test-only"
         self.app.config.update(TESTING=True)
