@@ -17,7 +17,7 @@ LOGGER = logging.getLogger("umn-critical-control")
 PROTECTED_UNITS = {
     "nginx.service", "tailscaled.service", "docker.service", "containerd.service",
     "ssh.service", "sshd.service", "systemd-resolved.service", "systemd-networkd.service",
-    "dbus.service", "cron.service", "umn-admin-api.service", "umn-admin-node.service",
+    "dbus.service", "cron.service", "umn-coredns.service", "umn-admin-api.service", "umn-admin-node.service",
 }
 PROTECTED_CONTAINERS = {"umn-coredns"}
 SERVICE_PREFIXES = ("umn-",)
@@ -409,6 +409,15 @@ def register_critical_control_routes(
                 result = stop_personal_runner(run_id, snapshot)
             else:
                 result = start_personal_runner()
+            state = _state_file()
+            offline = set(state.get("offline_targets") or [])
+            target = "runner:" + run_id
+            if action == "stop":
+                offline.add(target)
+            else:
+                offline.discard(target)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
             return jsonify(ok=True, action=action, result=result)
         except Exception as exc:
             app.logger.exception("Critical Control Personal Runner action failed.")
@@ -429,6 +438,15 @@ def register_critical_control_routes(
             if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
                 return jsonify(ok=False, error="Minecraft Hosting instance is not eligible for lifecycle control."), 404
             result = cancel_active_hosting_workflows(item) if action == "stop" else dispatch_instance_start(item)
+            state = _state_file()
+            offline = set(state.get("offline_targets") or [])
+            target = "minecraft:" + instance_id
+            if action == "stop":
+                offline.add(target)
+            else:
+                offline.discard(target)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
             return jsonify(ok=True, action=action, instance_id=instance_id, result=result)
         except Exception as exc:
             app.logger.exception("Critical Control Minecraft Hosting action failed.")
@@ -449,6 +467,8 @@ def register_critical_control_routes(
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
                 all_targets = set(active_services + active_containers)
+                all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
+                all_targets.update("runner:" + str(item["run_id"]) for item in active_runner_workflows)
                 state["offline_targets"] = sorted(all_targets)
                 _save_state(state)
                 _write_maintenance_map(all_targets)
@@ -522,7 +542,10 @@ def register_critical_control_routes(
                     _step("Nginx maintenance map refresh failed: " + str(exc)[:180], False)
                 for instance in snapshot.get("minecraft_instances") or []:
                     try:
-                        dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": "refs/heads/main", "java_version": "21"})
+                        dispatch_instance_start({"instance_id": instance["id"], "repository": instance["repository"], "ref": instance.get("ref") or "refs/heads/main", "java_version": instance.get("java_version") or "21"})
+                        offline.discard("minecraft:" + str(instance["id"]))
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
                         _step("Minecraft Hosting START dispatched: " + instance["id"])
                     except Exception as exc:
                         _step("Minecraft Hosting start failed: " + instance["id"] + " · " + str(exc)[:180], False)
