@@ -224,7 +224,10 @@ class CriticalControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
                  patch.object(control, "_write_maintenance_map") as write_map, \
-                 patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo:
+                 patch.object(control, "_sudo", side_effect=[
+                     subprocess.CompletedProcess([], 0, "", ""),
+                     subprocess.CompletedProcess([], 0, "inactive", ""),
+                 ]) as sudo:
                 with self.client.session_transaction() as state:
                     state["umn_critical_control_until"] = 9999999999
                 response = self.client.post(
@@ -235,7 +238,7 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertIn("umn-nexora.service", control._state_file()["offline_targets"])
                 write_map.assert_called_once()
                 self.vault_sync.assert_called_once()
-                self.assertEqual(sudo.call_args.args[0][-2:], ["stop", "umn-nexora.service"])
+                self.assertEqual(sudo.call_args_list[0].args[0][-2:], ["stop", "umn-nexora.service"])
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
