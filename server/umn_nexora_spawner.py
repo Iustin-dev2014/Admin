@@ -1212,6 +1212,8 @@ def singleuser_environment(spawner):
   row=None
  if not row or str(row["mode"])=="cpu":
   env["UMN_VGPU_MODE"]="cpu"
+  if getattr(spawner,"log",None):
+   spawner.log.info("NEXORA accelerator preference loaded user=%s mode=cpu row_present=%s",spawner.user.name,bool(row))
  elif str(row["mode"])=="vgpu":
   # NEXORA-native VGPU has no per-user VGPU account or online instance
   # requirement. Legacy instance records are consulted only to preserve the
@@ -1247,6 +1249,9 @@ def singleuser_environment(spawner):
   env["UMN_VGPU_OUTPUT_DIR"]="/workspace/.umn-vgpu/generated"
   env["UMN_VGPU_INSTANCE_ID"]="nexora-native-"+safe(spawner.user.name,24)
   env["UMN_VGPU_PROFILE"]=profile
+  if getattr(spawner,"log",None):
+   spawner.log.info("NEXORA accelerator preference loaded user=%s mode=vgpu model=%s profile=%s database=%s",
+    spawner.user.name,model,profile,str(__import__("server.umn_nexora_hub",fromlist=["NEXORA_DB"]).NEXORA_DB))
  else:
   raise RuntimeError("Unknown NEXORA accelerator mode; refusing to start.")
  return env
