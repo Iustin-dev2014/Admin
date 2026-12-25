@@ -243,6 +243,9 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("Incorrect Admin DASHBIRD password", body)
         self.assertIn("id=\"cancelOperation\"", body)
         self.assertIn("id=\"startServices\"", body)
+        self.assertIn("id=\"stopServices\"", body)
+        self.assertIn("async function siteAction(host,mode)", body)
+        self.assertIn("CLOSE · 444", body)
         self.assertIn("id=\"pollToggle\"", body)
         self.assertIn("function togglePolling()", body)
         self.assertIn("function filterInventory()", body)
@@ -319,14 +322,15 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
-    def test_legacy_stop_services_endpoint_cannot_stop_everything_without_selection(self):
+    def test_stop_services_is_queued_and_available_as_a_global_action(self):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
         with patch.object(control.threading, "Thread") as thread_factory:
             response = self.client.post("/dashboard/critical-control/stop-services", json={"csrf": "test-csrf"})
-        self.assertEqual(response.status_code, 409)
-        self.assertIn("Select the exact services", response.get_json()["error"])
-        thread_factory.assert_not_called()
+        self.assertEqual(response.status_code, 202)
+        self.assertTrue(response.get_json()["accepted"])
+        thread_factory.assert_called_once()
+        thread_factory.return_value.start.assert_called_once()
     def test_service_stop_is_queued_without_blocking_the_control_panel(self):
         with patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
