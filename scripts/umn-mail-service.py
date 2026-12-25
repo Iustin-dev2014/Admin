@@ -677,8 +677,8 @@ def install_bulwark_full(admin_ip):
 # are forwarded to the existing Admin Flask TLS listener on 8443.
 # Bind only to the Admin Tailscale IP: the runner's outbound-proxy owns
 # 127.0.0.2:443, which conflicts with a wildcard 0.0.0.0:443 listener.
-map $host $umn_critical_offline {{
-    default 0;
+map $host $umn_critical_mode {{
+    default "online";
     include /etc/nginx/umn/critical-control.map;
 }}
 server {{
@@ -1010,7 +1010,7 @@ server {{
 
     nginx_config = nginx_config.replace(
         "server {\n",
-        "server {\n    default_type text/html;\n    if ($umn_critical_offline) { return 503 '<!doctype html><html><head><meta charset=utf-8><title>UMN service offline</title></head><body><main><h1>Service temporarily unavailable</h1><p>This UMN application is intentionally stopped or under maintenance.</p><p>Open <a href=https://admin.umn.internal/control-panel>DASHBIRD Critical Control</a> to inspect and restore it.</p></main></body></html>'; }\n",
+        "server {\n    default_type text/html;\n    if ($umn_critical_mode = \"maintenance\") { return 503 '<!doctype html><html><head><meta charset=utf-8><title>UMN service offline</title></head><body><main><h1>Service temporarily unavailable</h1><p>This UMN application is intentionally stopped or under maintenance.</p><p>Open <a href=https://admin.umn.internal/control-panel>DASHBIRD Critical Control</a> to inspect and restore it.</p></main></body></html>'; }\n    if ($umn_critical_mode = \"closed\") { return 444; }\n",
     )
     run(["sudo", "install", "-d", "-m", "0755", "/etc/nginx/umn"])
     control_state_path = Path(os.environ.get(
