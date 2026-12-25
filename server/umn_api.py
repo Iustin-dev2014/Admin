@@ -7121,7 +7121,8 @@ async function loadCriticalControl(){
   const containerRoot=document.getElementById('criticalContainers');containerRoot.replaceChildren();
   containers.forEach(x=>{
    const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='RUNNING';
-   criticalRow(containerRoot,x.name,(x.image||'Docker container')+' · '+(x.status||''),stopped?'OFFLINE':'ONLINE',stopped?'START':'STOP',()=>criticalServiceAction('container',x.name,stopped?'start':'stop'));
+   const containerDetails=(x.image||'Docker container')+' · '+(x.status||'')+' · ID '+(x.container_id||'—')+' · ports '+(x.ports||'none')+' · health '+(x.health||'unknown')+' · restart '+(x.restart_policy||'unknown')+' · IP '+(x.network_ip||'—')+' · networks '+((x.networks||[]).join(', ')||'—')+' · mounts '+JSON.stringify(x.mounts||[]);
+   criticalRow(containerRoot,x.name,containerDetails,stopped?'OFFLINE':'ONLINE',stopped?'START':'STOP',()=>criticalServiceAction('container',x.name,stopped?'start':'stop'));
   });
   if(!containers.length)containerRoot.append(node('div','empty','No eligible containers were found.'));
   const minecraftRoot=document.getElementById('criticalMinecraft');minecraftRoot.replaceChildren();
