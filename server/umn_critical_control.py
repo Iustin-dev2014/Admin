@@ -885,8 +885,24 @@ def register_critical_control_routes(
             instance["maintenance_gate"] = "minecraft:" + instance["id"] in offline_targets
         for peer in peers:
             peer["maintenance_gate"] = "runner:" + str(peer.get("run_id") or "") in offline_targets
+        admin_node = {"hostname": "", "ip": "", "device_id": "", "online": False,
+                      "status": "offline", "run_id": str(os.environ.get("GITHUB_RUN_ID") or ""),
+                      "repository": "Iustin-dev2014/Admin"}
+        try:
+            self_info = (tailscale_peer_snapshot().get("Self") or {})
+            self_ips = [str(value) for value in (self_info.get("TailscaleIPs") or [])]
+            admin_node.update({
+                "hostname": str(self_info.get("HostName") or ""),
+                "ip": next((value for value in self_ips if value.startswith("100.")), ""),
+                "device_id": str(self_info.get("ID") or ""),
+                "online": bool(self_info and self_info.get("Online") is not False),
+                "status": "online" if self_info and self_info.get("Online") is not False else "starting",
+            })
+        except Exception as exc:
+            admin_node["error"] = type(exc).__name__ + ": " + str(exc)[:160]
+            admin_node["status"] = "starting" if admin_node["run_id"] else "offline"
         return {
-            "ok": True, "host": _host_metrics(), "services": services, "containers": containers,
+            "ok": True, "host": _host_metrics(), "admin_node": admin_node, "services": services, "containers": containers,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
             "sites": sites, "site_error": site_error,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
@@ -977,6 +993,52 @@ def register_critical_control_routes(
         except Exception as exc:
             app.logger.exception("Critical Control inventory failed.")
             return jsonify(ok=False, error="Inventory failed: " + type(exc).__name__ + ": " + str(exc)[:240]), 503
+
+    @app.get("/dashboard/critical-control/device-logs")
+    def critical_control_device_logs():
+        require_control()
+        kind = str(request.args.get("kind") or "")
+        run_id = str(request.args.get("run_id") or "")
+        if not re.fullmatch(r"\d{6,20}", run_id):
+            return jsonify(ok=False, error="Invalid workflow run ID."), 400
+        if kind == "personal":
+            repository = "Iustin-dev2014/Admin-Runners"
+            expected_paths = {".github/workflows/umn-personal-runner.yml"}
+        elif kind == "admin":
+            current_run = str(os.environ.get("GITHUB_RUN_ID") or "")
+            if not current_run or run_id != current_run:
+                return jsonify(ok=False, error="The requested run is not the active Admin Node session."), 403
+            repository = "Iustin-dev2014/Admin"
+            expected_paths = {".github/workflows/umn-admin-node.yml"}
+        elif kind == "minecraft":
+            repository = "Iustin-dev2014/Minecraft-Hosting"
+            try:
+                registry = load_registry()
+                owned = any(
+                    isinstance(item, dict)
+                    and str(item.get("run_id") or "") == run_id
+                    and str(item.get("repository") or "").lower() == repository.lower()
+                    and not item.get("revoked") and not item.get("unregistered")
+                    for item in (registry.get("instances") or {}).values()
+                )
+            except Exception:
+                owned = False
+            if not owned:
+                return jsonify(ok=False, error="The workflow run is not attached to a registered Minecraft Hosting instance."), 403
+            expected_paths = {".github/workflows/hosting-dispatch.yml", ".github/workflows/hosting-V1.19-umn.yml"}
+        else:
+            return jsonify(ok=False, error="Unknown device workflow type."), 400
+        try:
+            from server.umn_personal_runner_admin import fetch_github_run_logs
+            data = fetch_github_run_logs(repository, run_id)
+            if data.get("path") and data["path"] not in expected_paths:
+                return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
+            if kind == "personal" and data.get("workflow_path") not in expected_paths:
+                return jsonify(ok=False, error="The selected run does not belong to the Personal Runner workflow."), 403
+            return jsonify(data)
+        except Exception as exc:
+            app.logger.exception("Could not retrieve GitHub device workflow logs.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
 
     def run_selection_action(action: str, targets: list[dict[str, str]]) -> None:
         try:
