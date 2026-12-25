@@ -1543,14 +1543,6 @@ print("Suma:", sum(squared))</code></pre>
  </div>
 </section>
 <section class="shell section">
- <section class="shell section depth-section" id="vgpu-field-notes">
-  <div class="depth-heading reveal">
-   <span class="eyebrow">NEXORA · VGPU FIELD NOTES</span>
-   <h2>200 de repere animate despre <span class="gradient-text">platforma distribuită.</span></h2>
-   <p>Un tur tehnic al Personal Runners, modelelor MTX, profilurilor vGPU, cache-ului AI, workspace-ului și protecției gVisor.</p>
-  </div>
-  <div id="nexora-200-notes" class="nexora-notes" aria-live="polite"></div>
- </section>
  <div class="final-cta reveal" id="incepe">
   <span class="eyebrow">UMN NEXORA · READY WHEN YOU ARE</span>
   <h2>Ai ajuns la capătul turului.<br><span class="gradient-text">Acum e rândul ideilor tale.</span></h2>
@@ -1569,64 +1561,6 @@ print("Suma:", sum(squared))</code></pre>
  <div>© UMN · NEXORA</div>
 </footer>
 <script>
-
-const noteRoot=document.getElementById("nexora-200-notes");
-if(noteRoot){
- const topics=[
- ["Personal Runner","runner personal standard oferă 4 vCPU și 16 GB RAM pentru sesiuni NEXORA."],
- ["Runner selection","scheduler-ul compară runner-ele online și eligibile înainte de lansare."],
- ["Admin runner","Admin Node rămâne un runner distinct, cu politica sa de resurse."],
- ["Least-loaded routing","selecția urmărește capacitatea disponibilă, nu doar numărul de conexiuni."],
- ["MTX 2080","model virtual orientat spre compute, Python și experimente compacte."],
- ["MTX 3060","model virtual pentru fluxuri AI, imagini și video."],
- ["Balanced profile","echilibrează sarcinile de notebook și calculele generale."],
- ["Compute profile","prioritizează operațiile numerice și procesarea Python."],
- ["AI profile","configurează runtime-ul pentru fluxuri AI și inferență."],
- ["Graphics profile","orientează pipeline-urile spre procesare vizuală."],
- ["Mixed profile","combină workload-uri de compute, AI și grafică."],
- ["No VGPU account","acceleratorul se configurează din contul NEXORA, fără identitate separată."],
- ["JupyterLab settings","meniul Accelerator expune doar modelul și profilul."],
- ["One-click activation","aplicarea setării checkpoint-uiește workspace-ul înainte de restart."],
- ["Driver validation","driverul vGPU este verificat înainte ca sesiunea să fie declarată pregătită."],
- ["Model cache","cache-ul AI este pregătit în backing storage persistent."],
- ["Partial downloads","fișierele .part sunt scrise lângă destinația modelului, nu în rootfs."],
- ["Resume support","transferurile incomplete pot fi reluate fără a scrie în containerul read-only."],
- ["SHA-256","integritatea fișierelor este verificată înainte de publicarea cache-ului."],
- ["Read-only runtime","cache-ul validat este expus sesiunii în mod read-only."],
- ["RealVisXL","MTX 3060 pregătește modelul RealVisXL pentru fluxuri de imagini."],
- ["FastWan","MTX 3060 pregătește resursele FastWan pentru fluxuri video."],
- ["Workspace","proiectele rămân în spațiul persistent /workspace."],
- ["Encrypted checkpoints","checkpoint-urile protejează starea workspace-ului între restarturi."],
- ["Restore verification","integritatea checkpoint-ului este verificată înainte de restaurare."],
- ["gVisor","fiecare sesiune rulează într-un sandbox separat."],
- ["Read-only root","root filesystem-ul containerului rămâne read-only în modul normal."],
- ["Root mode","UID 0 este limitat la containerul propriu, nu la host."],
- ["Network isolation","containerul folosește o rețea controlată și rute private autorizate."],
- ["No host mounts","workspace-ul nu oferă acces la fișierele administrative ale hostului."],
- ["CPU budget","numărul de thread-uri este limitat la bugetul runnerului."],
- ["RAM budget","NEXORA admite sesiuni numai după verificarea backing-ului de memorie."],
- ["16 GB ceiling","containerul NEXORA are un plafon de 16 GiB RAM."],
- ["4 vCPU","Personal Runner oferă patru vCPU pentru execuția sesiunii."],
- ["10 GB workspace","spațiul de lucru standard este separat de cache-ul modelelor."],
- ["Session timer","timerul și checkpoint-urile limitează durata sesiunilor interactive."],
- ["Background jobs","joburile rulează în sandbox-uri separate de notebook-ul interactiv."],
- ["One-Shot","execuțiile punctuale primesc containere temporare dedicate."],
- ["Resource monitor","CPU, RAM și spațiul workspace-ului pot fi urmărite din Center."],
- ["Version history","versiunile salvate permit revenirea la un checkpoint anterior."],
- ["Failure recovery","la o tranziție eșuată, NEXORA încearcă să restaureze preferința anterioară."]
- ];
- const stages=[["SELECT","alegerea este explicită și salvată pentru identitatea curentă."],["PREPARE","resursele și dependențele sunt verificate înainte de pornire."],["EXECUTE","sarcina rulează în containerul propriu, izolat de celelalte sesiuni."],["VERIFY","starea și rezultatul sunt validate înainte de confirmarea operației."],["PRESERVE","workspace-ul și configurarea sunt păstrate pentru următoarea sesiune."]];
- let number=0;const fragment=document.createDocumentFragment();
- topics.forEach(([topic,detail])=>stages.forEach(([stage,action])=>{
-  number++;const row=document.createElement("article");row.className="nexora-note";
-  const index=document.createElement("b");index.textContent=String(number).padStart(3,"0")+" · "+stage;
-  const text=document.createElement("span");const strong=document.createElement("strong");strong.textContent=topic+" — ";
-  text.append(strong,document.createTextNode(detail+" "+action));row.append(index,text);fragment.append(row);
- }));
- noteRoot.append(fragment);
- if("IntersectionObserver" in window){const observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add("visible");observer.unobserve(entry.target);}}),{rootMargin:"120px 0px",threshold:.04});noteRoot.querySelectorAll(".nexora-note").forEach(row=>observer.observe(row));}
- else noteRoot.querySelectorAll(".nexora-note").forEach(row=>row.classList.add("visible"));
-}
 
 const progress = document.getElementById("pageProgress");
 let progressFrame = 0;
