@@ -360,6 +360,9 @@ def _service_hosts(offline: set[str]) -> set[str]:
         hosts.update(HOSTS_BY_SERVICE.get(key, ()))
         if key.startswith("postgresql@"):
             hosts.update(HOSTS_BY_SERVICE["postgresql"])
+        for service_name, service_hosts in HOSTS_BY_SERVICE.items():
+            if key.startswith(service_name + "-") or key.startswith(service_name + "@"):
+                hosts.update(service_hosts)
         for prefix in ("redis", "php", "rabbitmq"):
             if key.startswith(prefix):
                 hosts.update(HOSTS_BY_SERVICE[prefix])
@@ -486,7 +489,7 @@ def register_critical_control_routes(
     active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
     sync_admin_vault_snapshot: Callable[[], Any],
 ) -> None:
-    from flask import Response, abort, g, jsonify, request, session
+    from flask import Response, abort, g, jsonify, redirect, request, session
 
     @app.before_request
     def critical_control_full_stop_lockdown():
@@ -495,10 +498,12 @@ def register_critical_control_routes(
             return None
         path = str(request.path or "")
         allowed = {
-            "/dashboard", "/dashboard/login", "/dashboard/logout",
+            "/control-panel", "/dashboard", "/dashboard/login", "/dashboard/logout",
             "/dashboard/recovery", "/dashboard/recovery/sign-in",
         }
-        if path in allowed or path.startswith("/dashboard/critical-control/"):
+        if path == "/dashboard" and session.get("umn_dashboard_authenticated") is True:
+            return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
+        if path in allowed or path.startswith("/control-panel/") or path.startswith("/dashboard/critical-control/"):
             return None
         if path.startswith("/dashboard/") or path.startswith("/api/dashboard/"):
             return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
@@ -551,6 +556,25 @@ def register_critical_control_routes(
             abort(401)
         if not _elevated(session):
             abort(403, description="Fresh Admin password confirmation required.")
+
+    @app.get("/control-panel")
+    def critical_control_page():
+        if not dashboard_authenticated():
+            return redirect("/dashboard", code=303)
+        csrf = session.setdefault("umn_dashboard_csrf", os.urandom(24).hex())
+        template_path = Path(__file__).resolve().parent / "templates" / "control_panel.html"
+        try:
+            page = template_path.read_text(encoding="utf-8")
+        except OSError:
+            app.logger.exception("Dedicated DASHBIRD control-panel template is unavailable.")
+            return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
+        response = Response(page.replace("__CSRF__", json.dumps(csrf)), content_type="text/html; charset=utf-8")
+        response.headers["Cache-Control"] = "no-store, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
 
     def inventory() -> dict[str, Any]:
         services = _unit_inventory()
@@ -647,6 +671,111 @@ def register_critical_control_routes(
         except Exception as exc:
             app.logger.exception("Critical Control inventory failed.")
             return jsonify(ok=False, error="Inventory failed: " + type(exc).__name__ + ": " + str(exc)[:240]), 503
+
+    def run_selection_action(action: str, targets: list[dict[str, str]]) -> None:
+        try:
+            _record_job(state="running", action=action, progress=0, completed=0, total=max(1, len(targets)), message="Preparing selected lifecycle operations…", steps=[])
+            state = _state_file()
+            offline = set(state.get("offline_targets") or [])
+            if action == "stop":
+                offline.update(item["name"] for item in targets)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
+                _write_maintenance_map(offline)
+            for item in targets:
+                name = item["name"]
+                kind = item["type"]
+                try:
+                    command = ["systemctl", action, name] if kind == "service" else ["docker", "stop", "--time", "10", name] if action == "stop" else ["docker", "start", name]
+                    result = _sudo(command, timeout=90 if kind == "service" else 45)
+                    if result.returncode:
+                        raise RuntimeError((result.stderr or result.stdout)[-360:])
+                    if action == "start":
+                        offline.discard(name)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                    _step(("Service" if kind == "service" else "Container") + " " + ("OFFLINE" if action == "stop" else "ONLINE") + ": " + name)
+                except Exception as exc:
+                    _step(kind.title() + " " + action + " failed: " + name + " · " + str(exc)[:220], False)
+            if action == "start":
+                try:
+                    _write_maintenance_map(offline)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    persist_control_state()
+                except Exception as exc:
+                    offline.update(item["name"] for item in targets)
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    try:
+                        _write_maintenance_map(offline)
+                    except Exception:
+                        LOGGER.exception("Could not retain the 503 maintenance map after selected service start.")
+                    _step("Nginx maintenance gate could not be cleared; selected targets remain marked OFFLINE: " + str(exc)[:180], False)
+            job = _job_snapshot()
+            failed = any(not item.get("ok") for item in job.get("steps", []))
+            _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=len(targets), total=max(1, len(targets)), message="Selected lifecycle operation completed with errors." if failed else ("Selected services and containers are OFFLINE." if action == "stop" else "Selected offline services and containers are ONLINE."))
+        except Exception as exc:
+            LOGGER.exception("DASHBIRD selected service operation failed.")
+            _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+
+    @app.post("/dashboard/critical-control/selection")
+    def critical_control_selection():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        action = str(payload.get("action") or "")
+        raw_targets = payload.get("targets")
+        if action not in {"start", "stop"} or not isinstance(raw_targets, list) or not 1 <= len(raw_targets) <= 250:
+            return jsonify(ok=False, error="Choose between 1 and 250 valid service/container targets."), 400
+        if _state_file().get("full_stop_active"):
+            return jsonify(ok=False, error="FULL STOP mode is active. Use FULL START to restore the fleet."), 409
+        try:
+            current = inventory()
+            service_states = {x["name"]: x for x in current["services"]}
+            container_states = {x["name"]: x for x in current["containers"]}
+            targets: list[dict[str, str]] = []
+            seen: set[tuple[str, str]] = set()
+            for raw in raw_targets:
+                if not isinstance(raw, dict):
+                    return jsonify(ok=False, error="A selected target has an invalid shape."), 400
+                kind = str(raw.get("type") or "")
+                name = str(raw.get("name") or "")
+                identity = (kind, name)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                if kind == "service":
+                    item = service_states.get(name)
+                    if not _is_managed_unit(name) or not item or not item.get("available"):
+                        return jsonify(ok=False, error="A selected systemd service is not managed or is not present in the live inventory: " + name), 403
+                    online = item.get("state") == "ACTIVE"
+                elif kind == "container":
+                    item = container_states.get(name)
+                    if not _is_managed_container(name) or not item:
+                        return jsonify(ok=False, error="A selected Docker container is not managed or is not present in the live inventory: " + name), 403
+                    online = item.get("state") == "RUNNING"
+                else:
+                    return jsonify(ok=False, error="Only managed systemd services and Docker containers can be selected here."), 400
+                if action == "stop" and not online:
+                    return jsonify(ok=False, error="Selected target is already OFFLINE: " + name), 409
+                if action == "start" and online:
+                    return jsonify(ok=False, error="Selected target is already ONLINE: " + name), 409
+                targets.append({"type": kind, "name": name})
+            if not targets:
+                return jsonify(ok=False, error="No valid targets were selected."), 400
+        except Exception as exc:
+            app.logger.exception("Could not validate selected Emergency Control targets.")
+            return jsonify(ok=False, error="Live inventory validation failed: " + str(exc)[:220]), 503
+        with _LOCK:
+            if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
+                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
+            _JOB.update(state="running", action="selected-" + action, progress=0, completed=0, total=len(targets), message="Selected lifecycle operation queued…", steps=[])
+            thread = threading.Thread(target=run_selection_action, args=(action, targets), name="umn-critical-selected-" + action, daemon=True)
+            thread.start()
+        return jsonify(ok=True, accepted=True, action=action, target_count=len(targets))
 
     @app.post("/dashboard/critical-control/service")
     def critical_control_service():
