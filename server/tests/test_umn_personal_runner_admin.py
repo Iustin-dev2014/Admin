@@ -9,6 +9,21 @@ from server import umn_personal_runner_admin as runners
 
 
 class PersonalRunnerInventoryTests(unittest.TestCase):
+    @patch.object(runners, "configured_personal_runner_repositories", return_value=[runners.REPOSITORY])
+    @patch.object(runners.requests, "get")
+    @patch.object(runners, "github_app_token", return_value="app-token")
+    def test_personal_runner_repository_lookup_accepts_numeric_workflow_run_id(self, token, get, configured):
+        get.return_value = SimpleNamespace(
+            status_code=200,
+            json=lambda: {"path": runners.WORKFLOW_PATH, "id": 12345678},
+        )
+        self.assertEqual(
+            runners.find_personal_runner_repository("12345678"),
+            runners.REPOSITORY,
+        )
+        get.assert_called_once()
+        self.assertIn("/actions/runs/12345678", get.call_args.args[0])
+
     def test_inventory_accepts_only_exact_tagged_runner_hostname_and_tailnet_ip(self):
         snapshot = {"Peer": {
             "a": {"HostName": "umn-personal-runner-12345678", "Tags": ["tag:umn-instance"],
