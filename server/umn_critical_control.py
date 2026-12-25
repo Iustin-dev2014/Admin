@@ -337,8 +337,8 @@ def register_critical_control_routes(
                 peer["online"] = False
         return {
             "ok": True, "services": services, "containers": containers,
-            "personal_runners": peers, "minecraft_instances": instances,
-            "runner_error": runner_error, "registry_error": registry_error,
+            "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
+            "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
             "can_full_start": bool(state.get("last_full_stop_snapshot")),
             "can_start_services": bool(state.get("service_only_snapshot")),
