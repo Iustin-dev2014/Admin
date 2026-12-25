@@ -45,6 +45,36 @@ missing = REQUIRED - set(by_name)
 if missing:
     raise SystemExit("Admin workflow is missing required UMN Cloud steps: " + repr(sorted(missing)))
 
+# Cache cleanup is a one-time migration, never a per-restart action. The
+# permanent runtime/model/memory namespaces must survive every Admin restart.
+cache_marker = by_name.get("Restore one-time legacy cache migration marker")
+cache_purge = by_name.get("Purge legacy AI caches once before first permanent restore")
+cache_marker_save = by_name.get("Save one-time legacy cache migration marker")
+legacy_retire = by_name.get("Retire legacy UMN service cache keys once after migration")
+memory_restore = by_name.get("Restore persistent UMN AI memory and response cache")
+memory_save = by_name.get("Persist permanent UMN AI memory cache between Admin workflow runs")
+if not all((cache_marker, cache_purge, cache_marker_save, legacy_retire, memory_restore, memory_save)):
+    raise SystemExit("Admin workflow is missing the one-time permanent cache migration stages.")
+if cache_purge.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
+    raise SystemExit("Legacy AI cache purge must run only when the permanent migration marker is absent.")
+if cache_marker_save.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
+    raise SystemExit("The one-time migration marker must be saved immediately after its first cleanup.")
+if legacy_retire.get("if") != "${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}":
+    raise SystemExit("Legacy cache retirement must run only once, after migration.")
+purge_script = cache_purge.get("run", "")
+if "umn-permanent-20261225-ai-runtime-" in purge_script or "umn-permanent-20261225-ai-gemma-" in purge_script:
+    raise SystemExit("The one-time purge must never delete active permanent runtime or Gemma caches.")
+if "umn-permanent-20261225-ai-memory-" in purge_script or "umn-permanent-20261219-ai-memory-" in purge_script:
+    raise SystemExit("AI memory must be restored and migrated before any legacy memory cache is retired.")
+if "umn-nexora-" in purge_script or "umn-admin-pip-" in purge_script:
+    raise SystemExit("The one-time AI migration must not delete reusable NEXORA or pip caches.")
+if "umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}" not in memory_save.get("with", {}).get("key", ""):
+    raise SystemExit("Persistent AI memory must be saved to the active permanent v2 namespace.")
+restore_keys = memory_restore.get("with", {}).get("restore-keys", "")
+if "umn-permanent-20261219-ai-memory-" not in restore_keys:
+    raise SystemExit("The first migration must restore the previous permanent memory cache before retiring it.")
+print("PASS: one-time cache migration marker protects permanent AI, NEXORA and Cloud caches.")
+
 names = [step.get("name") for step in steps]
 if names.index("One-time recovery START for the offline Minecraft Hosting runner") >= names.index("Verify UMN NEXORA public HTTPS endpoint"):
     raise SystemExit("The last Admin runner startup must finish before the NEXORA E2E check.")
