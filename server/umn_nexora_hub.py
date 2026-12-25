@@ -38,6 +38,7 @@ def init_db():
   CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,username TEXT NOT NULL,mode TEXT NOT NULL,runner_id TEXT NOT NULL,state TEXT NOT NULL,exit_code INTEGER,duration_ms INTEGER,output TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS onboarding_emails(username TEXT PRIMARY KEY COLLATE NOCASE,email TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,attempted_at INTEGER NOT NULL DEFAULT 0,sent_at INTEGER NOT NULL DEFAULT 0,message_id TEXT NOT NULL,last_error TEXT NOT NULL DEFAULT '');
   CREATE TABLE IF NOT EXISTS nexora_sessions(username TEXT PRIMARY KEY COLLATE NOCASE,started_at INTEGER NOT NULL,deadline INTEGER NOT NULL,budget_seconds INTEGER NOT NULL DEFAULT 300);
+  CREATE TABLE IF NOT EXISTS account_limits(username TEXT PRIMARY KEY COLLATE NOCASE,cpu_limit REAL NOT NULL DEFAULT 0,memory_gib INTEGER NOT NULL DEFAULT 16,workspace_limit_mib INTEGER NOT NULL DEFAULT 10240,updated_at INTEGER NOT NULL DEFAULT 0,updated_by TEXT NOT NULL DEFAULT '');
 """)
   if "email_verified_at" not in {r[1] for r in db.execute("PRAGMA table_info(accounts)")}:
    db.execute("ALTER TABLE accounts ADD COLUMN email_verified_at INTEGER NOT NULL DEFAULT 0")
