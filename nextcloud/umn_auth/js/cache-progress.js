@@ -88,6 +88,7 @@
         const error = node.querySelector('.umn-error');
         const close = node.querySelector('.umn-close');
         if (job.status === 'failed') {
+            pollRequested = false;
             error.textContent = job.error || 'Cache snapshot failed. Admin will retry on its next checkpoint.';
             error.hidden = false;
             close.hidden = false;
@@ -104,8 +105,6 @@
                 (job.files || 0) + ' files · ' + (job.folders || 0) + ' folders';
             lastDoneJob = job.job_id || lastDoneJob;
             window.setTimeout(() => { if (node) node.hidden = true; }, 2200);
-        } else if (job.status === 'failed') {
-            pollRequested = false;
         }
     }
 
