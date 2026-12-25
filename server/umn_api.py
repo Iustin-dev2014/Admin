@@ -7114,7 +7114,7 @@ async function loadCriticalControl(){
   document.getElementById('criticalServiceCount').textContent=services.length;
   document.getElementById('criticalContainerCount').textContent=containers.length;
   document.getElementById('criticalMinecraftCount').textContent=minecraft.length;
-  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.filter(x=>!(d.offline_targets||[]).includes('runner:'+x.run_id)).length||runners.length;
+  document.getElementById('criticalRunnerCount').textContent=runnerWorkflows.filter(x=>!(d.offline_targets||[]).includes('runner:'+x.run_id)).length||runners.filter(x=>x.online).length;
   const host=d.host||{},hostRoot=document.getElementById('criticalHost');hostRoot.replaceChildren();
   const ramPercent=host.memory_total_bytes?Math.round(host.memory_used_bytes*100/host.memory_total_bytes):0;
   const disk=host.disk||{},diskPercent=disk.total_bytes?Math.round(disk.used_bytes*100/disk.total_bytes):0;
