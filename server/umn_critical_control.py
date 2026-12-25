@@ -1146,7 +1146,7 @@ def register_critical_control_routes(
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
                     for item in [*active_runner_workflows, *online_runners]
-                    if re.fullmatch(r"\\d{6,20}", str(item.get("run_id") or ""))
+                    if re.fullmatch(r"\d{6,20}", str(item.get("run_id") or ""))
                 }, key=int)
                 snapshot = {"services": active_services, "containers": active_containers, "personal_runner_count": len(runner_run_ids), "minecraft_instances": active_instances, "personal_runner_runs": runner_run_ids, "created_at": int(time.time())}
                 service_snapshot = state.get("service_only_snapshot") or {}
@@ -1158,7 +1158,7 @@ def register_critical_control_routes(
                 all_targets = set(previous_offline)
                 all_targets.update(snapshot["services"] + snapshot["containers"])
                 all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
-                all_targets.update("runner:" + str(item["run_id"]) for item in active_runner_workflows)
+                all_targets.update("runner:" + run_id for run_id in runner_run_ids)
                 state["offline_targets"] = sorted(all_targets)
                 _save_state(state)
                 try:
