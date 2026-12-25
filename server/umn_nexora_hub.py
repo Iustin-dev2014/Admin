@@ -921,9 +921,25 @@ class NexoraAcceleratorHandler(BaseHandler):
   previous=dict(previous) if previous else {"mode":"cpu","profile":"balanced","accelerator_model":"mtx2080"}
   target={"mode":mode,"profile":profile,"accelerator_model":model}
   force_cpu_rotation=(mode=="cpu" and bool(driver.get("installed")))
-  if previous==target and not force_cpu_rotation:
+  # A saved preference is not proof that the running container actually uses
+  # it. Older transitions could persist the DB row while a stale CPU container
+  # remained active. Only skip a restart when the live Docker environment also
+  # matches the requested mode/model/profile.
+  active_runtime_matches=False
+  if getattr(spawner,"container_id",None) and getattr(spawner,"runner",None):
+   try:
+    from server.umn_nexora_spawner import command
+    probe=command(spawner.runner,["docker","inspect","-f","{{json .Config.Env}}",spawner.container_id],timeout=20,check=False)
+    if probe.returncode==0:
+     live_env=json.loads(probe.stdout.decode("utf-8","replace") or "[]")
+     live_env=dict(item.split("=",1) for item in live_env if isinstance(item,str) and "=" in item)
+     active_runtime_matches=(live_env.get("UMN_VGPU_MODE","cpu")==mode and
+      (mode=="cpu" or (live_env.get("UMN_VGPU_MODEL")==model and live_env.get("UMN_VGPU_PROFILE")==profile)))
+   except Exception:
+    self.log.exception("Could not verify the live NEXORA accelerator environment; a corrective restart will be attempted.")
+  if previous==target and not force_cpu_rotation and active_runtime_matches:
    self.finish(json_encode({"ok":True,"unchanged":True,"mode":mode,"model":model,"profile":profile,
-    "restart_required":False,"message":"Acceleratorul selectat este deja activ."}))
+    "restart_required":False,"message":"Acceleratorul selectat este deja activ și verificat în container."}))
    return
   from server.umn_nexora_spawner import UMNNexoraSpawner
   if not isinstance(spawner,UMNNexoraSpawner):
