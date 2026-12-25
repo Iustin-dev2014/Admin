@@ -916,6 +916,113 @@ def register_critical_control_routes(
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
         }
 
+    def resolve_task_manager_target(kind: str, identifier: str) -> str | None:
+        """Return a verified Tailscale IP, or None for the current Admin Node."""
+        if kind == "admin":
+            current_run = str(os.environ.get("GITHUB_RUN_ID") or "")
+            if not current_run or identifier != current_run:
+                raise ValueError("The requested process list is not the active Admin Node session.")
+            return None
+        snapshot = tailscale_peer_snapshot()
+        if kind == "personal":
+            peer = next((item for item in personal_runner_peers(snapshot)
+                         if str(item.get("run_id") or "") == identifier and item.get("online")), None)
+            if not peer:
+                raise RuntimeError("Personal Runner is not online in the verified Tailscale inventory.")
+            return str(peer["ip"])
+        if kind == "minecraft":
+            registry = load_registry()
+            item = (registry.get("instances") or {}).get(identifier)
+            if not isinstance(item, dict) or item.get("revoked") or item.get("unregistered"):
+                raise ValueError("Minecraft Hosting instance is not registered.")
+            if str(item.get("repository") or "").lower() != "iustin-dev2014/minecraft-hosting":
+                raise ValueError("Minecraft instance repository identity is not approved.")
+            address = str(item.get("tailscale_ip") or "")
+            peer = next((value for value in (snapshot.get("Peer") or {}).values()
+                         if isinstance(value, dict)
+                         and address in [str(ip) for ip in (value.get("TailscaleIPs") or [])]
+                         and value.get("Online") is True
+                         and "tag:umn-instance" in (value.get("Tags") or [])), None)
+            if not address or not peer:
+                raise RuntimeError("Minecraft Hosting device is not online in the verified Tailscale inventory.")
+            return address
+        raise ValueError("Unknown task manager device type.")
+
+    def read_process_inventory(kind: str, identifier: str) -> list[dict[str, Any]]:
+        address = resolve_task_manager_target(kind, identifier)
+        command = ["ps", "-eo", "pid,ppid,user,comm,pcpu,pmem,rss,stat,etime,args", "--sort=-pcpu"]
+        result = _sudo(command, timeout=15) if address is None else _run(
+            ["tailscale", "ssh", "root@" + address, *command], timeout=25
+        )
+        if result.returncode:
+            raise RuntimeError("Root process inventory failed: " + (result.stderr or result.stdout)[-240:])
+        processes = []
+        for line in (result.stdout or "").splitlines()[1:]:
+            fields = line.strip().split(None, 9)
+            if len(fields) < 10:
+                continue
+            try:
+                pid, ppid = int(fields[0]), int(fields[1])
+                if pid <= 0:
+                    continue
+                processes.append({
+                    "pid": pid, "ppid": ppid, "user": fields[2], "name": fields[3],
+                    "cpu_percent": fields[4], "memory_percent": fields[5],
+                    "rss_kib": fields[6], "state": fields[7], "elapsed": fields[8],
+                    "command": fields[9][:1200],
+                })
+            except (TypeError, ValueError):
+                continue
+        return processes
+
+    @app.get("/dashboard/critical-control/task-manager")
+    def critical_control_task_manager():
+        require_control()
+        kind = str(request.args.get("kind") or "")
+        identifier = str(request.args.get("id") or "")
+        if kind not in {"admin", "personal", "minecraft"} or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", identifier):
+            return jsonify(ok=False, error="Invalid task manager target."), 400
+        try:
+            address = resolve_task_manager_target(kind, identifier)
+            processes = read_process_inventory(kind, identifier)
+            return jsonify(ok=True, kind=kind, id=identifier, ip=address or "local Admin Node",
+                            process_count=len(processes), processes=processes)
+        except Exception as exc:
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
+    @app.post("/dashboard/critical-control/task-manager/kill")
+    def critical_control_task_manager_kill():
+        require_control()
+        payload = request.get_json(silent=True) or {}
+        if not dashboard_csrf_ok(payload):
+            abort(403)
+        kind = str(payload.get("kind") or "")
+        identifier = str(payload.get("id") or "")
+        raw_pid = payload.get("pid")
+        if kind not in {"admin", "personal", "minecraft"} or not re.fullmatch(r"[A-Za-z0-9._-]{1,40}", identifier):
+            return jsonify(ok=False, error="Invalid task manager target."), 400
+        if isinstance(raw_pid, bool) or not str(raw_pid).isdigit() or int(raw_pid) <= 1:
+            return jsonify(ok=False, error="Select a valid process ID greater than 1."), 400
+        pid = int(raw_pid)
+        try:
+            address = resolve_task_manager_target(kind, identifier)
+            current = next((item for item in read_process_inventory(kind, identifier) if item["pid"] == pid), None)
+            if not current:
+                return jsonify(ok=False, error="The selected process no longer exists; refresh the Task Manager."), 409
+            protected_names = {"systemd", "sshd", "tailscaled", "dockerd", "containerd", "nginx",
+                               "coredns", "dbus-daemon", "systemd-resolve", "systemd-network"}
+            if current["name"] in protected_names or current["name"].startswith("umn-admin"):
+                return jsonify(ok=False, error="This process is protected because it provides remote recovery or network access."), 403
+            command = ["kill", "-TERM", "--", str(pid)]
+            result = _sudo(command, timeout=10) if address is None else _run(
+                ["tailscale", "ssh", "root@" + address, *command], timeout=15
+            )
+            if result.returncode:
+                raise RuntimeError("SIGTERM failed: " + (result.stderr or result.stdout)[-220:])
+            return jsonify(ok=True, pid=pid, signal="SIGTERM", message="SIGTERM sent to " + current["name"] + " (PID " + str(pid) + ").")
+        except Exception as exc:
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
     @app.post("/dashboard/critical-control/site")
     def critical_control_site():
         require_control()
