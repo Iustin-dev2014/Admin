@@ -1009,8 +1009,8 @@ server {{
     pypi_cache.unlink(missing_ok=True)
 
     nginx_config = nginx_config.replace(
-        "server {\\n",
-        "server {\\n    if ($umn_critical_offline) { return 503 \\"503 SERVICE UNAVAILABLE\\"; }\\n",
+        "server {\n",
+        "server {\n    if ($umn_critical_offline) { return 503 \"503 SERVICE UNAVAILABLE\"; }\n",
     )
     run(["sudo", "install", "-d", "-m", "0755", "/etc/nginx/umn"])
     if run(["sudo", "test", "-f", "/etc/nginx/umn/critical-control.map"], check=False).returncode:
