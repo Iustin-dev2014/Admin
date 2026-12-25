@@ -180,7 +180,10 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
 
     public function userExists($uid): bool {
         try {
-            return $this->findByUid((string)$uid) !== null;
+            // Nextcloud calls userExists() before checkPassword() for native
+            // browser login. Accept both canonical usernames and verified UMN
+            // email aliases here; checkPassword() still returns the canonical UID.
+            return $this->findByIdentity((string)$uid) !== null;
         } catch (\Throwable $exception) {
             $this->logDatabaseFailure('user_lookup', $exception);
             return false;
