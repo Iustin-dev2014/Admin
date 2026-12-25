@@ -80,6 +80,22 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         sudo.assert_not_called()
 
+    def test_systemd_inventory_batches_and_parses_multiple_services(self):
+        listing = subprocess.CompletedProcess([], 0, "umn-nexora.service enabled\npostgresql.service enabled\n", "")
+        details = subprocess.CompletedProcess(
+            [], 0,
+            "Id=umn-nexora.service\nActiveState=active\nSubState=running\nMainPID=123\nMemoryCurrent=4096\nCPUUsageNSec=1000000000\n"
+            "Id=postgresql.service\nActiveState=inactive\nSubState=dead\nMainPID=0\nMemoryCurrent=0\nCPUUsageNSec=0\n",
+            "",
+        )
+        with patch.object(control, "_sudo", side_effect=[listing, details]) as sudo:
+            items = control._unit_inventory()
+        self.assertEqual([item["name"] for item in items], ["postgresql.service", "umn-nexora.service"])
+        self.assertEqual(items[1]["state"], "ACTIVE")
+        self.assertEqual(items[1]["pid"], 123)
+        self.assertEqual(items[0]["state"], "INACTIVE")
+        self.assertEqual(sudo.call_count, 2)
+
     def test_only_managed_application_units_are_exposed(self):
         self.assertTrue(control._is_managed_unit("umn-nexora.service"))
         self.assertTrue(control._is_managed_unit("postgresql.service"))
