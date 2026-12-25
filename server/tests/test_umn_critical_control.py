@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from flask import Flask, session
 
@@ -15,6 +15,7 @@ class CriticalControlTests(unittest.TestCase):
     def setUp(self):
         with control._LOCK:
             control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
+        self.vault_sync = Mock()
         self.app = Flask(__name__)
         self.app.secret_key = "test-only"
         self.app.config.update(TESTING=True)
@@ -31,7 +32,7 @@ class CriticalControlTests(unittest.TestCase):
             lambda run_id, snapshot=None: {"run_id": run_id},
             lambda: {"request_id": "test-runner"},
             lambda: [],
-            lambda: None,
+            self.vault_sync,
         )
         self.client = self.app.test_client()
         with self.client.session_transaction() as state:
@@ -145,6 +146,7 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("umn-nexora.service", control._state_file()["offline_targets"])
                 write_map.assert_called_once()
+                self.vault_sync.assert_called_once()
                 self.assertEqual(sudo.call_args.args[0][-2:], ["stop", "umn-nexora.service"])
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
