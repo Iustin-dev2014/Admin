@@ -859,6 +859,11 @@ def register_critical_control_routes(
         runner_error = runner_data["runner_error"]
         workflow_error = runner_data["workflow_error"]
         try:
+            runner_lifecycle = load_personal_runner_admin_module().personal_runner_lifecycle()
+        except Exception as exc:
+            runner_lifecycle = []
+            runner_error = (runner_error + " | " if runner_error else "") + "Lifecycle: " + type(exc).__name__
+        try:
             registry = load_registry()
             instances = []
             for instance_id, item in (registry.get("instances") or {}).items():
@@ -909,7 +914,8 @@ def register_critical_control_routes(
             admin_node["status"] = "starting" if admin_node["run_id"] else "offline"
         return {
             "ok": True, "host": _host_metrics(), "admin_node": admin_node, "services": services, "containers": containers,
-            "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
+            "personal_runners": peers, "personal_runner_workflows": runner_workflows,
+            "personal_runner_lifecycle": runner_lifecycle, "minecraft_instances": instances,
             "sites": sites, "site_error": site_error,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
