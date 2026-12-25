@@ -452,13 +452,6 @@ jobs:
           printf 'legacy AI cache migration completed once; active permanent namespaces preserved.\n' > .cache/umn-ai-cache-maintenance/legacy-purge-v1
           echo "[UMN AI Cache] Obsolete namespaces purged once. New runtime, Gemma and memory namespaces are preserved."
 
-      - name: Save one-time legacy cache migration marker
-        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
-          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
-
       - name: Restore permanent llama.cpp runtime and Qwen3 model cache
         uses: actions/cache/restore@v4
         with:
@@ -4259,6 +4252,15 @@ jobs:
           PY
             fi
           done
+      - name: Persist permanent UMN AI memory cache between Admin workflow runs
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .umn-ai-memory-cache
+            database/umn-max-features.sqlite3
+            database/.umn-max-vault.key
+          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Retire legacy UMN service cache keys once after migration
         if: ${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}
         env:
@@ -4284,12 +4286,10 @@ jobs:
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id" >/dev/null
             echo "[UMN Cache] One-time migration retired obsolete cache object $cache_id."
           done
-      - name: Persist permanent UMN AI memory cache between Admin workflow runs
-        if: always()
+      - name: Save one-time legacy cache migration marker
+        if: steps.ai-cache-migration-marker.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: |
-            .umn-ai-memory-cache
-            database/umn-max-features.sqlite3
-            database/.umn-max-vault.key
-          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: .cache/umn-ai-cache-maintenance/legacy-purge-v1
+          key: umn-permanent-20261225-ai-cache-migration-v1-${{ runner.os }}-${{ runner.arch }}
+
