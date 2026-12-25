@@ -85,6 +85,21 @@ class CriticalControlTests(unittest.TestCase):
         self.assertFalse(control._is_managed_unit("umn-admin-api.service"))
         self.assertFalse(control._is_managed_unit("random.service"))
 
+    def test_full_stop_launches_background_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control.threading, "Thread") as thread_factory:
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post(
+                    "/dashboard/critical-control/full-stop",
+                    json={"csrf": "test-csrf"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.get_json()["accepted"])
+                thread_factory.assert_called_once()
+                thread_factory.return_value.start.assert_called_once()
+
     def test_inventory_exposes_active_runner_workflows_for_full_stop(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
