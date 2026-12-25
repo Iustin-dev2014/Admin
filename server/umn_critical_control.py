@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -192,6 +193,18 @@ def _job_snapshot() -> dict[str, Any]:
         return {**_JOB, "steps": list(_JOB.get("steps", []))}
 
 
+def _recent_heartbeat(value: Any) -> bool:
+    if isinstance(value, (int, float)):
+        return 0 <= time.time() - float(value) <= 300
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return 0 <= (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds() <= 300
+    except (TypeError, ValueError):
+        return False
+
+
 def _elevated(session: Any) -> bool:
     try:
         return int(session.get("umn_critical_control_until", 0)) >= int(time.time())
@@ -241,10 +254,10 @@ def register_critical_control_routes(
                     continue
                 instances.append({
                     "id": str(instance_id), "repository": str(item.get("repository") or ""),
-                    "online": bool(item.get("online") or item.get("last_seen")),
+                    "online": bool(item.get("online") is True or _recent_heartbeat(item.get("last_seen"))),
                     "status": str(item.get("minecraft_status") or item.get("status") or "unknown"),
                     "run_id": str(item.get("run_id") or ""),
-                    "last_seen": str(item.get("last_seen") or ""),
+                    "last_seen": str(item.get("last_seen") or ""), "ref": str(item.get("ref") or "refs/heads/main"),\n                    "java_version": str(item.get("java_version") or "21"),
                 })
             registry_error = ""
         except Exception as exc:
@@ -255,7 +268,7 @@ def register_critical_control_routes(
             "ok": True, "services": services, "containers": containers,
             "personal_runners": peers, "minecraft_instances": instances,
             "runner_error": runner_error, "registry_error": registry_error,
-            "offline_targets": sorted(state.get("offline_targets") or []),
+            "offline_targets": sorted(state.get("offline_targets") or []),\n            "can_full_start": bool(state.get("last_full_stop_snapshot")),
             "job": _job_snapshot(),
             "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
         }
