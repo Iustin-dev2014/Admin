@@ -6831,7 +6831,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="stat"><div class="statlabel">PERSONAL RUNNERS</div><div class="statvalue" id="criticalRunnerCount">—</div><div class="statfoot">Verified Tailscale runner devices</div></div>
 </div>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><div><h2>Global lifecycle</h2><p class="muted">Full Stop saves a recovery snapshot. Full Start restores only what was running before that stop.</p></div><span id="criticalJobBadge" class="badge">IDLE</span></div>
-<div class="actions"><button id="criticalStopServices" class="danger" onclick="criticalStopServices()">STOP SERVICES</button><button id="criticalStartServices" onclick="criticalStartServices()">START SERVICES</button><button id="criticalFullStop" class="danger" onclick="criticalFullStop()">⏻ FULL STOP · ALL APPLICATIONS</button><button id="criticalFullStart" onclick="criticalFullStart()">▶ FULL START · RESTORE SNAPSHOT</button></div>
+<div class="actions"><button id="criticalStopServices" class="danger" onclick="runCriticalStopServices()">STOP SERVICES</button><button id="criticalStartServices" onclick="runCriticalStartServices()">START SERVICES</button><button id="criticalFullStop" class="danger" onclick="runCriticalFullStop()">⏻ FULL STOP · ALL APPLICATIONS</button><button id="criticalFullStart" onclick="runCriticalFullStart()">▶ FULL START · RESTORE SNAPSHOT</button></div>
 <div style="margin-top:20px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><strong id="criticalJobMessage">No emergency operation is running.</strong><span id="criticalJobPercent" class="muted">0%</span></div><div style="height:12px;border-radius:99px;background:#263957;overflow:hidden;margin-top:10px"><div id="criticalJobFill" style="height:100%;width:0%;background:linear-gradient(90deg,#4de1d2,#6c8cff);transition:width .25s ease"></div></div><div id="criticalJobSteps" class="activity" style="margin-top:14px;max-height:280px;overflow:auto"><div class="empty">Progress events will appear here in real time.</div></div></div>
 </section>
 <div class="layout2" style="margin-top:18px"><section class="panel"><div class="panelhead"><h2>systemd services</h2><span class="muted">Per-service controls</span></div><div id="criticalServices" class="runnerlist"><div class="empty">Loading service inventory…</div></div></section>
@@ -7168,23 +7168,23 @@ async function criticalRunnerAction(run_id,action){
  try{await api('/dashboard/critical-control/runner',{run_id,action});toast('Personal Runner '+action.toUpperCase()+' requested.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
 }
-async function criticalStopServices(){
+async function runCriticalStopServices(){
  if(!confirm('STOP SERVICES: stop all active UMN application systemd services and managed Docker containers? Minecraft Hosting and Personal Runners will remain running.'))return;
  try{await api('/dashboard/critical-control/stop-services',{});toast('STOP SERVICES accepted. Live progress is displayed below.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
 }
-async function criticalStartServices(){
+async function runCriticalStartServices(){
  if(!confirm('START SERVICES: restore the application services and containers saved by STOP SERVICES?'))return;
  try{await api('/dashboard/critical-control/start-services',{});toast('START SERVICES accepted. Live progress is displayed below.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
 }
-async function criticalFullStop(){
+async function runCriticalFullStop(){
  if(!confirm('FULL STOP: this will stop all active Minecraft Hosting workflows, Personal Runners, UMN application services and managed containers. DASHBIRD, Nginx, Tailscale and private DNS remain online. Continue?'))return;
  if(prompt('Type FULL STOP UMN to confirm:')!=='FULL STOP UMN')return;
  try{await api('/dashboard/critical-control/full-stop',{});toast('FULL STOP accepted. Live progress is displayed below.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
 }
-async function criticalFullStart(){
+async function runCriticalFullStart(){
  if(!confirm('FULL START: restore the services, containers and runner fleet saved by the last Full Stop?'))return;
  try{await api('/dashboard/critical-control/full-start',{});toast('FULL START accepted. Live progress is displayed below.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
