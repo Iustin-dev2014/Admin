@@ -172,6 +172,50 @@ class CriticalControlTests(unittest.TestCase):
                 thread_factory.assert_called_once()
                 thread_factory.return_value.start.assert_called_once()
 
+    def test_control_panel_is_a_dedicated_authenticated_page(self):
+        response = self.client.get("/control-panel")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_data(as_text=True)
+        self.assertIn("DASHBIRD · Critical Control", body)
+        self.assertIn("Confirm your identity", body)
+        self.assertIn("STOP SELECTED", body)
+        self.assertIn("FULL STOP · ALL APPLICATIONS", body)
+        self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
+        self.assertIn("default-src 'none'", response.headers.get("Content-Security-Policy", ""))
+
+    def test_inventory_never_fakes_offline_before_a_target_really_stops(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+                 patch.object(control, "_unit_inventory", return_value=[{"name": "umn-nexora.service", "state": "ACTIVE"}]), \\
+                 patch.object(control, "_container_inventory", return_value=[{"name": "umn-nexora-api", "state": "RUNNING"}]), \\
+                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \\
+                 patch.object(control, "_host_metrics", return_value={}):
+                control._save_state({"offline_targets": ["umn-nexora.service", "umn-nexora-api"]})
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.get("/dashboard/critical-control/state")
+                self.assertEqual(response.status_code, 200)
+                data = response.get_json()
+                self.assertEqual(data["services"][0]["state"], "ACTIVE")
+                self.assertTrue(data["services"][0]["maintenance_gate"])
+                self.assertEqual(data["containers"][0]["state"], "RUNNING")
+                self.assertTrue(data["containers"][0]["maintenance_gate"])
+
+    def test_selection_endpoint_queues_only_the_chosen_online_service(self):
+        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+                 patch.object(control, "_unit_inventory", return_value=inventory["services"]), \\
+                 patch.object(control, "_container_inventory", return_value=[]), \\
+                 patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), \\
+                 patch.object(control, "_host_metrics", return_value={}), \\
+                 patch.object(control.threading, "Thread") as thread_factory:
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post("/dashboard/critical-control/selection", json={"csrf": "test-csrf", "action": "stop", "targets": [{"type": "service", "name": "umn-nexora.service"}]})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["target_count"], 1)
+                self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
     def test_service_stop_sets_offline_state_before_reporting_success(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
