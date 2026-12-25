@@ -1040,7 +1040,7 @@ server {{
             offline_hosts.update(control_hosts["postgresql"])
     maintenance_map = Path("/tmp/umn-critical-control.map")
     maintenance_map.write_text(
-        "".join(f'"{host}" 1;\\n' for host in sorted(offline_hosts)),
+        "".join(f'"{host}" 1;\n' for host in sorted(offline_hosts)),
         encoding="utf-8",
     )
     run(["sudo", "install", "-m", "0644", str(maintenance_map), "/etc/nginx/umn/critical-control.map"])
