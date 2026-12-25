@@ -288,6 +288,13 @@ def register_critical_control_routes(
             instances = []
             registry_error = type(exc).__name__ + ": " + str(exc)[:180]
         state = _state_file()
+        offline_targets = set(state.get("offline_targets") or [])
+        for instance in instances:
+            if "minecraft:" + instance["id"] in offline_targets:
+                instance["online"] = False
+        for peer in peers:
+            if "runner:" + str(peer.get("run_id") or "") in offline_targets:
+                peer["online"] = False
         return {
             "ok": True, "services": services, "containers": containers,
             "personal_runners": peers, "minecraft_instances": instances,
