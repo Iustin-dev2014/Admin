@@ -38,7 +38,7 @@ HOSTS_BY_SERVICE = {
     "umn-pypi": ("pypi.api.umn.internal",),
     "umn-nexora-pypi": ("pypi.api.umn.internal",),
 }
-STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", "runtime/critical-control-state.json"))
+STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "runtime" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
 _JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
