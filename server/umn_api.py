@@ -7113,7 +7113,8 @@ async function loadCriticalControl(){
   const serviceRoot=document.getElementById('criticalServices');serviceRoot.replaceChildren();
   services.forEach(x=>{
    const stopped=(d.offline_targets||[]).includes(x.id)||x.state!=='ACTIVE';
-   const details=(x.description||x.name)+' · PID '+(x.pid||0)+' · RAM '+criticalBytes(x.memory_bytes||0)+' · '+(x.substate||'');
+   const cpuSeconds=(Number(x.cpu_time_ns||0)/1000000000).toFixed(2);
+   const details=(x.description||x.name)+' · PID '+(x.pid||0)+' · RAM '+criticalBytes(x.memory_bytes||0)+' · CPU '+cpuSeconds+'s · restarts '+(x.restarts||0)+' · tasks '+(x.tasks_current||'—')+'/'+(x.tasks_max||'—')+' · '+(x.enabled||'unknown')+' · '+(x.result||x.substate||'')+' · '+(x.started_at||'not started')+' · '+(x.fragment_path||'');
    criticalRow(serviceRoot,x.name,details,stopped?'OFFLINE':'ONLINE',stopped?'START':'STOP',()=>criticalServiceAction('service',x.name,stopped?'start':'stop'));
   });
   if(!services.length)serviceRoot.append(node('div','empty','No eligible systemd services were found.'));
