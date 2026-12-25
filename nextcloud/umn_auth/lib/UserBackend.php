@@ -143,15 +143,20 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         } else {
             \OC_Util::setupFS($uid);
         }
-        $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
         try {
+            $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
             \OC_Util::copySkeleton($uid, $userFolder);
-        } catch (\OCP\Files\NotPermittedException) {
-            // The UMN Cloud root can be writable or read-only per account; a
-            // read-only remote root must not prevent the account from logging in.
+        } catch (\OCP\Files\NotFoundException|\OCP\Files\NotPermittedException) {
+            // The UMN Cloud WebDAV root can be unavailable or read-only for a
+            // given account; that must not turn a valid UMN password into HTTP 500.
         }
 
-        \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class)->dispatchTyped(
+        $eventDispatcher = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
+        $eventDispatcher->dispatch(
+            \OCP\IUser::class . '::firstLogin',
+            new \Symfony\Component\EventDispatcher\GenericEvent($user)
+        );
+        $eventDispatcher->dispatchTyped(
             new \OCP\User\Events\UserFirstTimeLoggedInEvent($user)
         );
         $user->updateLastLoginTimestamp();
