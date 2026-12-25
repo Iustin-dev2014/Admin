@@ -69,10 +69,11 @@ def _mail_api():
     return module
 
 
-def _mail_account(api, account_id: str) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _mail_account(api, account_id: str, allow_suspended: bool = False) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     registry = _mailbox_registry()
     entry = registry["mailboxes"].get(account_id)
-    if not isinstance(entry, dict) or entry.get("status") != "active":
+    allowed_statuses = {"active", "suspended"} if allow_suspended else {"active"}
+    if not isinstance(entry, dict) or str(entry.get("status") or "active") not in allowed_statuses:
         raise ValueError("An active UMN Mailbox account is required.")
     stalwart_id = str(entry.get("stalwart_id") or "")
     if not stalwart_id:
@@ -168,7 +169,7 @@ def list_accounts(service: str) -> dict[str, Any]:
             })
         accounts.sort(key=lambda item: (item["email"].lower(), item["account_id"]))
         return {"ok": True, "service": "mail", "accounts": accounts,
-                "actions": ["set_newsletter", "set_quota", "add_alias", "remove_alias"]}
+                "actions": ["set_status", "set_newsletter", "set_quota", "add_alias", "remove_alias"]}
 
     raise ValueError("Unknown account service. Use cloud, nexora or mail.")
 
@@ -298,6 +299,54 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
         return {"ok": True, "service": "nexora", "account_id": username, "action": action}
 
     if service == "mail":
+        if action == "set_status":
+            status = str(payload.get("status") or "")
+            if status not in {"active", "suspended"}:
+                raise ValueError("Mail account status must be active or suspended.")
+            api = _mail_api()
+            with _MAILBOX_LOCK:
+                registry, item, stalwart = _mail_account(api, account_id, allow_suspended=True)
+                stalwart_id = str(item["stalwart_id"])
+                original = item.get("admin_suspend_original_permissions")
+                if status == "suspended":
+                    if str(item.get("status") or "active") == "suspended":
+                        return {"ok": True, "service": "mail", "account_id": account_id, "action": action, "status": "suspended"}
+                    permissions = stalwart.get("permissions") if isinstance(stalwart.get("permissions"), dict) else {"@type":"Inherit"}
+                    item["admin_suspend_original_permissions"] = permissions
+                    if str(permissions.get("@type") or "Inherit") == "Inherit":
+                        update = {"permissions": {
+                            "@type": "Merge", "enabledPermissions": {},
+                            "disabledPermissions": {"authenticate": True, "emailReceive": True, "emailSend": True},
+                        }}
+                    else:
+                        update = {
+                            "permissions/disabledPermissions/authenticate": True,
+                            "permissions/disabledPermissions/emailReceive": True,
+                            "permissions/disabledPermissions/emailSend": True,
+                        }
+                    result = api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: update}})
+                    if (result.get("notUpdated") or {}).get(stalwart_id):
+                        raise RuntimeError("Stalwart rejected the mailbox suspension.")
+                    item["status"] = "suspended"
+                else:
+                    if str(item.get("status") or "active") != "suspended":
+                        return {"ok": True, "service": "mail", "account_id": account_id, "action": action, "status": "active"}
+                    if not isinstance(original, dict):
+                        raise ValueError("The original permission profile is unavailable; refusing to guess how to reactivate this mailbox.")
+                    result = api.stalwart_jmap("x:Account/set", {"update": {stalwart_id: {"permissions": original}}})
+                    if (result.get("notUpdated") or {}).get(stalwart_id):
+                        raise RuntimeError("Stalwart rejected the mailbox reactivation.")
+                    item.pop("admin_suspend_original_permissions", None)
+                    item["status"] = "active"
+                item["updated_at"] = now
+                registry["updated_at"] = now
+                _record_mail_admin_audit(registry, account_id, action, actor, {"status": status})
+                _save_mailbox_registry(registry)
+                try:
+                    api.persist_paths([api.MAILBOXES_PATH], "DASHBIRD Admin: " + action + " for mailbox " + account_id)
+                except Exception:
+                    pass
+            return {"ok": True, "service": "mail", "account_id": account_id, "action": action, "status": status}
         if action == "set_newsletter":
             enabled = payload.get("enabled")
             if enabled is not False:
