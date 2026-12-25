@@ -39,7 +39,7 @@ class ServiceAdminTests(unittest.TestCase):
                 INSERT INTO nexora_sessions VALUES('alice',10,500,300);
                 INSERT INTO jobs VALUES('job-1','alice','running');
             """)
-        self.mail.write_text(json.dumps({"schema_version":1,"mailboxes":{"mail-1":{"email":"alice@mail.umn.internal","status":"active","newsletter_subscribed":True}}}),encoding="utf-8")
+        self.mail.write_text(json.dumps({"schema_version":1,"mailboxes":{"mail-1":{"email":"alice@mail.umn.internal","status":"active","localpart":"alice","stalwart_id":"stalwart-1","password_ciphertext":"encrypted","newsletter_subscribed":True}}}),encoding="utf-8")
         self.stack = (
             patch.object(admin, "CLOUD_DB", self.cloud),
             patch.object(admin, "NEXORA_DB", self.nexora),
@@ -85,6 +85,37 @@ class ServiceAdminTests(unittest.TestCase):
         data = json.loads(self.mail.read_text(encoding="utf-8"))
         self.assertFalse(data["mailboxes"]["mail-1"]["newsletter_subscribed"])
         self.assertNotIn("password_ciphertext", admin.list_accounts("mail")["accounts"][0])
+
+    def test_mail_quota_is_updated_in_stalwart_and_registry(self):
+        from types import SimpleNamespace
+        api = SimpleNamespace(
+            stalwart_jmap=lambda method, args: {"list":[{"id":"stalwart-1"}]} if method=="x:Account/get" else {},
+            persist_paths=lambda paths, message: None,
+        )
+        with patch.dict("sys.modules", {"umn_api":api}):
+            admin.apply_account_action("mail", "mail-1", "set_quota", {"quota_bytes":2*1024*1024*1024})
+        data = json.loads(self.mail.read_text(encoding="utf-8"))
+        self.assertEqual(data["mailboxes"]["mail-1"]["quota_bytes"],2*1024*1024*1024)
+
+    def test_mail_alias_is_verified_before_it_is_saved(self):
+        from types import SimpleNamespace
+        calls=[]
+        def jmap(method,args):
+            calls.append((method,args))
+            if method=="x:Account/get":
+                return {"list":[{"id":"stalwart-1","aliases":{}}]}
+            return {}
+        api = SimpleNamespace(
+            stalwart_jmap=jmap, find_stalwart_domain=lambda:"domain-1",
+            decrypt_mail_password=lambda value:"test-password",
+            verify_stalwart_mail_login=lambda address,password: self.assertEqual(address,"alice2@mail.umn.internal"),
+            persist_paths=lambda paths,message: None,
+        )
+        with patch.dict("sys.modules", {"umn_api":api}):
+            admin.apply_account_action("mail","mail-1","add_alias",{"localpart":"alice2"})
+        data=json.loads(self.mail.read_text(encoding="utf-8"))
+        self.assertEqual(data["mailboxes"]["mail-1"]["managed_aliases"][0]["localpart"],"alice2")
+        self.assertEqual(calls[-1][1]["update"]["stalwart-1"]["aliases/0"]["name"],"alice2")
 
 
 if __name__ == "__main__":
