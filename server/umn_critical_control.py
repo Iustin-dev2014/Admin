@@ -64,6 +64,8 @@ NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
 _CANCEL_EVENT = threading.Event()
+_GLOBAL_OPERATION_QUEUE: list[str] = []
+_GLOBAL_QUEUE_ACTIVE = False
 
 class OperationCancelled(RuntimeError):
     """Raised between lifecycle steps after the operator requests cancellation."""
@@ -426,6 +428,28 @@ def _cached_runner_inventory(
             "runner_error": _RUNNER_CACHE["runner_error"],
             "workflow_error": _RUNNER_CACHE["workflow_error"],
         }
+
+
+def _reconcile_service_container_gate_set(offline_targets: set[str], services: list[dict[str, Any]], containers: list[dict[str, Any]]) -> set[str]:
+    """Remove stale 503 gates for live targets; retain gates for stopped/failed targets."""
+    reconciled = set(offline_targets)
+    for item in services:
+        name = str(item.get("name") or "")
+        if not name:
+            continue
+        if str(item.get("state") or "").upper() == "ACTIVE":
+            reconciled.discard(name)
+        else:
+            reconciled.add(name)
+    for item in containers:
+        name = str(item.get("name") or "")
+        if not name:
+            continue
+        if str(item.get("state") or "").upper() == "RUNNING":
+            reconciled.discard(name)
+        else:
+            reconciled.add(name)
+    return reconciled
 
 
 def _service_hosts(offline: set[str]) -> set[str]:
@@ -802,6 +826,7 @@ def register_critical_control_routes(
             "personal_runners": peers, "personal_runner_workflows": runner_workflows, "minecraft_instances": instances,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
+            "queued_operations": list(_GLOBAL_OPERATION_QUEUE),
             "can_full_start": bool(state.get("last_full_stop_snapshot")),
             "can_start_services": bool(state.get("service_only_snapshot")) or any(x.get("available") and x.get("state") != "ACTIVE" for x in services) or any(x.get("state") != "RUNNING" for x in containers),
             "can_stop_services": not bool(state.get("service_only_snapshot")) and (any(x.get("state") == "ACTIVE" for x in services) or any(x.get("state") == "RUNNING" for x in containers)),
@@ -1272,9 +1297,6 @@ def register_critical_control_routes(
                 if not snapshot:
                     services = [x["name"] for x in before["services"] if x.get("available") and x["state"] != "ACTIVE"]
                     containers = [x["name"] for x in before["containers"] if x["state"] != "RUNNING"]
-                    if not services and not containers:
-                        _record_job(state="completed", progress=100, completed=1, total=1, message="All managed UMN application services are already ONLINE.")
-                        return
                     snapshot = {"services": services, "containers": containers, "created_at": int(time.time())}
                     state["service_only_snapshot"] = snapshot
                 services = list(snapshot.get("services") or [])
@@ -1313,15 +1335,22 @@ def register_critical_control_routes(
                         _save_state(state)
                         _step("Container ONLINE: " + name)
                 try:
+                    # Reconcile against observed systemd/Docker state, not just the
+                    # list that needed a start command. This clears stale 503 gates
+                    # for services that were already running before START SERVICES.
+                    observed = inventory()
+                    offline = _reconcile_service_container_gate_set(
+                        offline, observed.get("services", []), observed.get("containers", [])
+                    )
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
+                    persist_control_state()
                     _write_maintenance_map(offline)
+                    _step("Maintenance gates reconciled against live service/container state.")
                 except Exception as exc:
                     if isinstance(exc, OperationCancelled):
                         raise
-                    offline.update(services)
-                    offline.update(containers)
-                    state["offline_targets"] = sorted(offline)
-                    _save_state(state)
-                    _step("Nginx maintenance map refresh failed; restored OFFLINE state: " + str(exc)[:160], False)
+                    _step("Live maintenance-gate reconciliation failed; remaining OFFLINE state preserved: " + str(exc)[:180], False)
                 job = _job_snapshot()
                 if not any(not item.get("ok") for item in job.get("steps", [])):
                     state.pop("service_only_snapshot", None)
@@ -1374,24 +1403,9 @@ def register_critical_control_routes(
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             abort(403)
-        persisted = _state_file()
-        if persisted.get("full_stop_active"):
-            return jsonify(ok=False, error="FULL STOP mode is active. Use FULL START to restore the fleet."), 409
-        if action == "stop-services" and persisted.get("service_only_snapshot"):
-            return jsonify(ok=False, error="A STOP SERVICES snapshot already exists. Use START SERVICES to restore it first."), 409
-        if action == "start-services" and not persisted.get("service_only_snapshot"):
-            current = inventory()
-            has_offline = any(x.get("available") and x.get("state") != "ACTIVE" for x in current["services"]) or any(x.get("state") != "RUNNING" for x in current["containers"])
-            if not has_offline:
-                return jsonify(ok=False, error="All managed UMN application services are already ONLINE."), 409
-        with _LOCK:
-            if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
-                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
-            _CANCEL_EVENT.clear()
-            _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Service operation queued…", steps=[])
-            thread = threading.Thread(target=run_services_action, args=(action,), name="umn-critical-" + action, daemon=True)
-            thread.start()
-        return jsonify(ok=True, accepted=True, action=action)
+        accepted = enqueue_global_operation(action)
+        return jsonify(ok=True, accepted=True, queued=accepted["queued"], queue_position=accepted["position"],
+                       action=action, message="START SERVICES queued." if accepted["queued"] else "START SERVICES started."), 202
 
     @app.post("/dashboard/critical-control/stop-services")
     def critical_control_stop_services():
@@ -1417,6 +1431,10 @@ def register_critical_control_routes(
             active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
             state = _state_file()
+            if action == "full-stop" and state.get("last_full_stop_snapshot"):
+                raise RuntimeError("A Full Stop snapshot already exists. Use FULL START to restore it first.")
+            if action == "full-start" and not state.get("last_full_stop_snapshot"):
+                raise RuntimeError("There is no saved Full Stop snapshot to restore.")
             if action == "full-stop":
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
@@ -1547,15 +1565,18 @@ def register_critical_control_routes(
                             raise
                         _step("Container start failed: " + name + " · " + str(exc)[:180], False)
                 try:
+                    observed = inventory()
+                    offline = _reconcile_service_container_gate_set(
+                        offline, observed.get("services", []), observed.get("containers", [])
+                    )
+                    state["offline_targets"] = sorted(offline)
+                    _save_state(state)
                     _write_maintenance_map(offline)
+                    _step("Full Start maintenance gates reconciled against live systemd/Docker state.")
                 except Exception as exc:
                     if isinstance(exc, OperationCancelled):
                         raise
-                    offline.update(services)
-                    offline.update(containers)
-                    state["offline_targets"] = sorted(offline)
-                    _save_state(state)
-                    _step("Nginx maintenance map refresh failed; application hosts remain OFFLINE: " + str(exc)[:150], False)
+                    _step("Full Start live gate reconciliation failed; remaining OFFLINE state preserved: " + str(exc)[:150], False)
                 for instance in snapshot.get("minecraft_instances") or []:
                     _check_cancelled()
                     try:
@@ -1643,24 +1664,66 @@ def register_critical_control_routes(
             _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
             _CANCEL_EVENT.clear()
 
+    def _drain_global_operation_queue() -> None:
+        global _GLOBAL_QUEUE_ACTIVE
+        while True:
+            action = ""
+            with _LOCK:
+                if not _GLOBAL_OPERATION_QUEUE:
+                    _GLOBAL_QUEUE_ACTIVE = False
+                    return
+                if _JOB.get("state") == "running":
+                    pass
+                else:
+                    action = _GLOBAL_OPERATION_QUEUE.pop(0)
+                    _CANCEL_EVENT.clear()
+                    _JOB.update(state="running", action=action, progress=0, completed=0, total=1,
+                                message="Queued operation starting…", steps=[])
+            if not action:
+                time.sleep(0.25)
+                continue
+            try:
+                persisted = _state_file()
+                if action == "full-stop" and persisted.get("last_full_stop_snapshot"):
+                    _record_job(state="failed", message="A Full Stop snapshot already exists. Use FULL START to restore it first.")
+                elif action == "full-start" and not persisted.get("last_full_stop_snapshot"):
+                    _record_job(state="failed", message="There is no saved Full Stop snapshot to restore.")
+                elif action == "start-services" and persisted.get("full_stop_active"):
+                    _record_job(state="failed", message="FULL STOP mode is active. Use FULL START to restore the fleet.")
+                elif action == "full-stop":
+                    run_full_action(action)
+                elif action == "full-start":
+                    run_full_action(action)
+                elif action == "start-services":
+                    run_services_action(action)
+                else:
+                    _record_job(state="failed", message="Unsupported queued lifecycle action: " + action)
+            except Exception as exc:
+                LOGGER.exception("Queued DASHBIRD lifecycle action failed.")
+                _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:300])
+
+    def enqueue_global_operation(action: str) -> dict[str, Any]:
+        global _GLOBAL_QUEUE_ACTIVE
+        if action not in {"full-stop", "full-start", "start-services"}:
+            raise ValueError("Unsupported global lifecycle action.")
+        with _LOCK:
+            _GLOBAL_OPERATION_QUEUE.append(action)
+            position = len(_GLOBAL_OPERATION_QUEUE)
+            queued = _JOB.get("state") == "running" or _GLOBAL_QUEUE_ACTIVE
+            if not _GLOBAL_QUEUE_ACTIVE:
+                _GLOBAL_QUEUE_ACTIVE = True
+                thread = threading.Thread(target=_drain_global_operation_queue, name="umn-critical-global-queue", daemon=True)
+                thread.start()
+        return {"queued": queued, "position": position}
+
     def launch_full_action(action: str):
         require_control()
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             abort(403)
-        persisted = _state_file()
-        if action == "full-stop" and persisted.get("last_full_stop_snapshot"):
-            return jsonify(ok=False, error="A Full Stop snapshot already exists. Use FULL START to restore it first."), 409
-        if action == "full-start" and not persisted.get("last_full_stop_snapshot"):
-            return jsonify(ok=False, error="There is no saved Full Stop snapshot to restore."), 409
-        with _LOCK:
-            if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
-                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
-            _CANCEL_EVENT.clear()
-            _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Emergency operation queued…", steps=[])
-            thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
-            thread.start()
-        return jsonify(ok=True, accepted=True, action=action)
+        accepted = enqueue_global_operation(action)
+        return jsonify(ok=True, accepted=True, queued=accepted["queued"], queue_position=accepted["position"],
+                       action=action, message=action.upper() + (" queued." if accepted["queued"] else " started.")), 202
 
     @app.post("/dashboard/critical-control/full-stop")
     def critical_control_full_stop():
