@@ -1018,39 +1018,6 @@ server {{
         str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json"),
     ))
     control_state = json.loads(control_state_path.read_text(encoding="utf-8")) if control_state_path.is_file() else {}
-    offline_targets = {str(item) for item in (control_state.get("offline_targets") or [])}
-    control_hosts = {
-        "umn-cloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
-        "umn-nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
-        "nextcloud": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
-        "postgresql": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
-        "postgres": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
-        "umn-postgres": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
-        "umn-redis": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
-        "umn-minio": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal"),
-        "umn-rabbitmq": ("nexora.umn.internal",),
-        "stalwart": ("mail.umn.internal",),
-        "umn-bulwark": ("mail.umn.internal",),
-        "umn-mail": ("mail.umn.internal",),
-        "umn-nexora": ("nexora.umn.internal",),
-        "umn-vgpu": ("vgpu.umn.internal",),
-        "umn-pypi": ("pypi.api.umn.internal",),
-        "umn-nexora-pypi": ("pypi.api.umn.internal",),
-        "nexora": ("nexora.umn.internal",),
-        "jupyterhub": ("nexora.umn.internal",),
-        "jupyter": ("nexora.umn.internal",),
-        "bulwark": ("mail.umn.internal",),
-        "vgpu": ("vgpu.umn.internal",),
-        "pypi": ("pypi.api.umn.internal",),
-        "redis": ("cloud.umn.internal", "legacy.cloud.umn.internal", "share.cloud.umn.internal", "nexora.umn.internal"),
-        "mariadb": ("cloud.umn.internal",),
-        "mysql": ("cloud.umn.internal",),
-        "memcached": ("cloud.umn.internal",),
-        "php": ("cloud.umn.internal",),
-        "apache2": ("cloud.umn.internal",),
-        "rabbitmq": ("nexora.umn.internal",),
-        "minio": ("cloud.umn.internal",),
-    }
     site_modes = control_state.get("site_modes") if isinstance(control_state.get("site_modes"), dict) else {}
     # Public site gates are operator intent, not a side effect of stopped
     # backend services. STOP ALL supplies the explicit 503/444/SKIP choice.
@@ -1058,7 +1025,7 @@ server {{
     maintenance_map = Path("/tmp/umn-critical-control.map")
     maintenance_map.write_text(
         "".join(
-            f'"{host}" "{site_modes.get(host) or "online"}";\\n'
+            f'"{host}" "{site_modes.get(host) or "online"}";\n'
             for host in sorted(all_site_hosts)
         ),
         encoding="utf-8",
@@ -1408,12 +1375,12 @@ def verify_bulwark_full(admin_ip):
             raw = socket.create_connection((admin_ip, BULWARK_HTTPS_PORT), timeout=8)
             with context.wrap_socket(raw, server_hostname="mail.umn.internal") as tls:
                 tls.sendall(
-                    b"GET /api/ready HTTP/1.1\\r\\n"
-                    b"Host: mail.umn.internal\\r\\n"
-                    b"Connection: close\\r\\n\\r\\n"
+                    b"GET /api/ready HTTP/1.1\r\n"
+                    b"Host: mail.umn.internal\r\n"
+                    b"Connection: close\r\n\r\n"
                 )
                 response = tls.makefile("rb").read()
-                status_line = response.split(b"\\r\\n", 1)[0].decode("ascii", "replace")
+                status_line = response.split(b"\r\n", 1)[0].decode("ascii", "replace")
                 if public_mode == "online" and " 200 " in status_line:
                     print(
                         f"[UMN Mail] Bulwark Full trusted HTTPS and /api/ready verified on "
@@ -1441,7 +1408,7 @@ def verify_bulwark_full(admin_ip):
     detail = (logs.stdout or "") + (logs.stderr or "")
     raise RuntimeError(
         f"Bulwark Full did not match the trusted HTTPS policy ({public_mode}) on port {BULWARK_HTTPS_PORT}: "
-        + last_status + "\\nContainer log:\\n" + detail[-5000:]
+        + last_status + "\nContainer log:\n" + detail[-5000:]
     )
 
 def park_bulwark_lite(password):
