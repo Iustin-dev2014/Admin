@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from flask import Flask, session
@@ -82,6 +84,33 @@ class CriticalControlTests(unittest.TestCase):
         self.assertFalse(control._is_managed_unit("docker.service"))
         self.assertFalse(control._is_managed_unit("umn-admin-api.service"))
         self.assertFalse(control._is_managed_unit("random.service"))
+
+    def test_full_stop_returns_503_for_other_tabs_but_keeps_control_status(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                control._save_state({"full_stop_active": True})
+                blocked = self.client.get("/dashboard/data")
+                self.assertEqual(blocked.status_code, 503)
+                self.assertEqual(blocked.get_data(as_text=True), "503 SERVICE UNAVAILABLE")
+                allowed = self.client.get("/dashboard/critical-control/lockdown-status")
+                self.assertEqual(allowed.status_code, 200)
+                self.assertTrue(allowed.get_json()["full_stop_active"])
+
+    def test_service_stop_sets_offline_state_before_reporting_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "_write_maintenance_map") as write_map, \
+                 patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo:
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post(
+                    "/dashboard/critical-control/service",
+                    json={"type": "service", "name": "umn-nexora.service", "action": "stop", "csrf": "test-csrf"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("umn-nexora.service", control._state_file()["offline_targets"])
+                write_map.assert_called_once()
+                self.assertEqual(sudo.call_args.args[0][-2:], ["stop", "umn-nexora.service"])
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
