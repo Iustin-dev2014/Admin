@@ -554,13 +554,24 @@ def register_critical_control_routes(
             state = _state_file()
             if action == "stop-services":
                 previous = state.get("service_only_snapshot") or {}
+                previous_offline = set(state.get("offline_targets") or [])
                 services = sorted(set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"})
                 containers = sorted(set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"})
                 state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
                 offline = set(state.get("offline_targets") or []) | set(services) | set(containers)
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
-                _write_maintenance_map(offline)
+                try:
+                    persist_control_state()
+                    _write_maintenance_map(offline)
+                except Exception:
+                    if previous:
+                        state["service_only_snapshot"] = previous
+                    else:
+                        state.pop("service_only_snapshot", None)
+                    state["offline_targets"] = sorted(previous_offline)
+                    _save_state(state)
+                    raise
                 _record_job(total=max(1, len(services) + len(containers)), message="Stopping all UMN application services and containers…")
                 for name in containers:
                     result = _sudo(["docker", "stop", "--time", "10", name], timeout=30)
@@ -610,6 +621,19 @@ def register_critical_control_routes(
                 if not any(not item.get("ok") for item in job.get("steps", [])):
                     state.pop("service_only_snapshot", None)
                     _save_state(state)
+                    try:
+                        persist_control_state()
+                    except Exception as exc:
+                        state["service_only_snapshot"] = snapshot
+                        offline.update(services)
+                        offline.update(containers)
+                        state["offline_targets"] = sorted(offline)
+                        _save_state(state)
+                        try:
+                            _write_maintenance_map(offline)
+                        except Exception:
+                            LOGGER.exception("Could not restore the service-only maintenance gate after Vault persistence failed.")
+                        _step("Admin Vault persistence failed; service snapshot and OFFLINE state were restored: " + str(exc)[:130], False)
             job = _job_snapshot()
             failed = any(not item.get("ok") for item in job.get("steps", []))
             _record_job(state="completed_with_errors" if failed else "completed", progress=100, completed=int(job.get("total") or 1), message="Service operation completed with errors." if failed else ("All UMN application services are OFFLINE." if action == "stop-services" else "Saved UMN application services are ONLINE."))
