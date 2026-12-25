@@ -181,6 +181,11 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("Confirm your identity", body)
         self.assertIn("STOP SELECTED", body)
         self.assertIn("FULL STOP · ALL APPLICATIONS", body)
+        self.assertIn("Incorrect Admin DASHBIRD password", body)
+        self.assertIn("about:blank", body)
+        self.assertIn("Processing authentication...", body)
+        self.assertNotIn("confirm(", body)
+        self.assertNotIn("prompt(", body)
         self.assertEqual(response.headers.get("X-Frame-Options"), "DENY")
         self.assertIn("default-src 'none'", response.headers.get("Content-Security-Policy", ""))
 
