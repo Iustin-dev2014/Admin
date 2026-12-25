@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import subprocess
+import unittest
+from unittest.mock import patch
+
+from flask import Flask, session
+
+from server import umn_critical_control as control
+
+
+class CriticalControlTests(unittest.TestCase):
+    def setUp(self):
+        self.app = Flask(__name__)
+        self.app.secret_key = "test-only"
+        self.app.config.update(TESTING=True)
+        control.register_critical_control_routes(
+            self.app,
+            lambda: session.get("umn_dashboard_authenticated") is True,
+            lambda payload=None: bool((payload or {}).get("csrf") == "test-csrf"),
+            "rotating-admin-password",
+            lambda: {"instances": {}},
+            lambda item: [],
+            lambda item: {},
+            lambda snapshot: [],
+            lambda: {"Peer": {}},
+            lambda run_id, snapshot=None: {"run_id": run_id},
+            lambda: {"request_id": "test-runner"},
+            lambda: [],
+        )
+        self.client = self.app.test_client()
+        with self.client.session_transaction() as state:
+            state["umn_dashboard_authenticated"] = True
+            state["umn_dashboard_csrf"] = "test-csrf"
+
+    def test_recovery_password_is_not_accepted_as_admin_password(self):
+        response = self.client.post(
+            "/dashboard/critical-control/reauth",
+            json={"password": "recovery-password", "csrf": "test-csrf"},
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("recovery password is not accepted", response.get_json()["error"])
+        state = self.client.get("/dashboard/critical-control/state")
+        self.assertEqual(state.status_code, 403)
+
+    def test_rotating_admin_password_grants_short_lived_elevation(self):
+        response = self.client.post(
+            "/dashboard/critical-control/reauth",
+            json={"password": "rotating-admin-password", "csrf": "test-csrf"},
+        )
+        self.assertEqual(response.status_code, 200)
+        with self.client.session_transaction() as state:
+            self.assertGreater(state["umn_critical_control_until"], 0)
+            self.assertTrue(state["umn_critical_control_nonce"])
+
+    def test_dashboard_auth_and_elevation_are_both_required(self):
+        response = self.client.get("/dashboard/critical-control/state")
+        self.assertEqual(response.status_code, 403)
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        with self.client.session_transaction() as state:
+            state.pop("umn_dashboard_authenticated", None)
+        response = self.client.get("/dashboard/critical-control/state")
+        self.assertEqual(response.status_code, 401)
+
+    def test_protected_system_units_cannot_be_stopped(self):
+        with self.client.session_transaction() as state:
+            state["umn_critical_control_until"] = 9999999999
+        with patch.object(control, "_sudo") as sudo:
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"type": "service", "name": "docker.service", "action": "stop", "csrf": "test-csrf"},
+            )
+        self.assertEqual(response.status_code, 403)
+        sudo.assert_not_called()
+
+    def test_only_managed_application_units_are_exposed(self):
+        self.assertTrue(control._is_managed_unit("umn-nexora.service"))
+        self.assertTrue(control._is_managed_unit("postgresql.service"))
+        self.assertTrue(control._is_managed_unit("stalwart.service"))
+        self.assertFalse(control._is_managed_unit("nginx.service"))
+        self.assertFalse(control._is_managed_unit("docker.service"))
+        self.assertFalse(control._is_managed_unit("umn-admin-api.service"))
+        self.assertFalse(control._is_managed_unit("random.service"))
+
+    def test_maintenance_hosts_are_mapped_by_service_identity(self):
+        hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
+        self.assertIn("nexora.umn.internal", hosts)
+        self.assertIn("mail.umn.internal", hosts)
+        self.assertIn("cloud.umn.internal", hosts)
+        self.assertNotIn("admin.umn.internal", hosts)
+
+
+if __name__ == "__main__":
+    unittest.main()
