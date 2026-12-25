@@ -991,7 +991,10 @@ def register_critical_control_routes(
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout)[-500:])
             _wait_for_target_state(target_type, name, action, timeout=90)
-            offline.discard(target_key)
+            if action == "start":
+                offline.discard(target_key)
+            else:
+                offline.add(target_key)
             state["offline_targets"] = sorted(offline)
             _save_state(state)
             try:
