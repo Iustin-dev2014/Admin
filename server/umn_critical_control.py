@@ -902,6 +902,55 @@ def register_critical_control_routes(
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, target_count=len(targets))
 
+    def run_single_service_action(target_type: str, name: str, action: str) -> None:
+        state = _state_file()
+        offline = set(state.get("offline_targets") or [])
+        previous = set(offline)
+        target_key = name
+        try:
+            _record_job(state="running", action="single-" + action, progress=0, completed=0, total=1,
+                        message=("Stopping " if action == "stop" else "Starting ") + name + "…", steps=[])
+            if action == "stop":
+                offline.add(target_key)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
+                _write_maintenance_map(offline)
+            _check_cancelled()
+            command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
+            result = _sudo(command, timeout=90 if target_type == "service" else 45)
+            if result.returncode:
+                raise RuntimeError((result.stderr or result.stdout)[-500:])
+            _wait_for_target_state(target_type, name, action, timeout=90)
+            if action == "start":
+                offline.discard(target_key)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                persist_control_state()
+                _write_maintenance_map(offline)
+            _step(("Service" if target_type == "service" else "Container") + " " +
+                  ("OFFLINE: " if action == "stop" else "ONLINE: ") + name)
+            _record_job(state="completed", progress=100, completed=1, total=1,
+                        message=name + " is " + ("OFFLINE." if action == "stop" else "ONLINE."))
+        except OperationCancelled as exc:
+            try:
+                _write_maintenance_map(set(_state_file().get("offline_targets") or []))
+            except Exception:
+                LOGGER.exception("Could not reconcile the maintenance map after individual-operation cancellation.")
+            _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
+            _CANCEL_EVENT.clear()
+        except Exception as exc:
+            if action == "stop":
+                state["offline_targets"] = sorted(previous)
+                _save_state(state)
+                try:
+                    persist_control_state()
+                    _write_maintenance_map(previous)
+                except Exception:
+                    LOGGER.exception("Could not roll back maintenance state after failed individual stop.")
+            _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:350])
+            _CANCEL_EVENT.clear()
+
     @app.post("/dashboard/critical-control/service")
     def critical_control_service():
         require_control()
@@ -913,62 +962,20 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
-        if target_type == "service" and (not _is_managed_unit(name)):
+        if target_type == "service" and not _is_managed_unit(name):
             return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
         if target_type == "container" and not _is_managed_container(name):
             return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
-        command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
-        target_key = name
-        state = _state_file()
-        offline = set(state.get("offline_targets") or [])
-        previous = set(offline)
-        if action == "stop":
-            offline.add(target_key)
-            state["offline_targets"] = sorted(offline)
-            _save_state(state)
-            try:
-                persist_control_state()
-                _write_maintenance_map(offline)
-            except Exception as exc:
-                state["offline_targets"] = sorted(previous)
-                _save_state(state)
-                try:
-                    persist_control_state()
-                except Exception:
-                    app.logger.exception("Could not persist the rollback of an unsuccessful service stop.")
-                return jsonify(ok=False, error=str(exc)[:500]), 503
-        result = _sudo(command, timeout=90)
-        if result.returncode:
-            if action == "stop":
-                state["offline_targets"] = sorted(previous)
-                _save_state(state)
-                try:
-                    persist_control_state()
-                    _write_maintenance_map(previous)
-                except Exception:
-                    app.logger.exception("Could not roll back maintenance map after failed stop.")
-            return jsonify(ok=False, error=(result.stderr or result.stdout)[-700:]), 502
-        try:
-            _wait_for_target_state(target_type, name, action, timeout=90)
-        except Exception as exc:
-            return jsonify(ok=False, error="Lifecycle command returned but the live target state was not verified: " + str(exc)[:360]), 502
-        if action == "start":
-            offline.discard(target_key)
-            state["offline_targets"] = sorted(offline)
-            _save_state(state)
-            try:
-                persist_control_state()
-                _write_maintenance_map(offline)
-            except Exception as exc:
-                offline.add(target_key)
-                state["offline_targets"] = sorted(offline)
-                _save_state(state)
-                try:
-                    persist_control_state()
-                except Exception:
-                    app.logger.exception("Could not persist the rollback of a failed service start.")
-                return jsonify(ok=False, error="Service started, but its OFFLINE maintenance gate could not be safely cleared: " + str(exc)[:300]), 503
-        return jsonify(ok=True, action=action, type=target_type, name=name, state="OFFLINE" if action == "stop" else "ONLINE")
+        with _LOCK:
+            if _JOB.get("state") == "running":
+                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
+            _CANCEL_EVENT.clear()
+            _JOB.update(state="running", action="single-" + action, progress=0, completed=0, total=1,
+                        message="Individual lifecycle operation queued…", steps=[])
+            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action),
+                                      name="umn-critical-single-" + action, daemon=True)
+            thread.start()
+        return jsonify(ok=True, accepted=True, action=action, type=target_type, name=name)
 
     @app.post("/dashboard/critical-control/runner")
     def critical_control_runner():
