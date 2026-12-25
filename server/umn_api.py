@@ -6838,7 +6838,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="layout2" style="margin-top:18px"><section class="panel"><div class="panelhead"><h2>systemd services</h2><span class="muted">Per-service controls</span></div><div id="criticalServices" class="runnerlist"><div class="empty">Loading service inventory…</div></div></section>
 <section class="panel"><div class="panelhead"><h2>Docker containers</h2><span class="muted">Per-container controls</span></div><div id="criticalContainers" class="runnerlist"><div class="empty">Loading container inventory…</div></div></section></div>
 <div class="layout2" style="margin-top:18px"><section class="panel"><div class="panelhead"><h2>Minecraft Hosting fleet</h2><span class="muted">GitHub Actions lifecycle</span></div><div id="criticalMinecraft" class="runnerlist"><div class="empty">Loading Minecraft inventory…</div></div></section>
-<section class="panel"><div class="panelhead"><h2>Personal Runners</h2><span class="muted">Tailscale + workflow lifecycle</span></div><div id="criticalRunners" class="runnerlist"><div class="empty">Loading Personal Runner inventory…</div></div></section></div>
+<section class="panel"><div class="panelhead"><h2>Personal Runners</h2><div class="actions"><span class="muted">Tailscale + workflow lifecycle</span><button onclick="runCriticalStartPersonalRunner()">START PERSONAL RUNNER</button></div></div><div id="criticalRunners" class="runnerlist"><div class="empty">Loading Personal Runner inventory…</div></div></section></div>
 <section class="panel" style="margin-top:18px"><div class="panelhead"><h2>Protected control-plane components</h2><span class="badge online">PRESERVED</span></div><div id="criticalProtected" class="runnerinfo"></div></section>
 </section>
 urityRecovery()">Approve security recovery</button>
@@ -7103,7 +7103,7 @@ function criticalBytes(n){
 function criticalRow(root,title,details,state,action,handler){
  const row=node('div','activityrow');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)';
  const left=node('div','');left.style.minWidth='0';left.append(node('strong','',title));left.append(node('div','muted',details||''));left.append(node('span','badge '+(state==='ONLINE'?'online':'offline'),state));
- const button=node('button',action==='STOP'?'danger':'',action);button.onclick=handler;row.append(left,button);root.append(row);
+ const button=node('button',action==='STOP'?'danger':'',action);button.onclick=handler;if(arguments.length>6)button.disabled=!!arguments[6];row.append(left,button);root.append(row);
 }
 async function loadCriticalControl(){
  try{
@@ -7141,7 +7141,7 @@ async function loadCriticalControl(){
   const runnerRoot=document.getElementById('criticalRunners');runnerRoot.replaceChildren();
   const peerRunIds=new Set(runners.map(x=>String(x.run_id)));
   runners.forEach(x=>criticalRow(runnerRoot,x.hostname,x.ip+' · workflow '+x.run_id+' · '+(x.last_seen||'unknown'),x.online?'ONLINE':'OFFLINE',x.online?'STOP':'START',()=>criticalRunnerAction(x.run_id,x.online?'stop':'start')));
-  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>{const stopped=(d.offline_targets||[]).includes('runner:'+x.run_id);criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),stopped?'OFFLINE':'STARTING',stopped?'START':'STOP',()=>criticalRunnerAction(x.run_id,stopped?'start':'stop'));});
+  runnerWorkflows.filter(x=>!peerRunIds.has(String(x.run_id))).forEach(x=>{const stopped=(d.offline_targets||[]).includes('runner:'+x.run_id);criticalRow(runnerRoot,'RUNNER WORKFLOW · '+x.run_id,'GitHub Actions · '+(x.status||'active')+' · '+(x.created_at||''),stopped?'STOPPING':'STARTING',stopped?'WAIT':'STOP',()=>{if(!stopped)criticalRunnerAction(x.run_id,'stop');},stopped);});
   if(d.runner_error)runnerRoot.append(node('div','muted','Tailscale inventory: '+d.runner_error));
   if(d.runner_workflow_error)runnerRoot.append(node('div','muted','GitHub Actions inventory: '+d.runner_workflow_error));
   if(!runners.length&&!runnerWorkflows.length&&!d.runner_error&&!d.runner_workflow_error)runnerRoot.append(node('div','empty','No Personal Runner devices or active workflows were found.'));
@@ -7172,6 +7172,10 @@ async function criticalServiceAction(type,name,action){
 async function criticalMinecraftAction(instance_id,action){
  if(!confirm((action==='stop'?'Stop Minecraft Hosting instance ':'Start Minecraft Hosting instance ')+instance_id+'?'))return;
  try{await api('/dashboard/critical-control/minecraft',{instance_id,action});toast('Minecraft Hosting '+instance_id+' · '+action.toUpperCase()+' requested.');await loadCriticalControl();}
+ catch(e){toast(e.message,true);}
+}
+async function runCriticalStartPersonalRunner(){
+ try{await api('/dashboard/critical-control/runner',{action:'start'});toast('Personal Runner start dispatched.');await loadCriticalControl();}
  catch(e){toast(e.message,true);}
 }
 async function criticalRunnerAction(run_id,action){
