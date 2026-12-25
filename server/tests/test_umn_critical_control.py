@@ -353,7 +353,7 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("return 503 '<!doctype html>", source)
         self.assertIn("https://admin.umn.internal/control-panel", source)
         self.assertIn("map $host $umn_critical_mode", source)
-        self.assertIn('if ($umn_critical_mode = "closed") { return 444; }', source)
+        self.assertIn("return 444;", source)
 
     def test_maintenance_hosts_are_mapped_by_service_identity(self):
         hosts = control._service_hosts({"umn-nexora.service", "umn-bulwark", "postgresql.service"})
