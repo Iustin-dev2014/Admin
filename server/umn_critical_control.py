@@ -1197,7 +1197,7 @@ def register_critical_control_routes(
                     try:
                         peer = peer_by_run.get(runner_run_id)
                         if peer and peer.get("online") and peer.get("ip"):
-                            remote_action = ["touch", "/run/umn-personal-runner.stop"] if runner_run_id in active_runner_ids else ["systemctl", "poweroff"]
+                            remote_action = ["touch", "/run/umn-personal-runner.stop"] if runner_run_id in active_runner_ids else ["systemctl", "poweroff", "--no-block"]
                             signal = _run(["tailscale", "ssh", "root@" + str(peer["ip"]), *remote_action], timeout=15)
                             if signal.returncode:
                                 raise RuntimeError("Personal Runner shutdown signal failed: " + (signal.stderr or signal.stdout)[-220:])
