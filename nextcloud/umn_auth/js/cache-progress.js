@@ -7,6 +7,8 @@
     const endpoint = OC.generateUrl('/apps/umn_auth/cache-progress/latest');
     let lastDoneJob = '';
     let activePoll = false;
+    let pollRequested = false;
+    let pollFailures = 0;
     let pollTimer = null;
     let dialog = null;
 
@@ -94,6 +96,7 @@
         error.hidden = true;
         close.hidden = true;
         if (job.status === 'complete') {
+            pollRequested = false;
             node.querySelector('.umn-stage').textContent = 'Unique cache keys saved and metadata index committed.';
             node.querySelector('.umn-fill').style.width = '100%';
             node.querySelector('.umn-percent').textContent = '100%';
@@ -101,11 +104,30 @@
                 (job.files || 0) + ' files · ' + (job.folders || 0) + ' folders';
             lastDoneJob = job.job_id || lastDoneJob;
             window.setTimeout(() => { if (node) node.hidden = true; }, 2200);
+        } else if (job.status === 'failed') {
+            pollRequested = false;
         }
     }
 
+    function retryPoll(message) {
+        if (!pollRequested) return;
+        pollFailures += 1;
+        const node = ensureDialog();
+        node.hidden = false;
+        node.querySelector('.umn-stage').textContent =
+            'Upload received. ' + message + ' Retrying automatically…';
+        node.querySelector('.umn-count').textContent = 'Server confirmation';
+        if (pollFailures >= 4) {
+            const error = node.querySelector('.umn-error');
+            error.textContent = 'The file is already uploaded; cache/Vault confirmation is temporarily unavailable. This check will keep retrying.';
+            error.hidden = false;
+            node.querySelector('.umn-close').hidden = false;
+        }
+        pollTimer = window.setTimeout(poll, Math.min(5000, 750 + pollFailures * 500));
+    }
+
     async function poll() {
-        if (activePoll) return;
+        if (activePoll || !pollRequested) return;
         activePoll = true;
         try {
             const response = await fetch(endpoint, {
@@ -113,24 +135,38 @@
                 cache: 'no-store',
                 headers: { 'Accept': 'application/json' }
             });
-            if (!response.ok) return;
+            if (!response.ok) {
+                retryPoll('The progress service returned HTTP ' + response.status + '.');
+                return;
+            }
             const data = await response.json();
             const job = data.job || {};
-            if (!job.status || job.status === 'idle') return;
+            if (!job.status || job.status === 'idle') {
+                retryPoll('Waiting for Admin to register the file snapshot.');
+                return;
+            }
+            pollFailures = 0;
             const id = job.job_id || '';
-            if (job.status === 'complete' && id && id === lastDoneJob) return;
+            if (job.status === 'complete' && id && id === lastDoneJob) {
+                pollRequested = false;
+                return;
+            }
             render(job);
             if (job.status === 'queued' || job.status === 'running') {
                 pollTimer = window.setTimeout(poll, 750);
+            } else if (job.status === 'complete' || job.status === 'failed') {
+                pollRequested = false;
             }
         } catch (error) {
-            // Cache progress must never interfere with normal Nextcloud file operations.
+            retryPoll('The progress service cannot be reached.');
         } finally {
             activePoll = false;
         }
     }
 
     function triggerPoll() {
+        pollRequested = true;
+        pollFailures = 0;
         if (pollTimer) window.clearTimeout(pollTimer);
         pollTimer = window.setTimeout(poll, 250);
     }
@@ -200,6 +236,7 @@
             const job = data && data.job;
             if (job && job.status === 'complete') lastDoneJob = job.job_id || '';
             else if (job && (job.status === 'queued' || job.status === 'running')) {
+                pollRequested = true;
                 render(job);
                 pollTimer = window.setTimeout(poll, 750);
             }
