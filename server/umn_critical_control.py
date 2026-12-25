@@ -726,8 +726,6 @@ def register_critical_control_routes(
             "/control-panel", "/dashboard", "/dashboard/login", "/dashboard/logout",
             "/dashboard/recovery", "/dashboard/recovery/sign-in",
         }
-        if path == "/dashboard" and session.get("umn_dashboard_authenticated") is True:
-            return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
         if path in allowed or path.startswith("/control-panel/") or path.startswith("/dashboard/critical-control/"):
             return None
         if path.startswith("/dashboard/") or path.startswith("/api/dashboard/"):
@@ -1072,43 +1070,37 @@ def register_critical_control_routes(
         else:
             modes[host] = mode
         state["site_modes"] = modes
+        offline = set(state.get("offline_targets") or [])
+        if mode == "online":
+            try:
+                current = inventory()
+                offline = _reconcile_service_container_gate_set(
+                    offline, current.get("services", []), current.get("containers", [])
+                )
+                _clear_recovered_site_maintenance(offline)
+                state = _state_file()
+                state["offline_targets"] = sorted(offline)
+                state["site_modes"] = dict(state.get("site_modes") or {})
+            except Exception:
+                LOGGER.exception("Live site recovery reconciliation failed for %s; preserving backend gates.", host)
         _save_state(state)
         try:
             sync_admin_vault_snapshot()
-            _write_maintenance_map(set(state.get("offline_targets") or []))
+            _write_maintenance_map(offline)
         except Exception as exc:
             state["site_modes"] = previous
             _save_state(state)
             try:
                 _write_maintenance_map(set(state.get("offline_targets") or []))
             except Exception:
-                LOGGER.exception("Could not restore the previous per-site maintenance map.")
-            return jsonify(ok=False, error="Could not persist/apply the site mode: " + str(exc)[:220]), 502
-        return jsonify(ok=True, host=host, mode=mode, effective_mode=("maintenance" if host in _service_hosts(set(state.get("offline_targets") or [])) and mode == "online" else mode))
-
-    @app.post("/dashboard/critical-control/reauth")
-    def critical_control_reauth():
-        if not dashboard_authenticated():
-            abort(401)
-        payload = request.get_json(silent=True) or {}
-        if not dashboard_csrf_ok(payload):
-            abort(403)
-        key = _auth_failure_key(request)
-        now = time.time()
-        recent = [stamp for stamp in _AUTH_FAILURES.get(key, []) if now - stamp < 900]
-        _AUTH_FAILURES[key] = recent
-        if len(recent) >= 5:
-            return jsonify(ok=False, error="Too many failed confirmations. Try again in 15 minutes."), 429
-        supplied = payload.get("password", "")
-        import hmac
-        if not isinstance(supplied, str) or not dashboard_password or not hmac.compare_digest(supplied, dashboard_password):
-            recent.append(now)
-            _AUTH_FAILURES[key] = recent
-            return jsonify(ok=False, error="Incorrect Admin DASHBIRD password. The recovery password is not accepted here."), 401
-        _AUTH_FAILURES.pop(key, None)
-        session["umn_critical_control_until"] = int(now) + 300
-        session["umn_critical_control_nonce"] = os.urandom(24).hex()
-        return jsonify(ok=True, expires_in=300, message="Critical Control access confirmed.")
+                LOGGER.exception("Could not roll back site mode after Nginx map failure.")
+            return jsonify(ok=False, error="Could not persist the requested site mode: " + str(exc)[:200]), 502
+        effective = "online" if host == "admin.umn.internal" else (
+            "closed" if modes.get(host) == "closed" else
+            "maintenance" if host in _service_hosts(offline) or modes.get(host) == "maintenance" else "online"
+        )
+        return jsonify(ok=True, host=host, mode=effective, requested_mode=mode,
+                       service_gate=host in _service_hosts(offline))
 
     @app.get("/dashboard/critical-control/lockdown-status")
     def critical_control_lockdown_status():
