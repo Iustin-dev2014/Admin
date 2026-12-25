@@ -973,33 +973,63 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action="single-" + action, progress=0, completed=0, total=1,
                         message=("Stopping " if action == "stop" else "Starting ") + name + "…", steps=[])
-            if action == "stop":
-                offline.add(target_key)
-                state["offline_targets"] = sorted(offline)
-                _save_state(state)
+            # Gate the host before either transition: a stopped target must return
+            # a deliberate maintenance response while it is starting or stopping.
+            offline.add(target_key)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
+            try:
                 persist_control_state()
                 _write_maintenance_map(offline)
+            except Exception:
+                state["offline_targets"] = sorted(previous)
+                _save_state(state)
+                raise
             _check_cancelled()
             command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
             result = _sudo(command, timeout=90 if target_type == "service" else 45)
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout)[-500:])
             _wait_for_target_state(target_type, name, action, timeout=90)
-            if action == "start":
-                offline.discard(target_key)
-                state["offline_targets"] = sorted(offline)
-                _save_state(state)
+            offline.discard(target_key)
+            state["offline_targets"] = sorted(offline)
+            _save_state(state)
+            try:
                 persist_control_state()
                 _write_maintenance_map(offline)
+            except Exception as exc:
+                offline.add(target_key)
+                state["offline_targets"] = sorted(offline)
+                _save_state(state)
+                try:
+                    persist_control_state()
+                    _write_maintenance_map(offline)
+                except Exception:
+                    LOGGER.exception("Could not restore the OFFLINE maintenance gate after failed state persistence.")
+                raise RuntimeError("The target changed state, but its maintenance gate could not be safely cleared: " + str(exc)[:240]) from exc
             _step(("Service" if target_type == "service" else "Container") + " " +
                   ("OFFLINE: " if action == "stop" else "ONLINE: ") + name)
             _record_job(state="completed", progress=100, completed=1, total=1,
                         message=name + " is " + ("OFFLINE." if action == "stop" else "ONLINE."))
         except OperationCancelled as exc:
             try:
-                _write_maintenance_map(set(_state_file().get("offline_targets") or []))
+                if target_type == "service":
+                    observed = _sudo(["systemctl", "show", "--property=ActiveState", "--value", name], timeout=10)
+                    online = observed.returncode == 0 and (observed.stdout or "").strip().lower() == "active"
+                else:
+                    observed = _sudo(["docker", "inspect", "--format", "{{.State.Running}}", name], timeout=10)
+                    online = observed.returncode == 0 and (observed.stdout or "").strip().lower() == "true"
+                reconciled = set(_state_file().get("offline_targets") or [])
+                if online:
+                    reconciled.discard(target_key)
+                else:
+                    reconciled.add(target_key)
+                state["offline_targets"] = sorted(reconciled)
+                _save_state(state)
+                persist_control_state()
+                _write_maintenance_map(reconciled)
             except Exception:
-                LOGGER.exception("Could not reconcile the maintenance map after individual-operation cancellation.")
+                LOGGER.exception("Could not reconcile the live target and maintenance map after individual-operation cancellation.")
             _record_job(state="cancelled", message=str(exc), progress=int(_job_snapshot().get("progress") or 0))
             _CANCEL_EVENT.clear()
         except Exception as exc:
