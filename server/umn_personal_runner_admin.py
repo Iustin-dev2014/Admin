@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import io
 import ipaddress
+import importlib.util
 import json
 import logging
 import os
@@ -80,7 +81,7 @@ def personal_runner_peers(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(peers, dict):
         return found
     for peer in peers.values():
-        if not isinstance(peer, dict) or "tag:umn-personal-runner" not in (peer.get("Tags") or []):
+        if not isinstance(peer, dict) or "tag:umn-instance" not in (peer.get("Tags") or []):
             continue
         hostname = str(peer.get("HostName") or "").split(".")[0]
         match = RUNNER_HOST_RE.fullmatch(hostname)
@@ -148,9 +149,21 @@ def _publish_one_use_runner_key(token: str, request_id: str) -> None:
                     raise RuntimeError("Personal Runner public key does not match the selected workflow run.")
                 from cryptography.hazmat.primitives import hashes, serialization
                 from cryptography.hazmat.primitives.asymmetric import padding
-                from server.umn_tailscale_auth import make_tailscale_authkey
+                try:
+                    from .umn_tailscale_auth import make_tailscale_authkey
+                except (ImportError, ValueError):
+                    try:
+                        from umn_tailscale_auth import make_tailscale_authkey
+                    except ImportError:
+                        auth_module_path = os.path.join(os.path.dirname(__file__), "umn_tailscale_auth.py")
+                        auth_spec = importlib.util.spec_from_file_location("_umn_tailscale_auth_runtime", auth_module_path)
+                        if auth_spec is None or auth_spec.loader is None:
+                            raise RuntimeError("Admin Tailscale auth-key issuer could not be located beside the runner controller.")
+                        auth_module = importlib.util.module_from_spec(auth_spec)
+                        auth_spec.loader.exec_module(auth_module)
+                        make_tailscale_authkey = auth_module.make_tailscale_authkey
                 public_key = serialization.load_pem_public_key(str(public_data.get("public_key_pem") or "").encode("ascii"))
-                auth_key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-personal-runner")
+                auth_key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-instance")
                 ciphertext = public_key.encrypt(
                     auth_key.encode("ascii"),
                     padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None),
