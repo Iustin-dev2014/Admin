@@ -699,7 +699,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("command -v sd-cli", entrypoint)
         self.assertNotIn("build-sd-engine.sh", entrypoint)
         generation = (root / "vgpu-driver" / "vgpu_driver" / "generation.py").read_text(encoding="utf-8")
-        self.assertIn("optional external artifact", generation)
+        self.assertIn("# Prefer the runner-owned prebuilt engine and its adjacent shared library;", generation)
+        self.assertIn('str(_root()/"engine"/"sd-cli")', generation)
+        self.assertIn("# the image binary remains a portable fallback.", generation)
         self.assertIn('CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"', (root / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8"))
 
     def test_root_entrypoint_launches_jupyter_directly_without_nested_systemd(self):
@@ -1132,7 +1134,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"', builder)
         self.assertIn('umn.vgpu.native-engine="runner-cache-sha256-verified"', dockerfile)
         self.assertIn('-DGGML_NATIVE="$NATIVE_FLAG"', builder)
-        self.assertIn('if [[ "$CPU_PROFILE" != "generic" ]]; then', builder)
+        self.assertIn('if [[ "$CPU_PROFILE" == "generic" || "$CPU_PROFILE" == *"-generic" ]]; then', builder)
+        self.assertIn('if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then', builder)
 
 if __name__ == "__main__":
     unittest.main()
