@@ -245,12 +245,25 @@ def remove_personal_runner_repository(repository: str, delete_repository: bool =
 
 
 def configured_personal_runner_repositories() -> list[str]:
-    registry = _runner_repo_registry()
+    try:
+        registry = _runner_repo_registry()
+    except Exception:
+        LOGGER.warning("Could not read the Personal Runner repository registry; retaining the primary repository.", exc_info=True)
+        return [REPOSITORY]
     values = [str(item.get("repository") or key) for key, item in (registry.get("repositories") or {}).items()
               if isinstance(item, dict) and item.get("managed", True)]
     if REPOSITORY not in values:
         values.insert(0, REPOSITORY)
     return sorted(set(values), key=lambda value: (value.lower() != REPOSITORY.lower(), value.lower()))
+
+
+def _runner_repository_branch(repository: str) -> str:
+    try:
+        item = (_runner_repo_registry().get("repositories") or {}).get(repository.lower()) or {}
+        branch = str(item.get("default_branch") or "main")
+        return branch if re.fullmatch(r"[A-Za-z0-9._/-]{1,120}", branch) and ".." not in branch else "main"
+    except Exception:
+        return "main"
 
 
 def find_personal_runner_repository(run_id: str) -> str:
@@ -376,7 +389,8 @@ def _publish_one_use_runner_key(token: str, request_id: str, repository: str = R
                 )
                 auth_key = ""
                 branch = "umn-runner-auth-" + request_id
-                main_ref = requests.get(f"https://api.github.com/repos/{repository}/git/ref/heads/main", headers=headers, timeout=20)
+                branch_ref = _runner_repository_branch(repository)
+                main_ref = requests.get(f"https://api.github.com/repos/{repository}/git/ref/heads/" + branch_ref, headers=headers, timeout=20)
                 if main_ref.status_code != 200:
                     raise RuntimeError(f"Could not read Admin-Runners main ref (HTTP {main_ref.status_code}).")
                 created = requests.post(
@@ -451,10 +465,11 @@ def start_personal_runner(
     request_id = secrets.token_hex(8)
     token = github_app_token(repository)
     workflow_api = f"https://api.github.com/repos/{repository}/actions/workflows/umn-personal-runner.yml"
+    workflow_ref = _runner_repository_branch(repository)
     response = requests.post(
         workflow_api + "/dispatches",
         headers=_github_headers(token),
-        json={"ref": "main", "inputs": {
+        json={"ref": workflow_ref, "inputs": {
             "request_id": request_id,
             "admin_tailscale_ip": address,
             "run_minutes": "340",
@@ -645,7 +660,7 @@ def cleanup_stopped_personal_runner_devices() -> dict[str, int]:
         tags = {str(value) for value in (device.get("tags") or [])}
         hostname = str(device.get("hostname") or device.get("name") or "").split(".")[0]
         match = RUNNER_HOST_RE.fullmatch(hostname)
-        if "tag:umn-personal-runner" not in tags or not match:
+        if "tag:umn-instance" not in tags or not match:
             continue
         run_id = match.group(1)
         peer = peers_by_hostname.get(hostname)
