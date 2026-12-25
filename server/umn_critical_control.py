@@ -35,7 +35,8 @@ HOSTS_BY_SERVICE = {
     "umn-mail": ("mail.umn.internal",),
     "umn-nexora": ("nexora.umn.internal",),
     "umn-vgpu": ("vgpu.umn.internal",),
-    "umn-pypi": ("pypi.api.umn.internal",),\n    "umn-nexora-pypi": ("pypi.api.umn.internal",),
+    "umn-pypi": ("pypi.api.umn.internal",),
+    "umn-nexora-pypi": ("pypi.api.umn.internal",),
 }
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", "runtime/critical-control-state.json"))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
