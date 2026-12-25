@@ -170,6 +170,35 @@ def stop_personal_runner(run_id: str, snapshot: dict[str, Any] | None = None) ->
     return {"run_id": str(run_id), "stop_signal_sent": stop_signal_sent, "cancel_requested": response.status_code == 202, "already_completed": False}
 
 
+def active_personal_runner_runs() -> list[dict[str, Any]]:
+    """Return only active runs of the verified UMN Personal Runner workflow."""
+    token = github_app_token()
+    workflow_id = _get_workflow_id(token)
+    found: list[dict[str, Any]] = []
+    for page in range(1, 6):
+        response = requests.get(
+            RUN_API, headers=_github_headers(token),
+            params={"per_page": 100, "page": page}, timeout=20,
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"Personal Runner Actions inventory failed (HTTP {response.status_code}).")
+        items = response.json().get("workflow_runs", [])
+        for item in items:
+            if int(item.get("workflow_id") or 0) != workflow_id:
+                continue
+            if str(item.get("status") or "").lower() not in {"queued", "in_progress", "waiting", "requested", "pending"}:
+                continue
+            found.append({
+                "run_id": str(item.get("id") or ""),
+                "status": str(item.get("status") or ""),
+                "html_url": str(item.get("html_url") or ""),
+                "created_at": str(item.get("created_at") or ""),
+            })
+        if len(items) < 100:
+            break
+    return found
+
+
 def _parse_utc(value: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).astimezone(timezone.utc)
