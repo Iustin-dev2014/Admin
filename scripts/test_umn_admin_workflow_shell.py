@@ -58,7 +58,12 @@ if not all((cache_marker, cache_purge, cache_marker_save, legacy_retire, memory_
 if cache_purge.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
     raise SystemExit("Legacy AI cache purge must run only when the permanent migration marker is absent.")
 if cache_marker_save.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
-    raise SystemExit("The one-time migration marker must be saved immediately after its first cleanup.")
+    raise SystemExit("The one-time migration marker must be saved only after the migration completes.")
+cache_step_order = [step.get("name") for step in steps]
+if cache_step_order.index("Persist permanent UMN AI memory cache between Admin workflow runs") >= cache_step_order.index("Retire legacy UMN service cache keys once after migration"):
+    raise SystemExit("The new permanent memory snapshot must be saved before retiring its legacy source.")
+if cache_step_order.index("Retire legacy UMN service cache keys once after migration") >= cache_step_order.index("Save one-time legacy cache migration marker"):
+    raise SystemExit("The migration marker must be saved only after legacy retirement has completed.")
 if legacy_retire.get("if") != "${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}":
     raise SystemExit("Legacy cache retirement must run only once, after migration.")
 purge_script = cache_purge.get("run", "")
