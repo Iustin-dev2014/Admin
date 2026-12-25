@@ -11997,6 +11997,12 @@ def main():
         app.logger.exception("Admin Vault startup synchronization is unavailable; background retry remains active.")
     if vault_restore_ok:
         try:
+            restored_hosts = _umn_restore_critical_control_maintenance_map()
+            app.logger.info("Emergency Control Nginx 503 map restored from Admin Vault (%s hosts).", len(restored_hosts))
+        except Exception:
+            app.logger.exception("Emergency Control Nginx maintenance map restore failed; saved service state remains available for retry.")
+    if vault_restore_ok:
+        try:
             restore_finance_shop_database()
         except Exception:
             app.logger.exception("UMN Shop/Bank database startup restore failed; the dedicated restore worker will retry.")
@@ -12187,7 +12193,7 @@ app.config["UMN_DASHBOARD_AUTH_CHECK"] = dashboard_authenticated
 app.config["UMN_DASHBOARD_CSRF_CHECK"] = dashboard_csrf_ok
 _umn_register_cloud_routes(app, _umn_cloud_send_email)
 
-from umn_critical_control import register_critical_control_routes as _umn_register_critical_control_routes
+from umn_critical_control import register_critical_control_routes as _umn_register_critical_control_routes, restore_critical_control_maintenance_map as _umn_restore_critical_control_maintenance_map
 _umn_register_critical_control_routes(
     app, dashboard_authenticated, dashboard_csrf_ok, _dashboard_password,
     load_registry, cancel_active_hosting_workflows, dispatch_instance_start,
