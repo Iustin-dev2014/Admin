@@ -469,12 +469,30 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_command.side_effect = [
             SimpleNamespace(returncode=0, stdout=b"iustin"),
             SimpleNamespace(returncode=0, stdout=b""),
+            SimpleNamespace(returncode=1, stdout=b"", stderr=b"Error: No such object: umn-nexora-iustin"),
         ]
         runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
         spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
         mocked_snapshot.assert_called_once_with(runner, "umn-nexora-iustin", "iustin")
-        self.assertEqual(mocked_command.call_count, 2)
-        self.assertEqual(mocked_command.call_args.args[1][:3], ["docker", "rm", "-f"])
+        self.assertEqual(mocked_command.call_count, 3)
+        self.assertEqual(mocked_command.call_args_list[1].args[1][:3], ["docker", "rm", "-f"])
+        self.assertEqual(mocked_command.call_args_list[2].args[1][:3], ["docker", "inspect", "-f"])
+
+    @patch("server.umn_nexora_spawner.command")
+    @patch("server.umn_nexora_spawner.snapshot", return_value=True)
+    def test_container_removal_must_be_verified_before_cleanup_returns(self, mocked_snapshot, mocked_command):
+        runner = {"id": "admin-node", "kind": "admin", "ip": "100.99.238.119"}
+        def command_result(_runner, args, **kwargs):
+            if args[:2] == ["docker", "inspect"] and "-f" in args and args[args.index("-f") + 1].startswith("{{ index"):
+                return SimpleNamespace(returncode=0, stdout=b"iustin", stderr=b"")
+            if args[:3] == ["docker", "rm", "-f"]:
+                return SimpleNamespace(returncode=0, stdout=b"umn-nexora-iustin", stderr=b"")
+            return SimpleNamespace(returncode=0, stdout=b"still-present", stderr=b"")
+        mocked_command.side_effect = command_result
+        with self.assertRaisesRegex(RuntimeError, "still reports the NEXORA container"):
+            spawner_module.cleanup_user_resources(runner, "iustin", "umn-nexora-iustin")
+        self.assertEqual(mocked_snapshot.call_count, 1)
+        self.assertEqual(mocked_command.call_count, 9)
 
     @patch("server.umn_nexora_spawner.command")
     def test_container_owned_by_another_user_is_never_removed(self, mocked_command):
