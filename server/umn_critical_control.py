@@ -718,6 +718,11 @@ def register_critical_control_routes(
 
     @app.before_request
     def critical_control_full_stop_lockdown():
+        # Keep the entire Admin virtual host, including its data APIs, online
+        # as the recovery plane. Only other application sites are gated.
+        request_host = str(request.host or "").split(":", 1)[0].lower().rstrip(".")
+        if request_host == "admin.umn.internal":
+            return None
         state = _state_file()
         if not state.get("full_stop_active"):
             return None
