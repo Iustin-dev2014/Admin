@@ -7100,10 +7100,10 @@ function criticalDuration(seconds){
 function criticalBytes(n){
  const v=Number(n||0);if(v<1024)return v+' B';const u=['KB','MB','GB','TB'];let x=v/1024,i=0;while(x>=1024&&i<u.length-1){x/=1024;i++;}return x.toFixed(1)+' '+u[i];
 }
-function criticalRow(root,title,details,state,action,handler){
+function criticalRow(root,title,details,state,action,handler,disabled=false){
  const row=node('div','activityrow');row.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)';
  const left=node('div','');left.style.minWidth='0';left.append(node('strong','',title));left.append(node('div','muted',details||''));left.append(node('span','badge '+(state==='ONLINE'?'online':'offline'),state));
- const button=node('button',action==='STOP'?'danger':'',action);button.onclick=handler;if(arguments.length>6)button.disabled=!!arguments[6];row.append(left,button);root.append(row);
+ const button=node('button',action==='STOP'?'danger':'',action);button.onclick=handler;button.disabled=!!disabled;row.append(left,button);root.append(row);
 }
 async function loadCriticalControl(){
  try{
