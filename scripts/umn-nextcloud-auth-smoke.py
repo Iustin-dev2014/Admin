@@ -150,7 +150,7 @@ def main() -> int:
     dav_session = requests.Session()
     dav_session.trust_env = False
     dav_session.verify = args.ca
-    dav_session.auth = (args.valid_uid, args.password)
+    dav_session.auth = (args.valid_uid, args.valid_password)
     templates_url = urljoin(dav_root, "Templates/")
     templates_probe = dav_session.request(
         "PROPFIND",
