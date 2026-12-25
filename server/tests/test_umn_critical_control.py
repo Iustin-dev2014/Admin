@@ -29,6 +29,7 @@ class CriticalControlTests(unittest.TestCase):
             lambda run_id, snapshot=None: {"run_id": run_id},
             lambda: {"request_id": "test-runner"},
             lambda: [],
+            lambda: None,
         )
         self.client = self.app.test_client()
         with self.client.session_transaction() as state:
