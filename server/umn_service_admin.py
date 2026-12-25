@@ -6,6 +6,7 @@ credentials, reset tokens and session secrets are never exposed to the Control P
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import sqlite3
@@ -279,7 +280,7 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                 cpu = float(payload.get("cpu_limit") or 0)
                 memory_gib = int(payload.get("memory_gib") or 0)
                 workspace_mib = int(payload.get("workspace_limit_mib") or 0)
-                if cpu < 0.5 or cpu > 4:
+                if not math.isfinite(cpu) or cpu < 0.5 or cpu > 4:
                     raise ValueError("NEXORA per-account CPU limit must be between 0.5 and 4 vCPU.")
                 if memory_gib < 2 or memory_gib > 16:
                     raise ValueError("NEXORA per-account memory limit must be between 2 and 16 GiB.")
