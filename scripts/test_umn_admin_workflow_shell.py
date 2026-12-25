@@ -61,12 +61,16 @@ if cache_purge.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit !
 if cache_marker_save.get("if") != "steps.ai-cache-migration-marker.outputs.cache-hit != 'true'":
     raise SystemExit("The one-time migration marker must be saved only after the migration completes.")
 cache_step_order = [step.get("name") for step in steps]
-if cache_step_order.index("Persist permanent UMN AI memory cache between Admin workflow runs") >= cache_step_order.index("Retire legacy UMN service cache keys once after migration"):
-    raise SystemExit("The new permanent memory snapshot must be saved before retiring its legacy source.")
+if cache_step_order.index("Save permanent UMN AI memory checkpoint before long-lived service loop") >= cache_step_order.index("Retire legacy UMN service cache keys once after migration"):
+    raise SystemExit("The permanent AI memory checkpoint must be saved before retiring its legacy source.")
 if cache_step_order.index("Retire legacy UMN service cache keys once after migration") >= cache_step_order.index("Save one-time legacy cache migration marker"):
     raise SystemExit("The migration marker must be saved only after legacy retirement has completed.")
+if cache_step_order.index("Save one-time legacy cache migration marker") >= cache_step_order.index("Keep UMN Admin services available"):
+    raise SystemExit("One-time cache migration must complete before the long-lived service loop begins.")
 if cache_step_order.index("Save permanent UMN AI memory checkpoint before long-lived service loop") >= cache_step_order.index("Keep UMN Admin services available"):
     raise SystemExit("AI memory checkpoint must be saved before the long-lived service loop begins.")
+if cache_step_order.index("Persist permanent UMN AI memory cache between Admin workflow runs") <= cache_step_order.index("Keep UMN Admin services available"):
+    raise SystemExit("The final AI memory snapshot must follow the long-lived service loop.")
 if legacy_retire.get("if") != "${{ always() && steps.ai-cache-migration-marker.outputs.cache-hit != 'true' }}":
     raise SystemExit("Legacy cache retirement must run only once, after migration.")
 purge_script = cache_purge.get("run", "")
