@@ -41,6 +41,7 @@ HOSTS_BY_SERVICE = {
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 _LOCK = threading.RLock()
+_SINGLE_ACTION_LOCK = threading.Lock()
 _JOB: dict[str, Any] = {"id": "", "action": "", "state": "idle", "progress": 0, "completed": 0, "total": 0, "message": "Ready.", "steps": [], "updated_at": 0}
 _AUTH_FAILURES: dict[str, list[float]] = {}
 
@@ -278,7 +279,7 @@ def register_critical_control_routes(
     active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
     sync_admin_vault_snapshot: Callable[[], Any],
 ) -> None:
-    from flask import Response, abort, jsonify, request, session
+    from flask import Response, abort, g, jsonify, request, session
 
     @app.before_request
     def critical_control_full_stop_lockdown():
@@ -295,6 +296,28 @@ def register_critical_control_routes(
         if path.startswith("/dashboard/") or path.startswith("/api/dashboard/"):
             return Response("503 SERVICE UNAVAILABLE", status=503, content_type="text/plain; charset=utf-8")
         return None
+
+    @app.before_request
+    def critical_control_serialize_single_actions():
+        if request.method != "POST" or request.path not in {
+            "/dashboard/critical-control/service",
+            "/dashboard/critical-control/runner",
+            "/dashboard/critical-control/minecraft",
+        }:
+            return None
+        with _LOCK:
+            if _JOB.get("state") == "running":
+                return jsonify(ok=False, error="A global lifecycle operation is already running."), 409
+        if not _SINGLE_ACTION_LOCK.acquire(blocking=False):
+            return jsonify(ok=False, error="Another individual lifecycle action is already running."), 409
+        g.umn_critical_control_action_lock = True
+        return None
+
+    @app.teardown_request
+    def critical_control_release_single_action(exc: Any):
+        if getattr(g, "umn_critical_control_action_lock", False):
+            g.umn_critical_control_action_lock = False
+            _SINGLE_ACTION_LOCK.release()
 
     def persist_control_state() -> None:
         try:
@@ -607,8 +630,8 @@ def register_critical_control_routes(
         if action == "start-services" and not persisted.get("service_only_snapshot"):
             return jsonify(ok=False, error="There is no STOP SERVICES snapshot to restore."), 409
         with _LOCK:
-            if _JOB.get("state") == "running":
-                return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
+                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
             _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Service operation queued…", steps=[])
             thread = threading.Thread(target=run_services_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
@@ -763,8 +786,8 @@ def register_critical_control_routes(
         if action == "full-start" and not persisted.get("last_full_stop_snapshot"):
             return jsonify(ok=False, error="There is no saved Full Stop snapshot to restore."), 409
         with _LOCK:
-            if _JOB.get("state") == "running":
-                return jsonify(ok=False, error="Another emergency operation is already running."), 409
+            if _JOB.get("state") == "running" or _SINGLE_ACTION_LOCK.locked():
+                return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
             _JOB.update(state="running", action=action, progress=0, completed=0, total=1, message="Emergency operation queued…", steps=[])
             thread = threading.Thread(target=run_full_action, args=(action,), name="umn-critical-" + action, daemon=True)
             thread.start()
