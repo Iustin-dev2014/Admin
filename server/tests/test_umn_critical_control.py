@@ -380,16 +380,16 @@ class CriticalControlTests(unittest.TestCase):
     def test_backend_maintenance_gate_overrides_site_level_enable(self):
         with tempfile.TemporaryDirectory() as directory:
             map_path = Path(directory) / "critical-control.map"
-            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
-                 patch.object(control, "NGINX_MAP_PATH", str(map_path)):
-                control._save_state({"site_modes": {"nexora.umn.internal": "online"}})
-                def sudo(args, timeout=25):
-                    if args[0] == "install":
-                        Path(args[-1]).write_text(Path(args[-2]).read_text(encoding="utf-8"), encoding="utf-8")
-                    return subprocess.CompletedProcess(args, 0, "", "")
-                with patch.object(control, "_sudo", side_effect=sudo):
-                    control._write_maintenance_map({"umn-nexora.service"})
-                self.assertIn('"nexora.umn.internal" "maintenance";', map_path.read_text(encoding="utf-8"))
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                with patch.object(control, "NGINX_MAP_PATH", str(map_path)):
+                    control._save_state({"site_modes": {"nexora.umn.internal": "online"}})
+                    def sudo(args, timeout=25):
+                        if args[0] == "install":
+                            Path(args[-1]).write_text(Path(args[-2]).read_text(encoding="utf-8"), encoding="utf-8")
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    with patch.object(control, "_sudo", side_effect=sudo):
+                        control._write_maintenance_map({"umn-nexora.service"})
+                    self.assertIn('"nexora.umn.internal" "maintenance";', map_path.read_text(encoding="utf-8"))
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
         response = self.client.get("/control-panel")
