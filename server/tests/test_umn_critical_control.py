@@ -315,6 +315,7 @@ class CriticalControlTests(unittest.TestCase):
                     json={"type": "service", "name": "umn-nexora.service", "action": "stop", "csrf": "test-csrf"},
                 )
                 self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.get_json()["accepted"])
                 self.assertIn("umn-nexora.service", control._state_file()["offline_targets"])
                 write_map.assert_called_once()
                 self.vault_sync.assert_called_once()
