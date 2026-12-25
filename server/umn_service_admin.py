@@ -95,6 +95,17 @@ def _record_mail_admin_audit(registry: dict[str, Any], account_id: str, action: 
     registry["admin_audit"] = records[-500:]
 
 
+def _ensure_nexora_account_limits(db: sqlite3.Connection) -> None:
+    db.execute("""CREATE TABLE IF NOT EXISTS account_limits(
+        username TEXT PRIMARY KEY COLLATE NOCASE,
+        cpu_limit REAL NOT NULL DEFAULT 0,
+        memory_gib INTEGER NOT NULL DEFAULT 16,
+        workspace_limit_mib INTEGER NOT NULL DEFAULT 10240,
+        updated_at INTEGER NOT NULL DEFAULT 0,
+        updated_by TEXT NOT NULL DEFAULT ''
+    )""")
+
+
 def list_accounts(service: str) -> dict[str, Any]:
     service = str(service or "").lower()
     if service == "cloud":
@@ -112,8 +123,11 @@ def list_accounts(service: str) -> dict[str, Any]:
 
     if service == "nexora":
         with closing(_connect(NEXORA_DB)) as db:
+            _ensure_nexora_account_limits(db)
+            db.commit()
             rows = db.execute("""
                 SELECT a.username,a.email,a.status,a.created_at,a.email_verified_at,
+                       l.cpu_limit,l.memory_gib,l.workspace_limit_mib,l.updated_at AS limits_updated_at,
                        s.status AS sanction_status,s.reason AS sanction_reason,s.expires_at AS sanction_expires_at,
                        n.started_at AS session_started_at,n.deadline AS session_deadline,
                        n.budget_seconds AS session_budget_seconds,
@@ -124,10 +138,11 @@ def list_accounts(service: str) -> dict[str, Any]:
                 LEFT JOIN sanctions s ON s.username=a.username COLLATE NOCASE
                 LEFT JOIN nexora_sessions n ON n.username=a.username COLLATE NOCASE
                 LEFT JOIN onboarding_emails o ON o.username=a.username COLLATE NOCASE
+                LEFT JOIN account_limits l ON l.username=a.username COLLATE NOCASE
                 ORDER BY a.created_at DESC LIMIT 1000
             """).fetchall()
         return {"ok": True, "service": "nexora", "accounts": [dict(row) for row in rows],
-                "actions": ["set_status", "set_sanction", "clear_sanction", "set_session_budget", "expire_session"]}
+                "actions": ["set_status", "set_sanction", "clear_sanction", "set_session_budget", "expire_session", "set_resource_limits"]}
 
     if service == "mail":
         payload = _mailbox_registry()
@@ -252,6 +267,22 @@ def apply_account_action(service: str, account_id: str, action: str, payload: di
                 cursor = db.execute("UPDATE nexora_sessions SET deadline=? WHERE username=? COLLATE NOCASE", (now, username))
                 if cursor.rowcount == 0:
                     raise ValueError("NEXORA account has no active session record.")
+            elif action == "set_resource_limits":
+                cpu = float(payload.get("cpu_limit") or 0)
+                memory_gib = int(payload.get("memory_gib") or 0)
+                workspace_mib = int(payload.get("workspace_limit_mib") or 0)
+                if cpu < 0.5 or cpu > 4:
+                    raise ValueError("NEXORA per-account CPU limit must be between 0.5 and 4 vCPU.")
+                if memory_gib < 2 or memory_gib > 16:
+                    raise ValueError("NEXORA per-account memory limit must be between 2 and 16 GiB.")
+                if workspace_mib < 256 or workspace_mib > 10240:
+                    raise ValueError("NEXORA workspace limit must be between 256 MiB and 10 GiB.")
+                db.execute("""INSERT INTO account_limits(username,cpu_limit,memory_gib,workspace_limit_mib,updated_at,updated_by)
+                              VALUES(?,?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET
+                              cpu_limit=excluded.cpu_limit,memory_gib=excluded.memory_gib,
+                              workspace_limit_mib=excluded.workspace_limit_mib,
+                              updated_at=excluded.updated_at,updated_by=excluded.updated_by""",
+                           (username,cpu,memory_gib,workspace_mib,now,str(actor)[:80]))
             else:
                 raise ValueError("Unsupported NEXORA account action.")
             db.execute("INSERT INTO audit(username,action,detail,created_at) VALUES(?,?,?,?)",
