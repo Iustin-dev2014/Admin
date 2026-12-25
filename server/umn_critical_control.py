@@ -517,6 +517,15 @@ def register_critical_control_routes(
             registry_error = type(exc).__name__ + ": " + str(exc)[:180]
         state = _state_file()
         offline_targets = set(state.get("offline_targets") or [])
+        for service in services:
+            if service["name"] in offline_targets:
+                service["state"] = "INACTIVE"
+                service["substate"] = "emergency-stop-requested"
+                service["result"] = "OFFLINE · Emergency Control"
+        for container in containers:
+            if container["name"] in offline_targets:
+                container["state"] = "EXITED"
+                container["status"] = "OFFLINE · Emergency Control"
         for instance in instances:
             if "minecraft:" + instance["id"] in offline_targets:
                 instance["online"] = False
