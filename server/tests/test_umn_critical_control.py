@@ -20,6 +20,7 @@ class CriticalControlTests(unittest.TestCase):
         control._CANCEL_EVENT.clear()
         with control._LOCK:
             control._GLOBAL_OPERATION_QUEUE.clear()
+            control._GLOBAL_OPERATION_SITE_POLICIES.clear()
             control._GLOBAL_QUEUE_ACTIVE = False
             control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
         self.vault_sync = Mock()
@@ -356,6 +357,9 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("id=\"startServices\"", body)
         self.assertIn("id=\"stopServices\"", body)
         self.assertIn("async function siteAction(host,mode)", body)
+        self.assertIn("fullStopSitesOverlay", body)
+        self.assertIn("fullStartSitesOverlay", body)
+        self.assertIn("START ALL SITES ONLINE", body)
         self.assertIn("CLOSE · 444", body)
         self.assertIn("id=\"pollToggle\"", body)
         self.assertIn("function togglePolling()", body)
@@ -471,6 +475,40 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("cloud.umn.internal", hosts)
         self.assertNotIn("admin.umn.internal", hosts)
 
+
+    def test_online_site_action_persists_explicit_online_before_backend_reconciliation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "server_name nexora.umn.internal;\n", "")), \
+                 patch.object(control, "inventory", return_value={"services": [{"name": "umn-nexora.service", "state": "INACTIVE"}], "containers": []}), \
+                 patch.object(control, "sync_admin_vault_snapshot"), \
+                 patch.object(control, "_write_maintenance_map"):
+                control._save_state({"site_modes": {"nexora.umn.internal": "closed"}, "offline_targets": []})
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post(
+                    "/dashboard/critical-control/site",
+                    json={"host": "nexora.umn.internal", "mode": "online", "csrf": "test-csrf"},
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.get_json()["mode"], "online")
+                saved = control._state_file()
+                self.assertEqual(saved["site_modes"]["nexora.umn.internal"], "online")
+
+    def test_full_stop_site_policy_is_queued_with_the_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+                 patch.object(control.threading, "Thread") as thread_factory:
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post(
+                    "/dashboard/critical-control/full-stop",
+                    json={"csrf": "test-csrf", "site_policy": "closed"},
+                )
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.get_json()["site_policy"], "closed")
+                self.assertEqual(control._GLOBAL_OPERATION_SITE_POLICIES[-1], "closed")
+                thread_factory.return_value.start.assert_called_once()
 
     def test_operator_selected_site_modes_persist_until_explicitly_changed(self):
         with tempfile.TemporaryDirectory() as directory:

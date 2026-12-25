@@ -65,6 +65,7 @@ _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
 _CANCEL_EVENT = threading.Event()
 _GLOBAL_OPERATION_QUEUE: list[str] = []
+_GLOBAL_OPERATION_SITE_POLICIES: list[str] = []
 _GLOBAL_QUEUE_ACTIVE = False
 
 class OperationCancelled(RuntimeError):
@@ -1062,11 +1063,11 @@ def register_critical_control_routes(
         state = _state_file()
         previous = dict(state.get("site_modes") or {})
         modes = dict(previous)
-        if mode == "online":
-            modes.pop(host, None)
-        else:
-            modes[host] = mode
+        # Persist an explicit ONLINE override before inventory reloads state.
+        # Removing the key here allowed later bootstrap to infer 503 from an offline backend.
+        modes[host] = mode
         state["site_modes"] = modes
+        _save_state(state)
         offline = set(state.get("offline_targets") or [])
         if mode == "online":
             try:
@@ -1092,10 +1093,8 @@ def register_critical_control_routes(
             except Exception:
                 LOGGER.exception("Could not roll back site mode after Nginx map failure.")
             return jsonify(ok=False, error="Could not persist the requested site mode: " + str(exc)[:200]), 502
-        effective = "online" if host == "admin.umn.internal" else (
-            "closed" if modes.get(host) == "closed" else
-            "maintenance" if host in _service_hosts(offline) or modes.get(host) == "maintenance" else "online"
-        )
+        modes = dict(state.get("site_modes") or {})
+        effective = "online" if host == "admin.umn.internal" else str(modes.get(host) or "online")
         return jsonify(ok=True, host=host, mode=effective, requested_mode=mode,
                        service_gate=host in _service_hosts(offline))
 
@@ -1858,7 +1857,7 @@ def register_critical_control_routes(
     def critical_control_start_services():
         return launch_services_action("start-services")
 
-    def run_full_action(action: str) -> None:
+    def run_full_action(action: str, site_policy: str = "skip") -> None:
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
@@ -1871,6 +1870,13 @@ def register_critical_control_routes(
             if action == "full-start" and not state.get("last_full_stop_snapshot"):
                 raise RuntimeError("There is no saved Full Stop snapshot to restore.")
             if action == "full-stop":
+                if site_policy in {"maintenance", "closed"}:
+                    site_modes = dict(state.get("site_modes") or {})
+                    for site in before.get("sites") or []:
+                        host = str(site.get("host") or "").strip().lower()
+                        if host and host != "admin.umn.internal":
+                            site_modes[host] = site_policy
+                    state["site_modes"] = site_modes
                 previous_snapshot = state.get("last_full_stop_snapshot") or {}
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
@@ -2112,6 +2118,13 @@ def register_critical_control_routes(
                 for runner_id in snapshot.get("personal_runner_runs") or []:
                     remaining_offline.discard("runner:" + str(runner_id))
                 final_state["offline_targets"] = sorted(remaining_offline)
+                if site_policy == "online":
+                    site_modes = dict(final_state.get("site_modes") or {})
+                    for site in before.get("sites") or []:
+                        host = str(site.get("host") or "").strip().lower()
+                        if host and host != "admin.umn.internal":
+                            site_modes[host] = "online"
+                    final_state["site_modes"] = site_modes
                 # Retain the restore snapshot only if a managed service/container
                 # is still genuinely offline; GitHub workflow checks are optional.
                 remaining_service_container_gates = {
@@ -2125,8 +2138,9 @@ def register_critical_control_routes(
                 _save_state(final_state)
                 try:
                     persist_control_state()
+                    _write_maintenance_map(remaining_offline)
                 except Exception:
-                    LOGGER.exception("Full Start state persistence failed; preserving actual live gates and retry snapshot.")
+                    LOGGER.exception("Full Start state persistence or site-mode update failed; preserving actual live gates and retry snapshot.")
                     final_state["last_full_stop_snapshot"] = snapshot
                     final_state["full_stop_active"] = bool(remaining_service_container_gates)
                     _save_state(final_state)
@@ -2160,6 +2174,7 @@ def register_critical_control_routes(
         global _GLOBAL_QUEUE_ACTIVE
         while True:
             action = ""
+            site_policy = "skip"
             with _LOCK:
                 if not _GLOBAL_OPERATION_QUEUE:
                     _GLOBAL_QUEUE_ACTIVE = False
@@ -2168,6 +2183,8 @@ def register_critical_control_routes(
                     pass
                 else:
                     action = _GLOBAL_OPERATION_QUEUE.pop(0)
+                    if _GLOBAL_OPERATION_SITE_POLICIES:
+                        site_policy = _GLOBAL_OPERATION_SITE_POLICIES.pop(0)
                     _CANCEL_EVENT.clear()
                     _JOB.update(state="running", action=action, progress=0, completed=0, total=1,
                                 message="Queued operation starting…", steps=[])
@@ -2186,9 +2203,9 @@ def register_critical_control_routes(
                     # application targets instead of returning a blocking no-op.
                     run_services_action(action)
                 elif action == "full-stop":
-                    run_full_action(action)
+                    run_full_action(action, site_policy)
                 elif action == "full-start":
-                    run_full_action(action)
+                    run_full_action(action, site_policy)
                 elif action in {"start-services", "stop-services"}:
                     run_services_action(action)
                 else:
@@ -2197,12 +2214,16 @@ def register_critical_control_routes(
                 LOGGER.exception("Queued DASHBIRD lifecycle action failed.")
                 _record_job(state="failed", message=type(exc).__name__ + ": " + str(exc)[:300])
 
-    def enqueue_global_operation(action: str) -> dict[str, Any]:
+    def enqueue_global_operation(action: str, site_policy: str = "skip") -> dict[str, Any]:
         global _GLOBAL_QUEUE_ACTIVE
         if action not in {"full-stop", "full-start", "start-services", "stop-services"}:
             raise ValueError("Unsupported global lifecycle action.")
+        allowed = {"maintenance", "closed", "skip"} if action == "full-stop" else {"online", "skip"} if action == "full-start" else {"skip"}
+        if site_policy not in allowed:
+            raise ValueError("Invalid site policy for " + action + ".")
         with _LOCK:
             _GLOBAL_OPERATION_QUEUE.append(action)
+            _GLOBAL_OPERATION_SITE_POLICIES.append(site_policy)
             position = len(_GLOBAL_OPERATION_QUEUE)
             queued = _JOB.get("state") == "running" or _GLOBAL_QUEUE_ACTIVE
             if not _GLOBAL_QUEUE_ACTIVE:
@@ -2216,9 +2237,11 @@ def register_critical_control_routes(
         payload = request.get_json(silent=True) or {}
         if not dashboard_csrf_ok(payload):
             abort(403)
-        accepted = enqueue_global_operation(action)
+        site_policy = str(payload.get("site_policy") or "skip")
+        accepted = enqueue_global_operation(action, site_policy)
         return jsonify(ok=True, accepted=True, queued=accepted["queued"], queue_position=accepted["position"],
-                       action=action, message=action.upper() + (" queued." if accepted["queued"] else " started.")), 202
+                       action=action, site_policy=site_policy,
+                       message=action.upper() + (" queued." if accepted["queued"] else " started.")), 202
 
     @app.post("/dashboard/critical-control/full-stop")
     def critical_control_full_stop():

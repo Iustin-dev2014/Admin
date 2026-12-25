@@ -195,7 +195,7 @@ def configure_personal_runner_repository(repository: str, display_name: str, con
         marker = "# " + RUNNER_MANAGED_MARKER + "\n"
         if not workflow.startswith(marker):
             workflow = marker + workflow
-        target_token = github_app_token(repository, {"contents": "write", "actions": "write"})
+        target_token = github_app_token(repository, {"contents": "write", "actions": "write", "workflows": "write"})
         existing_workflow, _ = _read_repo_file(repository, WORKFLOW_PATH, target_token, selected["default_branch"])
         if existing_workflow and RUNNER_MANAGED_MARKER not in existing_workflow and repository.lower() != REPOSITORY.lower():
             raise ValueError("This repository already has a workflow at the UMN Personal Runner path that is not marked as DASHBIRD-managed. Rename or review it before continuing.")
