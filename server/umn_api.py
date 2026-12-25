@@ -7055,7 +7055,7 @@ function showPage(name){
  if(name==='gpus'){loadGpuManager();if(!gpuRefreshTimer)gpuRefreshTimer=setInterval(()=>{if(currentPage==='gpus'&&!gpuWaitingForPair)loadGpuManager();},2000);}
  if(name==='critical-control'){
   loadCriticalControl();
-  if(!criticalControlTimer)criticalControlTimer=setInterval(()=>{if(currentPage==='critical-control')loadCriticalControl();},1500);
+  if(!criticalControlTimer)criticalControlTimer=setInterval(()=>{if(currentPage==='critical-control')loadCriticalControl();},3000);
  }else if(criticalControlTimer){clearInterval(criticalControlTimer);criticalControlTimer=null;}
 }
 
@@ -7144,7 +7144,7 @@ async function loadCriticalControl(){
   if(!(job.steps||[]).length)steps.append(node('div','empty','Progress events will appear here in real time.'));
   const running=job.state==='running';
   document.getElementById('criticalStopServices').disabled=running||!!d.can_start_services;
-  document.getElementById('criticalStartServices').disabled=running||!d.can_start_services;
+  document.getElementById('criticalStartServices').disabled=running||!d.can_start_services||!!d.full_stop_active;
   document.getElementById('criticalFullStop').disabled=running||!!d.can_full_start;
   document.getElementById('criticalFullStart').disabled=running||!d.can_full_start;
  }catch(e){
