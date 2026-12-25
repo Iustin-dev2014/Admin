@@ -970,8 +970,8 @@ def register_critical_control_routes(
                     continue
                 command_line = fields[9][:1200]
                 command_line = re.sub(r"(?i)(tskey-[A-Za-z0-9_-]+|github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9_]+)", "[REDACTED]", command_line)
-                command_line = re.sub(r"(?i)(--token[= ]+)\\S+", r"\\1[REDACTED]", command_line)
-                command_line = re.sub(r"(?i)(authorization:\\s*bearer\\s+)\\S+", r"\\1[REDACTED]", command_line)
+                command_line = re.sub(r"(?i)(--token[= ]+)\S+", r"\1[REDACTED]", command_line)
+                command_line = re.sub(r"(?i)(authorization:\s*bearer\s+)\S+", r"\1[REDACTED]", command_line)
                 processes.append({
                     "pid": pid, "ppid": ppid, "user": fields[2], "name": fields[3],
                     "cpu_percent": fields[4], "memory_percent": fields[5],
