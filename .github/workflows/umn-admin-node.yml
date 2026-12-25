@@ -1398,7 +1398,7 @@ jobs:
           fi
           sudo chgrp -R 33 database/umn-cloud
           sudo chmod 2770 database/umn-cloud
-          sudo install -d -o "$(id -u):$(id -g)" -m 0755 /var/lib/umn-nexora/vgpu-models
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 /var/lib/umn-nexora/vgpu-models
           sudo find database/umn-cloud -maxdepth 1 -type f -exec chmod 0660 {} +
           # SQLite creates -wal/-shm sidecars as www-data inside the shared
           # directory. The Admin runner must retain access to those files too:
@@ -1810,7 +1810,7 @@ jobs:
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
-          sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
           models_valid=0
           engine_valid=0
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
@@ -1840,7 +1840,7 @@ jobs:
             else
               echo "[UMN vGPU cache] Model weights are missing or corrupt; resetting the full cache for a clean verified download."
               sudo rm -rf -- "$CACHE_DIR"
-              sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
+              sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
             fi
           fi
 
@@ -1853,7 +1853,7 @@ jobs:
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0 libgomp1
-          sudo install -d -o "$(id -u):$(id -g)" -m 0755 "$CACHE_DIR"
+          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
           echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
           echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
           sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -2902,7 +2902,7 @@ jobs:
           
       - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
         id: umn-mail-post-nextcloud-health
-        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
