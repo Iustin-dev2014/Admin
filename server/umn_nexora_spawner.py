@@ -695,6 +695,9 @@ grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$ROOT/engine/.umn-engine-build"
 [ -x "$ROOT/.engine-build-src/build-vgpu-engine-cache.sh" ]
 [ -s "$ROOT/.engine-build-src/.umn-build-source.sha256" ]
 (cd "$ROOT/.engine-build-src" && sha256sum -c .umn-build-source.sha256)
+[ -d "$ROOT/.engine-build-src/stable-diffusion.cpp/.git" ]
+[ "$(git -C "$ROOT/.engine-build-src/stable-diffusion.cpp" rev-parse HEAD)" = "5078b7a7198698c28189be1b0ac6f83f1c8c1cc6" ]
+git -C "$ROOT/.engine-build-src/stable-diffusion.cpp" submodule status -- ggml | grep -q '^ '
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
