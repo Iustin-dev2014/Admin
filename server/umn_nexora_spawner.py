@@ -1124,6 +1124,20 @@ def singleuser_environment(spawner):
  except sqlite3.OperationalError as exc:
   if "no such table" not in str(exc).lower():raise RuntimeError("Could not read the NEXORA accelerator selection; refusing an unsafe fallback.") from exc
   row=None
+ # The Hub database is authoritative when its row exists. Keep a second copy
+ # in JupyterHub Spawner state so a Hub restart / state restore cannot silently
+ # turn an explicitly selected VGPU back into CPU if the app DB is restored
+ # from an older snapshot or its preference table is temporarily unavailable.
+ if not row:
+  saved=getattr(spawner,"accelerator_selection",None)
+  if isinstance(saved,dict) and str(saved.get("mode","")).lower() in {"cpu","vgpu"}:
+   row={"mode":str(saved.get("mode","cpu")).lower(),
+    "accelerator_model":str(saved.get("accelerator_model","mtx2080")).lower(),
+    "profile":str(saved.get("profile","balanced")).lower(),"instance_id":""}
+ elif row:
+  spawner.accelerator_selection={"mode":str(row["mode"]).lower(),
+   "accelerator_model":str(row["accelerator_model"] if "accelerator_model" in row.keys() else "mtx2080").lower(),
+   "profile":str(row["profile"] or "balanced").lower()}
  if not row or str(row["mode"])=="cpu":
   env["UMN_VGPU_MODE"]="cpu"
   if getattr(spawner,"log",None):
@@ -1148,7 +1162,8 @@ def singleuser_environment(spawner):
   if model not in {"mtx2080","mtx3060"}:raise RuntimeError("Selected NEXORA VGPU model is unsupported.")
   profile=str(row["profile"] or "balanced").strip().lower()
   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
-  threads=4 if spawner.runner.get("kind")=="personal" else 3
+  runner_state=getattr(spawner,"runner",None) or {}
+  threads=4 if runner_state.get("kind")=="personal" else 3
   purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
   if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
   env["UMN_VGPU_MODE"]="vgpu"
@@ -1249,9 +1264,9 @@ class UMNNexoraSpawner(Spawner):
  def __init__(self,**kw):
   # Spawner.port is a Traitlets Integer trait. JupyterHub expects its
   # unallocated sentinel to be 0, never None (which breaks login itself).
-  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300;self.internet_enabled=True
+  super().__init__(**kw);self.runner=None;self.container_id=None;self.container_name=None;self.network=None;self.bridge=None;self.subnet=None;self.container_ip=None;self.host=None;self.last_snapshot=0;self.cpu_hot_since=None;self.spawn_status=None;self.allocated_memory_bytes=0;self.spawn_complete=True;self.spawn_stage="idle";self.root_mode=False;self.spawn_progress=0;self.spawn_started_at=0;self.session_started_at=0;self.session_deadline=0;self.session_budget_seconds=300;self.internet_enabled=True;self.accelerator_selection={"mode":"cpu","accelerator_model":"mtx2080","profile":"balanced"}
  def get_state(self):
-  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress","session_started_at","session_deadline","session_budget_seconds","internet_enabled")});return x
+  x=super().get_state();x.update({k:getattr(self,k) for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","port","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","spawn_stage","root_mode","spawn_progress","session_started_at","session_deadline","session_budget_seconds","internet_enabled","accelerator_selection")});return x
  def load_state(self,x):
   state=dict(x or {})
   # Older NEXORA state snapshots stored port=None. Normalize those snapshots
@@ -1263,6 +1278,13 @@ class UMNNexoraSpawner(Spawner):
   super().load_state(state)
   for k in ("runner","container_id","container_name","network","bridge","subnet","container_ip","host","last_snapshot","cpu_hot_since","spawn_status","allocated_memory_bytes","root_mode","session_started_at","session_deadline","session_budget_seconds","internet_enabled"):
    if k in state:setattr(self,k,state[k])
+  selection=state.get("accelerator_selection")
+  if isinstance(selection,dict):
+   mode=str(selection.get("mode","cpu")).lower()
+   model=str(selection.get("accelerator_model","mtx2080")).lower()
+   profile=str(selection.get("profile","balanced")).lower()
+   if mode in {"cpu","vgpu"} and model in {"mtx2080","mtx3060"} and profile in {"balanced","compute","ai","graphics","mixed"}:
+    self.accelerator_selection={"mode":mode,"accelerator_model":model,"profile":profile}
   if "port" in state:self.port=state["port"]
  def clear_state(self):
   try:
