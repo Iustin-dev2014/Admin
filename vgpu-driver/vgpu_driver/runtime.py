@@ -72,7 +72,6 @@ def _auto_fp32_backend() -> str:
         a = rng.standard_normal((size, size), dtype=np.float32)
         b = rng.standard_normal((size, size), dtype=np.float32)
 
-        started = time.perf_counter()
         with _thread_context():
             np.matmul(a, b)
             numpy_samples = []
@@ -168,6 +167,7 @@ def configure() -> dict:
         "profile": os.environ.get("UMN_VGPU_PROFILE", "ai"),
         "thread_limits": limited,
         "backend": discover_backends(),
+        "selected_fp32_backend": _AUTO_FP32_BACKEND or "auto-not-calibrated",
         "wait_policy": "passive",
         "idle_workers": 0,
     }
@@ -333,7 +333,8 @@ def benchmark_ai(size=256, repeats=5):
         "device": __import__("vgpu_driver.device", fromlist=["device_info"]).device_info()["device"],
         "accelerator_model": __import__("vgpu_driver.profiles", fromlist=["current_model"]).current_model(),
         "device_type": "virtual-accelerator",
-        "execution_backend": backend["primary"],
+        "execution_backend": _AUTO_FP32_BACKEND or backend["primary"],
+        "selected_fp32_backend": _AUTO_FP32_BACKEND or "not-calibrated",
         "physical_gpu": False,
         "software_gpu_emulation": False,
         "matrix": f"{size}x{size}",
