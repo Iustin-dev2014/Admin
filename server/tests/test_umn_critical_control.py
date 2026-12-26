@@ -598,17 +598,42 @@ class CriticalControlTests(unittest.TestCase):
             with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
                 with patch.object(control, "NGINX_MAP_PATH", str(map_path)):
                     control._save_state({"site_modes": {"nexora.umn.internal": "online"}})
+                    commands = []
                     def sudo(args, timeout=25):
+                        commands.append(list(args))
                         if args[0] == "install":
                             Path(args[-1]).write_text(Path(args[-2]).read_text(encoding="utf-8"), encoding="utf-8")
                         return subprocess.CompletedProcess(args, 0, "", "")
                     with patch.object(control, "_sudo", side_effect=sudo):
                         control._write_maintenance_map({"umn-nexora.service"})
+                    self.assertIn(["systemctl", "is-active", "--quiet", "nginx"], commands)
+                    self.assertIn(["systemctl", "reload", "nginx"], commands)
                     self.assertIn('"nexora.umn.internal" "online";', map_path.read_text(encoding="utf-8"))
                     control._save_state({"site_modes": {"nexora.umn.internal": "maintenance"}})
                     with patch.object(control, "_sudo", side_effect=sudo):
                         control._write_maintenance_map(set())
                     self.assertIn('"nexora.umn.internal" "maintenance";', map_path.read_text(encoding="utf-8"))
+
+    def test_maintenance_map_does_not_reload_stopped_nginx(self):
+        with tempfile.TemporaryDirectory() as directory:
+            map_path = Path(directory) / "critical-control.map"
+            with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                with patch.object(control, "NGINX_MAP_PATH", str(map_path)):
+                    control._save_state({"site_modes": {"nexora.umn.internal": "online"}})
+                    commands = []
+                    def sudo(args, timeout=25):
+                        commands.append(list(args))
+                        if args[0] == "install":
+                            Path(args[-1]).write_text(Path(args[-2]).read_text(encoding="utf-8"), encoding="utf-8")
+                        if args[:4] == ["systemctl", "is-active", "--quiet", "nginx"]:
+                            return subprocess.CompletedProcess(args, 3, "", "inactive")
+                        return subprocess.CompletedProcess(args, 0, "", "")
+                    with patch.object(control, "_sudo", side_effect=sudo):
+                        control._write_maintenance_map(set())
+                    self.assertTrue(map_path.is_file())
+                    self.assertIn(["nginx", "-t"], commands)
+                    self.assertIn(["systemctl", "is-active", "--quiet", "nginx"], commands)
+                    self.assertNotIn(["systemctl", "reload", "nginx"], commands)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
         response = self.client.get("/control-panel")
