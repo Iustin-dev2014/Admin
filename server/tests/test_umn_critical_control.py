@@ -467,6 +467,50 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
+    def test_fresh_admin_workflow_restarts_services_containers_and_resets_sites_online(self):
+        units = [
+            {"name": "umn-nexora.service", "state": "INACTIVE", "service_type": "simple", "enabled": "enabled"},
+            {"name": "nginx.service", "state": "INACTIVE", "service_type": "simple", "enabled": "enabled"},
+            {"name": "umn-admin-api.service", "state": "INACTIVE", "service_type": "simple", "enabled": "enabled"},
+            {"name": "legacy-task.service", "state": "INACTIVE", "service_type": "oneshot", "enabled": "static"},
+            {"name": "masked-daemon.service", "state": "INACTIVE", "service_type": "simple", "enabled": "masked"},
+        ]
+        containers = [
+            {"name": "umn-coredns", "state": "EXITED"},
+            {"name": "umn-web", "state": "EXITED"},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
+                patch.dict(os.environ, {"UMN_ADMIN_RECOVER_ALL_ON_START": "1"}),
+                patch.object(control, "_unit_inventory", side_effect=[units, units]),
+                patch.object(control, "_container_inventory", side_effect=[containers, containers]),
+                patch.object(control, "_reconcile_service_container_gate_set", return_value=set()),
+                patch.object(control, "_write_maintenance_map") as write_map,
+                patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo,
+            ):
+                control._save_state({
+                    "offline_targets": ["umn-nexora.service", "umn-coredns"],
+                    "site_modes": {"cloud.umn.internal": "closed", "nexora.umn.internal": "maintenance"},
+                    "full_stop_active": True,
+                    "last_full_stop_snapshot": {"services": ["umn-nexora.service"]},
+                })
+                offline = control.restore_critical_control_maintenance_map()
+                commands = [call.args[0] for call in sudo.call_args_list]
+                self.assertIn(["systemctl", "start", "umn-nexora.service"], commands)
+                self.assertIn(["systemctl", "start", "nginx.service"], commands)
+                self.assertNotIn(["systemctl", "start", "umn-admin-api.service"], commands)
+                self.assertNotIn(["systemctl", "start", "legacy-task.service"], commands)
+                self.assertNotIn(["systemctl", "start", "masked-daemon.service"], commands)
+                self.assertIn(["docker", "start", "umn-coredns"], commands)
+                self.assertIn(["docker", "start", "umn-web"], commands)
+                state = control._state_file()
+                self.assertEqual(offline, set())
+                self.assertEqual(state["site_modes"], {})
+                self.assertFalse(state["full_stop_active"])
+                self.assertNotIn("last_full_stop_snapshot", state)
+                write_map.assert_called_once_with(set())
+
     def test_stop_services_never_stops_protected_units_or_containers(self):
         live = {
             "services": [
