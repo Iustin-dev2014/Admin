@@ -113,13 +113,13 @@ ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
 ENGINE_BUILD="$ROOT/engine.new.$$"
 BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
 BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
-mkdir -p "$BUILD_CONTEXT" "$ENGINE_BUILD"
+mkdir -p "$BUILD_CONTEXT"
 cp "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
 cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake git ca-certificates pkg-config libopenblas-dev libgomp1 \
+    build-essential cmake git ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
     && find /var/lib/apt/lists -mindepth 1 -delete
 COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
 RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine
