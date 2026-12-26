@@ -53,3 +53,13 @@ DECEMBER 26 FOLLOW-UP — Nextcloud progress and MTX 3060 startup:
 - Do not change MTX 2080 selection or runtime behavior.
 - CI evidence before deployment: UMN Cloud CI #731 SUCCESS; UMN NEXORA CI #1222 SUCCESS; NEXORA Runner and Accelerator Regression #5 SUCCESS.
 - Preserve all Cloud files, Vault snapshots, NEXORA workspaces, model caches, mailboxes and existing service accounts.
+
+
+DECEMBER 26 FOLLOW-UP — Restore complete DASHBIRD inventory:
+- Deploy the complete systemd inventory from the successful Critical Control CI: list every valid installed and loaded service unit, including protected and third-party units, while retaining read-only protections for units that are not lifecycle-manageable.
+- Deploy the complete Docker inventory: show every valid container returned by docker ps -a, including protected and third-party containers, without weakening stop/start protections.
+- Preserve the full per-site inventory by merging every canonical UMN DNS hostname with every hostname discovered in the live Nginx configuration. Do not truncate, filter, paginate away, or replace this list with a short fixed alias set.
+- Keep global inventory search functional across services, containers, websites, Minecraft instances and Personal Runners.
+- The previous Admin Node run used commit d6208d05f76b and still filtered systemd units with _is_managed_unit and Docker containers with _is_managed_container before returning them. This is the exact cause of the reduced inventory. Deploy the later all-items inventory implementation from main.
+- Do not delete, recreate, stop or alter any service, Docker container, website, account or user data as part of inventory restoration. Visibility must be separated from lifecycle permission.
+- Critical Control CI #269 on e1e98da20ef9 SUCCESS. Verify live counts and confirm all discovered rows are displayed after deployment; report source errors rather than silently showing partial inventories.
