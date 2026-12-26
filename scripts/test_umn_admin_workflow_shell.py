@@ -79,7 +79,7 @@ if re.search(r"cache-[a-z0-9-]+-2026", ai_memory_source) or "LEGACY_BRANCH" in a
     raise SystemExit("AI memory must never read or migrate an older branch.")
 if "--cache-from type=gha,scope=cache-nexora-image-2027-01" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("NEXORA BuildKit must use the new 2027-01 scope.")
-if "--cache-from type=gha,scope=cache-nexora-image-2026" in WORKFLOW.read_text(encoding="utf-8"):
+if re.search(r"--cache-from type=gha,scope=cache-[a-z0-9-]+-2026", WORKFLOW.read_text(encoding="utf-8")):
     raise SystemExit("NEXORA BuildKit must not read an older scope.")
 reset_steps = [step for step in steps if step.get("name") == "Reset all legacy reusable service caches once (2027-01 fresh start)"]
 if len(reset_steps) != 1 or ".github/scripts/umn-reset-service-caches.sh" not in reset_steps[0].get("run", ""):
