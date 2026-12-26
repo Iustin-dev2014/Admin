@@ -22,7 +22,9 @@ chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 # weights, only the small prebuilt runtime archive and extraction space are needed.
 MIN_FREE_KIB=15000000
 if [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] && (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
-  MIN_FREE_KIB=512000
+  # Models are already present, but a compiler matrix still needs temporary
+  # Docker build space. Keep a multi-GiB safety margin for the LTO/PGO builds.
+  MIN_FREE_KIB=5000000
 fi
 available_kib="$(df -Pk "$ROOT" | awk 'NR==2 {print $4}')"
 if [[ -z "$available_kib" || "$available_kib" -lt "$MIN_FREE_KIB" ]]; then
