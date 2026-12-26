@@ -1167,7 +1167,7 @@ def singleuser_environment(spawner):
   profile=str(row["profile"] or "balanced").strip().lower()
   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
   runner_state=getattr(spawner,"runner",None) or {}
-  threads="auto"
+  threads="auto" if model=="mtx3060" and runner_state else (4 if runner_state.get("kind")=="personal" else 3)
   purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
   if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
   env["UMN_VGPU_MODE"]="vgpu"
