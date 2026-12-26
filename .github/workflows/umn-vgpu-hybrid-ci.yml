@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: umn-vgpu-hybrid-${{ github.ref }}
-  cancel-in-progress: true
+  group: umn-vgpu-hybrid-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   driver-tests:

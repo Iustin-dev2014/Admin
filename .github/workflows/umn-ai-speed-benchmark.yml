@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: umn-ai-dual-model-benchmark
-  cancel-in-progress: true
+  group: umn-ai-dual-model-benchmark-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   benchmark:

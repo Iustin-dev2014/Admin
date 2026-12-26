@@ -9,8 +9,8 @@ name: UMN AI single-model burst benchmark (temporary)
       - .github/workflows/umn-ai-burst-benchmark.yml
 
 concurrency:
-  group: umn-ai-burst-benchmark
-  cancel-in-progress: true
+  group: umn-ai-burst-benchmark-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

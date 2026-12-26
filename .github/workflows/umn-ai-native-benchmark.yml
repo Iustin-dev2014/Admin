@@ -9,8 +9,8 @@ name: UMN AI native CPU backend benchmark (temporary)
       - .github/workflows/umn-ai-native-benchmark.yml
 
 concurrency:
-  group: umn-ai-native-benchmark
-  cancel-in-progress: true
+  group: umn-ai-native-benchmark-${{ github.run_id }}
+  cancel-in-progress: false
 
 permissions:
   contents: read

@@ -11,8 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: umn-vgpu-real-benchmark-${{ github.ref }}
-  cancel-in-progress: true
+  group: umn-vgpu-real-benchmark-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   benchmark:
