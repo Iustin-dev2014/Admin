@@ -4361,32 +4361,25 @@ jobs:
           echo "========== UMN CLOUD VAULT SYNC LOG (last 150 lines) =========="
           if [ -f logs/umn-cloud-vault-sync.log ]; then tail -n 150 logs/umn-cloud-vault-sync.log; else echo "No Cloud Vault sync log file."; fi
 
-      - name: Stop UMN Admin services
+      - name: Preserve UMN Admin services after workflow completion or cancellation
         if: always()
-        timeout-minutes: 2
+        timeout-minutes: 3
         shell: bash
         run: |
-          sudo systemctl stop umn-llama.service >/dev/null 2>&1 || true
-          if [ -f runtime/llama.pid ]; then
-            kill "$(cat runtime/llama.pid)" 2>/dev/null || true
-          fi
-          if [ -f runtime/umn-state-github-bridge.pid ]; then
-            kill "$(cat runtime/umn-state-github-bridge.pid)" 2>/dev/null || true
-          fi
-          if [ -f runtime/umn-cloud-cache-bridge.pid ]; then
-            kill "$(cat runtime/umn-cloud-cache-bridge.pid)" 2>/dev/null || true
-          fi
-          rm -f runtime/umn-cloud-cache-bridge.token
-          if [ -f runtime/umn-api.pid ]; then
-            kill "$(cat runtime/umn-api.pid)" 2>/dev/null || true
-          fi
-          docker stop umn-coredns 2>/dev/null || true
-          docker rm umn-coredns 2>/dev/null || true
-          python scripts/umn-mail-service.py stop 2>/dev/null || true
-          sudo systemctl stop postgresql 2>/dev/null || true
-          # Stop the daemon without logging out; the tagged device remains in the tailnet as offline.
-          sudo systemctl stop tailscaled 2>/dev/null || true
-          echo "UMN Admin services stopped; persistent Tailscale device retained (offline)."
+          set -u
+          echo "[UMN Admin] Workflow teardown must never stop the persistent Admin control plane."
+          # A new workflow can replace an older run while the old Admin Node is
+          # still serving traffic. Keep network, data, container, API and
+          # inference services online; never stop or remove shared resources.
+          for unit in nginx tailscaled docker containerd sshd systemd-resolved systemd-networkd dbus cron postgresql umn-admin-api umn-admin-node umn-llama; do
+            if systemctl list-unit-files --type=service --no-legend --no-pager 2>/dev/null | awk '{print $1}' | grep -Fxq "${unit}.service"; then
+              sudo systemctl start "${unit}.service" >/dev/null 2>&1 || true
+            fi
+          done
+          for container in umn-coredns umn-tailscale tailscale umn-admin-api umn-admin-node dashbird-admin umn-postgres umn-redis; do
+            docker start "$container" >/dev/null 2>&1 || true
+          done
+          echo "[UMN Admin] Protected Admin services and containers were preserved/restarted; no shared service or container was stopped or removed."
 
 
       - name: Flush and save persistent UMN AI memory and response cache
