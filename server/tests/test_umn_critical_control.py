@@ -161,7 +161,7 @@ class CriticalControlTests(unittest.TestCase):
                 {"name": "vendor-agent.service", "state": "ACTIVE", "available": True, "manageable": False},
             ],
             "containers": [
-                {"name": "third-party-cache", "state": "RUNNING", "available": True, "manageable": False},
+                {"name": "umn-coredns", "state": "RUNNING", "available": True, "manageable": False},
             ],
         }
         with tempfile.TemporaryDirectory() as directory, \
@@ -171,7 +171,7 @@ class CriticalControlTests(unittest.TestCase):
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
-            for kind, name in (("service", "vendor-agent.service"), ("container", "third-party-cache")):
+            for kind, name in (("service", "vendor-agent.service"), ("container", "umn-coredns")):
                 blocked = self.client.post(
                     "/dashboard/critical-control/service",
                     json={"csrf": "test-csrf", "type": kind, "name": name, "action": "stop"},
