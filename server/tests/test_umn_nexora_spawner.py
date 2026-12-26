@@ -1247,7 +1247,27 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         verify = spawner_module._vgpu_cache_verify_script("/var/lib/umn-nexora/vgpu-models")
         self.assertIn('[ -s "$ROOT/engine/.umn-engine-build" ]', verify)
         self.assertIn('matrix=compiler-lto-pgo-v1', verify)
+        self.assertIn('cpu_signature=', verify)
+        self.assertIn('.engine-build-src', verify)
         self.assertIn('LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine"', verify)
+
+    @patch.object(spawner_module, "_copy_vgpu_cache_to_runner")
+    @patch.object(spawner_module, "host")
+    def test_mtx3060_runner_rebuilds_engine_when_cpu_signature_differs(self, mocked_host, mocked_copy):
+        mocked_host.side_effect = [
+            SimpleNamespace(returncode=0, stdout=b"Admin cache valid", stderr=b""),
+            SimpleNamespace(returncode=1, stdout=b"remote cache missing", stderr=b""),
+            SimpleNamespace(returncode=1, stdout=b"CPU signature mismatch", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"runner-native build complete", stderr=b""),
+            SimpleNamespace(returncode=0, stdout=b"runner cache verified", stderr=b""),
+        ]
+        runner = {"id":"personal-avx512","kind":"personal","ip":"100.121.55.51"}
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            spawner_module.ensure_vgpu_models(runner, "mtx3060")
+        mocked_copy.assert_called_once()
+        build_call = mocked_host.call_args_list[3]
+        self.assertIn("build-vgpu-engine-cache.sh", build_call.args[1])
+        self.assertEqual(build_call.kwargs["timeout"], 4*60*60)
 
     def test_mtx3060_model_cache_is_prepared_and_persisted_by_admin_workflow(self):
         root = Path(__file__).resolve().parents[2]
@@ -1269,7 +1289,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn("matrix=compiler-lto-pgo-v1", workflow)
         self.assertIn("cpu_signature=$CPU_SIGNATURE", workflow)
         self.assertNotIn("restore-keys: |", workflow)
-        self.assertIn("Preserving SHA-256 verified 12 GiB model weights", workflow)
+        self.assertIn("Preserving SHA-256 verified model weights", workflow)
         self.assertIn("key: cache-mtx3060-models-2027-01", workflow)
         self.assertNotIn("key: umn-permanent-", workflow)
         self.assertNotIn('rm -rf -- "$CACHE_DIR"', workflow)
