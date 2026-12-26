@@ -1825,7 +1825,7 @@ def register_critical_control_routes(
             _CANCEL_EVENT.clear()
             _JOB.update(state="running", action="single-" + action, progress=0, completed=0, total=1,
                         message="Individual lifecycle operation queued…", steps=[])
-            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action, read_only_target),
+            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action, protected_target),
                                       name="umn-critical-single-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, type=target_type, name=name)
