@@ -92,6 +92,47 @@ def _sudo(args: list[str], timeout: int = 25) -> subprocess.CompletedProcess[str
     return _run(["sudo", "-n", *args], timeout=timeout)
 
 
+PROTECTED_CONFIRMATION = "I UNDERSTAND THE CONTROL PLANE WILL BE INTERRUPTED"
+RECOVERY_CRITICAL_UNITS = {
+    "nginx.service", "umn-nginx.service", "tailscaled.service", "umn-tailscale.service",
+    "docker.service", "containerd.service", "ssh.service", "sshd.service",
+    "systemd-resolved.service", "systemd-networkd.service", "dbus.service",
+    "umn-coredns.service", "umn-admin-api.service", "umn-admin-node.service",
+}
+RECOVERY_CRITICAL_CONTAINERS = {
+    "umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node", "dashbird-admin",
+}
+
+
+def _is_protected_unit(unit: str) -> bool:
+    return unit in PROTECTED_UNITS or unit.startswith(("umn-admin", "tailscaled"))
+
+
+def _is_protected_container(name: str) -> bool:
+    return name in PROTECTED_CONTAINERS or name.startswith("umn-admin")
+
+
+def _is_recovery_critical_target(kind: str, name: str) -> bool:
+    return (kind == "service" and name in RECOVERY_CRITICAL_UNITS) or (
+        kind == "container" and name in RECOVERY_CRITICAL_CONTAINERS
+    )
+
+
+def _dispatch_admin_node_recovery(reason: str) -> dict[str, Any]:
+    """Queue a fresh Admin Node workflow before a protected control-plane stop."""
+    from server import umn_personal_runner_admin as runner_admin
+    token = runner_admin.github_app_token(runner_admin.REPOSITORY, {"actions": "write"})
+    response = runner_admin.requests.post(
+        "https://api.github.com/repos/" + runner_admin.REPOSITORY +
+        "/actions/workflows/umn-admin-node.yml/dispatches",
+        headers=runner_admin._github_headers(token), json={"ref": "main"}, timeout=20,
+    )
+    if response.status_code != 204:
+        raise RuntimeError("Admin Node recovery workflow dispatch failed (HTTP " +
+                           str(response.status_code) + "): " + str(response.text or "")[-300:])
+    return {"accepted": True, "reason": reason[:180], "workflow": "umn-admin-node.yml"}
+
+
 def _state_file() -> dict[str, Any]:
     try:
         value = json.loads(STATE_PATH.read_text(encoding="utf-8"))
@@ -1871,8 +1912,8 @@ def register_critical_control_routes(
             if action == "stop-services":
                 previous = state.get("service_only_snapshot") or {}
                 previous_offline = set(state.get("offline_targets") or [])
-                services = sorted(set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"})
-                containers = sorted(set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"})
+                services = sorted({name for name in (set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"}) if _is_managed_unit(name)})
+                containers = sorted({name for name in (set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"}) if _is_managed_container(name)})
                 state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
                 offline = set(state.get("offline_targets") or []) | set(services) | set(containers)
                 state["offline_targets"] = sorted(offline)
@@ -1910,8 +1951,8 @@ def register_critical_control_routes(
             else:
                 snapshot = state.get("service_only_snapshot") or {}
                 if not snapshot:
-                    services = [x["name"] for x in before["services"] if x.get("available") and x["state"] != "ACTIVE"]
-                    containers = [x["name"] for x in before["containers"] if x["state"] != "RUNNING"]
+                    services = [x["name"] for x in before["services"] if x.get("available") and x["state"] != "ACTIVE" and _is_managed_unit(x["name"])]
+                    containers = [x["name"] for x in before["containers"] if x["state"] != "RUNNING" and _is_managed_container(x["name"])]
                     snapshot = {"services": services, "containers": containers, "created_at": int(time.time())}
                     state["service_only_snapshot"] = snapshot
                 services = list(snapshot.get("services") or [])
@@ -2036,8 +2077,8 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
-            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
-            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
+            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE" and _is_managed_unit(x["name"])]
+            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING" and _is_managed_container(x["name"])]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
             active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
@@ -2053,6 +2094,13 @@ def register_critical_control_routes(
                             site_modes[host] = site_policy
                     state["site_modes"] = site_modes
                 previous_snapshot = state.get("last_full_stop_snapshot") or {}
+                # Legacy snapshots may contain protected targets from an older
+                # unsafe FULL STOP. Never replay those entries.
+                previous_snapshot = {
+                    **previous_snapshot,
+                    "services": [name for name in (previous_snapshot.get("services") or []) if _is_managed_unit(str(name))],
+                    "containers": [name for name in (previous_snapshot.get("containers") or []) if _is_managed_container(str(name))],
+                }
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
                     for item in [*active_runner_workflows, *online_runners]
@@ -2061,6 +2109,11 @@ def register_critical_control_routes(
                 prior_instances = {str(item.get("id")): item for item in (previous_snapshot.get("minecraft_instances") or []) if isinstance(item, dict) and item.get("id")}
                 prior_instances.update({str(item.get("id")): item for item in active_instances if item.get("id")})
                 service_snapshot = state.get("service_only_snapshot") or {}
+                service_snapshot = {
+                    **service_snapshot,
+                    "services": [name for name in (service_snapshot.get("services") or []) if _is_managed_unit(str(name))],
+                    "containers": [name for name in (service_snapshot.get("containers") or []) if _is_managed_container(str(name))],
+                }
                 runner_repositories = dict(previous_snapshot.get("personal_runner_repositories") or {})
                 runner_repositories.update({
                     str(item.get("run_id") or ""): str(item.get("repository") or "Iustin-dev2014/Admin-Runners")
