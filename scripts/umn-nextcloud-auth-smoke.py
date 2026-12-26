@@ -378,6 +378,12 @@ def main() -> int:
                         "Nextcloud Files root failed after Activity was re-enabled: "
                         f"HTTP {activity_enabled_page.status_code}; final path={activity_enabled_path}."
                     )
+                if ("Storage with mount id" in activity_enabled_page.text
+                        or "Storage is temporarily not available" in activity_enabled_page.text):
+                    raise SystemExit(
+                        "unavailable external-storage error: Nextcloud Files lost the UMN Cloud root mount "
+                        "after Activity was re-enabled."
+                    )
                 print("PASS: Nextcloud Files root remains healthy with Activity enabled.")
             landing_page = valid_session.get(
                 urljoin(base, "/"), timeout=(8, 25), allow_redirects=True
