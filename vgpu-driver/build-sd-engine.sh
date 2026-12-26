@@ -23,9 +23,7 @@ mkdir -p "$WORK"
 SOURCE="${UMN_VGPU_SD_SOURCE_DIR:-$WORK/source}"
 if [[ -L "$SOURCE" ]]; then echo "Refusing symlink engine source: $SOURCE" >&2; exit 1; fi
 if [[ -e "$SOURCE" ]] && { [[ ! -d "$SOURCE/.git" ]] || ! git -C "$SOURCE" rev-parse --git-dir >/dev/null 2>&1; }; then
-  # Preserve an interrupted/corrupt checkout rather than letting it poison
-  # the next runner-side build. The fresh clone always gets a clean path.
-  quarantine="$WORK/source.quarantine.$(date +%s).$"
+  quarantine="$WORK/source.quarantine.$(date +%s).$$"
   mv -- "$SOURCE" "$quarantine"
   echo "[UMN vGPU] Preserved stale engine source cache at $quarantine; cloning a clean pinned checkout." >&2
 fi
@@ -33,10 +31,16 @@ if [[ ! -d "$SOURCE/.git" ]]; then
   mkdir -p "$(dirname "$SOURCE")"
   git clone --no-checkout --no-recurse-submodules --depth 1 "$REPOSITORY" "$SOURCE"
 fi
-git -C "$SOURCE" fetch --no-tags --depth 1 origin "$COMMIT"
-git -C "$SOURCE" checkout --force --detach "$COMMIT"
-git -C "$SOURCE" submodule sync -- ggml
-git -C "$SOURCE" submodule update --init --depth 1 ggml
+CURRENT_COMMIT="$(git -C "$SOURCE" rev-parse HEAD 2>/dev/null || true)"
+if [[ "$CURRENT_COMMIT" != "$COMMIT" ]]; then
+  git -C "$SOURCE" fetch --no-tags --depth 1 origin "$COMMIT"
+  git -C "$SOURCE" checkout --force --detach "$COMMIT"
+fi
+if ! git -C "$SOURCE" submodule status -- ggml | grep -q '^ '; then
+  git -C "$SOURCE" submodule sync -- ggml
+  git -C "$SOURCE" submodule update --init --depth 1 ggml
+fi
+[[ -f "$SOURCE/ggml/CMakeLists.txt" ]] || { echo "Pinned ggml submodule is missing." >&2; exit 3; }
 CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ { print; exit }' /proc/cpuinfo | tr ' ' '\n')"
 has_flag() { grep -Fxq "$1" <<<"$CPU_FLAGS"; }
 CPU_PROFILE="${UMN_VGPU_CPU_BUILD_SIGNATURE:-native}"
