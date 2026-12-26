@@ -437,6 +437,36 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
+    def test_full_stop_override_allows_explicit_single_and_selected_service_actions(self):
+        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
+                patch.object(control, "_unit_inventory", return_value=inventory["services"]),
+                patch.object(control, "_container_inventory", return_value=[]),
+                patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}),
+                patch.object(control, "_host_metrics", return_value={}),
+                patch.object(control.threading, "Thread") as thread_factory,
+            ):
+                control._save_state({"full_stop_active": True, "last_full_stop_snapshot": {"services": ["umn-nexora.service"]}})
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                blocked = self.client.post("/dashboard/critical-control/selection", json={"csrf": "test-csrf", "action": "stop", "targets": [{"type": "service", "name": "umn-nexora.service"}]})
+                self.assertEqual(blocked.status_code, 409)
+                self.assertTrue(blocked.get_json()["override_available"])
+                continued = self.client.post("/dashboard/critical-control/selection", json={"csrf": "test-csrf", "action": "stop", "override_full_stop": True, "targets": [{"type": "service", "name": "umn-nexora.service"}]})
+                self.assertEqual(continued.status_code, 200)
+                self.assertEqual(continued.get_json()["target_count"], 1)
+                self.assertTrue(control._state_file()["full_stop_active"])
+                thread_factory.assert_called_once()
+
+                single_blocked = self.client.post("/dashboard/critical-control/service", json={"csrf": "test-csrf", "type": "service", "name": "umn-nexora.service", "action": "stop"})
+                self.assertEqual(single_blocked.status_code, 409)
+                single_continued = self.client.post("/dashboard/critical-control/service", json={"csrf": "test-csrf", "type": "service", "name": "umn-nexora.service", "action": "stop", "override_full_stop": True})
+                self.assertEqual(single_continued.status_code, 200)
+                self.assertTrue(control._state_file()["full_stop_active"])
+                self.assertEqual(thread_factory.call_count, 2)
+
     def test_stop_services_is_queued_and_available_as_a_global_action(self):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
