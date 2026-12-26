@@ -2647,11 +2647,11 @@ jobs:
           if roots:
               mount = roots[0]
               config = mount.get("configuration", mount.get("config", {})) or {}
-              if config.get("host") != "legacy.cloud.umn.internal" or config.get("root") != "/cloud/webdav/":
+              if config.get("host") not in {"legacy.cloud.umn.internal", "127.0.0.1:8787"} or config.get("root") != "/cloud/webdav/":
                   raise SystemExit("The existing Nextcloud root mount is not the UMN Cloud WebDAV root; refusing to replace it.")
               if mount.get("authentication_type", mount.get("auth_type", "")) != "password::logincredentials":
                   raise SystemExit("The existing Nextcloud root mount does not use UMN login credentials.")
-              print("Reusing the existing UMN Cloud root mount.")
+              print("Reusing the existing UMN Cloud root mount; its backend endpoint will be normalized to the private loopback WebDAV listener.")
           else:
               print("No UMN Cloud root mount exists; one will be created.")
           PY
@@ -2673,8 +2673,8 @@ jobs:
           if [ "$ROOT_MOUNT_COUNT" = "0" ]; then
             docker exec -u www-data umn-nextcloud php occ files_external:create \
               / dav password::logincredentials \
-              -c host=legacy.cloud.umn.internal \
-              -c root=/cloud/webdav/ -c secure=true
+              -c host=127.0.0.1:8787 \
+              -c root=/cloud/webdav/ -c secure=false
           fi
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-after.json
           ROOT_MOUNT_ID="$(python - <<'PY'
@@ -2698,13 +2698,21 @@ jobs:
           groups=mount.get("applicable_groups",mount.get("applicableGroups",[])) or []
           users=mount.get("applicable_users",mount.get("applicableUsers",[])) or []
           if mid is None: raise SystemExit("UMN Cloud root mount has no ID.")
-          if config.get("host")!="legacy.cloud.umn.internal" or config.get("root")!="/cloud/webdav/":
+          if config.get("host") not in {"legacy.cloud.umn.internal", "127.0.0.1:8787"} or config.get("root")!="/cloud/webdav/":
               raise SystemExit("UMN Cloud root mount does not target the canonical encrypted WebDAV root.")
           if auth!="password::logincredentials": raise SystemExit("UMN Cloud root mount is not using encrypted login credentials.")
           if groups or users: raise SystemExit("UMN Cloud root mount is restricted; it must be available to every UMN identity.")
           print(str(mid))
           PY
           )"
+          # The Nextcloud container shares the Admin Node network namespace.
+          # Use the private loopback WebDAV listener directly instead of routing
+          # this internal storage dependency back through public HTTPS/Nginx.
+          # That removes DNS, TLS-proxy and public-vhost availability from the
+          # root filesystem mount's critical path.
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set host 127.0.0.1:8787
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set root /cloud/webdav/
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set secure false
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" enable_sharing true
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" readonly false
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" filesystem_check_changes 1
@@ -2729,7 +2737,12 @@ jobs:
           if not enabled: raise SystemExit("Nextcloud external-storage sharing is not enabled on the UMN Cloud root.")
           if not writable: raise SystemExit("Nextcloud UMN Cloud root mount is configured read-only.")
           if not refresh: raise SystemExit("Nextcloud UMN Cloud root mount does not refresh external file changes.")
-          print("Verified root mount options: read/write enabled, public sharing enabled, filesystem change checks enabled.")
+          config=found[0].get("configuration",found[0].get("config",{})) or {}
+          if config.get("host")!="127.0.0.1:8787" or config.get("root")!="/cloud/webdav/":
+              raise SystemExit("Nextcloud UMN Cloud root mount is not using the private loopback WebDAV endpoint.")
+          if config.get("secure") not in (False,"false",0,"0"):
+              raise SystemExit("Nextcloud UMN Cloud root mount must use the private HTTP loopback endpoint.")
+          print("Verified root mount options and private loopback WebDAV backend: read/write, sharing, refresh and host 127.0.0.1:8787.")
           PY
           # Remove only the obsolete mount definition after the new root mount and
           # its permissions are verified. The remote UMN Cloud data is never deleted.
@@ -2754,7 +2767,34 @@ jobs:
             docker exec -u www-data umn-nextcloud php occ files_external:delete "$mount_id" --yes
             echo "Removed obsolete /UMN Cloud mount configuration $mount_id after verifying the root mount; remote files remain intact."
           done
-          echo "Verified UMN Cloud is mounted at the Nextcloud root with write access, sharing enabled and per-access filesystem refresh."
+          # Deleting an old mount can leave orphaned Nextcloud filecache rows
+          # pointing at its former storage ID (for example mount 26). Remove
+          # only cache entries with no matching storage; never touch WebDAV data.
+          docker exec -u www-data umn-nextcloud php occ files:cleanup
+          docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-final.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("runtime/umn-nextcloud/external-mounts-final.json").read_text())
+          roots=[]
+          obsolete=[]
+          def visit(value):
+              if isinstance(value,dict):
+                  point=value.get("mount_point",value.get("mountPoint",value.get("mountpoint")))
+                  if point=="/": roots.append(value)
+                  if point=="/UMN Cloud": obsolete.append(value)
+                  for child in value.values(): visit(child)
+              elif isinstance(value,list):
+                  for child in value: visit(child)
+          visit(data)
+          if len(roots)!=1 or obsolete:
+              raise SystemExit(f"Nextcloud mount reconciliation incomplete: roots={len(roots)}, obsolete_nested_mounts={len(obsolete)}.")
+          config=roots[0].get("configuration",roots[0].get("config",{})) or {}
+          if config.get("host")!="127.0.0.1:8787" or config.get("root")!="/cloud/webdav/" or config.get("secure") not in (False,"false",0,"0"):
+              raise SystemExit("Final UMN Cloud root mount backend configuration failed verification.")
+          print("PASS: one root mount remains, obsolete /UMN Cloud mount is gone, and orphaned mount cache entries were cleaned.")
+          PY
+          echo "Verified UMN Cloud is mounted at the Nextcloud root with write access, sharing enabled and the private loopback WebDAV backend."
 
 
           docker exec umn-nextcloud php -r 'if (!extension_loaded("pdo_sqlite")) { fwrite(STDERR, "pdo_sqlite is required for the shared UMN identity database.\\n"); exit(1); } echo "pdo_sqlite available for shared UMN identity reads.\\n";'
