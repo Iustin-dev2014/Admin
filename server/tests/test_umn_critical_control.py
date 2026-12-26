@@ -166,7 +166,8 @@ class CriticalControlTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
-             patch.object(control, "inventory", return_value=live), \
+             patch.object(control, "_unit_inventory", return_value=live["services"]), \
+             patch.object(control, "_container_inventory", return_value=live["containers"]), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
