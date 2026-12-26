@@ -480,6 +480,10 @@ jobs:
             umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
             umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
 
+      - name: Confirm one-time legacy AI memory migration
+        if: steps.ai-memory-branch-check.outputs.migrated != 'true'
+        shell: bash
+        run: echo "UMN_AI_MEMORY_MIGRATION_CONFIRMED=true" >> "$GITHUB_ENV"
       - name: Initialize and verify persistent UMN AI memory database
         shell: bash
         run: |
