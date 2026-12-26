@@ -57,7 +57,7 @@ for item in database/umn-max-features.sqlite3 database/.umn-max-vault.key; do
   [[ ! -e "$WORKSPACE/$item" ]] || paths+=("$item")
 done
 tar --zstd -cf "$REPO_DIR/$ARCHIVE" -C "$WORKSPACE" "${paths[@]}"
-MARKER="cache-ai-memory-2026.migrated"
+MARKER="cache-ai-memory-2026.migrated-v2"
 printf 'schema=1\nmigration=complete\n' > "$REPO_DIR/$MARKER"
 git -C "$REPO_DIR" add "$ARCHIVE" "$MARKER"
 if git -C "$REPO_DIR" diff --cached --quiet; then
