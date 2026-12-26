@@ -683,10 +683,12 @@ def _vgpu_cache_verify_script(root):
 ROOT={q}
 [ ! -L "$ROOT" ]
 [ -x "$ROOT/engine/sd-cli" ]
-[ -s "$ROOT/engine/libstable-diffusion.so" ]
+[ -s "$ROOT/engine/.umn-engine-build" ]
+grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build"
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
+LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine" "$ROOT/engine/sd-cli" -h >/dev/null
 """
 
 
@@ -708,8 +710,8 @@ tar -C "$ROOT" -xf -
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
+find "$ROOT/engine" -type f -exec chmod 0444 {} +
 chmod 0555 "$ROOT/engine/sd-cli"
-chmod 0444 "$ROOT/engine/libstable-diffusion.so"
 """
  source=subprocess.Popen(
   ["tar","-C",str(source_root),"-cf","-","image","video","engine",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
