@@ -1530,7 +1530,7 @@ jobs:
           from pathlib import Path
 
           path = Path("database/hosts.umn.internal")
-          admin_ip = ipaddress.ip_address(os.environ["ADMIN_IP"])
+          admin_ip = ipaddress.ip_address(os.environ["UMN_ADMIN_TAILSCALE_IP"])
           entries = {}
           if path.is_file():
               for raw in path.read_text(encoding="utf-8").splitlines():
