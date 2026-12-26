@@ -16,6 +16,7 @@ name: UMN NEXORA CI
       - 'server/tests/test_umn_nexora_signup.py'
       - 'server/tests/test_umn_nexora_identity.py'
       - 'server/tests/test_umn_nexora_spawner.py'
+      - 'scripts/test_umn_admin_workflow_shell.py'
       - 'server/tests/test_umn_nexora_cleanup.py'
       - 'server/tests/test_umn_nexora_pages.py'
       - 'scripts/umn-nexora-service.py'
@@ -30,6 +31,7 @@ name: UMN NEXORA CI
     paths:
       - 'server/umn_nexora_spawner.py'
       - 'server/tests/test_umn_nexora_spawner.py'
+      - 'scripts/test_umn_admin_workflow_shell.py'
       - 'server/templates/nexora_home.html'
       - 'server/tests/test_nexora_home_content.py'
       - 'vgpu-driver/**'
