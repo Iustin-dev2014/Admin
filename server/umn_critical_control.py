@@ -1782,20 +1782,19 @@ def register_critical_control_routes(
         protected_target = False
 
         if action == "stop":
-            # Every protected/read-only row can be stopped individually. The
-            # explicit protection list and managed-name rules remain safe
-            # fallbacks if systemd/Docker cannot provide detail metadata; unknown
-            # read-only entries must be verified in the live inventory.
+            # Explicitly protected infrastructure and valid managed targets have
+            # stable identities, so they remain actionable if detail metadata is
+            # temporarily unavailable. Unknown read-only entries are verified
+            # against the complete live inventory.
             item = None
-            try:
-                rows = _unit_inventory() if target_type == "service" else _container_inventory()
-                item = next((row for row in rows if row.get("name") == name), None)
-            except Exception as exc:
-                if not (explicit_protected or managed_target):
+            if not (explicit_protected or managed_target):
+                try:
+                    rows = _unit_inventory() if target_type == "service" else _container_inventory()
+                    item = next((row for row in rows if row.get("name") == name), None)
+                except Exception as exc:
                     return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
-            if item is None and not (explicit_protected or managed_target):
-                return jsonify(ok=False, error="This exact read-only target is not present in the complete live inventory."), 404
-            if item is not None:
+                if item is None:
+                    return jsonify(ok=False, error="This exact read-only target is not present in the complete live inventory."), 404
                 live_state = str(item.get("state") or "").upper()
                 online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
                 if not online_state:
@@ -1816,22 +1815,45 @@ def register_critical_control_routes(
                 return jsonify(ok=False, error="Could not verify this read-only target: " + str(exc)[:180]), 503
             if item is None or item.get("manageable", False) or item.get("protected"):
                 return jsonify(ok=False, error="Read-only components are manual STOP ONLY; START is not exposed here."), 403
-        if protected_target and action == "stop":
-            if payload.get("protected_confirmation") != PROTECTED_CONFIRMATION:
-                return jsonify(
-                    ok=False,
-                    error="Protected components require the exact manual mega-warning confirmation. Global stop actions can never stop them.",
-                    protected_confirmation_required=True,
-                    warning=(
-                        "Stopping this protected component can interrupt DASHBIRD, private DNS, "
-                        "HTTPS access, SSH/Tailscale connectivity, Docker workloads, or the ability "
-                        "to issue recovery commands. A fresh Admin Node workflow will be dispatched "
-                        "before the stop. Access may be interrupted until the replacement Admin Node "
-                        "finishes startup and verifies the control plane."
-                    ),
-                ), 428
         if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
             return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
+        try:
+            current = inventory()
+            service_states = {x["name"]: x for x in current["services"]}
+            container_states = {x["name"]: x for x in current["containers"]}
+            targets: list[dict[str, str]] = []
+            seen: set[tuple[str, str]] = set()
+            for raw in raw_targets:
+                if not isinstance(raw, dict):
+                    return jsonify(ok=False, error="A selected target has an invalid shape."), 400
+                kind = str(raw.get("type") or "")
+                name = str(raw.get("name") or "")
+                identity = (kind, name)
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                if kind == "service":
+                    item = service_states.get(name)
+                    if not _is_managed_unit(name) or not item or not item.get("available"):
+                        return jsonify(ok=False, error="A selected systemd service is not managed or is not present in the live inventory: " + name), 403
+                    online = item.get("state") == "ACTIVE"
+                elif kind == "container":
+                    item = container_states.get(name)
+                    if not _is_managed_container(name) or not item:
+                        return jsonify(ok=False, error="A selected Docker container is not managed or is not present in the live inventory: " + name), 403
+                    online = item.get("state") == "RUNNING"
+                else:
+                    return jsonify(ok=False, error="Only managed systemd services and Docker containers can be selected here."), 400
+                if action == "stop" and not online:
+                    return jsonify(ok=False, error="Selected target is already OFFLINE: " + name), 409
+                if action == "start" and online:
+                    return jsonify(ok=False, error="Selected target is already ONLINE: " + name), 409
+                targets.append({"type": kind, "name": name})
+            if not targets:
+                return jsonify(ok=False, error="No valid targets were selected."), 400
+        except Exception as exc:
+            app.logger.exception("Could not validate selected Emergency Control targets.")
+            return jsonify(ok=False, error="Live inventory validation failed: " + str(exc)[:220]), 503
         with _LOCK:
             if _JOB.get("state") == "running":
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
