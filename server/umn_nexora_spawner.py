@@ -680,6 +680,8 @@ def vgpu_model_mount_args(model):
  return ["--mount",f"type=bind,source={root},target=/opt/umn-vgpu/models,readonly"]
 
 def _vgpu_cache_verify_script(root):
+ # The engine binary is CPU-specific; the staged source allows a local rebuild
+ # when the Personal Runner ISA differs from the Admin Node build signature.
  q=shlex.quote(root)
  return f"""set -euo pipefail
 ROOT={q}
