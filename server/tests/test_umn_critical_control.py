@@ -131,15 +131,15 @@ class CriticalControlTests(unittest.TestCase):
     def test_inventory_includes_all_systemd_units_but_marks_protected_and_unmanaged_read_only(self):
         listing = subprocess.CompletedProcess(
             [], 0,
-            "umn-nexora.service enabled\\npostgresql.service enabled\\nnginx.service enabled\\nrandom.service disabled\\n",
+            "umn-nexora.service enabled\npostgresql.service enabled\nnginx.service enabled\nrandom.service disabled\n",
             "",
         )
         details = subprocess.CompletedProcess(
             [], 0,
-            "Id=umn-nexora.service\\nActiveState=active\\nSubState=running\\n"
-            "Id=postgresql.service\\nActiveState=inactive\\nSubState=dead\\n"
-            "Id=nginx.service\\nActiveState=active\\nSubState=running\\n"
-            "Id=random.service\\nActiveState=inactive\\nSubState=dead\\n",
+            "Id=umn-nexora.service\nActiveState=active\nSubState=running\n"
+            "Id=postgresql.service\nActiveState=inactive\nSubState=dead\n"
+            "Id=nginx.service\nActiveState=active\nSubState=running\n"
+            "Id=random.service\nActiveState=inactive\nSubState=dead\n",
             "",
         )
         loaded = subprocess.CompletedProcess([], 0, "", "")
