@@ -202,12 +202,12 @@ class CriticalControlTests(unittest.TestCase):
     def test_manual_protected_stop_dispatches_recovery_before_stop_command(self):
         events = []
         completed = subprocess.CompletedProcess([], 0, "", "")
-        with tempfile.TemporaryDirectory() as directory, \\
-             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
-             patch.object(control, "_dispatch_admin_node_recovery", side_effect=lambda reason: events.append("dispatch") or {"accepted": True, "workflow": "umn-admin-node.yml"}), \\
-             patch.object(control, "_sudo", side_effect=lambda args, timeout=25: events.append("stop") or completed), \\
-             patch.object(control, "_wait_for_target_state"), \\
-             patch.object(control, "_write_maintenance_map"), \\
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "_dispatch_admin_node_recovery", side_effect=lambda reason: events.append("dispatch") or {"accepted": True, "workflow": "umn-admin-node.yml"}), \
+             patch.object(control, "_sudo", side_effect=lambda args, timeout=25: events.append("stop") or completed), \
+             patch.object(control, "_wait_for_target_state"), \
+             patch.object(control, "_write_maintenance_map"), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
