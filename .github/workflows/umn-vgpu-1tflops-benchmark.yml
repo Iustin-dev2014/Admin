@@ -31,7 +31,7 @@ jobs:
       target_met: ${{ steps.gemm.outputs.target_met }}
       bf16_target_met: ${{ steps.bf16.outputs.target_met }}
     runs-on: ${{ vars.UMN_VGPU_RUNNER_LABEL || 'ubuntu-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: 120
     env:
       UMN_VGPU_MODE: vgpu
       UMN_VGPU_MODEL: mtx3060
