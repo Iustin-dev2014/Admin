@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Restore UMN services, containers and websites after an Admin Node restart."""
 from __future__ import annotations
-import argparse, logging, subprocess, sys
+import argparse, logging, os, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
 from server import umn_critical_control as control
+
+if os.geteuid() != 0:
+    raise SystemExit("Admin Node fleet recovery must run as root.")
+control._sudo = lambda command, timeout=25: subprocess.run(
+    command, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    timeout=timeout, check=False,
+)
 
 def run(command, timeout=90):
     result=subprocess.run(command,text=True,stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,check=False)
