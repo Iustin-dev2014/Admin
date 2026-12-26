@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 
-namespace OCA\\UMNAuth\\Controller;
+namespace OCA\UMNAuth\Controller;
 
-use OCP\\AppFramework\\Controller;
-use OCP\\AppFramework\\Http\\Attribute\\NoAdminRequired;
-use OCP\\AppFramework\\Http\\JSONResponse;
-use OCP\\Http\\Client\\IClientService;
-use OCP\\IRequest;
-use OCP\\IUserSession;
-use OCP\\Util;
+use OCP\AppFramework\Controller;
+use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\JSONResponse;
+use OCP\Http\Client\IClientService;
+use OCP\IRequest;
+use OCP\IUserSession;
+use OCP\Util;
 
 final class CacheProgressController extends Controller {
     public function __construct(
@@ -73,7 +73,7 @@ final class CacheProgressController extends Controller {
             }
 
             return new JSONResponse($payload);
-        } catch (\\Throwable $error) {
+        } catch (\Throwable $error) {
             Util::writeLog(
                 $this->appName,
                 'UMN Cloud cache progress controller failed: ' . get_class($error) . ': ' . $error->getMessage(),
