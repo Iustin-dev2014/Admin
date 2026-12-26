@@ -62,3 +62,11 @@ FINAL CACHE MIGRATION CORRECTION:
 - Migrate the old NEXORA BuildKit GHA scope as read-only fallback while writing to cache-nexora-image-2026.
 - Verify that the Admin workflow YAML contains exactly one workflow document and parses successfully. Run the Admin cache policy regression script and the NEXORA CI cache policy step before reporting success.
 - Preserve all old cache entries; no deletion, purge or cleanup command is permitted for persistent cache paths.
+
+
+AI MEMORY MIGRATION SAFETY:
+- The cache-ai-memory-2026 branch may already exist from an interrupted deployment. Do not treat branch existence alone as proof that legacy memory was migrated.
+- The branch is considered migrated only when cache-ai-memory-2026.migrated exists in that branch.
+- If the marker is absent, first restore the branch snapshot, then restore the latest legacy AI-memory cache via the one-time restore-only migration step, then save the merged result to the branch. The save helper must commit cache-ai-memory-2026.migrated alongside the archive.
+- Future runs skip the legacy restore only after the marker is present.
+- Verify that the first successful save creates both cache-ai-memory-2026.tar.zst and cache-ai-memory-2026.migrated.
