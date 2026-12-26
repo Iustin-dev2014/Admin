@@ -60,8 +60,7 @@ def generation_capabilities():
  candidates=([configured] if configured else [])+[str(_root()/"engine"/"sd-cli"),shutil.which("sd-cli"),"/usr/local/bin/sd-cli"]
  binary=next((str(pathlib.Path(x).expanduser()) for x in candidates if x and pathlib.Path(x).is_file() and os.access(x,os.X_OK)),"/usr/local/bin/sd-cli")
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
- if pathlib.Path(binary).resolve().parent == (_root()/"engine").resolve():
-  if installed:
+ if installed:
   try:
    probe=subprocess.run([binary,"-h"],env=_environment(),capture_output=True,text=True,timeout=12)
    installed=probe.returncode==0
