@@ -98,7 +98,7 @@ if "always()" in gemma_save.get("if", "") or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'tr
 admin_workflow = WORKFLOW.read_text(encoding="utf-8")
 if "cancel_previous:" not in admin_workflow or "needs: cancel_previous" not in admin_workflow:
     raise SystemExit("Admin workflow must retain the Cancel Previous coordinator.")
-if admin_workflow.count("\\n  admin-node:") != 1 or admin_workflow.count("\\n  cancel_previous:") != 1:
+if admin_workflow.count("\n  admin-node:") != 1 or admin_workflow.count("\n  cancel_previous:") != 1:
     raise SystemExit("Admin workflow must contain exactly one Admin Node job and one Cancel Previous coordinator.")
 if "Cancel older Admin node runs before starting the replacement" not in admin_workflow:
     raise SystemExit("The Cancel Previous step is missing.")
