@@ -61,7 +61,12 @@ def generation_capabilities():
  binary=next((str(pathlib.Path(x).expanduser()) for x in candidates if x and pathlib.Path(x).is_file() and os.access(x,os.X_OK)),"/usr/local/bin/sd-cli")
  installed=pathlib.Path(binary).is_file() and os.access(binary,os.X_OK)
  if pathlib.Path(binary).resolve().parent == (_root()/"engine").resolve():
-  installed=installed and (_root()/"engine"/"libstable-diffusion.so").is_file()
+  if installed:
+  try:
+   probe=subprocess.run([binary,"-h"],env=_environment(),capture_output=True,text=True,timeout=12)
+   installed=probe.returncode==0
+  except (OSError,subprocess.SubprocessError):
+   installed=False
  files=_models();video_keys=("video_diffusion","video_text","video_vae")
  video_files=all(files[k].is_file() for k in video_keys)
  template_dir=pathlib.Path(__file__).with_name("dgl_templates")
@@ -74,7 +79,7 @@ def generation_capabilities():
   "image":{"available":model and installed and files["image"].is_file(),"model":str(files["image"])},
   "video":{"available":model and installed and video_files and video_templates and memory>=min_video,"model":str(files["video_diffusion"]),
            "model_files_present":video_files,"templates_present":video_templates,"minimum_memory_gib":min_video,"memory_sufficient":memory>=min_video},
-  "model_root":str(_root()),"note":"Prebuilt CPU runtime; RealVisXL Lightning Q4 image model and FastWan 2.2 TI2V 5B Q6 three-step video model. No physical GPU backend is used."}
+  "engine_binary":binary,"engine_loader_verified":bool(installed),"model_root":str(_root()),"note":"Prebuilt CPU runtime; RealVisXL Lightning Q4 image model and FastWan 2.2 TI2V 5B Q6 three-step video model. No physical GPU backend is used."}
 def _prompt(value):
  if not isinstance(value,str) or not value.strip() or len(value)>8000:raise ValueError("prompt must contain 1–8000 characters")
  return value.strip()
@@ -83,12 +88,11 @@ def _environment():
  engine_dir=_root()/"engine"
  if engine_dir.is_dir():
   current_library_path=env.get("LD_LIBRARY_PATH","")
-  env["LD_LIBRARY_PATH"]=str(engine_dir)+(os.pathsep+current_library_path if current_library_path else "")
+  engine_library_dirs=[str(engine_dir),str(engine_dir/"lib")]
+  env["LD_LIBRARY_PATH"]=os.pathsep.join(engine_library_dirs+([current_library_path] if current_library_path else []))
  for key in ("CUDA_VISIBLE_DEVICES","HIP_VISIBLE_DEVICES","ROCR_VISIBLE_DEVICES","GGML_VK_VISIBLE_DEVICES"):env[key]=""
- available=max(1,int(cpu_count()))
- try:requested=max(1,int(env.get("UMN_VGPU_THREADS",available)))
- except (TypeError,ValueError):requested=available
- threads=max(1,min(requested,available))
+ from .runtime import _thread_budget
+ threads=max(1,min(int(_thread_budget()),int(cpu_count())))
  env["OMP_NUM_THREADS"]=str(threads);env["OPENBLAS_NUM_THREADS"]=str(threads);env["OMP_PROC_BIND"]="close";env["OMP_PLACES"]="cores"
  env["OMP_DYNAMIC"]="FALSE";env["OMP_MAX_ACTIVE_LEVELS"]="1"
  try:
