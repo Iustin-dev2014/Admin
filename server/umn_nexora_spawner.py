@@ -1,6 +1,6 @@
 """NEXORA gVisor spawner and ephemeral One-Shot executor."""
 from __future__ import annotations
-import asyncio, base64, hashlib, ipaddress, json, logging, os, pwd, re, secrets, shlex, sqlite3, subprocess, time
+import asyncio, base64, hashlib, hmac, ipaddress, json, logging, os, pwd, re, shlex, sqlite3, subprocess, time
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from jupyterhub.spawner import Spawner
@@ -219,175 +219,58 @@ def _admin_source_github_token():
  return token
 
 
-def _personal_runner_github_token():
- """Mint a short-lived GitHub App token scoped only to Admin-Runners Actions."""
- app_id=str(os.environ.get("UMN_GH_APP_ID","")).strip()
- if not app_id.isdigit() or len(GH_KEY.encode())<64:
-  raise RuntimeError("UMN GitHub App credentials are unavailable for Personal Runner dispatch.")
- try:
-  import jwt,requests
- except ImportError as exc:
-  raise RuntimeError("Personal Runner dispatch requires the configured PyJWT and requests runtime dependencies.") from exc
- now=int(time.time())
- app_jwt=jwt.encode({"iat":now-60,"exp":now+540,"iss":app_id},GH_KEY,algorithm="RS256")
- if isinstance(app_jwt,bytes):app_jwt=app_jwt.decode("ascii")
- headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+app_jwt,"X-GitHub-Api-Version":"2022-11-28"}
- repository="Iustin-dev2014/Admin-Runners"
- installation=requests.get(f"https://api.github.com/repos/{repository}/installation",headers=headers,timeout=20)
- if installation.status_code!=200:
-  raise RuntimeError(f"UMN GitHub App is not installed on {repository} or installation lookup failed (HTTP {installation.status_code}).")
- response=requests.post(
-  f"https://api.github.com/app/installations/{installation.json()['id']}/access_tokens",
-  headers=headers,json={"repositories":["Admin-Runners"],"permissions":{"actions":"write","contents":"write"}},timeout=20)
- if response.status_code!=201:
-  raise RuntimeError(f"UMN GitHub App cannot dispatch Personal Runner workflows (HTTP {response.status_code}); grant Actions write on Admin-Runners.")
- return response.json()["token"]
-
-
-def _dispatch_personal_runner(require_avx512=False,avx512_retry_count=0):
- """Start a Personal Runner; optional AVX-512 admission and retry budget are Admin-controlled."""
+def _control_panel_personal_runner_request(method, payload=None):
+ """Query DASHBIRD's signed machine API; NEXORA never scans or dispatches GitHub repos itself."""
  import requests
- if not ADMIN_IP:
-  raise RuntimeError("Personal Runner dispatch requires the current Admin Tailscale IP.")
- retries=max(0,min(10,int(avx512_retry_count)))
- token=_personal_runner_github_token()
- request_id=secrets.token_hex(8)
- payload={"ref":"main","inputs":{
-  "request_id":request_id,
-  "admin_tailscale_ip":ADMIN_IP,
-  "run_minutes":"340",
-  "require_avx512":"true" if require_avx512 else "false",
-  "avx512_retries_remaining":str(retries)}}
- response=requests.post(
-  "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/dispatches",
-  headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
-   "X-GitHub-Api-Version":"2022-11-28"},
-  json=payload,timeout=25)
- if response.status_code!=204:
-  detail=(response.text or "")[:400]
-  raise RuntimeError(f"GitHub rejected Personal Runner dispatch (HTTP {response.status_code}): {detail}")
- return token,request_id
-
-def _personal_runner_run_status(token,request_id):
- import requests
- response=requests.get(
-  "https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/workflows/umn-personal-runner.yml/runs",
-  headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
-   "X-GitHub-Api-Version":"2022-11-28"},
-  params={"per_page":30},timeout=20)
- if response.status_code!=200:
-  raise RuntimeError(f"Could not inspect Personal Runner workflow status (HTTP {response.status_code}).")
- for item in response.json().get("workflow_runs",[]):
-  title=str(item.get("display_title") or item.get("name") or "")
-  if request_id in title:return item
- return None
-
-
-
-def _personal_runner_auth_branch(request_id):
- return "umn-runner-auth-"+request_id
-
-
-def _personal_runner_publish_authkey(token,request_id,run_id):
- """Consume the runner's public-key artifact and publish only its encrypted auth key."""
- import io,zipfile,requests
- from cryptography.hazmat.primitives import hashes,serialization
- from cryptography.hazmat.primitives.asymmetric import padding
- repository="Iustin-dev2014/Admin-Runners"
- headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
-  "X-GitHub-Api-Version":"2022-11-28"}
- artifacts=requests.get(
-  f"https://api.github.com/repos/{repository}/actions/runs/{int(run_id)}/artifacts",
-  headers=headers,params={"per_page":100},timeout=20)
- if artifacts.status_code!=200:
-  raise RuntimeError(f"Could not inspect Personal Runner public-key artifacts (HTTP {artifacts.status_code}).")
- expected="runner-public-key-"+request_id
- artifact=next((x for x in artifacts.json().get("artifacts",[])
-  if x.get("name")==expected and not x.get("expired")
-  and int((x.get("workflow_run") or {}).get("id") or run_id)==int(run_id)),None)
- if not artifact:return None
- archive=requests.get(
-  f"https://api.github.com/repos/{repository}/actions/artifacts/{int(artifact['id'])}/zip",
-  headers=headers,timeout=30)
- if archive.status_code!=200:
-  raise RuntimeError(f"Could not download Personal Runner public-key artifact (HTTP {archive.status_code}).")
+ path="/dashboard/critical-control/internal/nexora/personal-runners"
+ if len(GH_KEY.encode("utf-8"))<64:
+  raise RuntimeError("NEXORA cannot authenticate to DASHBIRD: the Admin GitHub App private key is unavailable.")
+ body=json.dumps(payload,separators=(",",":"),ensure_ascii=False).encode("utf-8") if payload is not None else b""
+ timestamp=str(int(time.time()))
+ canonical="\\n".join((timestamp,method.upper(),path,hashlib.sha256(body).hexdigest()))
+ secret=hashlib.sha256(GH_KEY.encode("utf-8")).digest()
+ signature=hmac.new(secret,canonical.encode("utf-8"),hashlib.sha256).hexdigest()
+ base=os.environ.get("UMN_CONTROL_PANEL_INTERNAL_URL","https://admin.umn.internal").rstrip("/")
+ headers={"Accept":"application/json","X-UMN-Timestamp":timestamp,"X-UMN-Signature":signature}
+ if body:headers["Content-Type"]="application/json"
+ verify=str(ROOT_CA_PATH) if ROOT_CA_PATH.is_file() else True
  try:
-  with zipfile.ZipFile(io.BytesIO(archive.content)) as bundle:
-   names=[n for n in bundle.namelist() if n.endswith("runner-public-key.json")]
-   if len(names)!=1:raise ValueError("artifact must contain exactly one runner-public-key.json")
-   public_data=json.loads(bundle.read(names[0]).decode("utf-8"))
- except Exception as exc:
-  raise RuntimeError("Personal Runner public-key artifact is invalid or malformed.") from exc
- if public_data.get("request_id")!=request_id or int(public_data.get("workflow_run_id") or 0)!=int(run_id):
-  raise RuntimeError("Personal Runner public-key artifact does not match the dispatched request and workflow run.")
- pem=str(public_data.get("public_key_pem") or "").encode("ascii")
- try:public_key=serialization.load_pem_public_key(pem)
- except Exception as exc:raise RuntimeError("Personal Runner supplied an invalid public encryption key.") from exc
- from server.umn_tailscale_auth import make_tailscale_authkey
- auth_key=make_tailscale_authkey("Personal Runner",target_tag="tag:umn-personal-runner")
- encrypted=public_key.encrypt(auth_key.encode("ascii"),padding.OAEP(
-  mgf=padding.MGF1(algorithm=hashes.SHA256()),algorithm=hashes.SHA256(),label=None))
- auth_key=""
- response_payload={"request_id":request_id,"workflow_run_id":int(run_id),
-  "ciphertext_b64":base64.b64encode(encrypted).decode("ascii")}
- branch=_personal_runner_auth_branch(request_id)
- main_ref=requests.get(f"https://api.github.com/repos/{repository}/git/ref/heads/main",
-  headers=headers,timeout=20)
- if main_ref.status_code!=200:
-  raise RuntimeError(f"Could not read Admin-Runners main ref for encrypted key delivery (HTTP {main_ref.status_code}).")
- created=requests.post(f"https://api.github.com/repos/{repository}/git/refs",
-  headers=headers,json={"ref":"refs/heads/"+branch,"sha":main_ref.json()["object"]["sha"]},timeout=20)
- if created.status_code!=201:
-  raise RuntimeError(f"Could not create one-use encrypted auth delivery ref (HTTP {created.status_code}).")
- body={"message":"Publish one-use encrypted UMN Personal Runner enrollment response",
-  "content":base64.b64encode(json.dumps(response_payload,separators=(",",":")).encode()).decode(),
-  "branch":branch}
- try:
-  published=requests.put(f"https://api.github.com/repos/{repository}/contents/umn-runner-auth/"+request_id+".json",
-   headers=headers,json=body,timeout=20)
- except Exception as exc:
-  requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/"+branch,
-   headers=headers,timeout=15)
-  raise RuntimeError("GitHub transport failed while publishing encrypted Personal Runner auth response.") from exc
- if published.status_code not in (200,201):
-  requests.delete(f"https://api.github.com/repos/{repository}/git/refs/heads/"+branch,
-   headers=headers,timeout=15)
-  raise RuntimeError(f"Could not publish encrypted Personal Runner auth response (HTTP {published.status_code}).")
- return branch
-
-
-def _personal_runner_cleanup_auth_branch(token,request_id):
- import requests
- repository="Iustin-dev2014/Admin-Runners"
- try:
-  response=requests.delete(
-   f"https://api.github.com/repos/{repository}/git/refs/heads/"+_personal_runner_auth_branch(request_id),
-   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
-    "X-GitHub-Api-Version":"2022-11-28"},timeout=15)
-  if response.status_code not in (204,404):
-   logging.getLogger("umn-nexora").warning("Encrypted Personal Runner auth ref cleanup returned HTTP %s.",response.status_code)
- except Exception:
-  logging.getLogger("umn-nexora").exception("Could not clean encrypted Personal Runner auth ref for %s.",request_id)
-
-
-def _cancel_personal_runner(token,run_id):
- import requests
- try:
-  requests.post(
-   f"https://api.github.com/repos/Iustin-dev2014/Admin-Runners/actions/runs/{int(run_id)}/cancel",
-   headers={"Accept":"application/vnd.github+json","Authorization":"Bearer "+token,
-    "X-GitHub-Api-Version":"2022-11-28"},timeout=15)
- except Exception:
-  logging.getLogger("umn-nexora").exception("Could not cancel expired Personal Runner workflow %s.",run_id)
+  response=requests.request(method.upper(),base+path,data=body if body else None,headers=headers,timeout=35,verify=verify)
+ except requests.RequestException as exc:
+  raise RuntimeError("NEXORA could not reach the authoritative DASHBIRD Control Panel inventory: "+str(exc)[:240]) from exc
+ if response.status_code not in (200,202):
+  detail=(response.text or "")[:500]
+  raise RuntimeError(f"DASHBIRD Control Panel rejected the Personal Runner request (HTTP {response.status_code}): {detail}")
+ try:data=response.json()
+ except ValueError as exc:raise RuntimeError("DASHBIRD Control Panel returned invalid Personal Runner JSON.") from exc
+ if not data.get("ok"):
+  raise RuntimeError(str(data.get("error") or "DASHBIRD could not provide the Personal Runner inventory."))
+ return data
 
 
 def _personal_runner_peers():
+ """Return online Personal Runners exactly as DASHBIRD reports them across configured repositories."""
+ data=_control_panel_personal_runner_request("GET")
  found=[]
- for ip,peer in peers().items():
-  tags=set(peer.get("Tags") or [])
-  if peer.get("Online") is True and "tag:umn-personal-runner" in tags:
-   found.append({"id":ip,"kind":"personal","ip":ip,"hostname":str(peer.get("HostName") or "")})
+ for item in data.get("runners",[]):
+  if item.get("online") is not True:continue
+  ip=str(item.get("ip") or "")
+  try:
+   if ipaddress.ip_address(ip) not in ipaddress.ip_network("100.64.0.0/10"):continue
+  except ValueError:continue
+  found.append({
+   "id":ip,"run_id":str(item.get("run_id") or ""),"kind":"personal","ip":ip,
+   "hostname":str(item.get("hostname") or ""),"repository":str(item.get("repository") or ""),
+  })
  return found
+
+
+def _control_panel_start_personal_runner(require_avx512=False,avx512_retry_count=0):
+ return _control_panel_personal_runner_request("POST",{
+  "require_avx512":bool(require_avx512),
+  "avx512_retries_remaining":max(0,min(10,int(avx512_retry_count))),
+ })
+
 
 
 def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callback=None,_force_new=False,require_avx512=False,avx512_retry_count=0,prewarm_vgpu_model=None):
@@ -413,55 +296,39 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    candidates.append({"id":iid,"kind":"minecraft","ip":ip})
  if target=="personal":
   require_avx512=bool(require_avx512)
-  # Only runners that passed the opt-in first-step AVX-512 admission carry
-  # the verified hostname suffix. Legacy/unverified peers are never reused
-  # for a request that explicitly requires AVX-512.
+  # DASHBIRD is the single source of truth for configured repositories,
+  # workflow ownership, active runs and verified online Tailscale peers.
   candidates=[] if _force_new else [
    x for x in _personal_runner_peers()
    if str(x.get("id")) not in excluded
    and (not require_avx512 or str(x.get("hostname","")).endswith("-avx512"))
   ]
   if not candidates:
-   if status_callback:status_callback("coadă Personal Runners","Nu există încă un Personal Runner online. Se pornește un workflow independent în Admin-Runners…",8)
-   token,request_id=_dispatch_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)
-   started=time.monotonic();deadline=started+3600;last_report=0;run_id=None;auth_branch=None
+   if status_callback:status_callback("inventar DASHBIRD Personal Runners","NEXORA cere Control Panel-ului lista repository-urilor configurate și runner-ele confirmate online…",8)
+   dispatch=_control_panel_start_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)
+   selected_repository=str(dispatch.get("repository") or "")
+   dispatch_info=dispatch.get("dispatch") or {}
+   request_id=str(dispatch_info.get("request_id") or "")
+   started=time.monotonic();deadline=started+3600;last_report=0
    while time.monotonic()<deadline:
-    candidates=_personal_runner_peers()
-    if require_avx512:
-     candidates=[x for x in candidates if str(x.get("hostname","")).endswith("-avx512")]
+    candidates=[
+     x for x in _personal_runner_peers()
+     if str(x.get("id")) not in excluded
+     and (not selected_repository or str(x.get("repository","")).lower()==selected_repository.lower())
+     and (not require_avx512 or str(x.get("hostname","")).endswith("-avx512"))
+    ]
     if candidates:
-     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
-     if status_callback:status_callback("runner Personal Runners conectat","Personal Runner conectat la Tailscale. Verific SSH, CPU, RAM și Docker înainte de alocare…",25)
+     if status_callback:status_callback("Personal Runner confirmat de DASHBIRD","DASHBIRD a confirmat runner-ul online în repository-ul "+selected_repository+". Verific SSH, CPU, RAM și Docker…",25)
      break
-    run_state=None
-    try:
-     run_state=_personal_runner_run_status(token,request_id)
-     if run_state:
-      run_id=run_state.get("id") or run_id
-      if run_id and auth_branch is None:
-       auth_branch=_personal_runner_publish_authkey(token,request_id,run_id)
-      if run_state.get("status")=="completed":
-       raise RuntimeError("Personal Runner workflow completed before registering an online Tailnet peer; conclusion="+str(run_state.get("conclusion") or "unknown"))
-    except RuntimeError:
-     if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
-     if run_id:_cancel_personal_runner(token,run_id)
-     raise
-    except Exception as exc:
-     logging.getLogger("umn-nexora").warning("Personal Runner status poll failed: %s",exc)
     elapsed=int(time.monotonic()-started)
     if status_callback and elapsed-last_report>=5:
-     state=str((run_state or {}).get("status") or "queued")
-     if state=="queued":
-      message=f"Workflow #{request_id} este în coada GitHub Actions. Timp real de așteptare: {elapsed}s."
-     else:
-      message=f"Workflow #{request_id} rulează; se conectează la Tailscale și activează SSH. Timp real: {elapsed}s."
-     status_callback("coadă Personal Runners",message,min(23,9+elapsed//45))
+     status_callback("așteptare Personal Runner din DASHBIRD",
+      "Repository ales de Control Panel: "+(selected_repository or "în curs de selectare")+" · cerere "+(request_id or "pending")+f" · timp real: {elapsed}s.",
+      min(23,9+elapsed//45))
      last_report=elapsed
     time.sleep(5)
    if not candidates:
-    if auth_branch:_personal_runner_cleanup_auth_branch(token,request_id)
-    if run_id:_cancel_personal_runner(token,run_id)
-    raise RuntimeError("Personal Runner nu a devenit online în 60 de minute. Workflow-ul a fost oprit dacă a putut fi identificat; verifică schimbul criptat de cheie și politica Tailscale pentru tag:umn-personal-runner.")
+    raise RuntimeError("DASHBIRD a confirmat dispatch-ul Personal Runner, dar nu a raportat niciun dispozitiv online în 60 de minute. Verifică inventarul și logurile din Control Panel.")
  ranked=[];failures=[]
  for runner in candidates:
   if runner["id"] in excluded:continue
