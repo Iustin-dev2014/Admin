@@ -60,6 +60,43 @@ if any("Retire legacy UMN service cache keys" in (step.get("name") or "") for st
     raise SystemExit("Automatic legacy cache retirement must be removed.")
 if any("migration marker" in (step.get("name") or "").lower() for step in steps):
     raise SystemExit("Cache deletion migration markers are no longer required.")
+# Every reusable runner/service cache has one stable product/service-year key.
+import re
+
+cache_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache")]
+cache_keys = [step.get("with", {}).get("key", "") for step in cache_steps]
+for key in cache_keys:
+    if not re.fullmatch(r"cache-[a-z0-9-]+-2026", str(key)):
+        raise SystemExit("Non-standard or mutable Admin cache key remains: " + repr(key))
+if any("umn-permanent-" in str(key) or "github.run_id" in str(key) for key in cache_keys):
+    raise SystemExit("Legacy date/run-ID cache namespace remains in the Admin workflow.")
+
+ai_memory_script = ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh"
+vgpu_model_script = ROOT / "vgpu-driver" / "prepare-vgpu-generative-models.sh"
+for script_path in (ai_memory_script, vgpu_model_script):
+    result = subprocess.run(["bash", "-n", str(script_path)], text=True, capture_output=True)
+    if result.returncode:
+        raise SystemExit("Bash syntax validation failed for " + str(script_path) + ": " + result.stderr)
+    script = script_path.read_text(encoding="utf-8")
+    if "rm -rf" in script or "rm -f" in script:
+        raise SystemExit("Persistent cache cleanup is forbidden in " + str(script_path))
+if "bash .github/scripts/umn-ai-memory-cache.sh restore" not in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("AI memory must restore from its stable persistent branch.")
+if "bash .github/scripts/umn-ai-memory-cache.sh save" not in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("AI memory must save checkpoints to its stable persistent branch.")
+for forbidden in (
+    "rm -rf .umn-ollama-cache",
+    "rm -rf .umn-llama.cpp",
+    "rm -rf .umn-llama.cpp/build",
+    'rm -rf -- "$CACHE_DIR"',
+    'rm -rf -- "$CACHE_DIR/engine"',
+    'rm -rf "$APT_CACHE/partial"',
+    'rm -f "$GEMMA_FILE"',
+    'rm -f "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"',
+):
+    if forbidden in WORKFLOW.read_text(encoding="utf-8"):
+        raise SystemExit("Persistent cache deletion command remains: " + forbidden)
+print("PASS: all Admin runner cache keys use cache-product-2026; persistent AI/vGPU caches are never purged.")
 print("PASS: Admin workflow preserves all GitHub Actions cache keys; no automatic deletion stages remain.")
 
 names = [step.get("name") for step in steps]
