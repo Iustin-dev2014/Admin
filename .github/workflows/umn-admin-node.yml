@@ -86,37 +86,6 @@ jobs:
           done
 
   admin-node:
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 355
-    permissions:
-      actions: read
-    steps:
-      - name: Wait for older Admin Node runs to finish without cancelling them
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          for attempt in $(seq 1 10500); do
-            active_old_admin=0
-            old_run_ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id < ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id")"
-            for old_run_id in $old_run_ids; do
-              admin_job="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${old_run_id}/jobs?per_page=100" --jq '.jobs[] | select(.name == "admin-node" and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' | head -n1)"
-              if [ -n "$admin_job" ]; then active_old_admin=$((active_old_admin + 1)); fi
-            done
-            if [ "$active_old_admin" -eq 0 ]; then
-              echo "[UMN Admin] No older Admin Node job is queued or running; proceeding without cancelling any workflow."
-              break
-            fi
-            if [ "$attempt" -eq 10500 ]; then
-              echo "::error::An older Admin Node run did not finish within the wait window; no run was cancelled."
-              exit 1
-            fi
-            sleep 2
-          done
-
-  admin-node:
     needs: cancel_previous
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.operation != 'nuclear_purge' }}
     runs-on: ubuntu-latest
