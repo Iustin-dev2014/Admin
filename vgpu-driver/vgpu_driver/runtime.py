@@ -184,34 +184,40 @@ def benchmark_precision_suite(size=2048, repeats=5):
     size = max(128, min(int(size), 4096))
     repeats = max(1, min(int(repeats), 30))
     rng = np.random.default_rng(20261226)
-    inputs = {
-        "fp32": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
-        "bf16": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
-        "fp16": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
-        "int8": (rng.integers(-8, 8, (size, size), dtype=np.int8), rng.integers(-8, 8, (size, size), dtype=np.int8)),
-    }
+    floats_a = rng.standard_normal((size, size), dtype=np.float32)
+    floats_b = rng.standard_normal((size, size), dtype=np.float32)
+    inputs = [
+        ("FP32", "NumPy/BLAS", "fp32", "auto", floats_a, floats_b),
+        ("FP32", "PyTorch CPU", "fp32", "torch", floats_a, floats_b),
+        ("BF16", "PyTorch/oneDNN", "bf16", "torch", floats_a, floats_b),
+        ("FP16", "PyTorch CPU", "fp16", "torch", floats_a, floats_b),
+        ("INT8", "PyTorch native int_mm", "int8", "torch",
+         rng.integers(-8, 8, (size, size), dtype=np.int8),
+         rng.integers(-8, 8, (size, size), dtype=np.int8)),
+    ]
     report = {"benchmark": "umn-vgpu-cpu-gemm-precision-suite", "matrix": f"{size}x{size}",
-              "logical_cpus": cpu_count(), "cpu_features": cpu_features(), "measurements": []}
-    for precision, (a, b) in inputs.items():
+              "logical_cpus": cpu_count(), "cpu_features": cpu_features(),
+              "available_backends": discover_backends(), "measurements": []}
+    for precision, backend_name, mode, backend, a, b in inputs:
         try:
-            gemm(a, b, precision=precision)
+            gemm(a, b, precision=mode, backend=backend)
             samples = []
             for _ in range(repeats):
                 started = time.perf_counter()
-                result = gemm(a, b, precision=precision)
+                result = gemm(a, b, precision=mode, backend=backend)
                 samples.append(time.perf_counter() - started)
             median = sorted(samples)[len(samples) // 2]
             report["measurements"].append({
-                "precision": precision.upper(), "status": "measured",
+                "precision": precision, "backend": backend_name, "status": "measured",
                 "median_seconds": round(median, 6), "samples_seconds": [round(x, 6) for x in samples],
                 "gflops": round(2.0 * size**3 / max(median, 1e-12) / 1e9, 3),
-                "threads": _thread_budget(precision),
+                "threads": _thread_budget(mode),
                 "result_finite": bool(np.isfinite(result).all()),
-                "accumulation": "int32" if precision == "int8" else "fp32",
+                "accumulation": "int32" if mode == "int8" else "fp32",
             })
-        except (RuntimeError, NotImplementedError, TypeError) as exc:
-            report["measurements"].append({"precision": precision.upper(), "status": "unsupported",
-                                            "reason": str(exc)[:500]})
+        except (RuntimeError, NotImplementedError, TypeError, ValueError) as exc:
+            report["measurements"].append({"precision": precision, "backend": backend_name,
+                                            "status": "unsupported", "reason": str(exc)[:500]})
     measured = [item for item in report["measurements"] if item["status"] == "measured"]
     report["best"] = max(measured, key=lambda item: item["gflops"]) if measured else None
     report["note"] = "GFLOPS are reported per precision; do not compare as equivalent-quality work without considering precision and accumulation."
