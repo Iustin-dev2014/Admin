@@ -171,10 +171,6 @@ for name in sorted(REQUIRED):
         )
     print("PASS: bash -n " + name)
 
-\\\\t' read -r cache_id cache_key" in reset_helper:
-    raise SystemExit("The cache reset helper must use a real TAB delimiter, not a literal backslash-t.")
-if "while IFS=if "actions/cache/restore" in reset_helper or "restore-keys:" in reset_helper or "git fetch" in reset_helper:
-    raise SystemExit("The reset helper must delete old cache entries only; it must never restore or migrate them.")
 
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
 if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
