@@ -11,6 +11,8 @@ BUILDER_TAG=""
 [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] || { echo "Verified model manifest is missing." >&2; exit 2; }
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
 BUILD_SOURCE="$ROOT/.engine-build-src"
+[[ -s "$BUILD_SOURCE/.umn-build-source.sha256" ]] || { echo "Pinned engine builder source manifest is missing." >&2; exit 2; }
+(cd "$BUILD_SOURCE" && sha256sum -c .umn-build-source.sha256)
 for file in build-sd-engine.sh benchmark-sd-engine-builds.sh; do
   [[ -s "$BUILD_SOURCE/$file" ]] || { echo "Missing native engine builder source: $BUILD_SOURCE/$file" >&2; exit 2; }
 done
