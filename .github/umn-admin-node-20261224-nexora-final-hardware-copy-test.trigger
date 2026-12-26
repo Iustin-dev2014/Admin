@@ -75,3 +75,8 @@ AI MEMORY MIGRATION SAFETY:
 AI MEMORY FINAL SAFETY CHECK:
 - The branch previously received a snapshot before legacy cache migration was confirmed. Ignore the older cache-ai-memory-2026.migrated marker.
 - Migration is complete only when cache-ai-memory-2026.migrated-v2 exists. Restore the legacy AI-memory cache once more when that marker is absent, then write the v2 marker with the latest archive.
+
+
+AI MEMORY MARKER RULE:
+- The helper may save archives on every checkpoint, but it may write cache-ai-memory-2026.migrated-v2 only when UMN_AI_MEMORY_MIGRATION_CONFIRMED=true was exported by the explicit post-restore confirmation step.
+- A branch snapshot created by a run that skipped legacy restore must never be marked as migrated.
