@@ -176,7 +176,7 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert '--retry 20 --retry-all-errors' in downloader
     assert '--speed-time 180 --speed-limit 16384 --max-time 0' in downloader
     assert 'FROM ubuntu:22.04' in downloader
-    assert 'ENGINE_BUILD="$ROOT/engine.new.$"' in downloader
+    assert 'ENGINE_BUILD="$ROOT/engine.new.$$"' in downloader
     assert 'UMN_VGPU_CMAKE_LTO=ON' in downloader
     assert 'sha256sum -c .umn-vgpu-engine.sha256' in downloader
     assert 'LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine' in downloader
