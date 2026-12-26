@@ -104,6 +104,10 @@ if "gh api -X POST" in WORKFLOW.read_text(encoding="utf-8") or "Cancelling previ
     raise SystemExit("Admin workflow must wait for previous runs and never cancel them.")
 if "cancel-in-progress: true" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Admin workflow must not auto-cancel another run.")
+for workflow_file in (ROOT / ".github" / "workflows").glob("*.yml"):
+    if "cancel-in-progress: true" in workflow_file.read_text(encoding="utf-8"):
+        raise SystemExit("Automatic workflow cancellation is forbidden: " + str(workflow_file))
+
 if 'LEGACY_BRANCH="cache-ai-memory-2026"' not in ai_memory_script.read_text(encoding="utf-8"):
     raise SystemExit("AI memory must migrate the existing 2026 branch into the new 2027 branch.")
 
