@@ -1961,7 +1961,7 @@ jobs:
       - name: Build ABI-pinned MTX 3060 engine and prepare model cache directly on Admin Node
         id: vgpu-model-cache-prepare
         shell: bash
-        timeout-minutes: 180
+        timeout-minutes: 300
         run: |
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
