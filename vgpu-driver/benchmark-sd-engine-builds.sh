@@ -121,7 +121,19 @@ while IFS= read -r -d '' library; do
   cp -a "$library" "$OUTPUT_ROOT/lib/"
 done < <(find "$best_prefix/lib" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' -print0)
 install -m 0555 "$OUTPUT_ROOT/bin/sd-cli" "$OUTPUT_ROOT/sd-cli"
-cp "$WORK_ROOT/results.jsonl" "$OUTPUT_ROOT/.umn-engine-matrix-report.json"
+python3 - "$WORK_ROOT/results.jsonl" "$OUTPUT_ROOT/.umn-engine-matrix-report.json" "$best_name" "$best_compiler" "$best_lto" "$best_seconds" <<'PY'
+import json, pathlib, sys
+source, target, winner, compiler, lto, seconds = sys.argv[1:]
+results = [json.loads(line) for line in pathlib.Path(source).read_text().splitlines() if line.strip()]
+pathlib.Path(target).write_text(json.dumps({
+    "matrix": "gcc-clang-lto-pgo",
+    "winner": winner,
+    "compiler": compiler,
+    "lto": lto,
+    "median_image_seconds": float(seconds),
+    "candidates": results,
+}, indent=2) + "\n")
+PY
 {
   printf 'abi=ubuntu-22.04\n'
   printf 'commit=5078b7a7198698c28189be1b0ac6f83f1c8c1cc6\n'
