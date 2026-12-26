@@ -1454,6 +1454,7 @@ jobs:
           UMN_ADMIN_REPOSITORY_ID: ${{ github.repository_id }}
           UMN_CLOUD_DATA_DIR: ${{ github.workspace }}/runtime/umn-cloud-data
           UMN_CLOUD_DB_PATH: ${{ github.workspace }}/database/umn-cloud/umn-cloud.sqlite3
+          UMN_ADMIN_RECOVER_ALL_ON_START: '1'
         run: |
           set -euo pipefail
           # Keep the one shared account database in its own directory. The
