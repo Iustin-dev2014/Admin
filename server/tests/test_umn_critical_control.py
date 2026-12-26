@@ -164,9 +164,9 @@ class CriticalControlTests(unittest.TestCase):
                 {"name": "third-party-cache", "state": "RUNNING", "available": True, "manageable": False},
             ],
         }
-        with tempfile.TemporaryDirectory() as directory, \\
-             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
-             patch.object(control, "inventory", return_value=live), \\
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "inventory", return_value=live), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
