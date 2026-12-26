@@ -122,6 +122,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
             args = spawner_module.private_host_args()
         self.assertEqual(args, [
+            "--add-host", "admin.umn.internal:100.99.238.119",
             "--add-host", "pypi.api.umn.internal:100.99.238.119",
             "--add-host", "signup.api.umn.internal:100.99.238.119",
         ])
