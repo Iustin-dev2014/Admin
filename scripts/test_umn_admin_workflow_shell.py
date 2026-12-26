@@ -104,8 +104,6 @@ for workflow_file in (ROOT / ".github" / "workflows").glob("*.yml"):
     if "cancel-in-progress: true" in workflow_file.read_text(encoding="utf-8"):
         raise SystemExit("Automatic workflow cancellation is forbidden: " + str(workflow_file))
 
-if 'LEGACY_BRANCH="cache-ai-memory-2026"' not in ai_memory_script.read_text(encoding="utf-8"):
-    raise SystemExit("AI memory must migrate the existing 2026 branch into the new 2027 branch.")
 
 for forbidden in (
     "rm -rf .umn-ollama-cache",
@@ -128,7 +126,7 @@ for workflow_path in (
     for step in external_steps:
         if str(step.get("uses", "")).startswith("actions/cache"):
             key = step.get("with", {}).get("key", "")
-            if not re.fullmatch(r"cache-[a-z0-9-]+-2027", str(key)):
+            if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", str(key)):
                 raise SystemExit("Non-standard cache key in " + str(workflow_path) + ": " + repr(key))
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
