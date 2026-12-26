@@ -33,7 +33,7 @@ fi
 [[ -f "$SOURCE/ggml/CMakeLists.txt" ]] || { echo "Pinned ggml submodule is missing from source cache." >&2; exit 3; }
 
 cpu_model="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
-cpu_flags="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, -)"
+cpu_flags="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\n' | sort -u | paste -sd, -)"
 cpu_signature="$(printf '%s|%s' "$cpu_model" "$cpu_flags" | sha256sum | awk '{print $1}')"
 ENGINE="$ROOT/engine/sd-cli"
 ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
