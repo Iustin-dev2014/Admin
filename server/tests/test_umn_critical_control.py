@@ -121,6 +121,52 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(items[0]["state"], "INACTIVE")
         self.assertEqual(sudo.call_count, 3)
 
+    def test_protected_components_are_never_global_managed_targets(self):
+        for unit in control.PROTECTED_UNITS:
+            self.assertFalse(control._is_managed_unit(unit), unit)
+            self.assertTrue(control._is_protected_unit(unit), unit)
+        for name in control.PROTECTED_CONTAINERS:
+            self.assertFalse(control._is_managed_container(name), name)
+            self.assertTrue(control._is_protected_container(name), name)
+        self.assertTrue(control._is_recovery_critical_target("service", "nginx.service"))
+        self.assertTrue(control._is_recovery_critical_target("container", "umn-coredns"))
+        self.assertFalse(control._is_recovery_critical_target("service", "umn-nexora.service"))
+
+    def test_protected_manual_stop_requires_exact_mega_warning_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            blocked = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"docker.service","action":"stop"},
+            )
+            self.assertEqual(blocked.status_code, 428)
+            self.assertTrue(blocked.get_json()["protected_confirmation_required"])
+            thread_factory.assert_not_called()
+            allowed = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"docker.service","action":"stop",
+                      "protected_confirmation":control.PROTECTED_CONFIRMATION},
+            )
+            self.assertEqual(allowed.status_code, 200)
+            thread_factory.assert_called_once()
+            thread_factory.return_value.start.assert_called_once()
+
+    def test_protected_start_does_not_require_mega_warning(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"nginx.service","action":"start"},
+            )
+            self.assertEqual(response.status_code, 200)
+            thread_factory.assert_called_once()
+
     def test_every_valid_docker_container_is_exposed_except_recovery_critical_containers(self):
         self.assertTrue(control._is_managed_container("custom-third-party-app"))
         self.assertTrue(control._is_managed_container("redis-backup"))
