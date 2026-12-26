@@ -5,7 +5,7 @@ umask 022
 ROOT="${UMN_VGPU_MODELS_DIR:-/models}"
 DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"
 ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
-BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
+BUILDER_TAG=""
 [[ "$(id -u)" == "0" ]] || { echo "Native engine cache builder must run as root." >&2; exit 2; }
 [[ "$ROOT" = /* && ! -L "$ROOT" ]] || { echo "Refusing invalid or symlink model-cache root." >&2; exit 2; }
 [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] || { echo "Verified model manifest is missing." >&2; exit 2; }
@@ -68,7 +68,23 @@ COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
 COPY benchmark-sd-engine-builds.sh /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
 RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
 DOCKERFILE
-docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
+BUILDER_HASH="$(cat "$BUILD_CONTEXT/Dockerfile" "$BUILD_SOURCE/build-sd-engine.sh" "$BUILD_SOURCE/benchmark-sd-engine-builds.sh" | sha256sum | awk '{print substr($1,1,16)}')"
+BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04-$BUILDER_HASH"
+BUILDER_ARCHIVE="$BUILD_SOURCE/.umn-vgpu-sd-builder-$BUILDER_HASH.tar"
+BUILDER_CHECKSUM="$BUILDER_ARCHIVE.sha256"
+if ! docker image inspect "$BUILDER_TAG" >/dev/null 2>&1; then
+  if [[ -s "$BUILDER_ARCHIVE" && -s "$BUILDER_CHECKSUM" ]] && (cd "$BUILD_SOURCE" && sha256sum -c "$(basename "$BUILDER_CHECKSUM")" >/dev/null 2>&1); then
+    docker load --input "$BUILDER_ARCHIVE"
+  fi
+fi
+if ! docker image inspect "$BUILDER_TAG" >/dev/null 2>&1; then
+  docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
+fi
+if [[ ! -s "$BUILDER_ARCHIVE" ]] || ! (cd "$BUILD_SOURCE" && sha256sum -c "$(basename "$BUILDER_CHECKSUM")" >/dev/null 2>&1); then
+  docker save "$BUILDER_TAG" --output "$BUILDER_ARCHIVE.tmp"
+  mv -f "$BUILDER_ARCHIVE.tmp" "$BUILDER_ARCHIVE"
+  (cd "$BUILD_SOURCE" && sha256sum "$(basename "$BUILDER_ARCHIVE")" > "$(basename "$BUILDER_CHECKSUM")")
+fi
 find "$BUILD_CONTEXT" -mindepth 1 -delete
 rmdir "$BUILD_CONTEXT"
 BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
