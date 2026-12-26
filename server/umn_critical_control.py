@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -1246,6 +1248,117 @@ def register_critical_control_routes(
             return jsonify(ok=True, result=result)
         except Exception as exc:
             app.logger.exception("Personal Runner repository removal failed.")
+            return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
+
+    def nexora_internal_auth_ok() -> bool:
+        raw_key = os.environ.get("UMN_GH_APP_PRIVATE_KEY", "").replace("\\r\\n", "\n").replace("\\n", "\n")
+        if not raw_key and os.environ.get("UMN_GH_APP_PRIVATE_KEY_B64"):
+            try:
+                import base64
+                raw_key = base64.b64decode(os.environ["UMN_GH_APP_PRIVATE_KEY_B64"]).decode("utf-8")
+            except Exception:
+                return False
+        timestamp = str(request.headers.get("X-UMN-Timestamp") or "")
+        supplied = str(request.headers.get("X-UMN-Signature") or "")
+        if not raw_key or not timestamp.isdigit() or abs(int(time.time()) - int(timestamp)) > 60:
+            return False
+        body = request.get_data(cache=True)
+        canonical = "\\n".join((
+            timestamp, request.method.upper(), request.path,
+            hashlib.sha256(body).hexdigest(),
+        ))
+        secret = hashlib.sha256(raw_key.encode("utf-8")).digest()
+        expected = hmac.new(secret, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, supplied)
+
+    @app.route("/dashboard/critical-control/internal/nexora/personal-runners", methods=["GET", "POST"])
+    def critical_control_nexora_personal_runners():
+        # This machine-to-machine endpoint is restricted to NEXORA by a
+        # short-lived HMAC signed with the Admin GitHub App private key.
+        if not nexora_internal_auth_ok():
+            abort(403)
+        runner_admin = load_personal_runner_admin_module()
+        try:
+            repository_items = runner_admin.list_personal_runner_repositories().get("repositories") or []
+            repositories = [
+                {
+                    "repository": str(item.get("repository") or ""),
+                    "name": str(item.get("name") or item.get("repository") or ""),
+                    "configured": bool(item.get("configured")),
+                    "workflow_managed": bool(item.get("workflow_managed")),
+                    "workflow_present": bool(item.get("workflow_present")),
+                }
+                for item in repository_items
+                if item.get("configured") and item.get("workflow_managed") and item.get("workflow_present")
+            ]
+            if request.method == "POST":
+                payload = request.get_json(silent=True) or {}
+                require_avx512 = payload.get("require_avx512") is True
+                require_amx = payload.get("require_amx") is True
+                retries = int(payload.get("avx512_retries_remaining") or 0)
+                if retries < 0 or retries > 10:
+                    return jsonify(ok=False, error="AVX-512 retry budget must be between 0 and 10."), 400
+                if not repositories:
+                    raise RuntimeError("DASHBIRD found no configured Personal Runner repository with a verified UMN workflow.")
+                active = runner_admin.active_personal_runner_runs()
+                active_counts: dict[str, int] = {}
+                for run in active:
+                    repository = str(run.get("repository") or "").lower()
+                    active_counts[repository] = active_counts.get(repository, 0) + 1
+                primary = "iustin-dev2014/admin-runners"
+                selected = sorted(
+                    repositories,
+                    key=lambda item: (
+                        active_counts.get(str(item["repository"]).lower(), 0),
+                        str(item["repository"]).lower() != primary,
+                        str(item["repository"]).lower(),
+                    ),
+                )[0]
+                dispatch = runner_admin.start_personal_runner(
+                    require_avx512=require_avx512,
+                    avx512_retries_remaining=retries,
+                    require_amx=require_amx,
+                    repository=selected["repository"],
+                )
+                return jsonify(ok=True, repository=selected["repository"], dispatch=dispatch), 202
+
+            active_runs = runner_admin.active_personal_runner_runs()
+            run_by_id = {str(item.get("run_id") or ""): item for item in active_runs}
+            snapshot = runner_admin.tailscale_peer_snapshot()
+            peers = runner_admin.personal_runner_peers(snapshot)
+            runners = []
+            seen: set[str] = set()
+            for peer in peers:
+                run_id = str(peer.get("run_id") or "")
+                run = run_by_id.get(run_id) or {}
+                repository = str(run.get("repository") or "")
+                if not repository:
+                    try:
+                        repository = runner_admin.find_personal_runner_repository(run_id)
+                    except Exception:
+                        continue
+                runners.append({
+                    "run_id": run_id, "repository": repository,
+                    "hostname": str(peer.get("hostname") or ""),
+                    "ip": str(peer.get("ip") or ""),
+                    "online": peer.get("online") is True,
+                    "status": str(run.get("status") or ("online" if peer.get("online") else "offline")),
+                    "created_at": str(run.get("created_at") or ""),
+                })
+                seen.add(run_id)
+            for run_id, run in run_by_id.items():
+                if run_id in seen:
+                    continue
+                runners.append({
+                    "run_id": run_id, "repository": str(run.get("repository") or ""),
+                    "hostname": "", "ip": "", "online": False,
+                    "status": str(run.get("status") or "unknown"),
+                    "created_at": str(run.get("created_at") or ""),
+                })
+            return jsonify(ok=True, source="DASHBIRD Control Panel", repositories=repositories,
+                           runners=runners, online_count=sum(1 for item in runners if item["online"]))
+        except Exception as exc:
+            app.logger.exception("NEXORA could not obtain the authoritative Personal Runner inventory from DASHBIRD.")
             return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
 
     @app.get("/dashboard/critical-control/device-logs")
