@@ -610,9 +610,33 @@ def active_personal_runner_runs() -> list[dict[str, Any]]:
         raise RuntimeError("No configured Personal Runner repository could be read: " + " | ".join(errors[:3]))
     return found
 
+def _decode_github_log_archive(raw: bytes, label: str) -> list[str]:
+    """Decode every textual entry in a GitHub Actions log ZIP (or plain-text response)."""
+    if not raw:
+        return []
+    parts: list[str] = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            for name in archive.namelist():
+                if name.endswith("/"):
+                    continue
+                try:
+                    data = archive.read(name)
+                except (KeyError, OSError, RuntimeError):
+                    continue
+                if not data:
+                    continue
+                parts.append(f"===== {label} · {name} =====\\n" + data.decode("utf-8", "replace"))
+    except zipfile.BadZipFile:
+        text = raw.decode("utf-8", "replace").strip()
+        if text:
+            parts.append(f"===== {label} =====\\n" + text)
+    return parts
+
+
 def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: str | None = None) -> dict[str, Any]:
-    """Fetch GitHub Actions progress and recent logs without requiring a Tailscale connection."""
-    if not re.fullmatch(r"\d{6,20}", str(run_id)):
+    """Fetch run metadata and published log archives from the exact owning repository."""
+    if not re.fullmatch(r"\\d{6,20}", str(run_id)):
         raise ValueError("Invalid GitHub Actions run ID.")
     token = github_app_token(repository, {"actions": "read"})
     headers = _github_headers(token)
@@ -623,11 +647,15 @@ def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: 
     run = response.json()
     if expected_workflow_path and str(run.get("path") or "") != expected_workflow_path:
         raise ValueError("The selected run does not belong to the expected UMN device workflow.")
-    jobs_response = requests.get(f"{base}/runs/{int(run_id)}/jobs", headers=headers, params={"per_page": 100}, timeout=20)
+
+    jobs_response = requests.get(
+        f"{base}/runs/{int(run_id)}/jobs", headers=headers,
+        params={"per_page": 100, "filter": "latest"}, timeout=20,
+    )
     if jobs_response.status_code != 200:
         raise RuntimeError(f"GitHub workflow job inventory failed (HTTP {jobs_response.status_code}).")
+
     jobs = []
-    log_parts = []
     for job in jobs_response.json().get("jobs", []):
         jobs.append({
             "id": int(job.get("id") or 0),
@@ -637,24 +665,42 @@ def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: 
             "started_at": str(job.get("started_at") or ""),
             "completed_at": str(job.get("completed_at") or ""),
         })
-        job_id = int(job.get("id") or 0)
-        if not job_id:
-            continue
-        try:
-            log_response = requests.get(f"{base}/jobs/{job_id}/logs", headers=headers, timeout=25)
-            if log_response.status_code != 200 or not log_response.content:
+
+    log_parts: list[str] = []
+    log_errors: list[str] = []
+    # GitHub's run-level archive is the most complete source and avoids losing
+    # output when an individual job log endpoint is temporarily inconsistent.
+    try:
+        archive_response = requests.get(
+            f"{base}/runs/{int(run_id)}/logs", headers=headers,
+            timeout=35, allow_redirects=True,
+        )
+        if archive_response.status_code == 200 and archive_response.content:
+            log_parts.extend(_decode_github_log_archive(archive_response.content, "workflow"))
+        elif archive_response.status_code not in (404, 410):
+            log_errors.append(f"run archive HTTP {archive_response.status_code}")
+    except requests.RequestException as exc:
+        log_errors.append("run archive " + type(exc).__name__)
+
+    # If GitHub has not produced the run-level bundle, collect per-job archives.
+    if not log_parts:
+        for job in jobs:
+            job_id = int(job.get("id") or 0)
+            if not job_id:
                 continue
-            raw = log_response.content
             try:
-                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                    names = [name for name in archive.namelist() if name.lower().endswith(".txt")]
-                    for name in names:
-                        log_parts.append(f"===== {job.get('name')} · {name} =====\n" + archive.read(name).decode("utf-8", "replace"))
-            except zipfile.BadZipFile:
-                log_parts.append(f"===== {job.get('name')} =====\n" + log_response.text)
-        except requests.RequestException:
-            LOGGER.debug("GitHub log retrieval temporarily unavailable for job %s.", job_id, exc_info=True)
-    logs = "\n".join(log_parts)
+                log_response = requests.get(
+                    f"{base}/jobs/{job_id}/logs", headers=headers,
+                    timeout=35, allow_redirects=True,
+                )
+                if log_response.status_code == 200 and log_response.content:
+                    log_parts.extend(_decode_github_log_archive(log_response.content, str(job.get("name") or job_id)))
+                elif log_response.status_code not in (404, 410):
+                    log_errors.append(f"job {job_id} HTTP {log_response.status_code}")
+            except requests.RequestException as exc:
+                log_errors.append(f"job {job_id} {type(exc).__name__}")
+
+    logs = "\\n".join(log_parts)
     return {
         "ok": True,
         "run_id": str(run_id),
@@ -669,6 +715,8 @@ def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: 
         "updated_at": str(run.get("updated_at") or ""),
         "jobs": jobs,
         "logs": logs[-24000:],
+        "log_errors": log_errors,
+        "logs_available": bool(logs),
     }
 
 
