@@ -98,6 +98,9 @@ def test_model_preparation_builds_native_ubuntu_2204_engine():
  assert 'sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip' not in script
  assert 'libc.so.6' not in script
  assert 'ld-linux-x86-64.so.2' not in script
+ matrix=Path(__file__).resolve().parents[1]/"benchmark-sd-engine-builds.sh"
+ assert matrix.is_file()
+ assert "for compiler in gcc clang" in matrix.read_text(encoding="utf-8")
 
 
 def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
