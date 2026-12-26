@@ -430,8 +430,7 @@ jobs:
             echo "::warning::UMN_AI_PROVIDERS_JSON is invalid; skipping external multi-provider routing. Local llama.cpp can still be used."
           fi
 
-      # Permanent AI caches are immutable and intentionally retained. No automatic
-      # GitHub Actions cache deletion or namespace cleanup runs during Admin startup.
+      # AI runtime caches use only the fresh 2027-01 namespace after the one-time reset.
 
       - name: Restore permanent llama.cpp runtime and Qwen3 model cache
         uses: actions/cache/restore@v4
