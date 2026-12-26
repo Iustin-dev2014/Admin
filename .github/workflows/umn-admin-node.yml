@@ -1520,7 +1520,54 @@ jobs:
           echo "============================================================"
 
           export UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"
-          printf '%s admin.umn.internal api.umn.internal auth.api.umn.internal identity.umn.internal mail.umn.internal cloud.umn.internal legacy.cloud.umn.internal signup.api.umn.internal nexora.umn.internal share.cloud.umn.internal files.cloud.umn.internal vgpu.umn.internal umn.internal\n' "$ADMIN_IP" > database/hosts.umn.internal
+          # Preserve every existing tenant/site DNS record from the official
+          # hosts registry. Only the fixed Admin service aliases follow this
+          # ephemeral Admin Node IP; website/tenant records retain their own IPs.
+          python - <<'PY'
+          import ipaddress
+          import os
+          from collections import defaultdict
+          from pathlib import Path
+
+          path = Path("database/hosts.umn.internal")
+          admin_ip = ipaddress.ip_address(os.environ["ADMIN_IP"])
+          entries = {}
+          if path.is_file():
+              for raw in path.read_text(encoding="utf-8").splitlines():
+                  line = raw.split("#", 1)[0].strip()
+                  fields = line.split()
+                  if len(fields) < 2:
+                      continue
+                  try:
+                      address = str(ipaddress.ip_address(fields[0]))
+                  except ValueError:
+                      continue
+                  for hostname in fields[1:]:
+                      name = hostname.strip().lower().rstrip(".")
+                      if name:
+                          entries[name] = address
+
+          admin_hosts = (
+              "admin.umn.internal", "api.umn.internal", "auth.api.umn.internal",
+              "identity.umn.internal", "mail.umn.internal", "cloud.umn.internal",
+              "legacy.cloud.umn.internal", "signup.api.umn.internal",
+              "nexora.umn.internal", "share.cloud.umn.internal",
+              "files.cloud.umn.internal", "vgpu.umn.internal", "umn.internal",
+          )
+          for hostname in admin_hosts:
+              entries[hostname] = str(admin_ip)
+
+          grouped = defaultdict(list)
+          for hostname, address in sorted(entries.items()):
+              grouped[address].append(hostname)
+          content = "# Managed by server/umn_api.py. Do not edit by hand.\n"
+          content += "".join(
+              address + " " + " ".join(hostnames) + "\n"
+              for address, hostnames in sorted(grouped.items())
+          )
+          path.write_text(content, encoding="utf-8")
+          print(f"[UMN DNS] Preserved {len(entries)} registered hostnames; refreshed {len(admin_hosts)} Admin aliases.")
+          PY
           docker run -d --name umn-coredns --restart=no --network host \
             -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -v "$GITHUB_WORKSPACE/coredns/Corefile:/Corefile:ro" \
