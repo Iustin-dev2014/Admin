@@ -286,7 +286,7 @@ class CriticalControlTests(unittest.TestCase):
             response = self.client.get("/dashboard/critical-control/device-logs?kind=personal&run_id=12345678")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json()["logs"], "boot log")
-        fetch_logs.assert_called_once_with("Iustin-dev2014/Admin-Runners", "12345678")
+        fetch_logs.assert_called_once_with("Iustin-dev2014/Admin-Runners", "12345678", ".github/workflows/umn-personal-runner.yml")
 
     def test_device_log_route_rejects_unapproved_workflow_identity(self):
         with self.client.session_transaction() as state:
