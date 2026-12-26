@@ -127,6 +127,33 @@ class CriticalControlTests(unittest.TestCase):
         self.assertFalse(control._is_managed_container("dashbird-admin"))
         self.assertFalse(control._is_managed_container("bad name"))
 
+    def test_inventory_includes_all_systemd_units_but_marks_protected_and_unmanaged_read_only(self):
+        listing = subprocess.CompletedProcess(
+            [], 0,
+            "umn-nexora.service enabled\\npostgresql.service enabled\\nnginx.service enabled\\nrandom.service disabled\\n",
+            "",
+        )
+        details = subprocess.CompletedProcess(
+            [], 0,
+            "Id=umn-nexora.service\\nActiveState=active\\nSubState=running\\n"
+            "Id=postgresql.service\\nActiveState=inactive\\nSubState=dead\\n"
+            "Id=nginx.service\\nActiveState=active\\nSubState=running\\n"
+            "Id=random.service\\nActiveState=inactive\\nSubState=dead\\n",
+            "",
+        )
+        loaded = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(control, "_sudo", side_effect=[listing, loaded, details]):
+            items = control._unit_inventory()
+        by_name = {item["name"]: item for item in items}
+        self.assertEqual(set(by_name), {
+            "umn-nexora.service", "postgresql.service", "nginx.service", "random.service"
+        })
+        self.assertTrue(by_name["umn-nexora.service"]["manageable"])
+        self.assertTrue(by_name["postgresql.service"]["manageable"])
+        self.assertFalse(by_name["nginx.service"]["manageable"])
+        self.assertTrue(by_name["nginx.service"]["protected"])
+        self.assertFalse(by_name["random.service"]["manageable"])
+
     def test_only_managed_application_units_are_exposed(self):
         self.assertTrue(control._is_managed_unit("umn-nexora.service"))
         self.assertTrue(control._is_managed_unit("postgresql.service"))
@@ -680,6 +707,13 @@ class CriticalControlTests(unittest.TestCase):
                         "cloud.umn.internal", "nexora.umn.internal",
                         "files.cloud.umn.internal", "custom.pages.umn.internal",
                     }.issubset(found))
+
+    def test_control_panel_renders_full_inventory_read_only_markers_and_site_filter(self):
+        response = self.client.get("/control-panel")
+        body = response.get_data(as_text=True)
+        self.assertIn("VISIBLE · PROTECTED / READ-ONLY", body)
+        self.assertIn("PROTECTED · NO LIFECYCLE ACTION", body)
+        self.assertIn("'siteRows'", body)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
         response = self.client.get("/control-panel")
