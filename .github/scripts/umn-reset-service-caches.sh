@@ -15,7 +15,7 @@ echo "[UMN cache reset] Removing all previous reusable runner/service Actions ca
 gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
   --jq '.actions_caches[] | select(.key | test("^(cache-|umn-permanent-|Linux-umn-nexora-buildkit-mounts-|umn-nexora-image)")) | [.id, .key] | @tsv' \
   > "$RESET_LIST"
-while IFS=$'\\t' read -r cache_id cache_key; do
+while IFS="$(printf '\011')" read -r cache_id cache_key; do
   [[ -n "$cache_id" ]] || continue
   if [[ ! "$cache_id" =~ ^[0-9]+$ ]]; then
     echo "[UMN cache reset] Refusing malformed cache ID: $(printf '%q' "$cache_id")" >&2
