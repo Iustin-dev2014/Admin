@@ -161,7 +161,7 @@ install -m 0555 "$DRIVER_ROOT/build-vgpu-engine-cache.sh" "$BUILD_SOURCE/build-v
 cp -a "$DRIVER_ROOT/vgpu_driver/dgl_templates/." "$BUILD_SOURCE/vgpu_driver/dgl_templates/"
 (cd "$BUILD_SOURCE" && sha256sum build-sd-engine.sh benchmark-sd-engine-builds.sh build-vgpu-engine-cache.sh vgpu_driver/dgl_templates/*.dgl > .umn-build-source.sha256)
 find "$BUILD_SOURCE" -type f -exec chmod 0444 {} +
-chmod 0555 "$BUILD_SOURCE" "$BUILD_SOURCE/vgpu_driver" "$BUILD_SOURCE/vgpu_driver/dgl_templates"
+chmod 0555 "$BUILD_SOURCE/build-vgpu-engine-cache.sh" "$BUILD_SOURCE" "$BUILD_SOURCE/vgpu_driver" "$BUILD_SOURCE/vgpu_driver/dgl_templates"
 UMN_VGPU_MODELS_DIR="$ROOT" UMN_VGPU_DRIVER_ROOT="$DRIVER_ROOT" \
   bash "$DRIVER_ROOT/build-vgpu-engine-cache.sh"
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
