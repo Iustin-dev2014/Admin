@@ -1944,6 +1944,8 @@ jobs:
              && grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build" \
              && grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$CACHE_DIR/engine/.umn-engine-build" \
              && [ -x "$CACHE_DIR/.engine-build-src/build-vgpu-engine-cache.sh" ] \
+             && [ -s "$CACHE_DIR/.engine-build-src/.umn-build-source.sha256" ] \
+             && (cd "$CACHE_DIR/.engine-build-src" && sha256sum -c .umn-build-source.sha256 >/dev/null 2>&1) \
              && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
              && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) \
              && LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null 2>&1; then
