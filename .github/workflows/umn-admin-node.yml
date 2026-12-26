@@ -1931,6 +1931,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
+          CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
+          CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, - || true)"
+          CPU_SIGNATURE="$(printf '%s|%s' "$CPU_MODEL" "$CPU_FLAGS" | sha256sum | awk '{print $1}')"
           models_valid=0
           engine_valid=0
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
@@ -1939,6 +1942,7 @@ jobs:
           if [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/.umn-engine-build" ] \
              && grep -Fxq "abi=ubuntu-22.04" "$CACHE_DIR/engine/.umn-engine-build" \
              && grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build" \
+             && grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$CACHE_DIR/engine/.umn-engine-build" \
              && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
              && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) \
              && LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null 2>&1; then
@@ -1951,7 +1955,7 @@ jobs:
             echo "[UMN vGPU cache] Existing immutable GitHub cache entries are preserved; repairing only this runner's local cache directory."
             [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
             if [ "$models_valid" = "1" ]; then
-              echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights; replacing only the incomplete prebuilt runtime."
+              echo "[UMN vGPU cache] Preserving SHA-256 verified model weights; rebuilding only the engine for this Admin Node CPU signature."
               mkdir -p "$CACHE_DIR/engine"
             else
               echo "[UMN vGPU cache] Model weights are missing or corrupt; preserving existing files until verified replacements are ready."
