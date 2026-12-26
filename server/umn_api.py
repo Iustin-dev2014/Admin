@@ -31,11 +31,14 @@ import time
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-# Resolve sibling server modules regardless of whether this file is imported as
-# `umn_api` or `server.umn_api` and regardless of the process working directory.
+# Resolve both import styles regardless of the process working directory.
+# The Admin API imports sibling modules directly, while optional UMN integrations
+# may import them through the "server" package when launched as a script.
+_REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])
 _SERVER_MODULE_DIR = str(Path(__file__).resolve().parent)
-if _SERVER_MODULE_DIR not in sys.path:
-    sys.path.insert(0, _SERVER_MODULE_DIR)
+for _module_path in (_REPOSITORY_ROOT, _SERVER_MODULE_DIR):
+    if _module_path not in sys.path:
+        sys.path.insert(0, _module_path)
 
 from flask import Flask, abort, jsonify, redirect, request, session, send_file
 from werkzeug.serving import make_server
