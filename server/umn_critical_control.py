@@ -1769,35 +1769,48 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
-        # Read-only means "excluded from bulk lifecycle actions", not "impossible
-        # for the owner to stop". Resolve the exact target against the complete
-        # live inventory before allowing a one-at-a-time manual stop.
         explicit_protected = (
             target_type == "service" and _is_protected_unit(name)
         ) or (
             target_type == "container" and _is_protected_container(name)
         )
         managed_target = (
-            _is_managed_unit(name) if target_type == "service" else _is_managed_container(name)
-        )
-        read_only_target = False
-        if not managed_target and not explicit_protected:
-            try:
-                rows = _unit_inventory() if target_type == "service" else _container_inventory()
-                item = next((row for row in rows if row.get("name") == name), None)
-                read_only_target = bool(item and not item.get("manageable", False))
-            except Exception as exc:
-                return jsonify(ok=False, error="Could not verify this read-only target in the live inventory: " + str(exc)[:180]), 503
-        protected_target = explicit_protected or read_only_target
-        managed_target = (
             target_type == "service" and _is_managed_unit(name)
         ) or (
             target_type == "container" and _is_managed_container(name)
         )
-        if not protected_target and not managed_target:
-            return jsonify(ok=False, error="This target is not present in the complete live inventory."), 403
-        if read_only_target and action != "stop":
-            return jsonify(ok=False, error="Read-only components are manual STOP ONLY; they cannot be started through this control."), 403
+        protected_target = False
+
+        if action == "stop":
+            # Resolve every STOP against the complete live inventory. Protected
+            # and read-only flags affect bulk permissions only: every active
+            # inventory entry can be stopped manually, one target per operation.
+            try:
+                rows = _unit_inventory() if target_type == "service" else _container_inventory()
+                item = next((row for row in rows if row.get("name") == name), None)
+            except Exception as exc:
+                return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
+            if item is None:
+                return jsonify(ok=False, error="This exact target is not present in the complete live inventory."), 404
+            live_state = str(item.get("state") or "").upper()
+            online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
+            if not online_state:
+                return jsonify(ok=False, error="Only an ONLINE/ACTIVE inventory target can be stopped."), 409
+            protected_target = explicit_protected or bool(item.get("protected") or not item.get("manageable", False))
+            if not protected_target and not managed_target:
+                return jsonify(ok=False, error="This target is not eligible for lifecycle control."), 403
+        elif explicit_protected:
+            # Preserve the existing manual START behavior for explicitly named
+            # protected infrastructure; the mega-warning is a STOP safeguard.
+            protected_target = False
+        elif not managed_target:
+            try:
+                rows = _unit_inventory() if target_type == "service" else _container_inventory()
+                item = next((row for row in rows if row.get("name") == name), None)
+            except Exception as exc:
+                return jsonify(ok=False, error="Could not verify this read-only target: " + str(exc)[:180]), 503
+            if item is None or item.get("manageable", False) or item.get("protected"):
+                return jsonify(ok=False, error="Read-only components are manual STOP ONLY; START is not exposed here."), 403
         if protected_target and action == "stop":
             if payload.get("protected_confirmation") != PROTECTED_CONFIRMATION:
                 return jsonify(
