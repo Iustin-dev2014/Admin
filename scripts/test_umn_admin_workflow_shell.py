@@ -75,17 +75,20 @@ for path in (
 ai_memory_source = (ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh").read_text(encoding="utf-8")
 if 'BRANCH="cache-ai-memory-2027-01"' not in ai_memory_source:
     raise SystemExit("AI memory must use only the fresh 2027-01 branch.")
-if "cache-ai-memory-2026" in ai_memory_source or "LEGACY_BRANCH" in ai_memory_source:
+if re.search(r"cache-[a-z0-9-]+-2026", ai_memory_source) or "LEGACY_BRANCH" in ai_memory_source:
     raise SystemExit("AI memory must never read or migrate an older branch.")
 if "--cache-from type=gha,scope=cache-nexora-image-2027-01" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("NEXORA BuildKit must use the new 2027-01 scope.")
 if "--cache-from type=gha,scope=cache-nexora-image-2026" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("NEXORA BuildKit must not read an older scope.")
 reset_steps = [step for step in steps if step.get("name") == "Reset all legacy reusable service caches once (2027-01 fresh start)"]
-if len(reset_steps) != 1 or "actions/caches" not in reset_steps[0].get("run", ""):
-    raise SystemExit("A one-time reset of old reusable runner/service cache entries must run before restores.")
-if "cache-reset-2027-01.done" not in reset_steps[0].get("run", ""):
-    raise SystemExit("The one-time cache reset must be guarded against repeating after new caches are populated.")
+if len(reset_steps) != 1 or ".github/scripts/umn-reset-service-caches.sh" not in reset_steps[0].get("run", ""):
+    raise SystemExit("A single cache-reset helper must run before any reusable cache restore.")
+reset_helper = (ROOT / ".github" / "scripts" / "umn-reset-service-caches.sh").read_text(encoding="utf-8")
+if "actions/caches" not in reset_helper or "cache-reset-2027-01.done" not in reset_helper:
+    raise SystemExit("The reset helper must delete old reusable caches and write its one-time completion marker.")
+if "restore" in reset_helper.lower() or "fetch" in reset_helper.lower():
+    raise SystemExit("The reset helper must delete old cache entries only; it must never restore or migrate them.")
 
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
 if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
