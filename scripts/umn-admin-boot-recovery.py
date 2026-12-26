@@ -41,13 +41,13 @@ def main():
         code,detail=run(["systemctl","start",name],90)
         if code: failures.append(name+": "+detail[-240:]); log.error("Service start failed: %s · %s",name,detail[-240:])
         else: log.info("Service online: %s",name)
-    code,output=run(["docker","ps","-a","--no-trunc","--format","{{.ID}}\\t{{.State}}"],30)
+    code,output=run(["docker","ps","-a","--no-trunc","--format","{{.ID}}|{{.State}}"],30)
     containers=[]
     if code:
         failures.append("Docker inventory: "+output[-240:])
     else:
         for line in output.splitlines():
-            fields=line.split("\\t",1)
+            fields=line.split("|",1)
             if len(fields)==2 and fields[0].strip():
                 containers.append((fields[0].strip(),fields[1].strip().lower()))
     recovered_containers=0
