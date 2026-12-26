@@ -722,7 +722,12 @@ def restore_critical_control_maintenance_map() -> set[str]:
     if os.environ.get("UMN_ADMIN_RECOVER_ALL_ON_START") == "1":
         units = _unit_inventory()
         priority = {"containerd.service": 0, "docker.service": 1, "tailscaled.service": 2, "postgresql.service": 3, "redis-server.service": 4, "nginx.service": 8}
-        candidates = [item for item in units if (_is_managed_unit(str(item.get("name") or "")) or str(item.get("name") or "") in PROTECTED_UNITS) and not str(item.get("name") or "").startswith("umn-admin")]
+        candidates = [
+            item for item in units
+            if str(item.get("service_type") or "").lower() != "oneshot"
+            and str(item.get("enabled") or "").lower() != "masked"
+            and not str(item.get("name") or "").startswith("umn-admin")
+        ]
         for item in sorted(candidates, key=lambda x: (priority.get(str(x.get("name")), 5), str(x.get("name") or ""))):
             name = str(item.get("name") or "")
             if name and str(item.get("state") or "").upper() != "ACTIVE":
@@ -738,7 +743,11 @@ def restore_critical_control_maintenance_map() -> set[str]:
                     LOGGER.error("Admin startup could not start container %s: %s", name, (result.stderr or result.stdout)[-240:])
         observed_services = _unit_inventory()
         observed_containers = _container_inventory()
-        relevant = [item for item in observed_services if _is_managed_unit(str(item.get("name") or "")) or str(item.get("name") or "") in PROTECTED_UNITS]
+        relevant = [
+            item for item in observed_services
+            if str(item.get("service_type") or "").lower() != "oneshot"
+            and str(item.get("enabled") or "").lower() != "masked"
+        ]
         offline = _reconcile_service_container_gate_set(offline, relevant, observed_containers)
         state["site_modes"] = {}
         state["offline_targets"] = sorted(offline)
