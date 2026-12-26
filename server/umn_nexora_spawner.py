@@ -304,11 +304,26 @@ def select_runner(exclude_ids=None,_wait_started=None,target="auto",status_callb
    and (not require_avx512 or str(x.get("hostname","")).endswith("-avx512"))
   ]
   if not candidates:
-   if status_callback:status_callback("inventar DASHBIRD Personal Runners","NEXORA cere Control Panel-ului lista repository-urilor configurate și runner-ele confirmate online…",8)
-   dispatch=_control_panel_start_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)
-   selected_repository=str(dispatch.get("repository") or "")
-   dispatch_info=dispatch.get("dispatch") or {}
-   request_id=str(dispatch_info.get("request_id") or "")
+   # Before requesting a new runner, ask DASHBIRD whether any configured
+   # repository already has a queued/starting workflow. NEXORA must wait for
+   # that authoritative run instead of silently dispatching to the primary repo.
+   inventory=_control_panel_personal_runner_request("GET")
+   pending_runs=[
+    item for item in inventory.get("runners",[])
+    if str(item.get("status") or "").lower() in {"queued","in_progress","waiting","requested","pending"}
+   ]
+   if pending_runs:
+    selected_repository=""
+    request_id=",".join(str(item.get("run_id") or "") for item in pending_runs if item.get("run_id"))
+    if status_callback:
+     repos=", ".join(sorted({str(item.get("repository") or "") for item in pending_runs if item.get("repository")}))
+     status_callback("workflow existent confirmat de DASHBIRD","Există deja Personal Runner workflow-uri pornite în repository-urile: "+(repos or "configurate")+". NEXORA așteaptă dispozitivul online și nu creează o pornire duplicată…",12)
+   else:
+    if status_callback:status_callback("inventar DASHBIRD Personal Runners","NEXORA cere Control Panel-ului lista repository-urilor configurate și runner-ele confirmate online…",8)
+    dispatch=_control_panel_start_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)
+    selected_repository=str(dispatch.get("repository") or "")
+    dispatch_info=dispatch.get("dispatch") or {}
+    request_id=str(dispatch_info.get("request_id") or "")
    started=time.monotonic();deadline=started+3600;last_report=0
    while time.monotonic()<deadline:
     candidates=[
