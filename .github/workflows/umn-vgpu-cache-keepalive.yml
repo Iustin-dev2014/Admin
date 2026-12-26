@@ -26,6 +26,8 @@ jobs:
         with:
           path: /var/lib/umn-nexora/vgpu-models
           key: cache-mtx3060-models-2026
+          restore-keys: |
+            umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
 
       - name: Verify cache integrity and refresh its last-access time
         shell: bash
