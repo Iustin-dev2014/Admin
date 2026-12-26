@@ -35,58 +35,44 @@ permissions:
   id-token: write
 
 concurrency:
-  # Give every restart a short-lived coordinator; it cancels the previous long-lived Admin run.
+  # Each run has its own coordinator; older Admin runs finish naturally before a new one starts.
   group: ${{ format('umn-admin-node-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
-  cancel_previous:
+  wait_previous:
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 355
     permissions:
-      actions: write
+      actions: read
     steps:
-      - name: Cancel older Admin node runs before starting the replacement
+      - name: Wait for older Admin Node runs to finish without cancelling them
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id < ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id" |
-            while read -r run_id; do
-              [ -n "${run_id}" ] || continue
-              [ "${run_id}" = "${GITHUB_RUN_ID}" ] && continue
-              echo "[UMN Admin] Cancelling previous run ${run_id} so its final persistent-cache checkpoint can finish."
-              gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel" >/dev/null || true
-            done
-
-          # Only wait for an older Admin service job which actually started.
-          # Older coordinator-only runs can otherwise deadlock one another while
-          # each waits for the other's cancel_previous job to finish.
-          for attempt in $(seq 1 300); do
+          for attempt in $(seq 1 10500); do
             active_old_admin=0
-            old_run_ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" \
-              --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id < ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id")"
+            old_run_ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/umn-admin-node.yml/runs?per_page=100" --jq ".workflow_runs[] | select((.event == \"push\" or .event == \"workflow_dispatch\") and .id < ${GITHUB_RUN_ID} and (.status == \"in_progress\" or .status == \"queued\" or .status == \"pending\")) | .id")"
             for old_run_id in $old_run_ids; do
-              admin_job="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${old_run_id}/jobs?per_page=100" \
-                --jq '.jobs[] | select(.name == "admin-node" and .status == "in_progress") | .id' | head -n1)"
-              if [ -n "$admin_job" ]; then
-                active_old_admin=$((active_old_admin + 1))
-              fi
+              admin_job="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${old_run_id}/jobs?per_page=100" --jq '.jobs[] | select(.name == "admin-node" and (.status == "in_progress" or .status == "queued" or .status == "pending")) | .id' | head -n1)"
+              if [ -n "$admin_job" ]; then active_old_admin=$((active_old_admin + 1)); fi
             done
             if [ "$active_old_admin" -eq 0 ]; then
-              echo "[UMN Admin] No older Admin service job is still running; coordinator-only runs cannot race the persistent cache."
+              echo "[UMN Admin] No older Admin Node job is queued or running; proceeding without cancelling any workflow."
               break
             fi
-            if [ "$attempt" -eq 300 ]; then
-              echo "::error::An older Admin service job did not finish its cache checkpoint within 600 seconds; refusing to restore a stale AI memory cache."
+            if [ "$attempt" -eq 10500 ]; then
+              echo "::error::An older Admin Node run did not finish within the wait window; no run was cancelled."
               exit 1
             fi
             sleep 2
           done
 
   admin-node:
-    needs: cancel_previous
+    needs: wait_previous
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.operation != 'nuclear_purge' }}
     runs-on: ubuntu-latest
     timeout-minutes: 355
@@ -204,8 +190,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: cache-nexora-apt-2026
+          key: cache-nexora-apt-2027
           restore-keys: |
+            cache-nexora-apt-2026
             umn-permanent-20261219-nexora-apt-${{ runner.os }}-${{ runner.arch }}
 
       - name: UMN CPU and memory optimization baseline (before services)
@@ -235,8 +222,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: cache-admin-python-2026
+          key: cache-admin-python-2027
           restore-keys: |
+            cache-admin-python-2026
             umn-permanent-20261219-admin-pip-${{ runner.os }}
 
       - name: Validate Tailscale federation discovery variables
@@ -429,16 +417,18 @@ jobs:
           path: |
             .umn-ai-models/Qwen3-4B-Q4_K_M.gguf
             .umn-llama.cpp
-          key: cache-ai-llamacpp-qwen3-2026
+          key: cache-ai-llamacpp-qwen3-2027
           restore-keys: |
+            cache-ai-llamacpp-qwen3-2026
             umn-permanent-20261225-ai-runtime-v3-${{ runner.os }}-${{ runner.arch }}
 
       - name: Restore permanent Gemma 4 E2B model cache
         uses: actions/cache/restore@v4
         with:
           path: .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
-          key: cache-ai-gemma-2026
+          key: cache-ai-gemma-2027
           restore-keys: |
+            cache-ai-gemma-2026
             umn-permanent-20261225-ai-gemma-v1-${{ runner.os }}-${{ runner.arch }}
 
       - name: Check whether the permanent AI memory branch has completed legacy migration
@@ -449,8 +439,8 @@ jobs:
         run: |
           set -euo pipefail
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
-          if git -c http.extraheader="$AUTH_HEADER" fetch --no-tags --depth=1 origin refs/heads/cache-ai-memory-2026:refs/remotes/origin/cache-ai-memory-2026 >/dev/null 2>&1; then
-            if git show refs/remotes/origin/cache-ai-memory-2026:cache-ai-memory-2026.migrated-v2 >/dev/null 2>&1; then
+          if git -c http.extraheader="$AUTH_HEADER" fetch --no-tags --depth=1 origin refs/heads/cache-ai-memory-2027:refs/remotes/origin/cache-ai-memory-2027 >/dev/null 2>&1; then
+            if git show refs/remotes/origin/cache-ai-memory-2027:cache-ai-memory-2027.migrated-v2 >/dev/null 2>&1; then
               echo "migrated=true" >> "$GITHUB_OUTPUT"
             else
               echo "migrated=false" >> "$GITHUB_OUTPUT"
@@ -473,8 +463,9 @@ jobs:
             .umn-ai-memory-cache
             database/umn-max-features.sqlite3
             database/.umn-max-vault.key
-          key: cache-ai-memory-2026
+          key: cache-ai-memory-2027
           restore-keys: |
+            cache-ai-memory-2026
             umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-
             umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-
             umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
@@ -902,6 +893,7 @@ jobs:
           echo "[UMN AI] Central Qwen3-4B llama.cpp runtime is ready on Admin; Qwen3 and Gemma share one 80% Admin AI CPU slice. GPU status was explicitly verified above."
 
       - name: Verify central Admin llama.cpp endpoint and Qwen3 model
+        id: llama-health-check
         if: always()
         continue-on-error: true
         shell: bash
@@ -929,15 +921,16 @@ jobs:
           PY
 
       - name: Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification
-        if: always()
+        if: ${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}
         uses: actions/cache/save@v4
         with:
           path: |
             .umn-ai-models/Qwen3-4B-Q4_K_M.gguf
             .umn-llama.cpp
-          key: cache-ai-llamacpp-qwen3-2026
+          key: cache-ai-llamacpp-qwen3-2027
 
       - name: Build, start and verify Gemma 4 E2B on Admin (shared 80% CPU slice)
+        id: gemma-runtime
         if: env.UMN_AI_LOCAL_ENABLED == 'true'
         shell: bash
         run: |
@@ -1043,11 +1036,11 @@ jobs:
           fi
 
       - name: Save fresh permanent Gemma 4 E2B model cache
-        if: always()
+        if: ${{ success() && steps.gemma-runtime.outcome == 'success' && env.UMN_AI_GEMMA4_LOCAL_ENABLED == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
-          key: cache-ai-gemma-2026
+          key: cache-ai-gemma-2027
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -1728,16 +1721,18 @@ jobs:
         continue-on-error: true
         with:
           path: /var/lib/umn-nexora/vgpu-models
-          key: cache-mtx3060-models-2026
+          key: cache-mtx3060-models-2027
           restore-keys: |
+            cache-mtx3060-models-2026
             umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: cache-nexora-python-2026
+          key: cache-nexora-python-2027
           restore-keys: |
+            cache-nexora-python-2026
             umn-permanent-20261219-nexora-python-${{ runner.os }}-${{ runner.arch }}
 
       # Keep the fixed umn-nexora-image BuildKit cache scope across deployments.
@@ -1753,8 +1748,9 @@ jobs:
         id: nexora-buildkit-mounts
         with:
           path: .cache/buildkit-nexora
-          key: cache-nexora-buildkit-2026
+          key: cache-nexora-buildkit-2027
           restore-keys: |
+            cache-nexora-buildkit-2026
             ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-
 
       - name: Prewarm gVisor and NEXORA image before notebook service startup
@@ -1831,7 +1827,7 @@ jobs:
             echo "[NEXORA prewarm] Reusing exact source/CPU-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA; $CPU_BUILD_SIGNATURE)."
           else
             echo "[NEXORA prewarm] Building image; source or CPU fingerprint changed or image is absent."
-            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=cache-nexora-image-2026 --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=cache-nexora-image-2026,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=cache-nexora-image-2027 --cache-from type=gha,scope=cache-nexora-image-2026 --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=cache-nexora-image-2027,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' | grep -Fxq "$IMAGE_SOURCE_SHA"
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
           fi
@@ -1978,7 +1974,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /var/lib/umn-nexora/vgpu-models
-          key: cache-mtx3060-models-2026
+          key: cache-mtx3060-models-2027
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
@@ -2045,7 +2041,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: cache-nexora-python-2026
+          key: cache-nexora-python-2027
 
       - name: Prepare NEXORA OS package cache for readable archive snapshot
         if: ${{ success() }}
@@ -2067,7 +2063,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: cache-nexora-apt-2026
+          key: cache-nexora-apt-2027
 
       - name: Capture NEXORA startup diagnostics
         if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}

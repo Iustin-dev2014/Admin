@@ -46,8 +46,8 @@ permissions:
   actions: write
 
 concurrency:
-  group: umn-nexora-ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: umn-nexora-ci-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   nexora:
@@ -126,8 +126,9 @@ jobs:
         id: nexora-buildkit-mounts
         with:
           path: .cache/buildkit-nexora
-          key: cache-nexora-buildkit-2026
+          key: cache-nexora-buildkit-2027
           restore-keys: |
+            cache-nexora-buildkit-2026
             ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-
 
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests

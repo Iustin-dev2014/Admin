@@ -66,7 +66,7 @@ import re
 cache_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache")]
 cache_keys = [step.get("with", {}).get("key", "") for step in cache_steps]
 for key in cache_keys:
-    if not re.fullmatch(r"cache-[a-z0-9-]+-2026", str(key)):
+    if not re.fullmatch(r"cache-[a-z0-9-]+-2027", str(key)):
         raise SystemExit("Non-standard or mutable Admin cache key remains: " + repr(key))
 if any("umn-permanent-" in str(key) or "github.run_id" in str(key) for key in cache_keys):
     raise SystemExit("Legacy date/run-ID cache namespace remains in the Admin workflow.")
@@ -84,7 +84,7 @@ if "bash .github/scripts/umn-ai-memory-cache.sh restore" not in WORKFLOW.read_te
     raise SystemExit("AI memory must restore from its stable persistent branch.")
 if "bash .github/scripts/umn-ai-memory-cache.sh save" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("AI memory must save checkpoints to its stable persistent branch.")
-if "cache-ai-memory-2026.migrated-v2" not in ai_memory_script.read_text(encoding="utf-8"):
+if "cache-ai-memory-2027.migrated-v2" not in ai_memory_script.read_text(encoding="utf-8"):
     raise SystemExit("AI memory branch must retain a one-time migration marker.")
 if 'UMN_AI_MEMORY_MIGRATION_CONFIRMED:-false' not in ai_memory_script.read_text(encoding="utf-8"):
     raise SystemExit("AI memory migration marker must only be written after explicit migration confirmation.")
@@ -93,6 +93,19 @@ if 'UMN_AI_MEMORY_MIGRATION_CONFIRMED=true' not in WORKFLOW.read_text(encoding="
 
 if "outputs.migrated != 'true'" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Legacy AI memory restore must run until the permanent branch migration marker exists.")
+
+llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
+if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
+    raise SystemExit("llama.cpp cache must only be saved after a successful runtime and health verification.")
+gemma_save = by_name["Save fresh permanent Gemma 4 E2B model cache"]
+if "always()" in gemma_save.get("if", "") or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'true'" not in gemma_save.get("if", ""):
+    raise SystemExit("Gemma cache must only be saved after its verified model startup.")
+if "gh api -X POST" in WORKFLOW.read_text(encoding="utf-8") or "Cancelling previous run" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("Admin workflow must wait for previous runs and never cancel them.")
+if "cancel-in-progress: true" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("Admin workflow must not auto-cancel another run.")
+if 'LEGACY_BRANCH="cache-ai-memory-2026"' not in ai_memory_script.read_text(encoding="utf-8"):
+    raise SystemExit("AI memory must migrate the existing 2026 branch into the new 2027 branch.")
 
 for forbidden in (
     "rm -rf .umn-ollama-cache",
@@ -120,7 +133,7 @@ for workflow_path in (
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
     raise SystemExit("setup-python generated a non-standard cache key in vGPU CI.")
-print("PASS: all Admin runner cache keys use cache-product-2026; persistent AI/vGPU caches are never purged.")
+print("PASS: all Admin runner cache keys use cache-product-2027; persistent AI/vGPU caches are never purged.")
 print("PASS: Admin workflow preserves all GitHub Actions cache keys; no automatic deletion stages remain.")
 
 names = [step.get("name") for step in steps]
