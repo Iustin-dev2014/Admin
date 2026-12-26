@@ -156,6 +156,7 @@ PY
   printf 'abi=ubuntu-22.04\n'
   printf 'commit=5078b7a7198698c28189be1b0ac6f83f1c8c1cc6\n'
   printf 'matrix=compiler-lto-pgo-v1\n'
+  printf 'cpu_signature=%s\n' "${UMN_VGPU_CPU_BUILD_SIGNATURE:-unknown}"
   printf 'winner=%s\n' "$best_name"
   printf 'compiler=%s\n' "$best_compiler"
   printf 'lto=%s\n' "$best_lto"
