@@ -155,6 +155,47 @@ class CriticalControlTests(unittest.TestCase):
             thread_factory.assert_called_once()
             thread_factory.return_value.start.assert_called_once()
 
+    def test_every_read_only_inventory_service_and_container_is_manual_stop_only(self):
+        live = {
+            "services": [
+                {"name": "vendor-agent.service", "state": "ACTIVE", "available": True, "manageable": False},
+            ],
+            "containers": [
+                {"name": "third-party-cache", "state": "RUNNING", "available": True, "manageable": False},
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory, \\
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+             patch.object(control, "inventory", return_value=live), \\
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            for kind, name in (("service", "vendor-agent.service"), ("container", "third-party-cache")):
+                blocked = self.client.post(
+                    "/dashboard/critical-control/service",
+                    json={"csrf": "test-csrf", "type": kind, "name": name, "action": "stop"},
+                )
+                self.assertEqual(blocked.status_code, 428, (kind, blocked.get_json()))
+                self.assertTrue(blocked.get_json()["protected_confirmation_required"])
+                allowed = self.client.post(
+                    "/dashboard/critical-control/service",
+                    json={
+                        "csrf": "test-csrf", "type": kind, "name": name, "action": "stop",
+                        "protected_confirmation": control.PROTECTED_CONFIRMATION,
+                    },
+                )
+                self.assertEqual(allowed.status_code, 200, (kind, allowed.get_json()))
+                self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+            denied_start = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "vendor-agent.service",
+                    "action": "start",
+                },
+            )
+            self.assertEqual(denied_start.status_code, 403)
+            self.assertEqual(thread_factory.call_count, 2)
+
     def test_critical_protected_stop_dispatches_fresh_admin_node_workflow(self):
         response = types.SimpleNamespace(status_code=204, text="")
         with patch.object(runner_admin, "github_app_token", return_value="app-token") as token, \
