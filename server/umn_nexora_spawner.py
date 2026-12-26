@@ -1483,7 +1483,16 @@ class UMNNexoraSpawner(Spawner):
   deadline=time.monotonic()+150
   last_probe=""
   while time.monotonic()<deadline:
-   state=command(r,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=15,check=False)
+   try:
+    # Tailscale SSH can briefly stall while the MTX 3060 model cache is
+    # being mounted and the runner is under I/O pressure. A single slow
+    # inspect is not evidence that Docker or the container has failed.
+    state=command(r,["docker","inspect","-f","{{json .State}}",self.container_id],timeout=35,check=False)
+   except subprocess.TimeoutExpired as exc:
+    last_probe=f"docker inspect via Tailscale SSH timed out after {exc.timeout}s; retrying while the 150s startup window remains"
+    self.log.warning("NEXORA startup state probe timed out; preserving container and retrying user=%s runner=%s container=%s timeout=%s",self.user.name,r.get("id"),self.container_id,exc.timeout)
+    time.sleep(2)
+    continue
    state_detail=state.stdout.decode("utf-8","replace").strip()
    try:
     state_data=json.loads(state_detail)
