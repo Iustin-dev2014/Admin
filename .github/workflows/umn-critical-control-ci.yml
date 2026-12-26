@@ -13,6 +13,9 @@ on:
       - "server/tests/test_umn_critical_control.py"
       - "server/umn_api.py"
       - "scripts/umn-mail-service.py"
+      - "scripts/umn-admin-boot-recovery.py"
+      - "systemd/umn-admin-boot-recovery.service"
+      - ".github/workflows/umn-admin-node.yml"
       - ".github/workflows/umn-critical-control-ci.yml"
   pull_request:
     paths:
@@ -43,7 +46,7 @@ jobs:
       - name: Install test dependency
         run: python -m pip install --disable-pip-version-check Flask PyJWT requests cryptography
       - name: Compile Emergency Control modules
-        run: python -m py_compile server/umn_critical_control.py server/umn_service_admin.py server/umn_api.py server/umn_personal_runner_admin.py scripts/umn-mail-service.py
+        run: python -m py_compile server/umn_critical_control.py server/umn_service_admin.py server/umn_api.py server/umn_personal_runner_admin.py scripts/umn-mail-service.py scripts/umn-admin-boot-recovery.py
       - name: Syntax-check the dedicated Critical Control browser script
         shell: bash
         run: |
