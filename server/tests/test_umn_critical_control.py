@@ -635,6 +635,52 @@ class CriticalControlTests(unittest.TestCase):
                     self.assertIn(["systemctl", "is-active", "--quiet", "nginx"], commands)
                     self.assertNotIn(["systemctl", "reload", "nginx"], commands)
 
+    def test_site_inventory_includes_every_hostname_from_canonical_umn_hosts_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            hosts_file = Path(directory) / "hosts.umn.internal"
+            hosts_file.write_text(
+                "# authoritative UMN DNS hosts\\n"
+                "100.64.0.1 admin.umn.internal api.umn.internal mail.umn.internal\\n"
+                "100.64.0.1 cloud.umn.internal nexora.umn.internal files.cloud.umn.internal\\n"
+                "100.64.0.1 custom.pages.umn.internal\\n",
+                encoding="utf-8",
+            )
+            with patch.object(control, "UMN_HOSTS_FILE", hosts_file), \\
+                 patch.object(control, "_sudo", return_value=subprocess.CompletedProcess(
+                     ["nginx", "-T"], 0,
+                     "server { server_name admin.umn.internal; }",
+                     "",
+                 )):
+                with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                    app = Flask(__name__)
+                    app.secret_key = "test-only"
+                    app.config.update(TESTING=True)
+                    control.register_critical_control_routes(
+                        app, lambda: True, lambda payload=None: True, "password",
+                        lambda: {"instances": {}}, lambda item: [], lambda item: {},
+                        lambda snapshot: [], lambda: {"Peer": {}},
+                        lambda run_id, snapshot=None: {}, lambda: {},
+                        lambda: [], lambda: None,
+                    )
+                    client = app.test_client()
+                    with client.session_transaction() as state:
+                        state["umn_dashboard_authenticated"] = True
+                        state["umn_critical_control_until"] = 9999999999
+                    with patch.object(control, "_unit_inventory", return_value=[]), \\
+                         patch.object(control, "_container_inventory", return_value=[]), \\
+                         patch.object(control, "_cached_runner_inventory", return_value={
+                             "peers": [], "workflows": [], "runner_error": "", "workflow_error": ""
+                         }), \\
+                         patch.object(control, "_host_metrics", return_value={}):
+                        response = client.get("/dashboard/critical-control/state")
+                    self.assertEqual(response.status_code, 200)
+                    found = {item["host"] for item in response.get_json()["sites"]}
+                    self.assertTrue({
+                        "admin.umn.internal", "api.umn.internal", "mail.umn.internal",
+                        "cloud.umn.internal", "nexora.umn.internal",
+                        "files.cloud.umn.internal", "custom.pages.umn.internal",
+                    }.issubset(found))
+
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
