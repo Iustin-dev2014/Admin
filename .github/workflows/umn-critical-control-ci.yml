@@ -28,6 +28,9 @@ on:
       - "server/tests/test_umn_critical_control.py"
       - "server/umn_api.py"
       - "scripts/umn-mail-service.py"
+      - "scripts/umn-admin-boot-recovery.py"
+      - "systemd/umn-admin-boot-recovery.service"
+      - ".github/workflows/umn-admin-node.yml"
       - ".github/workflows/umn-critical-control-ci.yml"
   workflow_dispatch:
 
