@@ -204,9 +204,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: umn-permanent-20261219-nexora-apt-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: |
-            umn-nexora-apt-${{ runner.os }}-${{ runner.arch }}-
+          key: cache-nexora-apt-2026
 
       - name: UMN CPU and memory optimization baseline (before services)
         shell: bash
@@ -235,9 +233,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/pip
-          key: umn-permanent-20261219-admin-pip-${{ runner.os }}
-          restore-keys: |
-            umn-admin-pip-${{ runner.os }}-
+          key: cache-admin-python-2026
 
       - name: Validate Tailscale federation discovery variables
         shell: bash
@@ -429,31 +425,19 @@ jobs:
           path: |
             .umn-ai-models/Qwen3-4B-Q4_K_M.gguf
             .umn-llama.cpp
-          key: umn-permanent-20261225-ai-runtime-v3-${{ runner.os }}-${{ runner.arch }}
+          key: cache-ai-llamacpp-qwen3-2026
 
       - name: Restore permanent Gemma 4 E2B model cache
         uses: actions/cache/restore@v4
         with:
           path: .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
-          key: umn-permanent-20261225-ai-gemma-v1-${{ runner.os }}-${{ runner.arch }}
+          key: cache-ai-gemma-2026
 
-      - name: Restore persistent UMN AI memory and response cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .umn-ai-memory-cache
-            database/umn-max-features.sqlite3
-            database/.umn-max-vault.key
-          # Actions cache entries are immutable. Use a stable permanent
-          # namespace with a unique run/attempt snapshot so AI memory updates
-          # are persisted instead of silently reusing the first saved database.
-          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-
-            umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-
-            umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
-            umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
-            umn-admin-ai-memory-${{ runner.os }}-${{ runner.arch }}-
+      - name: Restore persistent UMN AI memory snapshot
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/umn-ai-memory-cache.sh restore
 
       - name: Initialize and verify persistent UMN AI memory database
         shell: bash
@@ -482,8 +466,6 @@ jobs:
           sudo rm -f /usr/local/bin/ollama /usr/bin/ollama
           sudo rm -rf /usr/local/lib/ollama
           sudo systemctl daemon-reload
-          rm -rf .umn-ollama-cache
-
           GPU_BACKEND="none"
           GPU_NAME=""
           GPU_DETECTED=false
@@ -570,8 +552,9 @@ jobs:
             exit 1
           fi
 
-          BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"
-          BUILD_MARKER=".umn-llama.cpp/build/umn-gpu-backend.txt"
+          BUILD_DIR=".umn-llama.cpp/build"
+          BUILD_BINARY="$BUILD_DIR/bin/llama-server"
+          BUILD_MARKER="$BUILD_DIR/umn-gpu-backend.txt"
           if [ -x "$BUILD_BINARY" ]; then
             CACHED_BUILD_BACKEND="$(cat "$BUILD_MARKER" 2>/dev/null || true)"
             if [ -z "$CACHED_BUILD_BACKEND" ]; then
@@ -618,7 +601,10 @@ jobs:
               echo "[UMN AI] Build dependencies already installed."
             fi
             if [ ! -d .umn-llama.cpp/.git ]; then
-              rm -rf .umn-llama.cpp
+              if [ -e .umn-llama.cpp ]; then
+                echo "::warning::Existing llama.cpp cache directory is not a valid Git checkout; preserving it without deletion and disabling local AI for this run."
+                exit 0
+              fi
               if ! git clone --depth 1 https://github.com/ggml-org/llama.cpp.git .umn-llama.cpp; then
                 echo "::warning::Could not fetch llama.cpp source; local AI remains disabled while Admin services continue."
                 exit 0
@@ -629,7 +615,7 @@ jobs:
             BUILD_JOBS="$(nproc)"
             [ "$BUILD_JOBS" -le 4 ] || BUILD_JOBS=4
             configure_llama() {
-              cmake -S .umn-llama.cpp -B .umn-llama.cpp/build \
+              cmake -S .umn-llama.cpp -B "$BUILD_DIR" \
                 -DCMAKE_BUILD_TYPE=Release \
                 -DGGML_NATIVE=ON \
                 -DGGML_OPENMP=ON \
@@ -639,7 +625,7 @@ jobs:
                 -DLLAMA_BUILD_SERVER=ON
             }
             build_llama() {
-              cmake --build .umn-llama.cpp/build --config Release -j "$BUILD_JOBS" --target llama-server
+              cmake --build "$BUILD_DIR" --config Release -j "$BUILD_JOBS" --target llama-server
             }
             if ! configure_llama || ! build_llama; then
               if [ "$GPU_BACKEND" != "none" ]; then
@@ -662,7 +648,9 @@ jobs:
                   echo "UMN_LLAMA_GPU_ACTIVE=$GPU_ACTIVE"
                   echo "UMN_LLAMA_GPU_DETAIL=$GPU_DETAIL"
                 } >> "$GITHUB_ENV"
-                rm -rf .umn-llama.cpp/build
+                BUILD_DIR=".umn-llama.cpp/build-cpu-fallback"
+                BUILD_BINARY="$BUILD_DIR/bin/llama-server"
+                BUILD_MARKER="$BUILD_DIR/umn-gpu-backend.txt"
                 if ! configure_llama || ! build_llama; then
                   echo "::warning::CPU llama.cpp build also failed; Admin services remain available without local AI."
                   exit 0
@@ -674,9 +662,9 @@ jobs:
             fi
             printf '%s\n' "$GPU_BACKEND" > "$BUILD_MARKER"
           fi
-          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin:${LD_LIBRARY_PATH:-}"
+          export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/$BUILD_DIR/bin:${LD_LIBRARY_PATH:-}"
           echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
-          sudo install -m 0755 .umn-llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
+          sudo install -m 0755 "$BUILD_BINARY" /usr/local/bin/llama-server
           MISSING_LLAMA_LIBS="$(ldd /usr/local/bin/llama-server 2>&1 | awk '/not found/ {print $1}' || true)"
           if [ -n "$MISSING_LLAMA_LIBS" ]; then
             echo "::error::llama-server is missing runtime libraries after cache restore: $MISSING_LLAMA_LIBS"
@@ -903,7 +891,7 @@ jobs:
           path: |
             .umn-ai-models/Qwen3-4B-Q4_K_M.gguf
             .umn-llama.cpp
-          key: umn-permanent-20261225-ai-runtime-v3-${{ runner.os }}-${{ runner.arch }}
+          key: cache-ai-llamacpp-qwen3-2026
 
       - name: Build, start and verify Gemma 4 E2B on Admin (shared 80% CPU slice)
         if: env.UMN_AI_LOCAL_ENABLED == 'true'
@@ -1007,7 +995,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
-          key: umn-permanent-20261225-ai-gemma-v1-${{ runner.os }}-${{ runner.arch }}
+          key: cache-ai-gemma-2026
 
       - name: Provision isolated PostgreSQL for UMN Mail
         shell: bash
@@ -1688,17 +1676,13 @@ jobs:
         continue-on-error: true
         with:
           path: /var/lib/umn-nexora/vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
-          restore-keys: |
-            umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-
+          key: cache-mtx3060-models-2026
 
       - name: Restore cached NEXORA Python runtime
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: umn-permanent-20261219-nexora-python-${{ runner.os }}-${{ runner.arch }}
-          restore-keys: |
-            umn-nexora-${{ runner.os }}-${{ runner.arch }}-
+          key: cache-nexora-python-2026
 
       # Keep the fixed umn-nexora-image BuildKit cache scope across deployments.
       - name: Expose GitHub runtime for persistent BuildKit cache
@@ -1713,16 +1697,7 @@ jobs:
         id: nexora-buildkit-mounts
         with:
           path: .cache/buildkit-nexora
-          key: ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-${{ hashFiles('nexora/Dockerfile', 'nexora/root-control/package.json', 'nexora/root-control/.yarnrc.yml', 'vgpu-driver/pyproject.toml', 'nexora/python-sdk/pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-
-      - name: Inject and persist APT, pip and Yarn BuildKit cache mounts
-        uses: reproducible-containers/buildkit-cache-dance@v3
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          cache-dir: .cache/buildkit-nexora
-          dockerfile: nexora/Dockerfile
-          skip-extraction: ${{ steps.nexora-buildkit-mounts.outputs.cache-hit }}
+          key: cache-nexora-buildkit-2026
 
       - name: Prewarm gVisor and NEXORA image before notebook service startup
         id: nexora-prewarm
@@ -1798,7 +1773,7 @@ jobs:
             echo "[NEXORA prewarm] Reusing exact source/CPU-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA; $CPU_BUILD_SIGNATURE)."
           else
             echo "[NEXORA prewarm] Building image; source or CPU fingerprint changed or image is absent."
-            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=umn-nexora-image --cache-to type=gha,scope=umn-nexora-image,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=cache-nexora-image-2026 --cache-to type=gha,scope=cache-nexora-image-2026,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' | grep -Fxq "$IMAGE_SOURCE_SHA"
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
           fi
@@ -1883,8 +1858,6 @@ jobs:
         run: |
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
-          CACHE_PREFIX="umn-permanent-20261224-vgpu-models-${RUNNER_OS}-${RUNNER_ARCH}-"
-          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
           models_valid=0
           engine_valid=0
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
@@ -1898,17 +1871,14 @@ jobs:
           if [ "$models_valid" = "1" ] && [ "$engine_valid" = "1" ]; then
             echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
           else
-            echo "[UMN vGPU cache] Retiring obsolete/incomplete immutable cache entries."
+            echo "[UMN vGPU cache] Inspecting the existing local cache without deleting any files."
             echo "[UMN vGPU cache] Existing immutable GitHub cache entries are preserved; repairing only this runner's local cache directory."
             [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
             if [ "$models_valid" = "1" ]; then
               echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights; replacing only the incomplete prebuilt runtime."
-              sudo rm -rf -- "$CACHE_DIR/engine" "$CACHE_DIR/.umn-vgpu-engine.sha256"
               mkdir -p "$CACHE_DIR/engine"
             else
-              echo "[UMN vGPU cache] Model weights are missing or corrupt; resetting the full cache for a clean verified download."
-              sudo rm -rf -- "$CACHE_DIR"
-              sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
+              echo "[UMN vGPU cache] Model weights are missing or corrupt; preserving existing files until verified replacements are ready."
             fi
           fi
 
@@ -1921,7 +1891,6 @@ jobs:
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends curl ca-certificates unzip libopenblas0 libgomp1
-          sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0755 "$CACHE_DIR"
           echo "[UMN vGPU cache] Admin Node direct network download; four checksum-pinned transfers run concurrently."
           echo "[UMN vGPU cache] No Docker container, Personal Runner or Minecraft Runner is used for model downloads."
           sudo env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_proxy -u all_proxy \
@@ -1951,7 +1920,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /var/lib/umn-nexora/vgpu-models
-          key: umn-permanent-20261224-vgpu-models-${{ runner.os }}-${{ runner.arch }}-v4
+          key: cache-mtx3060-models-2026
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
@@ -2018,7 +1987,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
-          key: umn-permanent-20261219-nexora-python-${{ runner.os }}-${{ runner.arch }}
+          key: cache-nexora-python-2026
 
       - name: Prepare NEXORA OS package cache for readable archive snapshot
         if: ${{ success() }}
@@ -2029,7 +1998,6 @@ jobs:
           if [ -d "$APT_CACHE" ]; then
             # APT owns these transient paths as root (often mode 0700); they
             # are locks/work files, not reusable package archives.
-            sudo rm -rf "$APT_CACHE/partial"
             sudo rm -f "$APT_CACHE/lock"
             sudo chown -R "$(id -u):$(id -g)" "$APT_CACHE"
             find "$APT_CACHE" -maxdepth 1 -type f -name '*.deb' -exec chmod 0644 {} +
@@ -2041,7 +2009,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
-          key: umn-permanent-20261219-nexora-apt-${{ runner.os }}-${{ runner.arch }}
+          key: cache-nexora-apt-2026
 
       - name: Capture NEXORA startup diagnostics
         if: ${{ always() && steps.umn-nexora-service.outcome == 'failure' }}
@@ -4036,13 +4004,10 @@ jobs:
 
       - name: Save permanent UMN AI memory checkpoint before long-lived service loop
         if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .umn-ai-memory-cache
-            database/umn-max-features.sqlite3
-            database/.umn-max-vault.key
-          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/umn-ai-memory-cache.sh save
 
       # No automatic retirement/deletion of legacy or permanent GitHub cache keys.
 
@@ -4290,10 +4255,7 @@ jobs:
           done
       - name: Persist permanent UMN AI memory cache between Admin workflow runs
         if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            .umn-ai-memory-cache
-            database/umn-max-features.sqlite3
-            database/.umn-max-vault.key
-          key: umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-final-${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/umn-ai-memory-cache.sh save
