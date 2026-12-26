@@ -1669,6 +1669,12 @@ def register_critical_control_routes(
                 _save_state(state)
                 raise
             _check_cancelled()
+            if action == "stop" and _is_recovery_critical_target(target_type, name):
+                recovery = _dispatch_admin_node_recovery(
+                    "Manual protected stop requested for " + target_type + " " + name
+                )
+                _step("Fresh Admin Node recovery workflow dispatched before protected stop: " +
+                      str(recovery.get("workflow") or "umn-admin-node.yml"))
             command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
             result = _sudo(command, timeout=90 if target_type == "service" else 45)
             if result.returncode:
@@ -1752,10 +1758,32 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
-        if target_type == "service" and not _is_managed_unit(name):
-            return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
-        if target_type == "container" and not _is_managed_container(name):
-            return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
+        protected_target = (
+            target_type == "service" and _is_protected_unit(name)
+        ) or (
+            target_type == "container" and _is_protected_container(name)
+        )
+        managed_target = (
+            target_type == "service" and _is_managed_unit(name)
+        ) or (
+            target_type == "container" and _is_managed_container(name)
+        )
+        if not protected_target and not managed_target:
+            return jsonify(ok=False, error="This target is not an installed UMN-managed or explicitly protected component."), 403
+        if protected_target and action == "stop":
+            if payload.get("protected_confirmation") != PROTECTED_CONFIRMATION:
+                return jsonify(
+                    ok=False,
+                    error="Protected components require the exact manual mega-warning confirmation. Global stop actions can never stop them.",
+                    protected_confirmation_required=True,
+                    warning=(
+                        "Stopping this protected component can interrupt DASHBIRD, private DNS, "
+                        "HTTPS access, SSH/Tailscale connectivity, Docker workloads, or the ability "
+                        "to issue recovery commands. A fresh Admin Node workflow will be dispatched "
+                        "before the stop. Access may be interrupted until the replacement Admin Node "
+                        "finishes startup and verifies the control plane."
+                    ),
+                ), 428
         if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
             return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
         with _LOCK:
@@ -2135,7 +2163,11 @@ def register_critical_control_routes(
                 previous_offline = set(state.get("offline_targets") or [])
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
-                all_targets = set(previous_offline)
+                all_targets = {
+                    target for target in previous_offline
+                    if not (target.endswith(".service") and _is_protected_unit(target))
+                    and not _is_protected_container(target)
+                }
                 all_targets.update(snapshot["services"] + snapshot["containers"])
                 all_targets.update("minecraft:" + str(item["id"]) for item in active_instances)
                 all_targets.update("runner:" + run_id for run_id in runner_run_ids)
