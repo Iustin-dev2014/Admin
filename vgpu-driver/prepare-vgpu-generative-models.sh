@@ -127,7 +127,7 @@ DOCKERFILE
 command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
 docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
 rm -rf "$BUILD_CONTEXT"
-if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "commit=$ENGINE_COMMIT" "$ROOT/engine/.umn-engine-build" 2>/dev/null || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
   echo "[UMN vGPU] Building stable-diffusion.cpp natively for the Ubuntu 22.04 runtime ABI."
   rm -rf "$ENGINE_BUILD"
   mkdir -p "$ENGINE_BUILD"
@@ -148,10 +148,11 @@ if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha
   for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
     "$ENGINE_BUILD/sd-cli" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
   done
-  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
-  (cd "$ROOT" && find "$(basename "$ENGINE_BUILD")" -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
+  printf "abi=ubuntu-22.04\\ncommit=%s\\n" "$ENGINE_COMMIT" > "$ENGINE_BUILD/.umn-engine-build"
   if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
   mv "$ENGINE_BUILD" "$ROOT/engine"
+  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
+  (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
   mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     rm -rf "$ROOT/engine"
