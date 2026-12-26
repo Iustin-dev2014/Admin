@@ -1678,24 +1678,19 @@ def register_critical_control_routes(
                 raise
             _check_cancelled()
             critical_target = action == "stop" and (_is_recovery_critical_target(target_type, name) or manual_only)
-            # If the Admin API itself is explicitly targeted, dispatch first so
-            # the request cannot kill its only recovery channel before queuing.
-            if critical_target and name in {"umn-admin-api.service", "umn-admin-node.service"}:
+            # Dispatch recovery before stopping any read-only/protected target.
+            # This is essential for network, Docker and control-plane components:
+            # stopping them first could destroy the only route to GitHub.
+            if critical_target:
                 recovery = _dispatch_admin_node_recovery(
                     "Manual protected stop requested for " + target_type + " " + name
                 )
-                _step("Fresh Admin Node recovery workflow dispatched before stopping the Admin API.")
+                _step("Fresh Admin Node recovery workflow dispatched before stopping " + name + ".")
             command = ["systemctl", action, name] if target_type == "service" else ["docker", action, name]
             result = _sudo(command, timeout=90 if target_type == "service" else 45)
             if result.returncode:
                 raise RuntimeError((result.stderr or result.stdout)[-500:])
             _wait_for_target_state(target_type, name, action, timeout=90)
-            if critical_target and name not in {"umn-admin-api.service", "umn-admin-node.service"}:
-                recovery = _dispatch_admin_node_recovery(
-                    "Manual protected stop completed for " + target_type + " " + name
-                )
-                _step("Fresh Admin Node recovery workflow dispatched after protected component stop: " +
-                      str(recovery.get("workflow") or "umn-admin-node.yml"))
             if action == "start":
                 offline.discard(target_key)
             else:
