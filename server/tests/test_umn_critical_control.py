@@ -155,6 +155,17 @@ class CriticalControlTests(unittest.TestCase):
             thread_factory.assert_called_once()
             thread_factory.return_value.start.assert_called_once()
 
+    def test_critical_protected_stop_dispatches_fresh_admin_node_workflow(self):
+        response = types.SimpleNamespace(status_code=204, text="")
+        with patch.object(runner_admin, "github_app_token", return_value="app-token") as token, \
+             patch.object(runner_admin.requests, "post", return_value=response) as post:
+            result = control._dispatch_admin_node_recovery("manual nginx stop")
+        token.assert_called_once_with("Iustin-dev2014/Admin", {"actions": "write"})
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["workflow"], "umn-admin-node.yml")
+        self.assertIn("/repos/Iustin-dev2014/Admin/actions/workflows/umn-admin-node.yml/dispatches", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
+
     def test_protected_start_does_not_require_mega_warning(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
