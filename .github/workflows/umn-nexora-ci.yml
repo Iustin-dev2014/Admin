@@ -129,9 +129,6 @@ jobs:
         with:
           path: .cache/buildkit-nexora
           key: cache-nexora-buildkit-2027-01
-          restore-keys: |
-            cache-nexora-buildkit-2026
-            ${{ runner.os }}-umn-nexora-buildkit-mounts-v1-
 
       - name: Run NEXORA identity, email verification, streamed workspace checkpoint, RAM capacity and routing tests
         run: python -m pytest server/tests/test_umn_vgpu.py -q && python -m unittest server.tests.test_umn_nexora_identity server.tests.test_umn_nexora_signup server.tests.test_umn_nexora_onboarding server.tests.test_umn_nexora_spawner server.tests.test_umn_nexora_cleanup server.tests.test_umn_nexora_pages server.tests.test_umn_nexora_pages_runtime -v
