@@ -2658,7 +2658,7 @@ jobs:
               mount = roots[0]
               config = mount.get("configuration", mount.get("config", {})) or {}
               host=str(config.get("host") or "")
-              valid_host=host=="legacy.cloud.umn.internal"
+              valid_host=host in {"legacy.cloud.umn.internal", "127.0.0.1:8787"}
               if host.endswith(":8787"):
                   try:
                       import ipaddress
