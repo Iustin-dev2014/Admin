@@ -44,6 +44,8 @@ jobs:
           grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build"
           grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$CACHE_DIR/engine/.umn-engine-build"
           test -x "$CACHE_DIR/.engine-build-src/build-vgpu-engine-cache.sh"
+          test -s "$CACHE_DIR/.engine-build-src/.umn-build-source.sha256"
+          (cd "$CACHE_DIR/.engine-build-src" && sha256sum -c .umn-build-source.sha256)
           LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null
           echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
           du -sh "$CACHE_DIR"
