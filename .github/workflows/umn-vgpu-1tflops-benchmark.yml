@@ -235,6 +235,102 @@ jobs:
           PY
           cat "$RUNNER_TEMP/umn-vgpu-bf16.log" | tail -n 40
 
+      - name: Benchmark FP32 BF16 FP16 INT8 and available image/video generation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python - <<'PY'
+          import json, os, pathlib, platform, time
+          import vgpu_driver as v
+          from vgpu_driver.runtime import benchmark_precision_suite
+          from vgpu_driver.generation import generation_capabilities, umn_image_generate, umn_video_generate
+
+          v.require_driver()
+          if v.current_model() != "mtx3060":
+              raise SystemExit("Refusing precision benchmark: MTX 3060 is not selected.")
+          report = {
+              "device": v.device_info(),
+              "cpu_model": platform.processor(),
+              "cpu_features": v.capabilities()["cpu"]["simd"],
+              "logical_cpus": v.capabilities()["cpu"]["logical_cpus"],
+              "precision_sweeps": [],
+              "generation": {},
+              "physical_gpu": False,
+          }
+          for size in (1024, 2048, 3072):
+              result = benchmark_precision_suite(size=size, repeats=5)
+              report["precision_sweeps"].append(result)
+              print(json.dumps({"size": size, "best": result["best"]}, indent=2))
+          fp32 = [item for sweep in report["precision_sweeps"] for item in sweep["measurements"]
+                  if item["precision"] == "FP32" and item["status"] == "measured"]
+          best_fp32 = max(fp32, key=lambda item: item["gflops"]) if fp32 else None
+          report["targets"] = {
+              "fp32_500_gflops": bool(best_fp32 and best_fp32["gflops"] >= 500),
+              "fp32_600_gflops": bool(best_fp32 and best_fp32["gflops"] >= 600),
+              "best_fp32": best_fp32,
+              "target_note": "500 GFLOPS is the primary target; 600 GFLOPS is the stretch target. Lower precision is reported separately."
+          }
+          caps = generation_capabilities()
+          report["generation"]["capabilities"] = caps
+          if caps["image"]["available"]:
+              started = time.perf_counter()
+              output = umn_image_generate(
+                  "A simple photorealistic red apple on a neutral studio background",
+                  width=512, height=512, steps=4, seed=3060,
+              )
+              elapsed = time.perf_counter() - started
+              report["generation"]["image"] = {
+                  "status": "measured", "seconds": round(elapsed, 3),
+                  "output_exists": pathlib.Path(output).is_file(),
+                  "resolution": "512x512", "steps": 4,
+              }
+          else:
+              report["generation"]["image"] = {
+                  "status": "skipped", "reason": "Verified image engine/model cache is not available on this benchmark runner."
+              }
+          if caps["video"]["available"]:
+              started = time.perf_counter()
+              output = umn_video_generate(
+                  "A red apple slowly rotating on a neutral studio background",
+                  width=256, height=256, frames=17, fps=8, seed=3060,
+              )
+              elapsed = time.perf_counter() - started
+              report["generation"]["video"] = {
+                  "status": "measured", "seconds": round(elapsed, 3),
+                  "output_exists": pathlib.Path(output).is_file(),
+                  "resolution": "256x256", "frames": 17, "fps": 8,
+                  "generated_fps": round(17 / max(elapsed, 1e-9), 4),
+              }
+          else:
+              report["generation"]["video"] = {
+                  "status": "skipped", "reason": "Verified video engine/model cache or memory requirement is not available on this benchmark runner."
+              }
+          pathlib.Path("umn-vgpu-mtx3060-full-benchmark.json").write_text(json.dumps(report, indent=2) + "\n")
+          with pathlib.Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
+              out.write("\n## MTX 3060 precision and generation benchmark\n\n")
+              for sweep in report["precision_sweeps"]:
+                  out.write(f"- {sweep['matrix']}: " + ", ".join(
+                      f"{item['precision']} {item.get('backend','')}: {item.get('gflops', 'unsupported')} GFLOPS"
+                      for item in sweep["measurements"]
+                  ) + "\n")
+              out.write(f"- Best FP32: **{best_fp32['gflops'] if best_fp32 else 'unsupported'} GFLOPS**\n")
+              out.write(f"- FP32 500 GFLOPS target: **{'PASS' if report['targets']['fp32_500_gflops'] else 'NOT MET'}**\n")
+              out.write(f"- FP32 600 GFLOPS stretch target: **{'PASS' if report['targets']['fp32_600_gflops'] else 'NOT MET'}**\n")
+              out.write(f"- Image generation: **{report['generation']['image']['status']}**\n")
+              out.write(f"- Video generation: **{report['generation']['video']['status']}**\n")
+              out.write("- Physical GPU used: **no**\n")
+          print(json.dumps(report, indent=2))
+          PY
+
+      - name: Upload MTX 3060 precision and generation benchmark
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: umn-vgpu-mtx3060-precision-generation
+          path: umn-vgpu-mtx3060-full-benchmark.json
+          retention-days: 90
+          if-no-files-found: warn
+
       - name: Upload selected-vGPU BF16 report and oneDNN dispatch log
         if: always()
         uses: actions/upload-artifact@v4
