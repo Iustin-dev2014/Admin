@@ -710,7 +710,7 @@ tar -C "$ROOT" -xf -
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
-find "$ROOT/engine" -type f -exec chmod 0444 {} +
+find "$ROOT/engine" -type f -exec chmod 0444 {{}} +
 chmod 0555 "$ROOT/engine/sd-cli"
 """
  source=subprocess.Popen(
