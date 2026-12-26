@@ -27,6 +27,7 @@ PROTECTED_UNITS = {
 PROTECTED_CONTAINERS = {
     "umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node",
     "dashbird-admin", "umn-postgres", "umn-redis", "umn-admin-postgres", "umn-admin-redis",
+    "postgres", "postgresql", "redis", "redis-server", "mariadb", "mysql", "minio",
 }
 SERVICE_PREFIXES = ("umn-",)
 MANAGED_CONTAINER_PREFIXES = ("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark", "php", "apache", "memcached")
@@ -126,6 +127,10 @@ def _is_managed_unit(unit: str) -> bool:
     if unit.startswith("umn-admin") or unit.startswith("tailscaled"):
         return False
     base = unit[:-8]
+    # Database and persistent-cache daemons are protected even when their
+    # concrete instance names differ (for example postgresql@14-main.service).
+    if base.startswith(("postgresql", "redis", "redis-server", "mariadb", "mysql", "minio")):
+        return False
     # systemd lists template definitions such as apache2@.service alongside
     # concrete instances. "systemctl show apache2@.service" is invalid:
     # only query an instantiated unit (apache2@site.service), never the bare
