@@ -63,6 +63,7 @@ HOSTS_BY_SERVICE = {
 }
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
+UMN_HOSTS_FILE = Path(__file__).resolve().parents[1] / "database" / "hosts.umn.internal"
 _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
 _CANCEL_EVENT = threading.Event()
@@ -832,6 +833,25 @@ def register_critical_control_routes(
         if result.returncode:
             raise RuntimeError("Nginx site inventory unavailable: " + (result.stderr or result.stdout)[-400:])
         hosts: set[str] = set()
+        # The repository's CoreDNS hosts file is the canonical UMN hostname
+        # registry. Nginx -T is only a runtime supplement: it may temporarily
+        # expose just the Admin vhost while application vhosts are stopped or
+        # being rebuilt, which must not erase them from the operator's list.
+        try:
+            for raw_line in UMN_HOSTS_FILE.read_text(encoding="utf-8").splitlines():
+                line = raw_line.split("#", 1)[0].strip()
+                fields = line.split()
+                if len(fields) < 2:
+                    continue
+                for candidate in fields[1:]:
+                    host = candidate.strip().lower().rstrip(".")
+                    if (
+                        (host.endswith(".umn.internal") or host.endswith(".pages.umn.internal"))
+                        and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host)
+                    ):
+                        hosts.add(host)
+        except OSError as exc:
+            LOGGER.warning("Canonical UMN hostname registry is unavailable at %s: %s", UMN_HOSTS_FILE, exc)
         for match in re.finditer(r"(?m)^\s*server_name\s+([^;]+);", result.stdout):
             for host in match.group(1).split():
                 host = host.strip().lower().rstrip(".")
