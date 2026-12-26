@@ -161,19 +161,6 @@ find "$BUILD_SOURCE" -type f -exec chmod 0444 {} +
 chmod 0555 "$BUILD_SOURCE" "$BUILD_SOURCE/vgpu_driver" "$BUILD_SOURCE/vgpu_driver/dgl_templates"
 UMN_VGPU_MODELS_DIR="$ROOT" UMN_VGPU_DRIVER_ROOT="$DRIVER_ROOT" \
   bash "$DRIVER_ROOT/build-vgpu-engine-cache.sh"
-(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
-    find "$ROOT/engine" -mindepth 1 -delete
-    rmdir "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
-    exit 7
-  fi
-  find "$ROOT/engine.previous.$$" -mindepth 1 -delete
-  rmdir "$ROOT/engine.previous.$$"
-  chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
-  find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
-  chmod 0444 "$ROOT/engine/.umn-engine-build" "$ROOT/engine/.umn-engine-matrix-report.json" "$ENGINE_MANIFEST"
-  echo "[UMN vGPU] Compiler matrix selected: $(grep '^winner=' "$ROOT/engine/.umn-engine-build" | cut -d= -f2-)"
-fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$IMAGE" "$VIDEO" "$TEXT" "$VAE"
