@@ -117,7 +117,9 @@ fi
 
 mkdir -p "$OUTPUT_ROOT/bin" "$OUTPUT_ROOT/lib"
 install -m 0555 "$best_prefix/bin/sd-cli" "$OUTPUT_ROOT/bin/sd-cli"
-find "$best_prefix/lib" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} "$OUTPUT_ROOT/lib/" \;
+while IFS= read -r -d '' library; do
+  cp -a "$library" "$OUTPUT_ROOT/lib/"
+done < <(find "$best_prefix/lib" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' -print0)
 install -m 0555 "$OUTPUT_ROOT/bin/sd-cli" "$OUTPUT_ROOT/sd-cli"
 cp "$WORK_ROOT/results.jsonl" "$OUTPUT_ROOT/.umn-engine-matrix-report.json"
 {
