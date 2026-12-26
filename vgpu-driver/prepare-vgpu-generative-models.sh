@@ -128,7 +128,7 @@ command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinn
 docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
 find "$BUILD_CONTEXT" -mindepth 1 -delete
 rmdir "$BUILD_CONTEXT"
-if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "commit=$ENGINE_COMMIT" "$ROOT/engine/.umn-engine-build" 2>/dev/null || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "commit=$ENGINE_COMMIT" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/dev/null || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
   echo "[UMN vGPU] Building stable-diffusion.cpp natively for the Ubuntu 22.04 runtime ABI."
   if [[ -d "$ENGINE_BUILD" ]]; then find "$ENGINE_BUILD" -mindepth 1 -delete; fi
   mkdir -p "$ENGINE_BUILD"
@@ -219,6 +219,50 @@ $VAE_SHA  video/wan2.2_vae.safetensors
 EOF
 mv "$manifest_tmp" "$ROOT/.umn-vgpu-models.sha256"
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
+
+# Compare GCC/Clang, LTO on/off, and PGO on the actual RealVisXL inference
+# workload. Only promote the winner after a successful image and loader test.
+if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/dev/null; then
+  ENGINE_MATRIX="$ROOT/engine.matrix.$"
+  if [[ -d "$ENGINE_MATRIX" ]]; then find "$ENGINE_MATRIX" -mindepth 1 -delete; fi
+  mkdir -p "$ENGINE_MATRIX"
+  BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
+  if ! docker run --rm --network bridge --cpus "$BUILD_JOBS" \
+    --mount "type=bind,src=$DRIVER_ROOT,dst=/opt/umn-vgpu-driver,readonly" \
+    --mount "type=bind,src=$ROOT/image,dst=/models/image,readonly" \
+    --mount "type=bind,src=$ENGINE_MATRIX,dst=/out" \
+    --env UMN_VGPU_DRIVER_ROOT=/opt/umn-vgpu-driver \
+    --env UMN_VGPU_IMAGE_MODEL=/models/image/realvisxl-v5.0-lightning-Q4_K.gguf \
+    --env UMN_VGPU_MATRIX_WORKDIR=/tmp/umn-vgpu-engine-matrix \
+    --env UMN_VGPU_MATRIX_OUTPUT=/out \
+    "$BUILDER_TAG" bash /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds; then
+    echo "GCC/Clang/LTO/PGO engine comparison failed; the previous native engine is preserved." >&2
+    find "$ENGINE_MATRIX" -mindepth 1 -delete
+    rmdir "$ENGINE_MATRIX"
+    exit 5
+  fi
+  [[ -x "$ENGINE_MATRIX/sd-cli" && -s "$ENGINE_MATRIX/.umn-engine-build" ]] || { echo "Compiler matrix did not produce a verified winner." >&2; exit 6; }
+  export LD_LIBRARY_PATH="$ENGINE_MATRIX/lib"
+  "$ENGINE_MATRIX/sd-cli" -h >/dev/null
+  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$"; fi
+  mv "$ENGINE_MATRIX" "$ROOT/engine"
+  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
+  (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
+  mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
+  if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
+    find "$ROOT/engine" -mindepth 1 -delete
+    rmdir "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
+    exit 7
+  fi
+  find "$ROOT/engine.previous.$" -mindepth 1 -delete
+  rmdir "$ROOT/engine.previous.$"
+  chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
+  find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
+  chmod 0444 "$ROOT/engine/.umn-engine-build" "$ROOT/engine/.umn-engine-matrix-report.json" "$ENGINE_MANIFEST"
+  echo "[UMN vGPU] Compiler matrix selected: $(grep '^winner=' "$ROOT/engine/.umn-engine-build" | cut -d= -f2-)"
+fi
+(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 chmod 0444 "$ROOT/.umn-vgpu-models.sha256" "$IMAGE" "$VIDEO" "$TEXT" "$VAE"
 echo "UMN vGPU MTX 3060 CPU-only model cache ready (RealVisXL Q4_K + FastWan Q6_K, UMT5 Q4_K_M, Wan 2.2 VAE)."
