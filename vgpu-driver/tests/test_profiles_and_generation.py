@@ -109,7 +109,7 @@ def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_p
 
 def test_runtime_capability_probes_actual_engine_loader(tmp_path,monkeypatch):
  engine=tmp_path/"engine";engine.mkdir()
- binary=engine/"sd-cli";binary.write_text("#!/bin/sh\\nexit 0\\n");binary.chmod(0o755)
+ binary=engine/"sd-cli";binary.write_text("#!/bin/sh\nexit 0\n");binary.chmod(0o755)
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.setenv("UMN_VGPU_SD_CLI",str(binary))
  status=generation_capabilities()
