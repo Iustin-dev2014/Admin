@@ -650,8 +650,12 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('["sudo", "-n", "cat", password_file]', api)
         self.assertIn('["sudo", "-n", "cat", "/etc/umn-bulwark.env"]', api)
         self.assertIn('result["webmail_admin_password"] = bulwark_admin_password', api)
+        self.assertIn('_REPOSITORY_ROOT = str(Path(__file__).resolve().parents[1])', api)
         self.assertIn('_SERVER_MODULE_DIR = str(Path(__file__).resolve().parent)', api)
-        self.assertIn('sys.path.insert(0, _SERVER_MODULE_DIR)', api)
+        self.assertIn('for _module_path in (_REPOSITORY_ROOT, _SERVER_MODULE_DIR):', api)
+        self.assertIn('if _module_path not in sys.path:', api)
+        self.assertIn('sys.path.insert(0, _module_path)', api)
+        self.assertTrue((Path(__file__).resolve().parents[1] / "server" / "__init__.py").is_file())
         self.assertIn("Verify UMN Mail Admin mailbox and Bulwark Console credentials", workflow)
         mail_smoke = workflow.split("name: Verify UMN Mail Admin mailbox and Bulwark Console credentials", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn("UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}", mail_smoke)
