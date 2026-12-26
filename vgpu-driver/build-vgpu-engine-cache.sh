@@ -80,7 +80,7 @@ if ! docker run --rm --network bridge --cpus "$BUILD_JOBS" \
   --env UMN_VGPU_IMAGE_MODEL=/models/image/realvisxl-v5.0-lightning-Q4_K.gguf \
   --env UMN_VGPU_MATRIX_WORKDIR=/tmp/umn-vgpu-engine-matrix \
   --env UMN_VGPU_MATRIX_OUTPUT=/out \
-  --env UMN_VGPU_CPU_BUILD_SIGNATURE="$cpu_signature" \\
+  --env UMN_VGPU_CPU_BUILD_SIGNATURE="$cpu_signature" \
   --env UMN_VGPU_SD_SOURCE_DIR=/opt/umn-vgpu-driver/stable-diffusion.cpp \
   "$BUILDER_TAG" bash /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds; then
   echo "GCC/Clang/LTO/PGO engine comparison failed; the previous native engine is preserved." >&2
