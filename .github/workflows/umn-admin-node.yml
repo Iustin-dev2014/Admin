@@ -4172,6 +4172,18 @@ jobs:
 
       # No automatic retirement/deletion of legacy or permanent GitHub cache keys.
 
+      - name: Recover every UMN service, Docker container and website before Admin Node handoff
+        if: always()
+        timeout-minutes: 12
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ secrets.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          python -m py_compile scripts/umn-admin-boot-recovery.py
+          python scripts/umn-admin-boot-recovery.py
+
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
         # A deliberate GitHub UI cancellation must still stop the long-lived service loop.
@@ -4353,18 +4365,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: bash .github/scripts/umn-admin-save-tailscale-state.sh
-
-      - name: Recover every UMN service, Docker container and website before Admin Node handoff
-        if: always()
-        timeout-minutes: 12
-        shell: bash
-        env:
-          UMN_GH_APP_ID: ${{ secrets.UMN_GH_APP_ID }}
-          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
-        run: |
-          set -Eeuo pipefail
-          python -m py_compile scripts/umn-admin-boot-recovery.py
-          python scripts/umn-admin-boot-recovery.py
 
       - name: Capture Admin service diagnostics before shutdown
         if: always()
