@@ -459,6 +459,10 @@ jobs:
 
       - name: Build and start central llama.cpp CPU runtime
         id: llama-runtime
+        # Local AI is optional for the Admin control plane. The step itself
+        # installs a fallback and reports a warning when it cannot start;
+        # never let that failure skip Tailscale, DASHBIRD, DNS or service recovery.
+        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -4135,6 +4139,7 @@ jobs:
           exec > >(tee -a runtime/regression/final-regression.log) 2>&1
           test_status=0
           echo "[UMN tests] Every independent service stage has completed or reported its own failure. Running the complete source, workflow, unit and performance suites sequentially."
+          npm install --prefix .github/actions/umn-cloud-cache --no-save --no-package-lock @actions/cache@4 || test_status=$?
           python -m compileall -q server scripts || test_status=$?
           python scripts/test_umn_cloud.py || test_status=$?
           python scripts/test_umn_admin_workflow_shell.py || test_status=$?
