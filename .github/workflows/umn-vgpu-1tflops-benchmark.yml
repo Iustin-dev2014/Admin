@@ -261,14 +261,24 @@ jobs:
               result = benchmark_precision_suite(size=size, repeats=5)
               report["precision_sweeps"].append(result)
               print(json.dumps({"size": size, "best": result["best"]}, indent=2))
-          fp32 = [item for sweep in report["precision_sweeps"] for item in sweep["measurements"]
-                  if item["precision"] == "FP32" and item["status"] == "measured"]
+          measured = [item for sweep in report["precision_sweeps"] for item in sweep["measurements"]
+                      if item["status"] == "measured"]
+          fp32 = [item for item in measured if item["precision"] == "FP32"]
           best_fp32 = max(fp32, key=lambda item: item["gflops"]) if fp32 else None
+          best_any = max(measured, key=lambda item: item["gflops"]) if measured else None
+          report["best_by_precision"] = {
+              precision: max((item for item in measured if item["precision"] == precision),
+                             key=lambda item: item["gflops"], default=None)
+              for precision in ("FP32", "BF16", "FP16", "INT8")
+          }
           report["targets"] = {
               "fp32_500_gflops": bool(best_fp32 and best_fp32["gflops"] >= 500),
               "fp32_600_gflops": bool(best_fp32 and best_fp32["gflops"] >= 600),
+              "any_precision_500_gflops": bool(best_any and best_any["gflops"] >= 500),
+              "any_precision_600_gflops": bool(best_any and best_any["gflops"] >= 600),
               "best_fp32": best_fp32,
-              "target_note": "500 GFLOPS is the primary target; 600 GFLOPS is the stretch target. Lower precision is reported separately."
+              "best_any_precision": best_any,
+              "target_note": "500 GFLOPS is the primary target; 600 GFLOPS is the stretch target. FP32 and lower precisions are reported independently."
           }
           caps = generation_capabilities()
           report["generation"]["capabilities"] = caps
