@@ -685,6 +685,7 @@ ROOT={q}
 [ -x "$ROOT/engine/sd-cli" ]
 [ -s "$ROOT/engine/.umn-engine-build" ]
 grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build"
+grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build"
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
