@@ -112,6 +112,7 @@ def test_runtime_capability_probes_actual_engine_loader(tmp_path,monkeypatch):
  binary=engine/"sd-cli";binary.write_text("#!/bin/sh\nexit 0\n");binary.chmod(0o755)
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.setenv("UMN_VGPU_SD_CLI",str(binary))
+ monkeypatch.setattr(generation.subprocess,"run",lambda *args,**kwargs:__import__("types").SimpleNamespace(returncode=0))
  status=generation_capabilities()
  assert status["runtime_installed"] is True
  assert status["engine_loader_verified"] is True
