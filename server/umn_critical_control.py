@@ -291,7 +291,7 @@ def _unit_inventory() -> list[dict[str, Any]]:
         found.append({
             "id": unit, "type": "service", "name": unit,
             "manageable": _is_managed_unit(unit),
-            "protected": unit in PROTECTED_UNITS or unit.startswith("umn-admin") or unit.startswith("tailscaled"),
+            "protected": not _is_managed_unit(unit),
             "state": active.upper(), "substate": values.get("SubState", "unknown"),
             "pid": int(values.get("MainPID", "0") or 0),
             "memory_bytes": int(values.get("MemoryCurrent", "0") or 0) if values.get("MemoryCurrent", "").isdigit() else 0,
@@ -733,6 +733,7 @@ def register_critical_control_routes(
     start_personal_runner: Callable[..., dict[str, Any]],
     active_personal_runner_runs: Callable[[], list[dict[str, Any]]],
     sync_admin_vault_snapshot: Callable[[], Any],
+    trigger_admin_recovery: Callable[[dict[str, Any]], Any] | None = None,
 ) -> None:
     from flask import Response, abort, g, jsonify, redirect, request, session
 
@@ -1607,7 +1608,7 @@ def register_critical_control_routes(
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, target_count=len(targets))
 
-    def run_single_service_action(target_type: str, name: str, action: str) -> None:
+    def run_single_service_action(target_type: str, name: str, action: str, protected: bool = False) -> None:
         state = _state_file()
         offline = set(state.get("offline_targets") or [])
         previous = set(offline)
@@ -1615,6 +1616,16 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action="single-" + action, progress=0, completed=0, total=1,
                         message=("Stopping " if action == "stop" else "Starting ") + name + "…", steps=[])
+            # Dispatch recovery BEFORE stopping a protected target, so the new
+            # Admin Node workflow is already queued if this API disappears.
+            if action == "stop" and protected:
+                if trigger_admin_recovery is None:
+                    raise RuntimeError("Protected shutdown is disabled because the emergency Admin recovery workflow is not configured.")
+                trigger_admin_recovery({
+                    "target_type": target_type, "name": name,
+                    "reason": "Manually confirmed shutdown of a protected/read-only component.",
+                })
+                _step("Emergency Admin recovery workflow dispatched before protected shutdown: " + name)
             # Gate the host before either transition: a stopped target must return
             # a deliberate maintenance response while it is starting or stopping.
             offline.add(target_key)
@@ -1711,10 +1722,24 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
-        if target_type == "service" and not _is_managed_unit(name):
-            return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
-        if target_type == "container" and not _is_managed_container(name):
-            return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
+        current = inventory()
+        protected = False
+        if target_type == "service":
+            item = next((x for x in current.get("services", []) if x.get("name") == name), None)
+            if not item or not item.get("available"):
+                return jsonify(ok=False, error="The selected system unit is not present in the complete live inventory."), 404
+            protected = not bool(item.get("manageable"))
+        else:
+            item = next((x for x in current.get("containers", []) if x.get("name") == name), None)
+            if not item:
+                return jsonify(ok=False, error="The selected Docker container is not present in the complete live inventory."), 404
+            protected = not bool(item.get("manageable"))
+        if protected and action == "stop" and payload.get("manual_protected_confirmation") is not True:
+            return jsonify(ok=False, error="Protected/read-only components may only be stopped manually, one at a time, after the explicit high-impact warning is accepted.", manual_confirmation_required=True), 409
+        if not protected and target_type == "service" and not _is_managed_unit(name):
+            return jsonify(ok=False, error="This system unit is not eligible for lifecycle actions."), 403
+        if not protected and target_type == "container" and not _is_managed_container(name):
+            return jsonify(ok=False, error="This container is not eligible for lifecycle actions."), 403
         if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
             return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
         with _LOCK:
@@ -1723,7 +1748,7 @@ def register_critical_control_routes(
             _CANCEL_EVENT.clear()
             _JOB.update(state="running", action="single-" + action, progress=0, completed=0, total=1,
                         message="Individual lifecycle operation queued…", steps=[])
-            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action),
+            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action, protected),
                                       name="umn-critical-single-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, type=target_type, name=name)
@@ -1871,8 +1896,17 @@ def register_critical_control_routes(
             if action == "stop-services":
                 previous = state.get("service_only_snapshot") or {}
                 previous_offline = set(state.get("offline_targets") or [])
-                services = sorted(set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"})
-                containers = sorted(set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"})
+                # STOP SERVICES is an application-stack operation. Read-only and
+                # protected inventory entries remain visible but are never part
+                # of a mass-stop snapshot, including entries from legacy snapshots.
+                services = sorted(
+                    {str(name) for name in (previous.get("services") or []) if _is_managed_unit(str(name))}
+                    | {x["name"] for x in before["services"] if x["state"] == "ACTIVE" and _is_managed_unit(x["name"])}
+                )
+                containers = sorted(
+                    {str(name) for name in (previous.get("containers") or []) if _is_managed_container(str(name))}
+                    | {x["name"] for x in before["containers"] if x["state"] == "RUNNING" and _is_managed_container(x["name"])}
+                )
                 state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
                 offline = set(state.get("offline_targets") or []) | set(services) | set(containers)
                 state["offline_targets"] = sorted(offline)
@@ -2036,8 +2070,10 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
-            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE"]
-            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING"]
+            # Inventory remains complete. Lifecycle scope is deliberately narrower:
+            # only managed application targets may enter a mass-stop operation.
+            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE" and _is_managed_unit(x["name"])]
+            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING" and _is_managed_container(x["name"])]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
             active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
@@ -2066,9 +2102,20 @@ def register_critical_control_routes(
                     str(item.get("run_id") or ""): str(item.get("repository") or "Iustin-dev2014/Admin-Runners")
                     for item in active_runner_workflows if item.get("run_id")
                 })
+                # Never trust a snapshot written by an older version: it may
+                # contain protected units/containers which were previously
+                # stopped by an over-broad FULL STOP implementation.
                 snapshot = {
-                    "services": sorted(set(active_services) | set(previous_snapshot.get("services") or []) | set(service_snapshot.get("services") or [])),
-                    "containers": sorted(set(active_containers) | set(previous_snapshot.get("containers") or []) | set(service_snapshot.get("containers") or [])),
+                    "services": sorted(
+                        {name for name in active_services if _is_managed_unit(name)}
+                        | {str(name) for name in (previous_snapshot.get("services") or []) if _is_managed_unit(str(name))}
+                        | {str(name) for name in (service_snapshot.get("services") or []) if _is_managed_unit(str(name))}
+                    ),
+                    "containers": sorted(
+                        {name for name in active_containers if _is_managed_container(name)}
+                        | {str(name) for name in (previous_snapshot.get("containers") or []) if _is_managed_container(str(name))}
+                        | {str(name) for name in (service_snapshot.get("containers") or []) if _is_managed_container(str(name))}
+                    ),
                     "personal_runner_count": len(runner_run_ids),
                     "minecraft_instances": list(prior_instances.values()),
                     "personal_runner_runs": runner_run_ids,
@@ -2079,7 +2126,11 @@ def register_critical_control_routes(
                 active_services = list(snapshot["services"])
                 active_containers = list(snapshot["containers"])
                 active_instances = list(snapshot["minecraft_instances"])
-                previous_offline = set(state.get("offline_targets") or [])
+                previous_offline = {
+                    target for target in (state.get("offline_targets") or [])
+                    if not (str(target).endswith(".service") and not _is_managed_unit(str(target)))
+                    and not (CONTAINER_RE.fullmatch(str(target)) and not _is_managed_container(str(target)))
+                }
                 state["last_full_stop_snapshot"] = snapshot
                 state["full_stop_active"] = True
                 all_targets = set(previous_offline)
