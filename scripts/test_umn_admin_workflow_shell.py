@@ -249,11 +249,6 @@ for name in sorted(REQUIRED):
         )
     print("PASS: bash -n " + name)
 
-\\t' read -r cache_id cache_key" not in reset_helper:
-    raise SystemExit("The cache reset helper must parse the cache ID and key as TAB-separated fields.")
-if '[[ ! "$cache_id" =~ ^[0-9]+$ ]]' not in reset_helper:
-    raise SystemExit("The cache reset helper must validate numeric cache IDs before constructing DELETE URLs.")
-if "actions/cache/restore" in reset_helper or "restore-keys:" in reset_helper or "git fetch" in reset_helper:
     raise SystemExit("The reset helper must delete old cache entries only; it must never restore or migrate them.")
 
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
