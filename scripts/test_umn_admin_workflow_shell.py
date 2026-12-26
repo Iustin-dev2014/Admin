@@ -96,6 +96,20 @@ for forbidden in (
 ):
     if forbidden in WORKFLOW.read_text(encoding="utf-8"):
         raise SystemExit("Persistent cache deletion command remains: " + forbidden)
+for workflow_path in (
+    ROOT / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml",
+    ROOT / ".github" / "workflows" / "umn-nexora-ci.yml",
+):
+    external = yaml.load(workflow_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    external_steps = external["jobs"][next(iter(external["jobs"]))]["steps"]
+    for step in external_steps:
+        if str(step.get("uses", "")).startswith("actions/cache"):
+            key = step.get("with", {}).get("key", "")
+            if not re.fullmatch(r"cache-[a-z0-9-]+-2026", str(key)):
+                raise SystemExit("Non-standard cache key in " + str(workflow_path) + ": " + repr(key))
+hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
+if "cache: pip" in hybrid_ci:
+    raise SystemExit("setup-python generated a non-standard cache key in vGPU CI.")
 print("PASS: all Admin runner cache keys use cache-product-2026; persistent AI/vGPU caches are never purged.")
 print("PASS: Admin workflow preserves all GitHub Actions cache keys; no automatic deletion stages remain.")
 
