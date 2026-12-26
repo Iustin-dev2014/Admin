@@ -1777,23 +1777,23 @@ def register_critical_control_routes(
         # Read-only means "excluded from bulk lifecycle actions", not "impossible
         # for the owner to stop". Resolve the exact target against the complete
         # live inventory before allowing a one-at-a-time manual stop.
-        read_only_target = False
-        managed_target = (
-            _is_managed_unit(name) if target_type == "service" else _is_managed_container(name)
-        )
-        if not managed_target:
-            try:
-                live = inventory()
-                rows = live.get("services" if target_type == "service" else "containers", [])
-                item = next((row for row in rows if row.get("name") == name), None)
-                read_only_target = bool(item and item.get("available", True) and not item.get("manageable", False))
-            except Exception as exc:
-                return jsonify(ok=False, error="Could not verify this read-only target in the live inventory: " + str(exc)[:180]), 503
-        protected_target = (
+        explicit_protected = (
             target_type == "service" and _is_protected_unit(name)
         ) or (
             target_type == "container" and _is_protected_container(name)
-        ) or read_only_target
+        )
+        managed_target = (
+            _is_managed_unit(name) if target_type == "service" else _is_managed_container(name)
+        )
+        read_only_target = False
+        if not managed_target and not explicit_protected:
+            try:
+                rows = _unit_inventory() if target_type == "service" else _container_inventory()
+                item = next((row for row in rows if row.get("name") == name), None)
+                read_only_target = bool(item and not item.get("manageable", False))
+            except Exception as exc:
+                return jsonify(ok=False, error="Could not verify this read-only target in the live inventory: " + str(exc)[:180]), 503
+        protected_target = explicit_protected or read_only_target
         managed_target = (
             target_type == "service" and _is_managed_unit(name)
         ) or (
