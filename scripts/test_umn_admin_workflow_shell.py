@@ -128,7 +128,7 @@ for workflow_path in (
     for step in external_steps:
         if str(step.get("uses", "")).startswith("actions/cache"):
             key = step.get("with", {}).get("key", "")
-            if not re.fullmatch(r"cache-[a-z0-9-]+-2026", str(key)):
+            if not re.fullmatch(r"cache-[a-z0-9-]+-2027", str(key)):
                 raise SystemExit("Non-standard cache key in " + str(workflow_path) + ": " + repr(key))
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
