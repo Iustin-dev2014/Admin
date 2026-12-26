@@ -222,7 +222,25 @@ def _unit_inventory() -> list[dict[str, Any]]:
     result = _sudo(["systemctl", "list-unit-files", "--type=service", "--no-legend", "--no-pager"], timeout=20)
     if result.returncode:
         raise RuntimeError("systemd inventory unavailable: " + (result.stderr or result.stdout)[-500:])
-    units = sorted({line.split()[0] for line in result.stdout.splitlines() if line.split() and _is_managed_unit(line.split()[0])})
+    # Inventory is intentionally broader than lifecycle permissions: every installed
+    # and currently loaded systemd service must be visible to the owner. Protected
+    # infrastructure units remain visible but are marked non-manageable below.
+    units_set: set[str] = set()
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if fields and UNIT_RE.fullmatch(fields[0]):
+            base = fields[0][:-8]
+            if not ("@" in base and not base.split("@", 1)[1]):
+                units_set.add(fields[0])
+    loaded = _sudo(["systemctl", "list-units", "--all", "--type=service", "--no-legend", "--no-pager"], timeout=25)
+    if loaded.returncode == 0:
+        for line in loaded.stdout.splitlines():
+            fields = line.split()
+            if fields and UNIT_RE.fullmatch(fields[0]):
+                base = fields[0][:-8]
+                if not ("@" in base and not base.split("@", 1)[1]):
+                    units_set.add(fields[0])
+    units = sorted(units_set)
     if not units:
         return []
     properties = [
@@ -245,7 +263,7 @@ def _unit_inventory() -> list[dict[str, Any]]:
     command = ["systemctl", "show", "--no-pager"]
     for prop in properties:
         command.extend(["-p", prop])
-    detail = _sudo([*command, *units], timeout=35)
+    detail = _sudo([*command, *units], timeout=75)
     if detail.returncode:
         raise RuntimeError("systemd detail inventory unavailable: " + (detail.stderr or detail.stdout)[-500:])
     blocks: list[dict[str, str]] = []
@@ -272,6 +290,8 @@ def _unit_inventory() -> list[dict[str, Any]]:
         active = values.get("ActiveState", "unknown")
         found.append({
             "id": unit, "type": "service", "name": unit,
+            "manageable": _is_managed_unit(unit),
+            "protected": unit in PROTECTED_UNITS or unit.startswith("umn-admin") or unit.startswith("tailscaled"),
             "state": active.upper(), "substate": values.get("SubState", "unknown"),
             "pid": int(values.get("MainPID", "0") or 0),
             "memory_bytes": int(values.get("MemoryCurrent", "0") or 0) if values.get("MemoryCurrent", "").isdigit() else 0,
@@ -359,9 +379,10 @@ def _container_inventory() -> list[dict[str, Any]]:
         short_id, name, state, status = parts[:4]
         image = parts[4] if len(parts) > 4 else ""
         ports = parts[5] if len(parts) > 5 else ""
-        if not _is_managed_container(name):
+        if not CONTAINER_RE.fullmatch(name):
             continue
-        found.append({"id": name, "type": "container", "name": name, "container_id": short_id, "state": state.upper(), "status": status, "image": image, "ports": ports, "available": True})
+        manageable = _is_managed_container(name)
+        found.append({"id": name, "type": "container", "name": name, "container_id": short_id, "state": state.upper(), "status": status, "image": image, "ports": ports, "available": True, "manageable": manageable, "protected": not manageable})
     if found:
         inspected = _sudo(["docker", "inspect", *[item["name"] for item in found]], timeout=30)
         if inspected.returncode == 0:
