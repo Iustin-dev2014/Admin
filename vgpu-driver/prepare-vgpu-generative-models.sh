@@ -103,68 +103,74 @@ download() {
 # Verify the small prebuilt engine first, then saturate the Admin Node's
 # outbound bandwidth with four independent checksum-pinned model transfers.
 
-# Download the upstream prebuilt CPU CLI release. Never compile C/C++ on the
-# Admin Node: the release archive is small, version-pinned, and validated before
-# it enters the persistent cache. The model weights remain independently
-# SHA-256 pinned above.
+# Build stable-diffusion.cpp inside a pinned Ubuntu 22.04 builder. This
+# keeps the engine ABI at glibc 2.35 and avoids copying host libc/loader files
+# into the NEXORA container. The model cache remains host-owned and read-only
+# to notebook containers; only this privileged provisioning step writes it.
 ENGINE="$ROOT/engine/sd-cli"
 ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
-ENGINE_TAG="master-1300-43c763e"
-ENGINE_ARCHIVE="sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip"
-ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"
-if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
-  echo "[UMN vGPU] Downloading prebuilt stable-diffusion.cpp CPU engine (${ENGINE_TAG}); no source checkout or C++ compilation."
-  command -v unzip >/dev/null 2>&1 || { echo "unzip is required for the prebuilt engine archive." >&2; exit 2; }
-  mkdir -p "$ROOT/engine"
-  ENGINE_TMP="${RUNNER_TEMP:-/tmp}/umn-vgpu-engine-$"
-  mkdir -p "$ENGINE_TMP"
-  archive="$ENGINE_TMP/${ENGINE_ARCHIVE}.part"
-  extract="$ENGINE_TMP/extract"
-  curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 30 "$ENGINE_URL" --output "$archive"
-  mkdir -p "$extract"
-  unzip -q "$archive" -d "$extract"
-  candidate="$(find "$extract" -type f -name sd-cli -print -quit)"
-  [[ -n "$candidate" && -s "$candidate" ]] || { echo "Pinned upstream release archive did not contain sd-cli." >&2; exit 3; }
-  install -m 0555 "$candidate" "$ENGINE"
-  # The upstream release ships the CLI with libstable-diffusion.so and its
-  # companion shared libraries. Install them beside the CLI for reliable lookup.
-  while IFS= read -r -d '' library; do
-    install -m 0555 "$library" "$ROOT/engine/$(basename "$library")"
-  done < <(find "$extract" \( -type f -o -type l \) -name '*.so*' -print0)
-  if [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]]; then
-    library_candidate="$(find "$extract" \( -type f -o -type l \) -name 'libstable-diffusion.so*' -print -quit)"
-    [[ -n "$library_candidate" ]] || { echo "Pinned release is missing libstable-diffusion.so." >&2; exit 4; }
-    install -m 0555 "$library_candidate" "$ROOT/engine/libstable-diffusion.so"
+ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
+ENGINE_BUILD="$ROOT/engine.new.$$"
+BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
+BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
+mkdir -p "$BUILD_CONTEXT" "$ENGINE_BUILD"
+cp "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
+cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
+FROM ubuntu:22.04
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake git ca-certificates pkg-config libopenblas-dev libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
+RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine
+DOCKERFILE
+command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
+docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
+rm -rf "$BUILD_CONTEXT"
+if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+  echo "[UMN vGPU] Building stable-diffusion.cpp natively for the Ubuntu 22.04 runtime ABI."
+  rm -rf "$ENGINE_BUILD"
+  mkdir -p "$ENGINE_BUILD"
+  BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
+  docker run --rm --network bridge --cpus "$BUILD_JOBS" \
+    --mount "type=bind,src=$DRIVER_ROOT,dst=/opt/umn-vgpu-driver,readonly" \
+    --mount "type=bind,src=$ENGINE_BUILD,dst=/out" \
+    --env UMN_VGPU_PREFIX=/out \
+    --env UMN_VGPU_SD_WORKDIR=/tmp/umn-stable-diffusion.cpp \
+    --env UMN_VGPU_BUILD_JOBS="$BUILD_JOBS" \
+    --env UMN_VGPU_CMAKE_LTO=ON \
+    --env UMN_VGPU_DGL_TEMPLATE_DIR=/opt/umn-vgpu-driver/vgpu_driver/dgl_templates \
+    "$BUILDER_TAG" bash -lc 'bash /usr/local/bin/umn-vgpu-build-sd-engine'
+  [[ -s "$ENGINE_BUILD/bin/sd-cli" ]] || { echo "Native stable-diffusion.cpp build did not produce sd-cli." >&2; exit 3; }
+  install -m 0555 "$ENGINE_BUILD/bin/sd-cli" "$ENGINE_BUILD/sd-cli"
+  export LD_LIBRARY_PATH="$ENGINE_BUILD/lib"
+  "$ENGINE_BUILD/sd-cli" -h >/dev/null
+  for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
+    "$ENGINE_BUILD/sd-cli" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
+  done
+  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
+  (cd "$ROOT" && find "$(basename "$ENGINE_BUILD")" -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
+  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
+  mv "$ENGINE_BUILD" "$ROOT/engine"
+  mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
+  if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
+    rm -rf "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
+    exit 4
   fi
-  (cd "$ROOT" && find engine -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > .umn-vgpu-engine.sha256.tmp)
-  mv -f "$ENGINE_MANIFEST.tmp" "$ENGINE_MANIFEST"
+  rm -rf "$ROOT/engine.previous.$$"
+  chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
+  find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
   chmod 0444 "$ENGINE_MANIFEST"
 else
-  echo "[UMN vGPU] Reusing checksum-verified prebuilt CPU engine."
+  echo "[UMN vGPU] Reusing checksum-verified Ubuntu 22.04 native engine cache."
 fi
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
-# Register the verified prebuilt runtime with the host loader as well as
-# keeping it beside sd-cli. This covers binaries that resolve their companion
-# library through the system loader rather than the inherited environment.
-install -d -m 0755 /usr/local/lib
-find "$ROOT/engine" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \;
-ldconfig
-export LD_LIBRARY_PATH="$ROOT/engine:/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-ldd_output="$(ldd "$ENGINE" 2>&1 || true)"
-missing_libraries="$(printf '%s\n' "$ldd_output" | awk '/not found/ {print $1}')"
-if [[ -n "$missing_libraries" ]]; then
-  echo "Prebuilt MTX 3060 engine has unresolved runtime libraries: $missing_libraries" >&2
-  echo "[UMN vGPU] Engine library inventory:" >&2
-  find "$ROOT/engine" /usr/local/lib -maxdepth 2 -name '*stable*diffusion*' -ls >&2 || true
-  printf '%s\\n' "$ldd_output" >&2
-  exit 5
-fi
+export LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "$ENGINE" -h >/dev/null
 for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
   "$ENGINE" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
 done
-chmod 0755 "$ROOT/engine"
-chmod 0555 "$ENGINE"
 mkdir -p "$ROOT/.download-logs"
 download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
