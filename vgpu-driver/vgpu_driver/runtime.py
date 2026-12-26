@@ -189,7 +189,7 @@ def benchmark_precision_suite(size=2048, repeats=5):
     inputs = [
         ("FP32", "NumPy/BLAS", "fp32", "auto", floats_a, floats_b),
         ("FP32", "PyTorch CPU", "fp32", "torch", floats_a, floats_b),
-        ("BF16", "PyTorch/oneDNN", "bf16", "torch", floats_a, floats_b),
+        ("BF16", "PyTorch CPU (oneDNN if available)", "bf16", "torch", floats_a, floats_b),
         ("FP16", "PyTorch CPU", "fp16", "torch", floats_a, floats_b),
         ("INT8", "PyTorch native int_mm", "int8", "torch",
          rng.integers(-8, 8, (size, size), dtype=np.int8),
