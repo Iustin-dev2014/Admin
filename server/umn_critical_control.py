@@ -716,11 +716,40 @@ def _auth_failure_key(request: Any) -> str:
 
 
 def restore_critical_control_maintenance_map() -> set[str]:
-    """Rebuild the Nginx 503 host map from the latest restored Admin Vault state."""
+    """Restore saved gates; fresh Admin workflows reconcile the full stack online."""
     state = _state_file()
     offline = set(state.get("offline_targets") or [])
+    if os.environ.get("UMN_ADMIN_RECOVER_ALL_ON_START") == "1":
+        units = _unit_inventory()
+        priority = {"containerd.service": 0, "docker.service": 1, "tailscaled.service": 2, "postgresql.service": 3, "redis-server.service": 4, "nginx.service": 8}
+        candidates = [item for item in units if (_is_managed_unit(str(item.get("name") or "")) or str(item.get("name") or "") in PROTECTED_UNITS) and not str(item.get("name") or "").startswith("umn-admin")]
+        for item in sorted(candidates, key=lambda x: (priority.get(str(x.get("name")), 5), str(x.get("name") or ""))):
+            name = str(item.get("name") or "")
+            if name and str(item.get("state") or "").upper() != "ACTIVE":
+                result = _sudo(["systemctl", "start", name], timeout=90)
+                if result.returncode:
+                    LOGGER.error("Admin startup could not start service %s: %s", name, (result.stderr or result.stdout)[-240:])
+        containers = _container_inventory()
+        for item in containers:
+            name = str(item.get("name") or "")
+            if name and str(item.get("state") or "").upper() != "RUNNING":
+                result = _sudo(["docker", "start", name], timeout=60)
+                if result.returncode:
+                    LOGGER.error("Admin startup could not start container %s: %s", name, (result.stderr or result.stdout)[-240:])
+        observed_services = _unit_inventory()
+        observed_containers = _container_inventory()
+        relevant = [item for item in observed_services if _is_managed_unit(str(item.get("name") or "")) or str(item.get("name") or "") in PROTECTED_UNITS]
+        offline = _reconcile_service_container_gate_set(offline, relevant, observed_containers)
+        state["site_modes"] = {}
+        state["offline_targets"] = sorted(offline)
+        gates = {target for target in offline if str(target).endswith(".service") or _is_managed_container(str(target))}
+        state["full_stop_active"] = bool(gates)
+        if not gates:
+            state.pop("last_full_stop_snapshot", None)
+            state.pop("service_only_snapshot", None)
+        _save_state(state)
     _write_maintenance_map(offline)
-    return set()
+    return offline
 
 
 def register_critical_control_routes(
