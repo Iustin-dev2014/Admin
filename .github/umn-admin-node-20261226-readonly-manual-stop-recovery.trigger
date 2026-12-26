@@ -1,0 +1,1 @@
+Deploy the verified DASHBIRD Critical Control fixes: robust recovery module import and individual mega-warning STOP for every protected/read-only inventory service and container. Preserve complete inventory and exclude all read-only/protected components from bulk stop operations.
