@@ -91,7 +91,8 @@ def private_host_args():
  # DNS hostname in HTTPS URLs for SNI and certificate hostname verification.
  if not ADMIN_IP:
   raise RuntimeError("UMN_ADMIN_TAILSCALE_IP is required for private NEXORA service mappings.")
- return ["--add-host",f"pypi.api.umn.internal:{ADMIN_IP}",
+ return ["--add-host",f"admin.umn.internal:{ADMIN_IP}",
+         "--add-host",f"pypi.api.umn.internal:{ADMIN_IP}",
          "--add-host",f"signup.api.umn.internal:{ADMIN_IP}"]
 def peers():
  try:
