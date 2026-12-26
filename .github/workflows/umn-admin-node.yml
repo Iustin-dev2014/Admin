@@ -441,7 +441,7 @@ jobs:
           restore-keys: |
             umn-permanent-20261225-ai-gemma-v1-${{ runner.os }}-${{ runner.arch }}
 
-      - name: Check whether the permanent AI memory branch already exists
+      - name: Check whether the permanent AI memory branch has completed legacy migration
         id: ai-memory-branch-check
         shell: bash
         env:
@@ -449,14 +449,24 @@ jobs:
         run: |
           set -euo pipefail
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
-          if git -c http.extraheader="$AUTH_HEADER" ls-remote --heads "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/cache-ai-memory-2026 | grep -q 'refs/heads/cache-ai-memory-2026$'; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          if git -c http.extraheader="$AUTH_HEADER" fetch --no-tags --depth=1 origin refs/heads/cache-ai-memory-2026:refs/remotes/origin/cache-ai-memory-2026 >/dev/null 2>&1; then
+            if git show refs/remotes/origin/cache-ai-memory-2026:cache-ai-memory-2026.migrated >/dev/null 2>&1; then
+              echo "migrated=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "migrated=false" >> "$GITHUB_OUTPUT"
+            fi
           else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "migrated=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Restore persistent UMN AI memory snapshot
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/umn-ai-memory-cache.sh restore
+
       - name: One-time migration of existing AI memory into the permanent branch
-        if: steps.ai-memory-branch-check.outputs.exists != 'true'
+        if: steps.ai-memory-branch-check.outputs.migrated != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -469,11 +479,6 @@ jobs:
             umn-permanent-20261225-ai-memory-v3-${{ runner.os }}-${{ runner.arch }}-checkpoint-
             umn-permanent-20261225-ai-memory-v2-${{ runner.os }}-${{ runner.arch }}
             umn-permanent-20261219-ai-memory-${{ runner.os }}-${{ runner.arch }}
-      - name: Restore persistent UMN AI memory snapshot
-        shell: bash
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/umn-ai-memory-cache.sh restore
 
       - name: Initialize and verify persistent UMN AI memory database
         shell: bash
