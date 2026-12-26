@@ -98,6 +98,9 @@ def test_precision_suite_reports_each_dtype_separately():
     report = runtime.benchmark_precision_suite(size=128, repeats=1)
     assert report["benchmark"] == "umn-vgpu-cpu-gemm-precision-suite"
     assert {item["precision"] for item in report["measurements"]} == {"FP32", "BF16", "FP16", "INT8"}
+    assert any(item["backend"] == "NumPy/BLAS" for item in report["measurements"])
+    assert any(item["backend"] == "PyTorch CPU" for item in report["measurements"])
+    assert report["available_backends"]
     assert report["best"] is None or report["best"]["status"] == "measured"
 
 
