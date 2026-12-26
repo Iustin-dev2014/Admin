@@ -516,6 +516,40 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertEqual(env["JUPYTERHUB_API_TOKEN"], "test-token")
         self.assertEqual(env["UMN_VGPU_MODE"], "cpu")
 
+    def test_accelerator_preference_survives_spawner_state_reload_without_app_db_row(self):
+        import sqlite3
+        from server import umn_nexora_hub
+        original = UMNNexoraSpawner()
+        original.user = SimpleNamespace(name="test-user")
+        original.accelerator_selection = {
+            "mode": "vgpu", "accelerator_model": "mtx3060", "profile": "compute"
+        }
+        restored = UMNNexoraSpawner()
+        restored.user = SimpleNamespace(name="test-user")
+        restored.load_state(original.get_state())
+        restored.get_env = lambda: {
+            "JUPYTERHUB_SERVICE_URL": "http://127.0.0.1:0",
+            "JUPYTERHUB_API_TOKEN": "test-token",
+        }
+        restored.runner = None  # The first environment preview happens before runner selection.
+        db = sqlite3.connect(":memory:")
+        db.row_factory = sqlite3.Row
+        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
+            with patch.object(umn_nexora_hub, "connect", return_value=db):
+                env = spawner_module.singleuser_environment(restored)
+        self.assertEqual(env["UMN_VGPU_MODE"], "vgpu")
+        self.assertEqual(env["UMN_VGPU_MODEL"], "mtx3060")
+        self.assertEqual(env["UMN_VGPU_PROFILE"], "compute")
+        self.assertEqual(env["UMN_VGPU_THREADS"], "3")
+        db.close()
+
+    def test_admin_node_maps_dashbird_hostname_for_host_side_nexora_requests(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn("admin.umn.internal mail.umn.internal", workflow)
+        self.assertIn("getent ahostsv4 admin.umn.internal", workflow)
+        self.assertIn('DNS_ADMIN_RESULT="$(dig +time=3 +tries=1 +short @"$ADMIN_IP" admin.umn.internal A)"', workflow)
+
     def test_persisted_mtx_2080_and_3060_preferences_are_injected_into_spawn_environment(self):
         import sqlite3
         from server import umn_nexora_hub
