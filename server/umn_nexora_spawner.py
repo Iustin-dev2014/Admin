@@ -687,6 +687,10 @@ ROOT={q}
 [ -s "$ROOT/engine/.umn-engine-build" ]
 grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build"
 grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build"
+CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
+CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, - || true)"
+CPU_SIGNATURE="$(printf '%s|%s' "$CPU_MODEL" "$CPU_FLAGS" | sha256sum | awk '{print $1}')"
+grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$ROOT/engine/.umn-engine-build"
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
@@ -710,13 +714,14 @@ fi
 mkdir -p "$ROOT"
 tar -C "$ROOT" -xf -
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
-chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
+chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine" "$ROOT/engine/bin" "$ROOT/engine/lib" "$ROOT/.engine-build-src" "$ROOT/.engine-build-src/vgpu_driver" "$ROOT/.engine-build-src/vgpu_driver/dgl_templates"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
 find "$ROOT/engine" -type f -exec chmod 0444 {{}} +
-chmod 0555 "$ROOT/engine/sd-cli"
+find "$ROOT/.engine-build-src" -type f -exec chmod 0444 {{}} +
+chmod 0555 "$ROOT/engine/sd-cli" "$ROOT/engine/bin/sd-cli" "$ROOT/.engine-build-src/build-vgpu-engine-cache.sh"
 """
  source=subprocess.Popen(
-  ["tar","-C",str(source_root),"-cf","-","image","video","engine",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
+  ["tar","-C",str(source_root),"-cf","-","image","video","engine",".engine-build-src",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
   stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=_subprocess_env())
  try:
   destination=subprocess.Popen(_remote_runner_ssh_args(runner,remote),stdin=source.stdout,
@@ -772,8 +777,20 @@ sudo -n env -u HTTP_PROXY -u HTTPS_PROXY -u ALL_PROXY -u http_proxy -u https_pro
    _copy_vgpu_cache_to_runner(root,r)
    remote_check=host(r,verify,timeout=120,check=False)
    if remote_check.returncode:
-    detail=(remote_check.stderr or remote_check.stdout or b"remote checksum verification failed").decode("utf-8","replace")[-3000:]
-    raise RuntimeError(f"MTX 3060 cache on runner {r['id']} failed SHA-256 verification: {detail}")
+    print(f"[NEXORA MTX 3060] Runner {r['id']} has a different CPU signature or stale native engine; rebuilding locally from verified model weights.")
+    build_local=f"""set -Eeuo pipefail
+ROOT={shlex.quote(root)}
+DRIVER_ROOT="$ROOT/.engine-build-src"
+env UMN_VGPU_MODELS_DIR="$ROOT" UMN_VGPU_DRIVER_ROOT="$DRIVER_ROOT" bash "$DRIVER_ROOT/build-vgpu-engine-cache.sh"
+"""
+    local_build=host(r,build_local,timeout=4*60*60,check=False)
+    if local_build.returncode:
+     detail=(local_build.stderr or local_build.stdout or b"runner-native engine build failed").decode("utf-8","replace")[-5000:]
+     raise RuntimeError(f"Runner-native MTX 3060 engine build on {r['id']} failed: {detail}")
+    remote_check=host(r,verify,timeout=120,check=False)
+    if remote_check.returncode:
+     detail=(remote_check.stderr or remote_check.stdout or b"remote CPU-signature verification failed").decode("utf-8","replace")[-3000:]
+     raise RuntimeError(f"MTX 3060 runner-native cache on {r['id']} failed final verification: {detail}")
   print(f"[NEXORA MTX 3060] Runner {r['id']} has a checksum-verified local cache copy.")
 
 def network(r,user):
