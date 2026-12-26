@@ -70,3 +70,8 @@ AI MEMORY MIGRATION SAFETY:
 - If the marker is absent, first restore the branch snapshot, then restore the latest legacy AI-memory cache via the one-time restore-only migration step, then save the merged result to the branch. The save helper must commit cache-ai-memory-2026.migrated alongside the archive.
 - Future runs skip the legacy restore only after the marker is present.
 - Verify that the first successful save creates both cache-ai-memory-2026.tar.zst and cache-ai-memory-2026.migrated.
+
+
+AI MEMORY FINAL SAFETY CHECK:
+- The branch previously received a snapshot before legacy cache migration was confirmed. Ignore the older cache-ai-memory-2026.migrated marker.
+- Migration is complete only when cache-ai-memory-2026.migrated-v2 exists. Restore the legacy AI-memory cache once more when that marker is absent, then write the v2 marker with the latest archive.
