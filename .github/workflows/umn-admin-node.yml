@@ -685,8 +685,7 @@ jobs:
           fi
           test -s "$MODEL_FILE"
 
-          # Only Qwen3-4B is retained. Remove any draft-model artifact restored from an older cache.
-          rm -f "$GITHUB_WORKSPACE/.umn-ai-models/Qwen3-0.6B-Q4_K_M.gguf"
+          # Legacy Qwen draft artifacts are left untouched; only Qwen3-4B is selected by this runtime.
 
           echo "[UMN AI CPU] Architecture: $(uname -m)"
           lscpu | grep -E '^(Vendor ID|Model name|CPU family|Model|Stepping|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket):' || true
@@ -902,23 +901,31 @@ jobs:
           GEMMA_FILE="$GITHUB_WORKSPACE/.umn-ai-models/gemma-4-E2B-it-Q4_0.gguf"
           GEMMA_SHA256="8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52"
           GEMMA_ENABLED=false
-          if [ ! -s "$GEMMA_FILE" ]; then
-            echo "[UMN AI] Downloading official instruction-tuned Gemma 4 E2B Q4_0 (2.84 GB)."
-            if ! curl -fL --retry 5 --retry-all-errors --connect-timeout 15 \
-              "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" \
-              -o "$GEMMA_FILE"; then
-              echo "::warning::Gemma 4 E2B download failed; Qwen3-4B remains available."
-              rm -f "$GEMMA_FILE"
-            fi
-          fi
+          GEMMA_VALID=false
           if [ -s "$GEMMA_FILE" ]; then
             ACTUAL_SHA="$(sha256sum "$GEMMA_FILE" | awk '{print $1}')"
-            if [ "$ACTUAL_SHA" != "$GEMMA_SHA256" ]; then
-              echo "::warning::Gemma GGUF checksum mismatch; refusing to run the downloaded model."
-              rm -f "$GEMMA_FILE"
+            if [ "$ACTUAL_SHA" = "$GEMMA_SHA256" ]; then
+              GEMMA_VALID=true
+            else
+              echo "::warning::Existing Gemma cache checksum mismatch; preserving it while preparing a verified replacement."
             fi
           fi
-          if [ -s "$GEMMA_FILE" ]; then
+          if [ "$GEMMA_VALID" != "true" ]; then
+            GEMMA_PART="$GEMMA_FILE.part"
+            echo "[UMN AI] Downloading Gemma 4 E2B into a separate resumable cache file."
+            if curl -fL --retry 5 --retry-all-errors --connect-timeout 15 "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf?download=true" -o "$GEMMA_PART"; then
+              PART_SHA="$(sha256sum "$GEMMA_PART" | awk '{print $1}')"
+              if [ "$PART_SHA" = "$GEMMA_SHA256" ]; then
+                mv -f "$GEMMA_PART" "$GEMMA_FILE"
+                GEMMA_VALID=true
+              else
+                echo "::warning::Gemma partial failed SHA-256 verification; existing model and partial are preserved."
+              fi
+            else
+              echo "::warning::Gemma download failed; partial data is preserved and Qwen3-4B remains available."
+            fi
+          fi
+          if [ "$GEMMA_VALID" = "true" ]; then
             CORES="$(nproc)"
             THREADS="$(( (CORES * 80 + 99) / 100 ))"
             [ "$THREADS" -ge 1 ] || THREADS=1
