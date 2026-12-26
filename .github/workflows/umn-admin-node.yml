@@ -2624,6 +2624,15 @@ jobs:
           print("Verified Nextcloud DAV backend and encrypted login-credentials authentication.")
           PY
 
+          # Verify the private WebDAV listener before binding Nextcloud's root storage to it.
+          DAV_PRECHECK_CODE="$(curl --noproxy '*' --silent --show-error --max-time 10 -o /dev/null -w '%{http_code}' "http://$ADMIN_IP:8787/cloud/webdav/" || true)"
+          if [ "$DAV_PRECHECK_CODE" != "401" ]; then
+            echo "::error::Private UMN Cloud WebDAV listener returned HTTP $DAV_PRECHECK_CODE; expected 401 for an unauthenticated probe."
+            sudo ss -ltnp '( sport = :8787 )' || true
+            tail -n 120 logs/umn-api.log 2>/dev/null || true
+            exit 1
+          fi
+          echo "PASS: private UMN Cloud WebDAV listener is reachable on $ADMIN_IP:8787 and correctly challenges unauthenticated requests."
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-before.json
           # UMN Cloud is the user's entire Nextcloud file namespace, not a nested folder.
           # Reuse an existing verified root mount across workflow restarts so mount IDs
@@ -3050,9 +3059,13 @@ jobs:
             --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
             --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
             --legacy-host legacy.cloud.umn.internal \
-            --share-host share.cloud.umn.internal; then
+            --share-host share.cloud.umn.internal 2>&1 | tee runtime/umn-nextcloud/auth-smoke.log; then
             NEXTCLOUD_AUTH_SMOKE_FAILED=1
-            echo "::warning::Nextcloud identity/WebDAV smoke verification failed. The container and public HTTP health checks are healthy, so the service remains ONLINE; this optional integration test will not gate the site or stop Nextcloud."
+            if grep -Fq "unavailable external-storage error" runtime/umn-nextcloud/auth-smoke.log; then
+              echo "::error::UMN Cloud root storage is unavailable through Nextcloud; refusing to report Cloud as healthy."
+              exit 1
+            fi
+            echo "::warning::Nextcloud identity smoke verification failed for a non-storage integration check. The HTTP service remains online."
           fi
 
           # Password-rotation verification is useful, but it is not a service
@@ -3071,9 +3084,13 @@ jobs:
                 --valid-user "$SMOKE_EMAIL" --valid-username "$SMOKE_USER" \
                 --valid-password "$SMOKE_PASSWORD" --valid-uid "$SMOKE_USER" \
                 --legacy-host legacy.cloud.umn.internal \
-                --share-host share.cloud.umn.internal; then
+                --share-host share.cloud.umn.internal 2>&1 | tee runtime/umn-nextcloud/auth-smoke-after-password-rotation.log; then
                 NEXTCLOUD_AUTH_SMOKE_FAILED=1
-                echo "::warning::Nextcloud password-rotation integration check failed; Nextcloud remains online."
+                if grep -Fq "unavailable external-storage error" runtime/umn-nextcloud/auth-smoke-after-password-rotation.log; then
+                  echo "::error::UMN Cloud root storage became unavailable after password rotation."
+                  exit 1
+                fi
+                echo "::warning::Nextcloud password-rotation integration check failed for a non-storage reason; Nextcloud remains online."
               else
                 echo "PASS: Nextcloud password changes are written to the shared UMN accounts database."
               fi
