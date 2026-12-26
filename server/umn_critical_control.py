@@ -1370,7 +1370,15 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="Invalid workflow run ID."), 400
         if kind == "personal":
             try:
-                repository = load_personal_runner_admin_module().find_personal_runner_repository(run_id)
+                runner_admin = load_personal_runner_admin_module()
+                requested_repository = str(request.args.get("repository") or "").strip()
+                if requested_repository:
+                    allowed_repositories = runner_admin.configured_personal_runner_repositories()
+                    if requested_repository.lower() not in {item.lower() for item in allowed_repositories}:
+                        return jsonify(ok=False, error="The selected Personal Runner repository is not configured in DASHBIRD."), 403
+                    repository = requested_repository
+                else:
+                    repository = runner_admin.find_personal_runner_repository(run_id)
             except Exception as exc:
                 return jsonify(ok=False, error="Personal Runner repository lookup failed: " + str(exc)[:180]), 404
             expected_paths = {".github/workflows/umn-personal-runner.yml"}
@@ -1400,7 +1408,10 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="Unknown device workflow type."), 400
         try:
             runner_admin = load_personal_runner_admin_module()
-            data = runner_admin.fetch_github_run_logs(repository, run_id)
+            data = runner_admin.fetch_github_run_logs(
+                repository, run_id,
+                ".github/workflows/umn-personal-runner.yml" if kind == "personal" else None,
+            )
             if data.get("path") not in expected_paths:
                 return jsonify(ok=False, error="The selected run does not belong to the approved UMN device workflow."), 403
             return jsonify(data)
@@ -1499,8 +1510,8 @@ def register_critical_control_routes(
         raw_targets = payload.get("targets")
         if action not in {"start", "stop"} or not isinstance(raw_targets, list) or not 1 <= len(raw_targets) <= 250:
             return jsonify(ok=False, error="Choose between 1 and 250 valid service/container targets."), 400
-        if _state_file().get("full_stop_active"):
-            return jsonify(ok=False, error="FULL STOP mode is active. Use FULL START to restore the fleet."), 409
+        if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
+            return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
         try:
             current = inventory()
             service_states = {x["name"]: x for x in current["services"]}
@@ -1655,6 +1666,8 @@ def register_critical_control_routes(
             return jsonify(ok=False, error="This system unit is protected or not managed by UMN."), 403
         if target_type == "container" and not _is_managed_container(name):
             return jsonify(ok=False, error="This container is protected or not managed by UMN."), 403
+        if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
+            return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
         with _LOCK:
             if _JOB.get("state") == "running":
                 return jsonify(ok=False, error="Another lifecycle operation is already running."), 409
