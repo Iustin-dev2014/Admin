@@ -407,6 +407,11 @@ def main() -> int:
             auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
         )
         print(f"Nextcloud DAV using UMN username: HTTP {nextcloud_dav.status_code}")
+        if nextcloud_dav.status_code == 503:
+            raise SystemExit(
+                "unavailable external-storage error: Nextcloud DAV returned HTTP 503 "
+                "for the UMN Cloud root; its external storage mount is not available."
+            )
         if nextcloud_dav.status_code != 207:
             raise SystemExit(
                 "Nextcloud DAV did not authenticate the shared UMN username; "
