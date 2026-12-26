@@ -87,7 +87,11 @@ if len(reset_steps) != 1 or ".github/scripts/umn-reset-service-caches.sh" not in
 reset_helper = (ROOT / ".github" / "scripts" / "umn-reset-service-caches.sh").read_text(encoding="utf-8")
 if "actions/caches" not in reset_helper or "cache-reset-2027-01.done" not in reset_helper:
     raise SystemExit("The reset helper must delete old reusable caches and write its one-time completion marker.")
-if "while IFS=if "actions/cache/restore" in reset_helper or "restore-keys:" in reset_helper or "git fetch" in reset_helper:
+if "while IFS=$(printf '\\011') read -r cache_id cache_key" not in reset_helper:
+    raise SystemExit("The cache reset helper must split cache IDs and keys using a real TAB delimiter.")
+if '[[ ! "$cache_id" =~ ^[0-9]+$ ]]' not in reset_helper:
+    raise SystemExit("The cache reset helper must validate numeric cache IDs before constructing DELETE URLs.")
+if "actions/cache/restore" in reset_helper or "restore-keys:" in reset_helper or "git fetch" in reset_helper:
     raise SystemExit("The reset helper must delete old cache entries only; it must never restore or migrate them.")
 
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
