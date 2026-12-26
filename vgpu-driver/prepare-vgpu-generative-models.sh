@@ -15,8 +15,8 @@ DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"
 [[ "$ROOT" = /* ]] || { echo "UMN_VGPU_MODELS_DIR must be absolute." >&2; exit 2; }
 [[ ! -L "$ROOT" ]] || { echo "Refusing symlink model-cache root: $ROOT" >&2; exit 2; }
 mkdir -p "$ROOT/image" "$ROOT/video"
-touch "$ROOT/.umn-vgpu-write-test"
-rm -f "$ROOT/.umn-vgpu-write-test"
+WRITE_TEST="${RUNNER_TEMP:-/tmp}/umn-vgpu-write-test-$"
+touch "$WRITE_TEST"
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video"
 # A first provisioning needs room for the full model set; with valid model
 # weights, only the small prebuilt runtime archive and extraction space are needed.
@@ -55,8 +55,8 @@ download() {
   if [[ -s "$target" ]]; then
     actual="$(sha256sum "$target" | awk '{print $1}')"
     if [[ "$actual" == "$expected" ]]; then echo "VERIFIED $target"; return 0; fi
-    echo "Removing incomplete or checksum-invalid cache file: $target" >&2
-    rm -f -- "$target" "$part"
+    echo "Existing checksum-invalid cache file is preserved until its verified replacement is ready: $target" >&2
+    part="${target}.repair.part"
   fi
   local base_args=(--fail --location --silent --show-error --retry 20 --retry-all-errors --retry-delay 3 --connect-timeout 60 --keepalive-time 30 --speed-time 180 --speed-limit 16384 --max-time 0)
   if [[ -n "${HF_TOKEN:-}" ]]; then
@@ -71,11 +71,11 @@ download() {
         rc=$?
       fi
       if [[ "$rc" -eq 33 ]]; then
-        rm -f -- "$part"
-        rc=0
+        part="${target}.retry-${attempt}.part"
+        if curl "${base_args[@]}" "$url" --output "$part"; then rc=0; else rc=$?; fi
       fi
     else
-      rm -f -- "$part"
+      if [[ -s "$part" ]]; then part="${target}.retry-${attempt}.part"; fi
       if curl "${base_args[@]}" "$url" --output "$part"; then rc=0; else rc=$?; fi
     fi
     if [[ "$rc" -ne 0 ]]; then
@@ -84,7 +84,7 @@ download() {
     fi
     if [[ ! -s "$part" ]]; then
       echo "Download produced an empty file for $target." >&2
-      rm -f -- "$part"
+      part="${target}.retry-${attempt}.part"
       continue
     fi
     actual="$(sha256sum "$part" | awk '{print $1}')"
@@ -94,10 +94,10 @@ download() {
       echo "VERIFIED $target"
       return 0
     fi
-    echo "SHA-256 mismatch for $target (expected $expected, got $actual); discarding partial and retrying from zero." >&2
-    rm -f -- "$part"
+    echo "SHA-256 mismatch for $target (expected $expected, got $actual); preserving partial and retrying at a new path." >&2
+    part="${target}.retry-${attempt}.part"
   done
-  echo "Unable to prepare a verified model file after a clean retry: $target" >&2
+  echo "Unable to prepare a verified model file after retry; all existing cache data remains preserved: $target" >&2
   return 3
 }
 # Verify the small prebuilt engine first, then saturate the Admin Node's
@@ -116,10 +116,10 @@ if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]] || [
   echo "[UMN vGPU] Downloading prebuilt stable-diffusion.cpp CPU engine (${ENGINE_TAG}); no source checkout or C++ compilation."
   command -v unzip >/dev/null 2>&1 || { echo "unzip is required for the prebuilt engine archive." >&2; exit 2; }
   mkdir -p "$ROOT/engine"
-  archive="$ROOT/engine/${ENGINE_ARCHIVE}.part"
-  extract="$ROOT/engine/.extract"
-  rm -f -- "$archive"
-  rm -rf -- "$extract"
+  ENGINE_TMP="${RUNNER_TEMP:-/tmp}/umn-vgpu-engine-$"
+  mkdir -p "$ENGINE_TMP"
+  archive="$ENGINE_TMP/${ENGINE_ARCHIVE}.part"
+  extract="$ENGINE_TMP/extract"
   curl --fail --location --silent --show-error --retry 5 --retry-all-errors --connect-timeout 30 "$ENGINE_URL" --output "$archive"
   mkdir -p "$extract"
   unzip -q "$archive" -d "$extract"
@@ -136,8 +136,6 @@ if [[ ! -x "$ENGINE" ]] || [[ ! -s "$ROOT/engine/libstable-diffusion.so" ]] || [
     [[ -n "$library_candidate" ]] || { echo "Pinned release is missing libstable-diffusion.so." >&2; exit 4; }
     install -m 0555 "$library_candidate" "$ROOT/engine/libstable-diffusion.so"
   fi
-  rm -f -- "$archive"
-  rm -rf -- "$extract"
   (cd "$ROOT" && find engine -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > .umn-vgpu-engine.sha256.tmp)
   mv -f "$ENGINE_MANIFEST.tmp" "$ENGINE_MANIFEST"
   chmod 0444 "$ENGINE_MANIFEST"
@@ -201,7 +199,6 @@ if [[ "$download_rc" -ne 0 ]]; then
   for log in "$ROOT"/.download-logs/*.log; do echo "===== $log =====" >&2; tail -n 80 "$log" >&2 || true; done
   exit "$download_rc"
 fi
-rm -rf "$ROOT/.download-logs"
 
 manifest_tmp="$ROOT/.umn-vgpu-models.sha256.tmp"
 cat > "$manifest_tmp" <<EOF
