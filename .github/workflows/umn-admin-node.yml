@@ -2717,7 +2717,7 @@ jobs:
           users=mount.get("applicable_users",mount.get("applicableUsers",[])) or []
           if mid is None: raise SystemExit("UMN Cloud root mount has no ID.")
           host=str(config.get("host") or "")
-          valid_host=host=="legacy.cloud.umn.internal"
+          valid_host=host in {"legacy.cloud.umn.internal", "127.0.0.1:8787"}
           if host.endswith(":8787"):
               try:
                   import ipaddress
