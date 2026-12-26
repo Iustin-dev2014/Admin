@@ -20,15 +20,24 @@ if [ "${UMN_VGPU_MODE:-cpu}" = "vgpu" ]; then
     cp -R /opt/umn-vgpu-driver/. "$VGPU_BUILD_DIR/"
     chmod -R u+rwX "$VGPU_BUILD_DIR"
     [ -s "$VGPU_BUILD_DIR/vgpu_driver/backend.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/profiles.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/generation.py" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ] && [ -s "$VGPU_BUILD_DIR/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ] || { echo "NEXORA VGPU runtime copy is incomplete: required modules were not copied." >&2; exit 1; }
+    # Install into an explicit per-container prefix instead of relying on
+    # Python's user-site auto-discovery. JupyterHub may disable user-site
+    # packages in its spawned environment; PYTHONPATH makes this install
+    # deterministic for both the entrypoint checks and the notebook process.
+    VGPU_PYTHON_SITE="$HOME/.local/lib/python3.12/site-packages"
+    mkdir -p "$VGPU_PYTHON_SITE" "$HOME/.local/bin"
     # Keep stdout machine-readable for `vgpu info` and `vgpu benchmark-kernels`;
     # pip installation diagnostics belong on stderr.
-    UMN_VGPU_NATIVE_BUILD=1 python -m pip install --user --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
+    UMN_VGPU_NATIVE_BUILD=1 python -m pip install --prefix "$HOME/.local" --no-cache-dir --no-build-isolation --no-deps "$VGPU_BUILD_DIR" 1>&2
+    export PYTHONPATH="$VGPU_PYTHON_SITE${PYTHONPATH:+:$PYTHONPATH}"
+    export PATH="$HOME/.local/bin:$PATH"
     python -c 'import vgpu_driver.backend as backend; assert callable(backend.discover_backends)' || { echo "NEXORA VGPU install is incomplete: vgpu_driver.backend cannot be imported." >&2; exit 1; }
     if [ "${UMN_VGPU_MODEL:-mtx2080}" = "mtx3060" ] && [ ! -x /opt/umn-vgpu/models/engine/sd-cli ]; then
       echo "NEXORA VGPU driver is ready, but MTX 3060 generation is waiting for the Admin-managed runner engine cache at /opt/umn-vgpu/models/engine/sd-cli."
     fi
     rm -rf "$VGPU_BUILD_DIR"
   fi
+  export PYTHONPATH="$HOME/.local/lib/python3.12/site-packages${PYTHONPATH:+:$PYTHONPATH}"
   export PATH="$HOME/.local/bin:$PATH"
   python -c 'import vgpu_driver; r=vgpu_driver.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "3.0.0"'
 else
