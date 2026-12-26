@@ -100,83 +100,9 @@ download() {
   echo "Unable to prepare a verified model file after retry; all existing cache data remains preserved: $target" >&2
   return 3
 }
-# Verify the small prebuilt engine first, then saturate the Admin Node's
-# outbound bandwidth with four independent checksum-pinned model transfers.
-
-# Build stable-diffusion.cpp inside a pinned Ubuntu 22.04 builder. This
-# keeps the engine ABI at glibc 2.35 and avoids copying host libc/loader files
-# into the NEXORA container. The model cache remains host-owned and read-only
-# to notebook containers; only this privileged provisioning step writes it.
-ENGINE="$ROOT/engine/sd-cli"
-ENGINE_MANIFEST="$ROOT/.umn-vgpu-engine.sha256"
-ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
-ENGINE_BUILD="$ROOT/engine.new.$$"
-BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
-BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
-mkdir -p "$BUILD_CONTEXT"
-cp "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
-cp "$DRIVER_ROOT/benchmark-sd-engine-builds.sh" "$BUILD_CONTEXT/benchmark-sd-engine-builds.sh"
-cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
-FROM ubuntu:22.04
-ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake git clang llvm llvm-dev lld python3 ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
-    && find /var/lib/apt/lists -mindepth 1 -delete
-COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
-COPY benchmark-sd-engine-builds.sh /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
-RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
-DOCKERFILE
-command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
-docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
-find "$BUILD_CONTEXT" -mindepth 1 -delete
-rmdir "$BUILD_CONTEXT"
-if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "commit=$ENGINE_COMMIT" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/dev/null || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
-  echo "[UMN vGPU] Building stable-diffusion.cpp natively for the Ubuntu 22.04 runtime ABI."
-  if [[ -d "$ENGINE_BUILD" ]]; then find "$ENGINE_BUILD" -mindepth 1 -delete; fi
-  mkdir -p "$ENGINE_BUILD"
-  BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
-  docker run --rm --network bridge --cpus "$BUILD_JOBS" \
-    --mount "type=bind,src=$DRIVER_ROOT,dst=/opt/umn-vgpu-driver,readonly" \
-    --mount "type=bind,src=$ENGINE_BUILD,dst=/out" \
-    --env UMN_VGPU_PREFIX=/out \
-    --env UMN_VGPU_SD_WORKDIR=/tmp/umn-stable-diffusion.cpp \
-    --env UMN_VGPU_BUILD_JOBS="$BUILD_JOBS" \
-    --env UMN_VGPU_CMAKE_LTO=ON \
-    --env UMN_VGPU_DGL_TEMPLATE_DIR=/opt/umn-vgpu-driver/vgpu_driver/dgl_templates \
-    "$BUILDER_TAG" bash -lc 'bash /usr/local/bin/umn-vgpu-build-sd-engine'
-  [[ -s "$ENGINE_BUILD/bin/sd-cli" ]] || { echo "Native stable-diffusion.cpp build did not produce sd-cli." >&2; exit 3; }
-  install -m 0555 "$ENGINE_BUILD/bin/sd-cli" "$ENGINE_BUILD/sd-cli"
-  export LD_LIBRARY_PATH="$ENGINE_BUILD/lib"
-  "$ENGINE_BUILD/sd-cli" -h >/dev/null
-  for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
-    "$ENGINE_BUILD/sd-cli" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
-  done
-  printf "abi=ubuntu-22.04\\ncommit=%s\\n" "$ENGINE_COMMIT" > "$ENGINE_BUILD/.umn-engine-build"
-  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
-  mv "$ENGINE_BUILD" "$ROOT/engine"
-  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
-  (cd "$ROOT" && find engine \( -type f -o -type l \) -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
-  mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
-  if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
-    find "$ROOT/engine" -mindepth 1 -delete
-    rmdir "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
-    exit 4
-  fi
-  find "$ROOT/engine.previous.$$" -mindepth 1 -delete
-  rmdir "$ROOT/engine.previous.$$"
-  chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
-  find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
-  chmod 0444 "$ENGINE_MANIFEST"
-else
-  echo "[UMN vGPU] Reusing checksum-verified Ubuntu 22.04 native engine cache."
-fi
-(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256)
-export LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-"$ENGINE" -h >/dev/null
-for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
-  "$ENGINE" -M dgl --script "$DRIVER_ROOT/vgpu_driver/dgl_templates/$template" --check
-done
+# The verified model weights are provisioned on Admin Node. The native engine
+# is built after the weights arrive, and its CPU signature is recorded so a
+# Personal Runner with a different ISA can rebuild its own local engine cache.
 mkdir -p "$ROOT/.download-logs"
 download "$IMAGE_URL" "$IMAGE" "$IMAGE_SHA" >"$ROOT/.download-logs/image.log" 2>&1 & PID_IMAGE=$!
 download "$VIDEO_URL" "$VIDEO" "$VIDEO_SHA" >"$ROOT/.download-logs/video.log" 2>&1 & PID_VIDEO=$!
@@ -222,36 +148,20 @@ EOF
 mv "$manifest_tmp" "$ROOT/.umn-vgpu-models.sha256"
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
 
-# Compare GCC/Clang, LTO on/off, and PGO on the actual RealVisXL inference
-# workload. Only promote the winner after a successful image and loader test.
-if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/dev/null; then
-  ENGINE_MATRIX="$ROOT/engine.matrix.$$"
-  if [[ -d "$ENGINE_MATRIX" ]]; then find "$ENGINE_MATRIX" -mindepth 1 -delete; fi
-  mkdir -p "$ENGINE_MATRIX"
-  BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
-  if ! docker run --rm --network bridge --cpus "$BUILD_JOBS" \
-    --mount "type=bind,src=$DRIVER_ROOT,dst=/opt/umn-vgpu-driver,readonly" \
-    --mount "type=bind,src=$ROOT/image,dst=/models/image,readonly" \
-    --mount "type=bind,src=$ENGINE_MATRIX,dst=/out" \
-    --env UMN_VGPU_DRIVER_ROOT=/opt/umn-vgpu-driver \
-    --env UMN_VGPU_IMAGE_MODEL=/models/image/realvisxl-v5.0-lightning-Q4_K.gguf \
-    --env UMN_VGPU_MATRIX_WORKDIR=/tmp/umn-vgpu-engine-matrix \
-    --env UMN_VGPU_MATRIX_OUTPUT=/out \
-    "$BUILDER_TAG" bash /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds; then
-    echo "GCC/Clang/LTO/PGO engine comparison failed; the previous native engine is preserved." >&2
-    find "$ENGINE_MATRIX" -mindepth 1 -delete
-    rmdir "$ENGINE_MATRIX"
-    exit 5
-  fi
-  [[ -x "$ENGINE_MATRIX/sd-cli" && -s "$ENGINE_MATRIX/.umn-engine-build" ]] || { echo "Compiler matrix did not produce a verified winner." >&2; exit 6; }
-  export LD_LIBRARY_PATH="$ENGINE_MATRIX/lib"
-  "$ENGINE_MATRIX/sd-cli" -h >/dev/null
-  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
-  mv "$ENGINE_MATRIX" "$ROOT/engine"
-  manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
-  (cd "$ROOT" && find engine \( -type f -o -type l \) -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
-  mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
-  if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
+# Stage the small build toolchain and DGL templates in the persistent
+# cache. Personal Runners can use this to build a CPU-signature-matched engine
+# locally after receiving the already-verified model weights.
+BUILD_SOURCE="$ROOT/.engine-build-src"
+mkdir -p "$BUILD_SOURCE/vgpu_driver/dgl_templates"
+install -m 0555 "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_SOURCE/build-sd-engine.sh"
+install -m 0555 "$DRIVER_ROOT/benchmark-sd-engine-builds.sh" "$BUILD_SOURCE/benchmark-sd-engine-builds.sh"
+install -m 0555 "$DRIVER_ROOT/build-vgpu-engine-cache.sh" "$BUILD_SOURCE/build-vgpu-engine-cache.sh"
+cp -a "$DRIVER_ROOT/vgpu_driver/dgl_templates/." "$BUILD_SOURCE/vgpu_driver/dgl_templates/"
+find "$BUILD_SOURCE" -type f -exec chmod 0444 {} +
+chmod 0555 "$BUILD_SOURCE" "$BUILD_SOURCE/vgpu_driver" "$BUILD_SOURCE/vgpu_driver/dgl_templates"
+UMN_VGPU_MODELS_DIR="$ROOT" UMN_VGPU_DRIVER_ROOT="$DRIVER_ROOT" \
+  bash "$DRIVER_ROOT/build-vgpu-engine-cache.sh"
+(cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
     rmdir "$ROOT/engine"
     [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
