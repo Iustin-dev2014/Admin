@@ -129,11 +129,24 @@ def _np():
         raise RuntimeError("UMN VGPU AI kernels require NumPy. Install the optional 'ai' dependencies or use the prewarmed wheel cache.") from exc
 
 
-def gemm(a, b, precision="fp32"):
+def gemm(a, b, precision="fp32", backend="auto"):
     """Measured CPU GEMM paths; low-precision paths require real native dispatch."""
     np = _np()
     mode = str(precision).strip().lower()
+    if mode in {"fp32", "float32"} and str(backend).strip().lower() in {"torch", "onednn", "pytorch"}:
+        try:
+            import torch
+        except ImportError as exc:
+            raise RuntimeError("PyTorch FP32 GEMM requires the optional CPU backend.") from exc
+        threads = _thread_budget(mode)
+        torch.set_num_threads(threads)
+        with _thread_context(threads):
+            left = torch.as_tensor(a, dtype=torch.float32).contiguous()
+            right = torch.as_tensor(b, dtype=torch.float32).contiguous()
+            return torch.matmul(left, right).numpy()
     if mode in {"bf16", "bfloat16", "fp16", "float16", "int8", "i8"}:
+        if str(backend).strip().lower() not in {"auto", "torch", "onednn", "pytorch"}:
+            raise ValueError(f"{mode.upper()} requires the PyTorch/oneDNN CPU backend.")
         try:
             import torch
         except ImportError as exc:
