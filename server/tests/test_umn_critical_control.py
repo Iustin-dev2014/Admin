@@ -467,6 +467,86 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
+    def test_stop_services_never_stops_protected_units_or_containers(self):
+        live = {
+            "services": [
+                {"name": "umn-nexora.service", "state": "ACTIVE", "available": True, "manageable": True},
+                {"name": "nginx.service", "state": "ACTIVE", "available": True, "manageable": False},
+                {"name": "postgresql.service", "state": "ACTIVE", "available": True, "manageable": False},
+            ],
+            "containers": [
+                {"name": "umn-web", "state": "RUNNING", "manageable": True},
+                {"name": "umn-coredns", "state": "RUNNING", "manageable": False},
+                {"name": "postgres", "state": "RUNNING", "manageable": False},
+            ],
+            "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [],
+            "sites": [], "registry_error": "", "runner_workflow_error": "",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
+                patch.object(control, "inventory", return_value=live),
+                patch.object(control, "_write_maintenance_map"),
+                patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo,
+                patch.object(control.threading, "Thread") as thread_factory,
+            ):
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post("/dashboard/critical-control/stop-services", json={"csrf": "test-csrf"})
+                self.assertEqual(response.status_code, 202)
+                thread_factory.call_args.kwargs["target"]()
+                commands = [call.args[0] for call in sudo.call_args_list]
+                self.assertIn(["docker", "stop", "--time", "10", "umn-web"], commands)
+                self.assertIn(["systemctl", "stop", "umn-nexora.service"], commands)
+                self.assertNotIn(["docker", "stop", "--time", "10", "umn-coredns"], commands)
+                self.assertNotIn(["docker", "stop", "--time", "10", "postgres"], commands)
+                self.assertNotIn(["systemctl", "stop", "nginx.service"], commands)
+                self.assertNotIn(["systemctl", "stop", "postgresql.service"], commands)
+                snapshot = control._state_file()["service_only_snapshot"]
+                self.assertEqual(snapshot["services"], ["umn-nexora.service"])
+                self.assertEqual(snapshot["containers"], ["umn-web"])
+
+    def test_full_stop_never_stops_protected_units_or_containers(self):
+        live = {
+            "services": [
+                {"name": "umn-nexora.service", "state": "ACTIVE", "available": True, "manageable": True},
+                {"name": "nginx.service", "state": "ACTIVE", "available": True, "manageable": False},
+                {"name": "postgresql.service", "state": "ACTIVE", "available": True, "manageable": False},
+            ],
+            "containers": [
+                {"name": "umn-web", "state": "RUNNING", "manageable": True},
+                {"name": "umn-coredns", "state": "RUNNING", "manageable": False},
+                {"name": "postgres", "state": "RUNNING", "manageable": False},
+            ],
+            "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [],
+            "sites": [], "registry_error": "", "runner_workflow_error": "",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
+                patch.object(control, "inventory", return_value=live),
+                patch.object(control, "_write_maintenance_map"),
+                patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo,
+                patch.object(control, "_wait_for_target_state"),
+                patch.object(control, "tailscale_peer_snapshot", return_value={"Peer": {}}),
+                patch.object(control.threading, "Thread") as thread_factory,
+            ):
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                response = self.client.post("/dashboard/critical-control/full-stop", json={"csrf": "test-csrf"})
+                self.assertEqual(response.status_code, 202)
+                thread_factory.call_args.kwargs["target"]()
+                commands = [call.args[0] for call in sudo.call_args_list]
+                self.assertIn(["docker", "stop", "--time", "10", "umn-web"], commands)
+                self.assertIn(["systemctl", "stop", "umn-nexora.service"], commands)
+                self.assertNotIn(["docker", "stop", "--time", "10", "umn-coredns"], commands)
+                self.assertNotIn(["docker", "stop", "--time", "10", "postgres"], commands)
+                self.assertNotIn(["systemctl", "stop", "nginx.service"], commands)
+                self.assertNotIn(["systemctl", "stop", "postgresql.service"], commands)
+                snapshot = control._state_file()["last_full_stop_snapshot"]
+                self.assertEqual(snapshot["services"], ["umn-nexora.service"])
+                self.assertEqual(snapshot["containers"], ["umn-web"])
+
     def test_protected_component_requires_explicit_manual_confirmation_and_is_recovery_backed(self):
         protected_inventory = {
             "services": [{
