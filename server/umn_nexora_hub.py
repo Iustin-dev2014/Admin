@@ -894,7 +894,9 @@ class NexoraAcceleratorHandler(BaseHandler):
   with connect() as db:
    row=db.execute("SELECT mode,profile,accelerator_model FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
     (self.current_user.name,)).fetchone()
-  selected=dict(row) if row else {"mode":"cpu","profile":"balanced","accelerator_model":"mtx2080"}
+  spawner=self.current_user.spawners.get("")
+  saved=getattr(spawner,"accelerator_selection",None) if spawner else None
+  selected=dict(row) if row else (dict(saved) if isinstance(saved,dict) else {"mode":"cpu","profile":"balanced","accelerator_model":"mtx2080"})
   self.finish(json_encode({"ok":True,"driver":driver,"selection":selected,
    "models":[{"id":"mtx2080","label":"MTX 2080"},{"id":"mtx3060","label":"MTX 3060"}],
    "profiles":["balanced","compute","ai","graphics","mixed"]}))
@@ -919,7 +921,8 @@ class NexoraAcceleratorHandler(BaseHandler):
   with connect() as db:
    previous=db.execute("SELECT mode,profile,accelerator_model FROM nexora_accelerator_settings WHERE username=? COLLATE NOCASE",
     (user.name,)).fetchone()
-  previous=dict(previous) if previous else {"mode":"cpu","profile":"balanced","accelerator_model":"mtx2080"}
+  saved=getattr(spawner,"accelerator_selection",None)
+  previous=dict(previous) if previous else (dict(saved) if isinstance(saved,dict) else {"mode":"cpu","profile":"balanced","accelerator_model":"mtx2080"})
   target={"mode":mode,"profile":profile,"accelerator_model":model}
   force_cpu_rotation=(mode=="cpu" and bool(driver.get("installed")))
   # A saved preference is not proof that the running container actually uses
@@ -960,6 +963,9 @@ class NexoraAcceleratorHandler(BaseHandler):
     db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at,accelerator_model) VALUES(?,?, '',?,?,?) "
      "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id='',profile=excluded.profile,updated_at=excluded.updated_at,accelerator_model=excluded.accelerator_model",
      (user.name,mode,profile,int(time.time()),model))
+   # Keep the choice in JupyterHub's own persisted Spawner state as well as
+   # NEXORA SQLite. clear_state() intentionally leaves this preference intact.
+   spawner.accelerator_selection=target.copy()
    if not active:
     self.finish(json_encode({"ok":True,"mode":mode,"model":model,"profile":profile,
      "restart_required":False,"message":"Setarea acceleratorului a fost salvată pentru următoarea pornire."}))
@@ -1002,6 +1008,7 @@ class NexoraAcceleratorHandler(BaseHandler):
      db.execute("INSERT INTO nexora_accelerator_settings(username,mode,instance_id,profile,updated_at,accelerator_model) VALUES(?,?, '',?,?,?) "
       "ON CONFLICT(username) DO UPDATE SET mode=excluded.mode,instance_id='',profile=excluded.profile,updated_at=excluded.updated_at,accelerator_model=excluded.accelerator_model",
       (user.name,previous["mode"],previous["profile"],int(time.time()),previous["accelerator_model"]))
+    spawner.accelerator_selection={"mode":previous["mode"],"accelerator_model":previous["accelerator_model"],"profile":previous["profile"]}
     spawner.log.exception("NEXORA accelerator transition failed; restoring previous preference user=%s",user.name)
     try:
      if not spawner.container_id and spawner.pending is None:
