@@ -299,6 +299,21 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unknown NEXORA runner target"):
             spawner_module.select_runner(target="unknown")
 
+    def test_existing_runner_workflow_in_secondary_repository_is_waited_for_without_primary_dispatch(self):
+        peer = {"id":"100.64.0.29","kind":"personal","ip":"100.64.0.29","hostname":"umn-personal-runner-29","repository":"Iustin-dev2014/Runner-Pool"}
+        with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[], [peer]]), \
+             patch.object(spawner_module, "_control_panel_personal_runner_request", return_value={
+                 "ok":True,"repositories":[{"repository":"Iustin-dev2014/Admin-Runners"},{"repository":"Iustin-dev2014/Runner-Pool"}],
+                 "runners":[{"run_id":"987654321","repository":"Iustin-dev2014/Runner-Pool","status":"in_progress","online":False}]
+             }) as panel_inventory, \
+             patch.object(spawner_module, "_control_panel_start_personal_runner") as dispatch, \
+             patch.object(spawner_module, "capacity", side_effect=[0.8,0.7]), \
+             patch.object(spawner_module, "ensure_workspace_swap"):
+            selected = spawner_module.select_runner(target="personal")
+        dispatch.assert_not_called()
+        panel_inventory.assert_called_once_with("GET")
+        self.assertEqual(selected["repository"], "Iustin-dev2014/Runner-Pool")
+
     def test_personal_runner_queue_dispatches_and_waits_for_live_tagged_peer(self):
         peer = {"id": "100.64.0.25", "kind": "personal", "ip": "100.64.0.25"}
         peer["repository"] = "Iustin-dev2014/Runner-Pool"
