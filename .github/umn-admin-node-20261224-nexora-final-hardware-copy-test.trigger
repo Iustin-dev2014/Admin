@@ -10,7 +10,7 @@ Required checks:
 - Preserve all user data, workspaces, database contents, model caches, and service state unless an explicit operator action says otherwise.
 
 AI cache requirements:
-- Restore the saved permanent llama.cpp runtime/Qwen3 cache key (ai-runtime-v3) and Gemma cache.
+- Restore the stable cache-ai-llamacpp-qwen3-2026 and cache-ai-gemma-2026 entries.
 - Confirm the compiled llama-server binary is reused and that CMake/C++ compilation is skipped.
 - Never delete or purge any GitHub Actions cache entry during this deployment.
 
@@ -22,7 +22,7 @@ Latest verified changes to deploy:
 - Full Start must apply exactly the selected START ALL SITES ONLINE or SKIP policy to every managed website except admin.umn.internal, without allowing individual application health failures to veto the explicit ONLINE override.
 - UMN Mail installation diagnostics must be retained as the umn-mail-install-diagnostics artifact whenever installation fails. Preserve the full install log so the exact failing command and response are available.
 - Deploy the Personal Runner repository token permission validation and detailed GitHub API write errors. A workflow write is successful only after GitHub returns 200/201 and the saved file can be read back.
-- Keep the existing AI runtime v3, Gemma and AI-memory cache restore/save strategy intact. Do not interrupt a cache checkpoint or purge cache entries during this deployment.
+- Replace legacy runtime cache names with the stable cache-product-2026 format. Restore/save llama.cpp+Qwen3 as cache-ai-llamacpp-qwen3-2026, Gemma as cache-ai-gemma-2026, MTX 3060 as cache-mtx3060-models-2026, NEXORA Python as cache-nexora-python-2026, NEXORA BuildKit mounts as cache-nexora-buildkit-2026, NEXORA APT as cache-nexora-apt-2026, and Admin pip as cache-admin-python-2026. Persist mutable AI memory on the permanent cache-ai-memory-2026 Git branch; never use run IDs in its storage name. Do not restore legacy dated cache keys.
 - Verify the live Admin Node result, Mail installation step and artifact, site-mode map update, and repository wizard permission behavior before reporting success.
 
 Final deployment revision: edfe0df97cf6e359c777d7b293bdeebc4ad96057 (plus the preceding Mail/site-mode fix d23b0049d76617e4256229928d39281a7dc8e6c3).
@@ -39,3 +39,16 @@ URGENT llama.cpp cached-runtime repair (commit 693952ddb9b3ad5010bb85384de6702ce
 - Keep the cached llama-server binary; do not rebuild CMake/C++ and do not purge any cache.
 - Verify ldd has no "not found" entries and llama-server --version succeeds before starting Qwen3/Gemma services.
 - Preserve the systemd-run LD_LIBRARY_PATH propagation and verify Qwen3 health.
+
+
+PERMANENT CACHE POLICY (main revision after 2026-12-25):
+- Every reusable runner/service cache key must have exactly the format cache-(product-or-service)-2026, with no day, month, date, runner OS/architecture, hash, version suffix, run ID or attempt ID.
+- Use only these stable keys: cache-nexora-apt-2026, cache-admin-python-2026, cache-ai-llamacpp-qwen3-2026, cache-ai-gemma-2026, cache-mtx3060-models-2026, cache-nexora-python-2026, cache-nexora-buildkit-2026. The BuildKit GHA scope is cache-nexora-image-2026.
+- AI memory is updated through the permanent cache-ai-memory-2026 Git branch and cache-ai-memory-2026.tar.zst; preserve branch history and restore/save at both checkpoint boundaries.
+- Never delete, purge, prune or clear persistent cache directories or GitHub Actions cache entries. Never delete existing llama.cpp source/build files, Qwen/Gemma models, MTX 3060 model weights, engine files, or partial model downloads. Replace a model file only after its replacement passes the pinned SHA-256 check.
+- On GPU build fallback, use the separate .umn-llama.cpp/build-cpu-fallback directory; do not erase the existing build cache.
+- Old dated Actions cache keys are no longer restored. Leave them untouched; do not delete them.
+- GitHub Actions cache entries are immutable. A save conflict for an already existing stable key is expected; the restored cache must remain in use. Mutable AI memory updates must go to the dedicated Git branch.
+- The UMN Cloud per-file/folder vault cache remains content-addressed and versioned because it is persistent user data with per-account/path isolation, not a runner build cache. Preserve all historical Cloud objects and metadata; do not collapse these keys or delete them.
+- Run scripts/test_umn_admin_workflow_shell.py, server/tests/test_umn_vgpu.py, server/tests/test_umn_nexora_spawner.py, bash -n for .github/scripts/umn-ai-memory-cache.sh and vgpu-driver/prepare-vgpu-generative-models.sh, plus the complete Admin Node regression suite.
+- Confirm each new stable key is restored or saved, llama.cpp reuses the cached binary without CMake/C++ compilation, MTX 3060 files pass SHA-256, and no cache deletion command runs.
