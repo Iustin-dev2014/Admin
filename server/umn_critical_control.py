@@ -1813,7 +1813,7 @@ def register_critical_control_routes(
                 item = next((row for row in rows if row.get("name") == name), None)
             except Exception as exc:
                 return jsonify(ok=False, error="Could not verify this read-only target: " + str(exc)[:180]), 503
-            if item is None or item.get("manageable", False) or item.get("protected"):
+            if item is None or not item.get("manageable", False) or item.get("protected"):
                 return jsonify(ok=False, error="Read-only components are manual STOP ONLY; START is not exposed here."), 403
         if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
             return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
