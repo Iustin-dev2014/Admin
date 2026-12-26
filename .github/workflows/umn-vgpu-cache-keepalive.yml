@@ -32,6 +32,9 @@ jobs:
         run: |
           set -Eeuo pipefail
           CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
+          CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
+          CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, - || true)"
+          CPU_SIGNATURE="$(printf '%s|%s' "$CPU_MODEL" "$CPU_FLAGS" | sha256sum | awk '{print $1}')"
           test -s "$CACHE_DIR/.umn-vgpu-models.sha256"
           test -s "$CACHE_DIR/.umn-vgpu-engine.sha256"
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
@@ -39,6 +42,7 @@ jobs:
           test -s "$CACHE_DIR/engine/.umn-engine-build"
           grep -Fxq "abi=ubuntu-22.04" "$CACHE_DIR/engine/.umn-engine-build"
           grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build"
+          grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$CACHE_DIR/engine/.umn-engine-build"
           LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null
           echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
           du -sh "$CACHE_DIR"
