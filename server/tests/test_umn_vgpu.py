@@ -175,5 +175,10 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'mkdir -p "$ROOT/image" "$ROOT/video"' in downloader
     assert '--retry 20 --retry-all-errors' in downloader
     assert '--speed-time 180 --speed-limit 16384 --max-time 0' in downloader
-    assert "find \"$ROOT/engine\" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \\;" in downloader
-    assert "\\\\;" not in downloader
+    assert 'FROM ubuntu:22.04' in downloader
+    assert 'ENGINE_BUILD="$ROOT/engine.new.$"' in downloader
+    assert 'UMN_VGPU_CMAKE_LTO=ON' in downloader
+    assert 'sha256sum -c .umn-vgpu-engine.sha256' in downloader
+    assert 'LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine' in downloader
+    assert 'libc.so.6' not in downloader
+    assert 'ld-linux-x86-64.so.2' not in downloader
