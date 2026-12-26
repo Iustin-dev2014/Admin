@@ -45,54 +45,50 @@ missing = REQUIRED - set(by_name)
 if missing:
     raise SystemExit("Admin workflow is missing required UMN Cloud steps: " + repr(sorted(missing)))
 
-# No Admin workflow stage may delete GitHub Actions cache entries. Cache
-# namespaces are retained; invalid local material may be rebuilt without
-# deleting immutable remote cache keys.
-for step in steps:
-    script = step.get("run", "")
-    if "gh api -X DELETE" in script and "actions/caches" in script:
-        raise SystemExit("Admin workflow must never automatically delete GitHub Actions cache keys.")
-    if "gh cache delete" in script:
-        raise SystemExit("Admin workflow must never run gh cache delete.")
-if any("Purge legacy AI caches" in (step.get("name") or "") for step in steps):
-    raise SystemExit("Automatic AI cache purge must be removed.")
-if any("Retire legacy UMN service cache keys" in (step.get("name") or "") for step in steps):
-    raise SystemExit("Automatic legacy cache retirement must be removed.")
-if any("migration marker" in (step.get("name") or "").lower() for step in steps):
-    raise SystemExit("Cache deletion migration markers are no longer required.")
-# Every reusable runner/service cache has one stable product/service-year key.
+# Every reusable runner/service cache is fresh, month-scoped, and has no restore fallback.
 import re
 
 cache_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache")]
 cache_keys = [step.get("with", {}).get("key", "") for step in cache_steps]
 for key in cache_keys:
-    if not re.fullmatch(r"cache-[a-z0-9-]+-2027", str(key)):
-        raise SystemExit("Non-standard or mutable Admin cache key remains: " + repr(key))
-if any("umn-permanent-" in str(key) or "github.run_id" in str(key) for key in cache_keys):
-    raise SystemExit("Legacy date/run-ID cache namespace remains in the Admin workflow.")
-
-ai_memory_script = ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh"
-vgpu_model_script = ROOT / "vgpu-driver" / "prepare-vgpu-generative-models.sh"
-for script_path in (ai_memory_script, vgpu_model_script):
-    result = subprocess.run(["bash", "-n", str(script_path)], text=True, capture_output=True)
-    if result.returncode:
-        raise SystemExit("Bash syntax validation failed for " + str(script_path) + ": " + result.stderr)
-    script = script_path.read_text(encoding="utf-8")
-    if "rm -rf" in script or "rm -f" in script:
-        raise SystemExit("Persistent cache cleanup is forbidden in " + str(script_path))
-if "bash .github/scripts/umn-ai-memory-cache.sh restore" not in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("AI memory must restore from its stable persistent branch.")
-if "bash .github/scripts/umn-ai-memory-cache.sh save" not in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("AI memory must save checkpoints to its stable persistent branch.")
-if "cache-ai-memory-2027.migrated-v2" not in ai_memory_script.read_text(encoding="utf-8"):
-    raise SystemExit("AI memory branch must retain a one-time migration marker.")
-if 'UMN_AI_MEMORY_MIGRATION_CONFIRMED:-false' not in ai_memory_script.read_text(encoding="utf-8"):
-    raise SystemExit("AI memory migration marker must only be written after explicit migration confirmation.")
-if 'UMN_AI_MEMORY_MIGRATION_CONFIRMED=true' not in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("Workflow must explicitly confirm legacy memory migration before writing the marker.")
-
-if "outputs.migrated != 'true'" not in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("Legacy AI memory restore must run until the permanent branch migration marker exists.")
+    if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", str(key)):
+        raise SystemExit("Non-standard Admin cache key remains: " + repr(key))
+for workflow_path in (
+    ROOT / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml",
+    ROOT / ".github" / "workflows" / "umn-nexora-ci.yml",
+):
+    external = yaml.load(workflow_path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    external_steps = external["jobs"][next(iter(external["jobs"]))]["steps"]
+    for step in external_steps:
+        if str(step.get("uses", "")).startswith("actions/cache"):
+            key = step.get("with", {}).get("key", "")
+            if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", str(key)):
+                raise SystemExit("Non-standard cache key in " + str(workflow_path) + ": " + repr(key))
+for path in (
+    WORKFLOW,
+    ROOT / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml",
+    ROOT / ".github" / "workflows" / "umn-nexora-ci.yml",
+    ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh",
+):
+    source = path.read_text(encoding="utf-8")
+    if "restore-keys:" in source:
+        raise SystemExit("Cache fallback restore-keys remain in " + str(path))
+    for forbidden in ("cache-ai-memory-2026", "cache-ai-memory-2027.migrated", "cache-nexora-apt-2026",
+                      "cache-admin-python-2026", "cache-ai-llamacpp-qwen3-2026", "cache-ai-gemma-2026",
+                      "cache-mtx3060-models-2026", "cache-nexora-python-2026", "cache-nexora-buildkit-2026",
+                      "umn-permanent-", "cache-nexora-image-2026", "umn-nexora-image"):
+        if forbidden in source:
+            raise SystemExit("Legacy cache fallback/reference remains in " + str(path) + ": " + forbidden)
+ai_memory_source = (ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh").read_text(encoding="utf-8")
+if 'BRANCH="cache-ai-memory-2027-01"' not in ai_memory_source:
+    raise SystemExit("AI memory must use only the fresh 2027-01 branch.")
+if "cache-ai-memory-2026" in ai_memory_source or "LEGACY_BRANCH" in ai_memory_source:
+    raise SystemExit("AI memory must never read or migrate an older branch.")
+reset_steps = [step for step in steps if step.get("name") == "Reset all legacy reusable service caches once (2027-01 fresh start)"]
+if len(reset_steps) != 1 or "actions/caches" not in reset_steps[0].get("run", ""):
+    raise SystemExit("A one-time reset of old reusable runner/service cache entries must run before restores.")
+if "cache-reset-2027-01.done" not in reset_steps[0].get("run", ""):
+    raise SystemExit("The one-time cache reset must be guarded against repeating after new caches are populated.")
 
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
 if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
@@ -137,8 +133,8 @@ for workflow_path in (
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
     raise SystemExit("setup-python generated a non-standard cache key in vGPU CI.")
-print("PASS: all Admin runner cache keys use cache-product-2027; persistent AI/vGPU caches are never purged.")
-print("PASS: Admin workflow preserves all GitHub Actions cache keys; no automatic deletion stages remain.")
+print("PASS: all reusable runner/service cache keys use the fresh cache-product-2027-01 namespace with no legacy fallbacks.")
+print("PASS: legacy reusable service caches are reset once; user-data object snapshots remain isolated.")
 
 names = [step.get("name") for step in steps]
 if names.index("One-time recovery START for the offline Minecraft Hosting runner") >= names.index("Verify UMN NEXORA public HTTPS endpoint"):
