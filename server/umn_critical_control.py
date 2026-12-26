@@ -1782,21 +1782,26 @@ def register_critical_control_routes(
         protected_target = False
 
         if action == "stop":
-            # Resolve every STOP against the complete live inventory. Protected
-            # and read-only flags affect bulk permissions only: every active
-            # inventory entry can be stopped manually, one target per operation.
+            # Every protected/read-only row can be stopped individually. The
+            # explicit protection list and managed-name rules remain safe
+            # fallbacks if systemd/Docker cannot provide detail metadata; unknown
+            # read-only entries must be verified in the live inventory.
+            item = None
             try:
                 rows = _unit_inventory() if target_type == "service" else _container_inventory()
                 item = next((row for row in rows if row.get("name") == name), None)
             except Exception as exc:
-                return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
-            if item is None:
-                return jsonify(ok=False, error="This exact target is not present in the complete live inventory."), 404
-            live_state = str(item.get("state") or "").upper()
-            online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
-            if not online_state:
-                return jsonify(ok=False, error="Only an ONLINE/ACTIVE inventory target can be stopped."), 409
-            protected_target = explicit_protected or bool(item.get("protected") or not item.get("manageable", False))
+                if not (explicit_protected or managed_target):
+                    return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
+            if item is None and not (explicit_protected or managed_target):
+                return jsonify(ok=False, error="This exact read-only target is not present in the complete live inventory."), 404
+            if item is not None:
+                live_state = str(item.get("state") or "").upper()
+                online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
+                if not online_state:
+                    return jsonify(ok=False, error="Only an ONLINE/ACTIVE inventory target can be stopped."), 409
+            read_only_target = bool(item and (item.get("protected") or not item.get("manageable", False)))
+            protected_target = explicit_protected or read_only_target
             if not protected_target and not managed_target:
                 return jsonify(ok=False, error="This target is not eligible for lifecycle control."), 403
         elif explicit_protected:
