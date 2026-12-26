@@ -1,0 +1,47 @@
+name: NEXORA Runner and Accelerator Regression
+
+'on':
+  push:
+    branches: [main]
+    paths:
+      - 'server/umn_nexora_spawner.py'
+      - 'server/tests/test_umn_nexora_spawner.py'
+      - 'nexora/root-control/nexora-entrypoint'
+      - 'nexora/Dockerfile'
+      - 'vgpu-driver/**'
+      - '.github/workflows/nexora-runner-accelerator-regression.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexora-runner-accelerator-regression-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runner-accelerator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install NEXORA test dependencies
+        run: python -m pip install --disable-pip-version-check 'jupyterhub==5.3.0' cryptography pytest numpy threadpoolctl tornado
+      - name: Validate NEXORA Python and VGPU entrypoint syntax
+        run: python -m py_compile server/umn_nexora_spawner.py && sh -n nexora/root-control/nexora-entrypoint
+      - name: Run Personal Runner, DNS mapping, spawn and accelerator lifecycle regressions
+        run: python -m unittest server.tests.test_umn_nexora_spawner -v
+      - name: Install VGPU driver for runtime contract tests
+        run: python -m pip install --disable-pip-version-check --no-deps ./vgpu-driver
+      - name: Verify VGPU driver under selected virtual accelerator mode
+        env:
+          UMN_VGPU_MODE: vgpu
+          UMN_VGPU_MODEL: mtx3060
+        run: python -c 'import vgpu_driver as v; r=v.require_driver(); assert r["protocol"] == "umn-vgpu/1" and r["driver_version"] == "3.0.0"; assert v.current_model() == "mtx3060"'
+      - name: Run VGPU driver regression suite
+        env:
+          UMN_VGPU_MODE: vgpu
+        run: python -m pytest vgpu-driver/tests -q
