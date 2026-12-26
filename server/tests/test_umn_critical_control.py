@@ -192,6 +192,8 @@ class CriticalControlTests(unittest.TestCase):
                 )
                 self.assertEqual(allowed.status_code, 200, (kind, allowed.get_json()))
                 self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+                with control._LOCK:
+                    control._JOB["state"] = "idle"
             denied_start = self.client.post(
                 "/dashboard/critical-control/service",
                 json={
