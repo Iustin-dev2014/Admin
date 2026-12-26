@@ -116,6 +116,18 @@ if 'gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"' n
     raise SystemExit("Cancel Previous must cancel older Admin workflow runs explicitly.")
 if "cancel-in-progress: true" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Admin workflow must not auto-cancel another run.")
+
+admin_workflow_text = WORKFLOW.read_text(encoding="utf-8")
+if "UMN_ADMIN_RECOVER_ALL_ON_START: '1'" not in admin_workflow_text:
+    raise SystemExit("Every Admin Node workflow must enable online reconciliation for services, containers and sites.")
+cleanup_start = admin_workflow_text.index("      - name: Preserve UMN Admin services after workflow completion or cancellation")
+cleanup_end = admin_workflow_text.index("      - name: Flush and save persistent UMN AI memory", cleanup_start)
+cleanup = admin_workflow_text[cleanup_start:cleanup_end]
+for forbidden in ("systemctl stop tailscaled", "systemctl stop postgresql", "docker stop umn-coredns", "docker rm umn-coredns", "systemctl stop umn-llama"):
+    if forbidden in cleanup:
+        raise SystemExit("Admin workflow teardown must never stop persistent protected infrastructure: " + forbidden)
+if "docker start" not in cleanup or "systemctl start" not in cleanup:
+    raise SystemExit("Admin workflow teardown must preserve/restart protected infrastructure, not shut it down.")
 for workflow_file in (ROOT / ".github" / "workflows").glob("*.yml"):
     if "cancel-in-progress: true" in workflow_file.read_text(encoding="utf-8"):
         raise SystemExit("Automatic workflow cancellation is forbidden: " + str(workflow_file))
