@@ -9,7 +9,15 @@ CMAKE_LTO="${UMN_VGPU_CMAKE_LTO:-ON}"
 TEMPLATE_DIR="${UMN_VGPU_DGL_TEMPLATE_DIR:-/opt/umn-vgpu-driver/vgpu_driver/dgl_templates}"
 command -v git >/dev/null 2>&1
 command -v cmake >/dev/null 2>&1
-command -v c++ >/dev/null 2>&1
+COMPILER="${UMN_VGPU_COMPILER:-gcc}"
+PGO_MODE="${UMN_VGPU_PGO_MODE:-off}"
+case "$COMPILER" in
+  gcc) export CC="${CC:-gcc}" CXX="${CXX:-g++}" ;;
+  clang) export CC="${CC:-clang}" CXX="${CXX:-clang++}" ;;
+  *) echo "Unsupported UMN_VGPU_COMPILER: $COMPILER (use gcc or clang)." >&2; exit 2 ;;
+esac
+command -v "$CC" >/dev/null 2>&1
+command -v "$CXX" >/dev/null 2>&1
 if [[ -L "$WORK" ]]; then echo "Refusing symlink engine cache: $WORK" >&2; exit 1; fi
 mkdir -p "$WORK"
 SOURCE="$WORK/source"
@@ -39,13 +47,39 @@ if [[ "$CPU_PROFILE" == "generic" || "$CPU_PROFILE" == *"-generic" ]]; then
 else
   NATIVE_FLAG=ON
 fi
+PGO_FLAGS=""
+case "$PGO_MODE" in
+  off) ;;
+  generate)
+    mkdir -p "$WORK/pgo"
+    if [[ "$COMPILER" == "gcc" ]]; then PGO_FLAGS="-fprofile-generate=$WORK/pgo"
+    else PGO_FLAGS="-fprofile-instr-generate=$WORK/pgo.profraw"; fi
+    ;;
+  use)
+    if [[ "$COMPILER" == "gcc" ]]; then
+      find "$WORK/pgo" -type f -name '*.gcda' -print -quit | grep -q . || { echo "GCC PGO profile data is missing from $WORK/pgo." >&2; exit 3; }
+      PGO_FLAGS="-fprofile-use=$WORK/pgo -fprofile-correction"
+    else
+      command -v llvm-profdata >/dev/null 2>&1 || { echo "llvm-profdata is required for Clang PGO." >&2; exit 3; }
+      find "$WORK" -maxdepth 1 -type f -name 'pgo*.profraw' -print -quit | grep -q . || { echo "Clang PGO profile data is missing from $WORK." >&2; exit 3; }
+      llvm-profdata merge -output="$WORK/pgo.profdata" "$WORK"/pgo*.profraw
+      PGO_FLAGS="-fprofile-instr-use=$WORK/pgo.profdata"
+    fi
+    ;;
+  *) echo "Unsupported UMN_VGPU_PGO_MODE: $PGO_MODE (use off, generate, or use)." >&2; exit 2 ;;
+esac
 CMAKE_ARGS=(
   -S "$SOURCE" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX"
   -DCMAKE_INTERPROCEDURAL_OPTIMIZATION="$CMAKE_LTO"
   -DGGML_NATIVE="$NATIVE_FLAG" -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
   -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
   -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
 )
+if [[ -n "$PGO_FLAGS" ]]; then
+  CMAKE_ARGS+=("-DCMAKE_C_FLAGS=$PGO_FLAGS" "-DCMAKE_CXX_FLAGS=$PGO_FLAGS"
+    "-DCMAKE_EXE_LINKER_FLAGS=$PGO_FLAGS")
+fi
 if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then
   if has_flag avx512f; then CMAKE_ARGS+=(-DGGML_AVX512=ON); fi
   if has_flag avx512_vbmi; then CMAKE_ARGS+=(-DGGML_AVX512_VBMI=ON); fi
@@ -53,7 +87,7 @@ if [[ "$CPU_PROFILE" != "generic" && "$CPU_PROFILE" != *"-generic" ]]; then
   if has_flag avx512_bf16; then CMAKE_ARGS+=(-DGGML_AVX512_BF16=ON); fi
   if has_flag avx_vnni; then CMAKE_ARGS+=(-DGGML_AVX_VNNI=ON); fi
 fi
-echo "[UMN vGPU] Building pinned stable-diffusion.cpp $COMMIT for CPU-only execution (profile: $CPU_PROFILE)."
+echo "[UMN vGPU] Building pinned stable-diffusion.cpp $COMMIT for CPU-only execution (profile: $CPU_PROFILE, compiler: $COMPILER, LTO: $CMAKE_LTO, PGO: $PGO_MODE)."
 echo "[UMN vGPU] CPU flags detected: $(printf '%s' "$CPU_FLAGS" | tr '\n' ' ')"
 echo "[UMN vGPU] OpenBLAS + OpenMP enabled; physical GPU backends disabled."
 cmake "${CMAKE_ARGS[@]}"
