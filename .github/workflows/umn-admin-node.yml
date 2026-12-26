@@ -1685,6 +1685,12 @@ jobs:
               raise SystemExit("::error::UMN Admin Finance persistent encryption root self-check failed.")
           print("[UMN Finance] Stable persistent encryption root is available before API startup.")
           PY
+          # Persist a boot-time recovery unit so a host restart restores the
+          # protected transport first, then the UMN application/container fleet.
+          printf 'UMN_ADMIN_WORKSPACE=%s\n' "$GITHUB_WORKSPACE" | sudo tee /etc/umn-admin-node.env >/dev/null
+          sudo install -D -m 0644 systemd/umn-admin-boot-recovery.service /etc/systemd/system/umn-admin-boot-recovery.service
+          sudo systemctl daemon-reload
+          sudo systemctl enable umn-admin-boot-recovery.service
           bash -n scripts/umn-api-supervisor.sh
           nohup bash scripts/umn-api-supervisor.sh "$UMN_ADMIN_TAILSCALE_IP" 8787 > logs/umn-api.log 2>&1 &
           echo $! > runtime/umn-api.pid
@@ -4165,6 +4171,18 @@ jobs:
         run: bash .github/scripts/umn-ai-memory-cache.sh save
 
       # No automatic retirement/deletion of legacy or permanent GitHub cache keys.
+
+      - name: Recover every UMN service, Docker container and website before Admin Node handoff
+        if: always()
+        timeout-minutes: 12
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+        run: |
+          set -Eeuo pipefail
+          python -m py_compile scripts/umn-admin-boot-recovery.py
+          python scripts/umn-admin-boot-recovery.py
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.

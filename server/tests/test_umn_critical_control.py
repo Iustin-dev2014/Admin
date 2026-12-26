@@ -93,7 +93,7 @@ class CriticalControlTests(unittest.TestCase):
         response = self.client.get("/dashboard/critical-control/state")
         self.assertEqual(response.status_code, 401)
 
-    def test_protected_system_units_cannot_be_stopped(self):
+    def test_protected_system_units_cannot_be_stopped_without_manual_confirmation(self):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
         with patch.object(control, "_sudo") as sudo:
@@ -101,7 +101,8 @@ class CriticalControlTests(unittest.TestCase):
                 "/dashboard/critical-control/service",
                 json={"type": "service", "name": "docker.service", "action": "stop", "csrf": "test-csrf"},
             )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 428)
+        self.assertTrue(response.get_json()["protected_confirmation_required"])
         sudo.assert_not_called()
 
     def test_systemd_inventory_batches_and_parses_multiple_services(self):
@@ -120,6 +121,63 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(items[1]["pid"], 123)
         self.assertEqual(items[0]["state"], "INACTIVE")
         self.assertEqual(sudo.call_count, 3)
+
+    def test_protected_components_are_never_global_managed_targets(self):
+        for unit in control.PROTECTED_UNITS:
+            self.assertFalse(control._is_managed_unit(unit), unit)
+            self.assertTrue(control._is_protected_unit(unit), unit)
+        for name in control.PROTECTED_CONTAINERS:
+            self.assertFalse(control._is_managed_container(name), name)
+            self.assertTrue(control._is_protected_container(name), name)
+        self.assertTrue(control._is_recovery_critical_target("service", "nginx.service"))
+        self.assertTrue(control._is_recovery_critical_target("container", "umn-coredns"))
+        self.assertFalse(control._is_recovery_critical_target("service", "umn-nexora.service"))
+
+    def test_protected_manual_stop_requires_exact_mega_warning_confirmation(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            blocked = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"docker.service","action":"stop"},
+            )
+            self.assertEqual(blocked.status_code, 428)
+            self.assertTrue(blocked.get_json()["protected_confirmation_required"])
+            thread_factory.assert_not_called()
+            allowed = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"docker.service","action":"stop",
+                      "protected_confirmation":control.PROTECTED_CONFIRMATION},
+            )
+            self.assertEqual(allowed.status_code, 200)
+            thread_factory.assert_called_once()
+            thread_factory.return_value.start.assert_called_once()
+
+    def test_critical_protected_stop_dispatches_fresh_admin_node_workflow(self):
+        response = types.SimpleNamespace(status_code=204, text="")
+        with patch.object(runner_admin, "github_app_token", return_value="app-token") as token, \
+             patch.object(runner_admin.requests, "post", return_value=response) as post:
+            result = control._dispatch_admin_node_recovery("manual nginx stop")
+        token.assert_called_once_with("Iustin-dev2014/Admin", {"actions": "write"})
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["workflow"], "umn-admin-node.yml")
+        self.assertIn("/repos/Iustin-dev2014/Admin/actions/workflows/umn-admin-node.yml/dispatches", post.call_args.args[0])
+        self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
+
+    def test_protected_start_does_not_require_mega_warning(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf":"test-csrf","type":"service","name":"nginx.service","action":"start"},
+            )
+            self.assertEqual(response.status_code, 200)
+            thread_factory.assert_called_once()
 
     def test_every_valid_docker_container_is_exposed_except_recovery_critical_containers(self):
         self.assertTrue(control._is_managed_container("custom-third-party-app"))
@@ -713,7 +771,8 @@ class CriticalControlTests(unittest.TestCase):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
         self.assertIn("VISIBLE · PROTECTED / READ-ONLY", body)
-        self.assertIn("PROTECTED · NO LIFECYCLE ACTION", body)
+        self.assertIn("MEGA WARNING · STOP", body)
+        self.assertIn("I UNDERSTAND THE CONTROL PLANE WILL BE INTERRUPTED", body)
         self.assertIn("'siteRows'", body)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
