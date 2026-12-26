@@ -771,7 +771,8 @@ class CriticalControlTests(unittest.TestCase):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
         self.assertIn("VISIBLE · PROTECTED / READ-ONLY", body)
-        self.assertIn("PROTECTED · NO LIFECYCLE ACTION", body)
+        self.assertIn("MEGA WARNING · STOP", body)
+        self.assertIn("I UNDERSTAND THE CONTROL PLANE WILL BE INTERRUPTED", body)
         self.assertIn("'siteRows'", body)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
