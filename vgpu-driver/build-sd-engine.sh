@@ -97,7 +97,9 @@ install -m 0755 "$WORK/build/bin/sd-cli" "$PREFIX/bin/sd-cli"
 # Keep engine-owned shared objects beside the binary. Never vendor libc, the
 # ELF loader, or libstdc++: those must come from the target container ABI.
 mkdir -p "$PREFIX/lib"
-find "$WORK/build" -type f -name '*.so*' -exec install -m 0555 {} "$PREFIX/lib/" \;
+while IFS= read -r -d '' library; do
+  cp -a "$library" "$PREFIX/lib/"
+done < <(find "$WORK/build" \( -type f -o -type l \) -name '*.so*' -print0)
 export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "$PREFIX/bin/sd-cli" -h >/dev/null
 if [[ "${UMN_VGPU_SKIP_TEMPLATE_CHECK:-0}" != "1" ]]; then
