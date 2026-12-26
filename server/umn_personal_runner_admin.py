@@ -626,17 +626,17 @@ def _decode_github_log_archive(raw: bytes, label: str) -> list[str]:
                     continue
                 if not data:
                     continue
-                parts.append(f"===== {label} · {name} =====\\n" + data.decode("utf-8", "replace"))
+                parts.append(f"===== {label} · {name} =====\n" + data.decode("utf-8", "replace"))
     except zipfile.BadZipFile:
         text = raw.decode("utf-8", "replace").strip()
         if text:
-            parts.append(f"===== {label} =====\\n" + text)
+            parts.append(f"===== {label} =====\n" + text)
     return parts
 
 
 def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: str | None = None) -> dict[str, Any]:
     """Fetch run metadata and published log archives from the exact owning repository."""
-    if not re.fullmatch(r"\\d{6,20}", str(run_id)):
+    if not re.fullmatch(r"\d{6,20}", str(run_id)):
         raise ValueError("Invalid GitHub Actions run ID.")
     token = github_app_token(repository, {"actions": "read"})
     headers = _github_headers(token)
@@ -700,7 +700,7 @@ def fetch_github_run_logs(repository: str, run_id: str, expected_workflow_path: 
             except requests.RequestException as exc:
                 log_errors.append(f"job {job_id} {type(exc).__name__}")
 
-    logs = "\\n".join(log_parts)
+    logs = "\n".join(log_parts)
     return {
         "ok": True,
         "run_id": str(run_id),
