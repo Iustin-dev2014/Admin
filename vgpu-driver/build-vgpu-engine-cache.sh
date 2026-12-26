@@ -20,7 +20,7 @@ command -v git >/dev/null 2>&1 || { echo "Git is required to prepare the pinned 
 command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
 SOURCE="$BUILD_SOURCE/stable-diffusion.cpp"
 if [[ ! -d "$SOURCE/.git" ]]; then
-  git clone --no-checkout https://github.com/leejet/stable-diffusion.cpp.git "$SOURCE"
+  git clone --no-checkout --no-recurse-submodules --depth 1 https://github.com/leejet/stable-diffusion.cpp.git "$SOURCE"
 fi
 if [[ "$(git -C "$SOURCE" rev-parse HEAD 2>/dev/null || true)" != "$ENGINE_COMMIT" ]]; then
   git -C "$SOURCE" fetch --depth 1 origin "$ENGINE_COMMIT"
