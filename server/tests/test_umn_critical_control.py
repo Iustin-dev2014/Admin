@@ -199,6 +199,32 @@ class CriticalControlTests(unittest.TestCase):
             self.assertEqual(denied_start.status_code, 403)
             self.assertEqual(thread_factory.call_count, 2)
 
+    def test_manual_protected_stop_dispatches_recovery_before_stop_command(self):
+        events = []
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with tempfile.TemporaryDirectory() as directory, \\
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \\
+             patch.object(control, "_dispatch_admin_node_recovery", side_effect=lambda reason: events.append("dispatch") or {"accepted": True, "workflow": "umn-admin-node.yml"}), \\
+             patch.object(control, "_sudo", side_effect=lambda args, timeout=25: events.append("stop") or completed), \\
+             patch.object(control, "_wait_for_target_state"), \\
+             patch.object(control, "_write_maintenance_map"), \\
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "nginx.service",
+                    "action": "stop", "protected_confirmation": control.PROTECTED_CONFIRMATION,
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            target = thread_factory.call_args.kwargs["target"]
+            args = thread_factory.call_args.kwargs["args"]
+            target(*args)
+        self.assertEqual(events, ["dispatch", "stop"])
+        self.assertEqual(control._job_snapshot()["state"], "completed")
+
     def test_critical_protected_stop_dispatches_fresh_admin_node_workflow(self):
         response = types.SimpleNamespace(status_code=204, text="")
         with patch.object(runner_admin, "github_app_token", return_value="app-token") as token, \
