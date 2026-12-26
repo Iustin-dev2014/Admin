@@ -327,7 +327,7 @@ class CriticalControlTests(unittest.TestCase):
     def test_control_panel_exposes_device_logs_and_root_task_manager(self):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
-        self.assertIn("openDeviceLogs(kind,run_id,title)", body)
+        self.assertIn("openDeviceLogs(kind,run_id,title,repository", body)
         self.assertIn("openTaskManager(kind,id,title)", body)
         self.assertIn("KILL SELECTED · SIGTERM", body)
         self.assertIn("VIEW LOGS & PROGRESS", body)
