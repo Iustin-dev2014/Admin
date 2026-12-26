@@ -24,6 +24,7 @@ class CriticalControlTests(unittest.TestCase):
             control._GLOBAL_QUEUE_ACTIVE = False
             control._JOB.update(state="idle", action="", progress=0, completed=0, total=0, message="Ready.", steps=[])
         self.vault_sync = Mock()
+        self.recovery_dispatch = Mock(return_value={"dispatched": True, "workflow": "umn-admin-node.yml"})
         self.registry = {"instances": {}}
         self.app = Flask(__name__)
         self.app.secret_key = "test-only"
@@ -42,6 +43,7 @@ class CriticalControlTests(unittest.TestCase):
             lambda: {"request_id": "test-runner"},
             lambda: [],
             self.vault_sync,
+            self.recovery_dispatch,
         )
         self.client = self.app.test_client()
         with self.client.session_transaction() as state:
@@ -465,6 +467,67 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
+    def test_protected_component_requires_explicit_manual_confirmation_and_is_recovery_backed(self):
+        protected_inventory = {
+            "services": [{
+                "name": "nginx.service", "state": "ACTIVE", "available": True,
+                "manageable": False, "protected": True, "description": "HTTPS reverse proxy",
+            }],
+            "containers": [], "personal_runners": [], "personal_runner_workflows": [],
+            "minecraft_instances": [], "sites": [], "registry_error": "", "runner_workflow_error": "",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with (
+                patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
+                patch.object(control, "inventory", return_value=protected_inventory),
+                patch.object(control.threading, "Thread") as thread_factory,
+            ):
+                with self.client.session_transaction() as state:
+                    state["umn_critical_control_until"] = 9999999999
+                blocked = self.client.post(
+                    "/dashboard/critical-control/service",
+                    json={"csrf": "test-csrf", "type": "service", "name": "nginx.service", "action": "stop"},
+                )
+                self.assertEqual(blocked.status_code, 409)
+                self.assertTrue(blocked.get_json()["manual_confirmation_required"])
+                thread_factory.assert_not_called()
+
+                accepted = self.client.post(
+                    "/dashboard/critical-control/service",
+                    json={
+                        "csrf": "test-csrf", "type": "service", "name": "nginx.service",
+                        "action": "stop", "manual_protected_confirmation": True,
+                    },
+                )
+                self.assertEqual(accepted.status_code, 200)
+                self.assertEqual(thread_factory.call_args.kwargs["args"], ("service", "nginx.service", "stop", True))
+
+                with patch.object(control, "_write_maintenance_map"), \\
+                     patch.object(control, "_sudo", return_value=subprocess.CompletedProcess([], 0, "", "")) as sudo, \\
+                     patch.object(control, "_wait_for_target_state"):
+                    thread_factory.call_args.kwargs["target"](*thread_factory.call_args.kwargs["args"])
+                self.recovery_dispatch.assert_called_once()
+                self.assertEqual(self.recovery_dispatch.call_args.args[0]["name"], "nginx.service")
+                sudo.assert_called_once_with(["systemctl", "stop", "nginx.service"], timeout=90)
+
+    def test_protected_services_are_rejected_by_bulk_selection_even_when_visible(self):
+        protected_inventory = {
+            "services": [{
+                "name": "nginx.service", "state": "ACTIVE", "available": True,
+                "manageable": False, "protected": True,
+            }],
+            "containers": [], "personal_runners": [], "personal_runner_workflows": [],
+            "minecraft_instances": [], "sites": [], "registry_error": "", "runner_workflow_error": "",
+        }
+        with patch.object(control, "inventory", return_value=protected_inventory):
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/selection",
+                json={"csrf": "test-csrf", "action": "stop", "targets": [{"type": "service", "name": "nginx.service"}]},
+            )
+        self.assertEqual(response.status_code, 403)
+
     def test_full_stop_override_allows_explicit_single_and_selected_service_actions(self):
         inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
@@ -713,7 +776,9 @@ class CriticalControlTests(unittest.TestCase):
         response = self.client.get("/control-panel")
         body = response.get_data(as_text=True)
         self.assertIn("VISIBLE · PROTECTED / READ-ONLY", body)
-        self.assertIn("PROTECTED · NO LIFECYCLE ACTION", body)
+        self.assertIn("STOP · MANUAL ONLY", body)
+        self.assertIn("HIGH-IMPACT MANUAL SHUTDOWN", body)
+        self.assertIn("QUEUE RECOVERY + STOP THIS ONE COMPONENT", body)
         self.assertIn("'siteRows'", body)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
