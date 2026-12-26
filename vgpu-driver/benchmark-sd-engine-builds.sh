@@ -10,7 +10,7 @@ SEED=3060
 mkdir -p "$WORK_ROOT" "$OUTPUT_ROOT" "$WORK_ROOT/logs"
 [[ -s "$MODEL" ]] || { echo "Compiler matrix requires the verified RealVisXL Q4 model: $MODEL" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is required for timed image benchmarks." >&2; exit 2; }
-SOURCE="$WORK_ROOT/source"
+SOURCE="${UMN_VGPU_SD_SOURCE_DIR:-$WORK_ROOT/source}"
 export UMN_VGPU_SD_SOURCE_DIR="$SOURCE"
 REPORT="$WORK_ROOT/results.tsv"
 : > "$REPORT"
