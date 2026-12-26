@@ -4,7 +4,8 @@ REPOSITORY="https://github.com/leejet/stable-diffusion.cpp"
 COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
 WORK="${UMN_VGPU_SD_WORKDIR:-/tmp/umn-stable-diffusion.cpp}"
 PREFIX="${UMN_VGPU_PREFIX:-/usr/local}"
-BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-4}"
+BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
+CMAKE_LTO="${UMN_VGPU_CMAKE_LTO:-ON}"
 TEMPLATE_DIR="${UMN_VGPU_DGL_TEMPLATE_DIR:-/opt/umn-vgpu-driver/vgpu_driver/dgl_templates}"
 command -v git >/dev/null 2>&1
 command -v cmake >/dev/null 2>&1
@@ -40,6 +41,7 @@ else
 fi
 CMAKE_ARGS=(
   -S "$SOURCE" -B "$WORK/build" -DCMAKE_BUILD_TYPE=Release
+  -DCMAKE_INTERPROCEDURAL_OPTIMIZATION="$CMAKE_LTO"
   -DGGML_NATIVE="$NATIVE_FLAG" -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS -DGGML_OPENMP=ON
   -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_SYCL=OFF -DGGML_HIP=OFF -DGGML_METAL=OFF
   -DSD_BUILD_EXAMPLES=ON -DSD_WEBM=OFF -DSD_WEBP=OFF
@@ -58,11 +60,16 @@ cmake "${CMAKE_ARGS[@]}"
 cmake --build "$WORK/build" --target sd-cli --parallel "$BUILD_JOBS"
 mkdir -p "$PREFIX/bin"
 install -m 0755 "$WORK/build/bin/sd-cli" "$PREFIX/bin/sd-cli"
+# Keep engine-owned shared objects beside the binary. Never vendor libc, the
+# ELF loader, or libstdc++: those must come from the target container ABI.
+mkdir -p "$PREFIX/lib"
+find "$WORK/build" -type f -name '*.so*' -exec install -m 0555 {} "$PREFIX/lib/" \;
+export LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 "$PREFIX/bin/sd-cli" -h >/dev/null
 if [[ "${UMN_VGPU_SKIP_TEMPLATE_CHECK:-0}" != "1" ]]; then
   for template in wan2-2-ti2v-5b-fastwan-txt2video.dgl wan2-2-ti2v-5b-fastwan-img2video.dgl; do
     [[ -s "$TEMPLATE_DIR/$template" ]] || { echo "Missing DGL template: $TEMPLATE_DIR/$template" >&2; exit 1; }
-    "$PREFIX/bin/sd-cli" -M dgl --script "$TEMPLATE_DIR/$template" --check
+    LD_LIBRARY_PATH="$PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$PREFIX/bin/sd-cli" -M dgl --script "$TEMPLATE_DIR/$template" --check
   done
 fi
 echo "[UMN vGPU] CPU-only generative engine binary verified."
