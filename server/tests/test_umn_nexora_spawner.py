@@ -157,11 +157,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             "UMN_TS_ADMIN_CLIENT_SECRET": "admin-secret",
             "UMN_GPU_TAILSCALE_OAUTH_TAG": "tag:umn-admin",
         }, clear=False):
-            key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-personal-runner")
+            key = make_tailscale_authkey("Personal Runner", target_tag="tag:umn-instance")
         self.assertEqual(key, "tskey-auth-one-use")
         self.assertEqual(post.call_count, 2)
         self.assertEqual(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["tags"],
-                         ["tag:umn-personal-runner"])
+                         ["tag:umn-instance"])
         self.assertFalse(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["reusable"])
         self.assertTrue(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["ephemeral"])
         self.assertTrue(post.call_args.kwargs["json"]["capabilities"]["devices"]["create"]["preauthorized"])
@@ -181,11 +181,14 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     @patch("server.umn_nexora_spawner.ensure_workspace_swap")
     @patch("server.umn_nexora_spawner.capacity", side_effect=[0.8,0.7])
-    @patch("server.umn_nexora_spawner.peers", return_value={"100.64.0.25":{"Online":True,"Tags":["tag:umn-personal-runner"],"HostName":"umn-personal-runner"}})
-    def test_select_runner_discovers_online_tagged_personal_runner(self, mocked_peers, mocked_capacity, mocked_swap):
+    @patch("server.umn_nexora_spawner._personal_runner_peers", return_value=[
+        {"id":"100.64.0.25","kind":"personal","ip":"100.64.0.25","hostname":"umn-personal-runner-12345678","repository":"Iustin-dev2014/Runner-Pool"}
+    ])
+    def test_select_runner_uses_control_panel_verified_online_personal_runner(self, mocked_panel_peers, mocked_capacity, mocked_swap):
         runner = spawner_module.select_runner(target="personal")
         self.assertEqual(runner["kind"], "personal")
         self.assertEqual(runner["ip"], "100.64.0.25")
+        self.assertEqual(runner["repository"], "Iustin-dev2014/Runner-Pool")
         mocked_swap.assert_called_once()
 
     def test_remote_tailscale_ssh_quotes_entire_bash_login_command(self):
@@ -215,7 +218,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
             runner["capacity_error"] = "capacity probe failed: PermissionError: Tailscale SSH denied root"
             return -1
         with patch.object(spawner_module, "_personal_runner_peers", return_value=[old]):
-            with patch.object(spawner_module, "_dispatch_personal_runner") as dispatch:
+            with patch.object(spawner_module, "_control_panel_start_personal_runner") as dispatch:
                 with patch.object(spawner_module, "capacity", side_effect=failed_capacity):
                     with patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
                         with self.assertRaisesRegex(RuntimeError, "Tailscale SSH denied root"):
@@ -298,18 +301,20 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     def test_personal_runner_queue_dispatches_and_waits_for_live_tagged_peer(self):
         peer = {"id": "100.64.0.25", "kind": "personal", "ip": "100.64.0.25"}
-        with patch.object(spawner_module, "peers", return_value={}), \
-             patch.object(spawner_module, "_personal_runner_peers", side_effect=[[], [peer]]), \
-             patch.object(spawner_module, "_dispatch_personal_runner", return_value=("app-token", "0123456789abcdef")) as dispatch, \
+        peer["repository"] = "Iustin-dev2014/Runner-Pool"
+        with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[], [peer]]), \
+             patch.object(spawner_module, "_control_panel_start_personal_runner", return_value={
+                 "repository":"Iustin-dev2014/Runner-Pool","dispatch":{"request_id":"0123456789abcdef"}
+             }) as dispatch, \
              patch.object(spawner_module, "capacity", side_effect=[0.8, 0.7]), \
              patch.object(spawner_module, "ensure_workspace_swap") as ensure_swap:
             stages = []
             selected = spawner_module.select_runner(target="personal",
                 status_callback=lambda *args: stages.append(args))
-        dispatch.assert_called_once()
+        dispatch.assert_called_once_with(require_avx512=False, avx512_retry_count=0)
         ensure_swap.assert_called_once_with(peer)
         self.assertEqual(selected, peer)
-        self.assertTrue(any("Personal Runner" in item[1] for item in stages))
+        self.assertTrue(any("DASHBIRD" in item[1] or "Personal Runner" in item[1] for item in stages))
 
     def test_personal_runner_dispatch_dependencies_and_systemd_environment_are_persisted(self):
         root = Path(__file__).resolve().parents[2]
@@ -323,8 +328,10 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertIn('"UMN_TS_ADMIN_CLIENT_ID":os.environ.get("UMN_TS_ADMIN_CLIENT_ID","")', service)
         self.assertIn('"UMN_TS_ADMIN_CLIENT_SECRET":os.environ.get("UMN_TS_ADMIN_CLIENT_SECRET","")', service)
         spawner_source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
-        self.assertIn("_personal_runner_publish_authkey", spawner_source)
-        self.assertIn('target_tag="tag:umn-personal-runner"', spawner_source)
+        self.assertIn("_control_panel_personal_runner_request", spawner_source)
+        self.assertIn("/dashboard/critical-control/internal/nexora/personal-runners", spawner_source)
+        self.assertNotIn("Iustin-dev2014/Admin-Runners", spawner_source)
+        self.assertNotIn("_personal_runner_publish_authkey", spawner_source)
         gpu_source = (root / "server" / "umn_gpu_manager.py").read_text(encoding="utf-8")
         self.assertIn("def _make_tailscale_authkey(provider: str, target_tag: str | None = None)", gpu_source)
 
@@ -342,21 +349,17 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("if attempt < 4:", workflow)
         self.assertNotIn("\\${{ github.token", workflow)
 
-    @patch("requests.post")
-    @patch.object(spawner_module, "_personal_runner_github_token", return_value="short-lived-app-token")
-    def test_personal_runner_dispatch_passes_admin_retry_budget_and_user_opt_in(self, token, post):
-        response = MagicMock(status_code=204, text="")
-        post.return_value = response
-        with patch.object(spawner_module, "ADMIN_IP", "100.99.238.119"):
-            result_token, request_id = spawner_module._dispatch_personal_runner(
+    def test_personal_runner_dispatch_is_requested_from_control_panel_with_admin_retry_budget(self):
+        with patch.object(spawner_module, "_control_panel_personal_runner_request", return_value={
+            "ok":True,"repository":"Iustin-dev2014/Runner-Pool","dispatch":{"request_id":"0123456789abcdef"}
+        }) as panel:
+            result = spawner_module._control_panel_start_personal_runner(
                 require_avx512=True, avx512_retry_count=4
             )
-        self.assertEqual(result_token, "short-lived-app-token")
-        self.assertRegex(request_id, r"^[a-f0-9]{16}$")
-        payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["inputs"]["require_avx512"], "true")
-        self.assertEqual(payload["inputs"]["avx512_retries_remaining"], "4")
-        self.assertEqual(payload["inputs"]["admin_tailscale_ip"], "100.99.238.119")
+        self.assertEqual(result["repository"], "Iustin-dev2014/Runner-Pool")
+        payload = panel.call_args.args[1]
+        self.assertEqual(payload["require_avx512"], True)
+        self.assertEqual(payload["avx512_retries_remaining"], 4)
 
     def test_avx512_opt_in_filters_unverified_online_personal_runners(self):
         compatible = {"id":"100.64.0.26","kind":"personal","ip":"100.64.0.26","hostname":"umn-personal-runner-26-avx512"}
@@ -369,9 +372,11 @@ class NexoraSpawnerPortTests(unittest.TestCase):
 
     def test_avx512_opt_in_dispatches_with_admin_retry_budget_and_waits_for_verified_peer(self):
         compatible = {"id":"100.64.0.27","kind":"personal","ip":"100.64.0.27","hostname":"umn-personal-runner-27-avx512"}
+        compatible["repository"] = "Iustin-dev2014/Runner-Pool"
         with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[],[compatible]]), \
-             patch.object(spawner_module, "peers", return_value={}), \
-             patch.object(spawner_module, "_dispatch_personal_runner", return_value=("app-token","0123456789abcdef")) as dispatch, \
+             patch.object(spawner_module, "_control_panel_start_personal_runner", return_value={
+                 "repository":"Iustin-dev2014/Runner-Pool","dispatch":{"request_id":"0123456789abcdef"}
+             }) as dispatch, \
              patch.object(spawner_module, "capacity", side_effect=[0.8,0.7]), \
              patch.object(spawner_module, "ensure_workspace_swap"):
             selected = spawner_module.select_runner(target="personal", require_avx512=True, avx512_retry_count=4)
@@ -1096,7 +1101,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = (root / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
         self.assertIn('raw_avx=formdata.get("require_avx512",[])', source)
         self.assertIn('avx512_retry_count=max(0,min(10,int(os.environ.get("UMN_PERSONAL_RUNNER_AVX512_RETRY_COUNT","0") or 0)))', source)
-        self.assertIn('_dispatch_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)', source)
+        self.assertIn('_control_panel_start_personal_runner(require_avx512=require_avx512,avx512_retry_count=avx512_retry_count)', source)
+        self.assertIn('/dashboard/critical-control/internal/nexora/personal-runners', source)
+        self.assertNotIn('Iustin-dev2014/Admin-Runners', source)
         self.assertIn('require_avx512=True, avx512_retry_count=4', (Path(__file__).resolve().parents[0] / "test_umn_nexora_spawner.py").read_text(encoding="utf-8"))
 
 
