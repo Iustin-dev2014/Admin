@@ -4177,7 +4177,7 @@ jobs:
         timeout-minutes: 12
         shell: bash
         env:
-          UMN_GH_APP_ID: ${{ secrets.UMN_GH_APP_ID }}
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
           UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
         run: |
           set -Eeuo pipefail
