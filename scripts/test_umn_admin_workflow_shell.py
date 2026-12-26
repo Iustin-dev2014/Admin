@@ -93,8 +93,15 @@ if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'suc
 gemma_save = by_name["Save fresh permanent Gemma 4 E2B model cache"]
 if "always()" in gemma_save.get("if", "") or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'true'" not in gemma_save.get("if", ""):
     raise SystemExit("Gemma cache must only be saved after its verified model startup.")
-if "gh api -X POST" in WORKFLOW.read_text(encoding="utf-8") or "Cancelling previous run" in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("Admin workflow must wait for previous runs and never cancel them.")
+# The explicit Cancel Previous coordinator is intentionally restored. It cancels
+# older Admin runs, then waits for their admin-node jobs to exit before proceeding.
+admin_workflow = WORKFLOW.read_text(encoding="utf-8")
+if "cancel_previous:" not in admin_workflow or "needs: cancel_previous" not in admin_workflow:
+    raise SystemExit("Admin workflow must retain the Cancel Previous coordinator.")
+if "Cancel older Admin node runs before starting the replacement" not in admin_workflow:
+    raise SystemExit("The Cancel Previous step is missing.")
+if 'gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"' not in admin_workflow:
+    raise SystemExit("Cancel Previous must cancel older Admin workflow runs explicitly.")
 if "cancel-in-progress: true" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Admin workflow must not auto-cancel another run.")
 for workflow_file in (ROOT / ".github" / "workflows").glob("*.yml"):
