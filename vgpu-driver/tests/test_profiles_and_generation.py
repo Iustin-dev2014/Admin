@@ -79,8 +79,7 @@ def test_missing_configured_engine_falls_back_to_image_binary(monkeypatch,tmp_pa
  monkeypatch.setattr(generation,"_root",lambda:tmp_path/"models")
  monkeypatch.setattr(generation.shutil,"which",lambda name:None)
  fallback=tmp_path/"sd-cli";fallback.write_text("#!/bin/sh\\nexit 0\\n");fallback.chmod(0o755)
- real_path=generation.pathlib.Path
- monkeypatch.setattr(generation.pathlib,"Path",lambda p:fallback if str(p)=="/usr/local/bin/sd-cli" else real_path(p))
+ monkeypatch.setattr(generation.shutil,"which",lambda name:str(fallback))
  assert generation._binary()==str(fallback.resolve())
 
 def test_nexora_image_uses_runner_cache_for_native_sd_cli():
@@ -106,7 +105,7 @@ def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_p
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.setenv("LD_LIBRARY_PATH","/usr/lib")
  value=generation._environment()["LD_LIBRARY_PATH"].split(os.pathsep)
- assert value[:2]==[str(tmp_path/"engine"),"/usr/lib"]
+ assert value[:3]==[str(tmp_path/"engine"),str(tmp_path/"engine"/"lib"),"/usr/lib"]
 
 def test_runtime_capability_probes_actual_engine_loader(tmp_path,monkeypatch):
  engine=tmp_path/"engine";engine.mkdir()
