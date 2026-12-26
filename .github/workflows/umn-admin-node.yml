@@ -3051,6 +3051,16 @@ jobs:
               )
           print("Created one disposable identity in the shared UMN accounts database; no Nextcloud-local user was created.")
           PY
+          # Verify the exact root mount with the disposable UMN login before
+          # exercising the browser and WebDAV APIs. This catches a bad remote
+          # endpoint/auth backend instead of leaving a green-but-broken mount.
+          if ! docker exec -u www-data umn-nextcloud php occ files_external:verify "$ROOT_MOUNT_ID" \
+            --config "user=$SMOKE_USER" --config "password=$SMOKE_PASSWORD"; then
+            echo "::error::Nextcloud could not verify the UMN Cloud root mount with a valid shared UMN identity."
+            docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty || true
+            exit 1
+          fi
+          echo "PASS: Nextcloud verified the UMN Cloud root external storage using a valid shared UMN identity."
           # Clear only the Admin runner IP's old Nextcloud throttle state, then
           # make successful-only authentication requests (never a bad password).
           docker exec -u www-data umn-nextcloud php occ security:bruteforce:reset "$ADMIN_IP"
