@@ -20,7 +20,7 @@ command -v "$CC" >/dev/null 2>&1
 command -v "$CXX" >/dev/null 2>&1
 if [[ -L "$WORK" ]]; then echo "Refusing symlink engine cache: $WORK" >&2; exit 1; fi
 mkdir -p "$WORK"
-SOURCE="$WORK/source"
+SOURCE="${UMN_VGPU_SD_SOURCE_DIR:-$WORK/source}"
 if [[ -L "$SOURCE" ]]; then echo "Refusing symlink engine source: $SOURCE" >&2; exit 1; fi
 if [[ -e "$SOURCE" ]] && { [[ ! -d "$SOURCE/.git" ]] || ! git -C "$SOURCE" rev-parse --git-dir >/dev/null 2>&1; }; then
   # Preserve an interrupted/corrupt checkout rather than letting it poison
