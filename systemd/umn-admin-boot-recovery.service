@@ -1,0 +1,16 @@
+[Unit]
+Description=UMN Admin Node boot-time service and website recovery
+Wants=network-online.target docker.service nginx.service tailscaled.service
+After=network-online.target docker.service nginx.service tailscaled.service
+ConditionPathExists=/etc/umn-admin-node.env
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/umn-admin-node.env
+WorkingDirectory=$UMN_ADMIN_WORKSPACE
+ExecStart=/usr/bin/env python3 $UMN_ADMIN_WORKSPACE/scripts/umn-admin-boot-recovery.py --boot
+TimeoutStartSec=10min
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
