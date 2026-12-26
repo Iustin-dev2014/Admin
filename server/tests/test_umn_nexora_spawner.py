@@ -129,6 +129,15 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = Path(spawner_module.__file__).read_text(encoding="utf-8")
         self.assertEqual(source.count("*private_host_args()"), 2)
 
+    def test_vgpu_entrypoint_installs_into_explicit_importable_python_prefix(self):
+        root = Path(__file__).resolve().parents[2]
+        entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
+        self.assertIn('python -m pip install --prefix "$HOME/.local"', entrypoint)
+        self.assertIn('VGPU_PYTHON_SITE="$HOME/.local/lib/python3.12/site-packages"', entrypoint)
+        self.assertIn('export PYTHONPATH="$VGPU_PYTHON_SITE${PYTHONPATH:+:$PYTHONPATH}"', entrypoint)
+        self.assertIn('import vgpu_driver; r=vgpu_driver.require_driver()', entrypoint)
+        self.assertIn('assert importlib.util.find_spec("vgpu_driver") is None', entrypoint)
+
     def test_spawn_form_offers_all_runner_targets_and_personal_is_free(self):
         spawner = UMNNexoraSpawner()
         spawner.user = SimpleNamespace(name="test-user")
