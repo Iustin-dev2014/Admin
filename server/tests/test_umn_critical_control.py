@@ -483,17 +483,17 @@ class CriticalControlTests(unittest.TestCase):
 
     def test_admin_llama_cache_installs_concrete_openblas_runtime_provider(self):
         workflow = Path(".github/workflows/umn-admin-node.yml").read_text(encoding="utf-8")
-        runtime_section = workflow[workflow.index("# Install the concrete OpenBLAS provider package"):workflow.index('BUILD_BINARY=".umn-llama.cpp/build/bin/llama-server"')]
+        runtime_section = workflow[workflow.index("# Install the concrete OpenBLAS provider package"):workflow.index('BUILD_BINARY="$BUILD_DIR/bin/llama-server"')]
         self.assertIn("libopenblas-dev", runtime_section)
         self.assertIn("ldconfig -p", runtime_section)
         self.assertIn("sudo ldconfig", runtime_section)
 
     def test_admin_llama_cache_installs_runtime_dependencies_even_on_cache_hit(self):
         workflow = Path(".github/workflows/umn-admin-node.yml").read_text(encoding="utf-8")
-        dependency_check = workflow.index("libopenblas0")
+        dependency_check = workflow.index("libopenblas-dev")
         cached_binary_check = workflow.index('if [ -x "$BUILD_BINARY" ]; then')
         self.assertLess(dependency_check, cached_binary_check)
-        self.assertIn('export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/.umn-llama.cpp/build/bin:', workflow)
+        self.assertIn('export LD_LIBRARY_PATH="$GITHUB_WORKSPACE/$BUILD_DIR/bin:', workflow)
         self.assertIn('MISSING_LLAMA_LIBS="$(ldd /usr/local/bin/llama-server', workflow)
         self.assertGreaterEqual(workflow.count('--setenv="LD_LIBRARY_PATH=$LD_LIBRARY_PATH"'), 2)
 
