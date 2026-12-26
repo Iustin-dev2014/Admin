@@ -677,6 +677,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("external-mounts-final.json", workflow)
         self.assertIn("DAV_PRECHECK_CODE=", workflow)
         self.assertIn('http://$ADMIN_IP:8787/cloud/webdav/', workflow)
+        self.assertIn('php occ files_external:verify "$ROOT_MOUNT_ID"', workflow)
+        self.assertIn('user=$SMOKE_USER', workflow)
         self.assertIn("unavailable external-storage error", workflow)
         self.assertIn('files_external:option "$ROOT_MOUNT_ID" enable_sharing true', workflow)
         self.assertIn('files_external:option "$ROOT_MOUNT_ID" readonly false', workflow)
