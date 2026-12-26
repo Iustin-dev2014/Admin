@@ -44,3 +44,12 @@ URGENT llama.cpp cached-runtime repair (commit 693952ddb9b3ad5010bb85384de6702ce
 - Preserve the systemd-run LD_LIBRARY_PATH propagation and verify Qwen3 health.
 
 
+
+
+DECEMBER 26 FOLLOW-UP — Nextcloud progress and MTX 3060 startup:
+- Deploy the Nextcloud cache-progress controller using OCP Http Client IClientService; it must not directly depend on PHP curl_* functions inside the Nextcloud container.
+- Keep the progress endpoint authenticated, no-store, bounded to 7 seconds, and return a structured 503 plus a server-side Nextcloud log entry for upstream or controller errors instead of an uncaught HTTP 500.
+- Deploy the NEXORA startup retry for transient Tailscale SSH docker inspect timeouts: a single timeout is inconclusive, retry within the existing 150-second JupyterLab startup window, preserve the container, and continue the actual TCP/HTTP readiness checks.
+- Do not change MTX 2080 selection or runtime behavior.
+- CI evidence before deployment: UMN Cloud CI #731 SUCCESS; UMN NEXORA CI #1222 SUCCESS; NEXORA Runner and Accelerator Regression #5 SUCCESS.
+- Preserve all Cloud files, Vault snapshots, NEXORA workspaces, model caches, mailboxes and existing service accounts.
