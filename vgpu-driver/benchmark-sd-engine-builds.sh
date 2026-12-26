@@ -71,17 +71,29 @@ for compiler in gcc clang; do
     echo "[UMN vGPU build matrix] Building $name"
     if ! build_candidate "$compiler" "$lto" off "$work" "$prefix" "$log"; then
       echo "[UMN vGPU build matrix] $name build failed; preserving log $log" >&2
+      find "$work" -mindepth 1 -delete
+      rmdir "$work"
       continue
     fi
     if ! result="$(bench_candidate "$name" "$prefix/bin/sd-cli" "$prefix/lib" "$WORK_ROOT/outputs")"; then
       echo "[UMN vGPU build matrix] $name image benchmark failed." >&2
+      find "$work" -mindepth 1 -delete
+      rmdir "$work"
       continue
     fi
     printf '%s\n' "$result" >> "$WORK_ROOT/results.jsonl"
     seconds="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["median_seconds"])' "$result")"
     printf '%s\t%s\t%s\t%s\n' "$name" "$compiler" "$lto" "$seconds" >> "$REPORT"
     if [[ -z "$best_seconds" ]] || python3 -c 'import sys; raise SystemExit(0 if float(sys.argv[1]) < float(sys.argv[2]) else 1)' "$seconds" "$best_seconds"; then
+      if [[ -n "$best_name" ]]; then
+        old_work="$WORK_ROOT/$best_name"
+        find "$old_work" -mindepth 1 -delete
+        rmdir "$old_work"
+      fi
       best_name="$name"; best_compiler="$compiler"; best_lto="$lto"; best_prefix="$prefix"; best_seconds="$seconds"
+    else
+      find "$work" -mindepth 1 -delete
+      rmdir "$work"
     fi
   done
 done
@@ -107,8 +119,14 @@ if build_candidate "$best_compiler" "$best_lto" generate "$pgo_work" "$pgo_prefi
         pgo_seconds="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["median_seconds"])' "$pgo_result")"
         printf '%s\t%s\t%s\t%s\n' "$best_compiler-pgo" "$best_compiler" "$best_lto+PGO" "$pgo_seconds" >> "$REPORT"
         if python3 -c 'import sys; raise SystemExit(0 if float(sys.argv[1]) < float(sys.argv[2]) else 1)' "$pgo_seconds" "$best_seconds"; then
+          old_work="$WORK_ROOT/$best_name"
+          find "$old_work" -mindepth 1 -delete
+          rmdir "$old_work"
           best_name="$best_compiler-pgo"; best_prefix="$pgo_prefix"; best_seconds="$pgo_seconds"
           best_lto="$best_lto+PGO"
+        else
+          find "$pgo_work" -mindepth 1 -delete
+          rmdir "$pgo_work"
         fi
       fi
     fi
