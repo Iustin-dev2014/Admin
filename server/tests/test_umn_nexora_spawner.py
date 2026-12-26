@@ -1179,6 +1179,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         keepalive = (root / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml").read_text(encoding="utf-8")
+        reset_helper = (root / ".github" / "scripts" / "umn-reset-service-caches.sh").read_text(encoding="utf-8")
         self.assertIn("Restore permanent MTX 3060 model and engine cache", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("if: ${{ !cancelled() }}", workflow)
@@ -1187,8 +1188,8 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("UMN_VGPU_BUILD_JOBS=1", workflow)
         self.assertNotIn("UMN_VGPU_CPU_BUILD_SIGNATURE=generic", workflow)
         self.assertIn("actions/cache/save@v4", workflow)
-        self.assertIn("gh api --method DELETE", workflow)
-        self.assertIn("actions/caches/$cache_id", workflow)
+        self.assertIn("gh api --method DELETE", reset_helper)
+        self.assertIn("actions/caches/$cache_id", reset_helper)
         self.assertIn("2027-01 fresh start", workflow)
         self.assertIn("engine/libstable-diffusion.so", workflow)
         self.assertNotIn("restore-keys: |", workflow)
