@@ -870,14 +870,14 @@ class CriticalControlTests(unittest.TestCase):
 
     def test_manual_protected_stop_requires_target_to_be_online_and_present(self):
         with patch.object(control, "_unit_inventory", return_value=[
-            {"name": "nginx.service", "state": "INACTIVE", "manageable": False, "protected": True}
+            {"name": "custom-control.service", "state": "INACTIVE", "manageable": False, "protected": True}
         ]):
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
             response = self.client.post(
                 "/dashboard/critical-control/service",
                 json={
-                    "csrf": "test-csrf", "type": "service", "name": "nginx.service", "action": "stop",
+                    "csrf": "test-csrf", "type": "service", "name": "custom-control.service", "action": "stop",
                     "protected_confirmation": control.PROTECTED_CONFIRMATION,
                 },
             )
