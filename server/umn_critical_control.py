@@ -120,7 +120,11 @@ def _is_recovery_critical_target(kind: str, name: str) -> bool:
 
 def _dispatch_admin_node_recovery(reason: str) -> dict[str, Any]:
     """Queue a fresh Admin Node workflow before a protected control-plane stop."""
-    from server import umn_personal_runner_admin as runner_admin
+    # This module is loaded from the sibling server directory by umn_api.py.
+    # Import it as a top-level sibling so workflow recovery also works when the
+    # Admin API was launched as a script (where the parent "server" package is
+    # not importable from sys.path).
+    import umn_personal_runner_admin as runner_admin
     repository = "Iustin-dev2014/Admin"
     token = runner_admin.github_app_token(repository, {"actions": "write"})
     response = runner_admin.requests.post(
@@ -1649,7 +1653,7 @@ def register_critical_control_routes(
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, target_count=len(targets))
 
-    def run_single_service_action(target_type: str, name: str, action: str) -> None:
+    def run_single_service_action(target_type: str, name: str, action: str, manual_only: bool = False) -> None:
         state = _state_file()
         offline = set(state.get("offline_targets") or [])
         previous = set(offline)
@@ -1670,7 +1674,7 @@ def register_critical_control_routes(
                 _save_state(state)
                 raise
             _check_cancelled()
-            critical_target = action == "stop" and _is_recovery_critical_target(target_type, name)
+            critical_target = action == "stop" and (_is_recovery_critical_target(target_type, name) or manual_only)
             # If the Admin API itself is explicitly targeted, dispatch first so
             # the request cannot kill its only recovery channel before queuing.
             if critical_target and name in {"umn-admin-api.service", "umn-admin-node.service"}:
@@ -1767,18 +1771,32 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
+        # Read-only means "excluded from bulk lifecycle actions", not "impossible
+        # for the owner to stop". Resolve the exact target against the complete
+        # live inventory before allowing a one-at-a-time manual stop.
+        read_only_target = False
+        if not _is_managed_unit(name) if target_type == "service" else not _is_managed_container(name):
+            try:
+                live = inventory()
+                rows = live.get("services" if target_type == "service" else "containers", [])
+                item = next((row for row in rows if row.get("name") == name), None)
+                read_only_target = bool(item and item.get("available", True) and not item.get("manageable", False))
+            except Exception as exc:
+                return jsonify(ok=False, error="Could not verify this read-only target in the live inventory: " + str(exc)[:180]), 503
         protected_target = (
             target_type == "service" and _is_protected_unit(name)
         ) or (
             target_type == "container" and _is_protected_container(name)
-        )
+        ) or read_only_target
         managed_target = (
             target_type == "service" and _is_managed_unit(name)
         ) or (
             target_type == "container" and _is_managed_container(name)
         )
         if not protected_target and not managed_target:
-            return jsonify(ok=False, error="This target is not an installed UMN-managed or explicitly protected component."), 403
+            return jsonify(ok=False, error="This target is not present in the complete live inventory."), 403
+        if read_only_target and action != "stop":
+            return jsonify(ok=False, error="Read-only components are manual STOP ONLY; they cannot be started through this control."), 403
         if protected_target and action == "stop":
             if payload.get("protected_confirmation") != PROTECTED_CONFIRMATION:
                 return jsonify(
@@ -1801,7 +1819,7 @@ def register_critical_control_routes(
             _CANCEL_EVENT.clear()
             _JOB.update(state="running", action="single-" + action, progress=0, completed=0, total=1,
                         message="Individual lifecycle operation queued…", steps=[])
-            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action),
+            thread = threading.Thread(target=run_single_service_action, args=(target_type, name, action, read_only_target),
                                       name="umn-critical-single-" + action, daemon=True)
             thread.start()
         return jsonify(ok=True, accepted=True, action=action, type=target_type, name=name)
