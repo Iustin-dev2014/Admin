@@ -847,6 +847,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("function retryPoll(message)", progress_js)
         self.assertIn("Waiting for Admin to register the file snapshot.", progress_js)
         self.assertIn("progress service returned HTTP", progress_js)
+        progress_controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
+        self.assertIn("IClientService", progress_controller)
+        self.assertIn("cache_progress_temporarily_unavailable", progress_controller)
+        self.assertNotIn("curl_init(", progress_controller)
+        spawner_source = (Path(__file__).resolve().parents[1] / "server" / "umn_nexora_spawner.py").read_text(encoding="utf-8")
+        self.assertIn("except subprocess.TimeoutExpired as exc:", spawner_source)
+        self.assertIn("timeout=35,check=False", spawner_source)
         bridge = (Path(__file__).resolve().parents[1] / ".github" / "actions" / "umn-cloud-cache" / "bridge.js").read_text(encoding="utf-8")
         self.assertIn('stdio:["ignore",workerLogFd,workerLogFd]', bridge)
 
