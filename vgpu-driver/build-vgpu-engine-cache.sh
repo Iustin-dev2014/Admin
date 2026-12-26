@@ -19,13 +19,6 @@ done
 [[ -s "$BUILD_SOURCE/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ]] || exit 2
 [[ -s "$BUILD_SOURCE/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ]] || exit 2
 command -v git >/dev/null 2>&1 || { echo "Git is required to prepare the pinned stable-diffusion source cache." >&2; exit 2; }
-command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
-docker_root="$(docker info --format '{{.DockerRootDir}}')"
-docker_free_kib="$(df -Pk "$docker_root" | awk 'NR==2 {print $4}')"
-if [[ -z "$docker_free_kib" || "$docker_free_kib" -lt 5000000 ]]; then
-  echo "Native GCC/Clang/LTO/PGO matrix needs at least 5,000,000 KiB free on Docker storage; available: ${docker_free_kib:-unknown} KiB." >&2
-  exit 42
-fi
 SOURCE="$BUILD_SOURCE/stable-diffusion.cpp"
 if [[ ! -d "$SOURCE/.git" ]]; then
   git clone --no-checkout --no-recurse-submodules --depth 1 https://github.com/leejet/stable-diffusion.cpp.git "$SOURCE"
@@ -53,6 +46,14 @@ if [[ -x "$ENGINE" ]] && grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-
   && LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine" "$ENGINE" -h >/dev/null 2>&1; then
   echo "[UMN vGPU] Native engine cache matches this runner CPU signature ($cpu_signature); reusing verified winner."
   exit 0
+fi
+
+command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
+docker_root="$(docker info --format '{{.DockerRootDir}}')"
+docker_free_kib="$(df -Pk "$docker_root" | awk 'NR==2 {print $4}')"
+if [[ -z "$docker_free_kib" || "$docker_free_kib" -lt 5000000 ]]; then
+  echo "Native GCC/Clang/LTO/PGO matrix needs at least 5,000,000 KiB free on Docker storage; available: ${docker_free_kib:-unknown} KiB." >&2
+  exit 42
 fi
 
 BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
