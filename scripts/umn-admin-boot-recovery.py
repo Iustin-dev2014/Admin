@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Restore UMN services, containers and websites after an Admin Node restart."""
 from __future__ import annotations
-import argparse, logging, os, subprocess, sys
+import argparse, ipaddress, logging, os, subprocess, sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
@@ -55,8 +55,14 @@ def main():
         hosts_file=ROOT/"database"/"hosts.umn.internal"
         if hosts_file.is_file():
             for line in hosts_file.read_text(encoding="utf-8").splitlines():
-                host=line.strip().split()[0].lower() if line.strip() else ""
-                if host and not host.startswith("#") and "." in host: hosts.add(host)
+                fields=line.strip().split()
+                if not fields or fields[0].startswith("#"): continue
+                try:
+                    ipaddress.ip_address(fields[0])
+                    fields=fields[1:]
+                except ValueError:
+                    pass
+                hosts.update(host.lower() for host in fields if "." in host)
     except OSError as exc: failures.append("Website host inventory: "+str(exc))
     state["site_modes"]={host:"online" for host in sorted(hosts)}
     state["offline_targets"]=[]
