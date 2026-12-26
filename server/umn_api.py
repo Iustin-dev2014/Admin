@@ -12019,12 +12019,39 @@ app.config["UMN_DASHBOARD_AUTH_CHECK"] = dashboard_authenticated
 app.config["UMN_DASHBOARD_CSRF_CHECK"] = dashboard_csrf_ok
 _umn_register_cloud_routes(app, _umn_cloud_send_email)
 
+def _umn_trigger_critical_admin_recovery(context):
+    """Queue a fresh Admin Node workflow before a protected control-plane shutdown."""
+    token = github_installation_token("Iustin-dev2014/Admin")
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {token}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    response = requests.post(
+        "https://api.github.com/repos/Iustin-dev2014/Admin/actions/workflows/umn-admin-node.yml/dispatches",
+        headers=headers,
+        json={"ref": "main", "inputs": {"service_minutes": "340"}},
+        timeout=20,
+    )
+    if response.status_code not in (200, 201, 204):
+        raise RuntimeError(
+            "Emergency Admin recovery workflow dispatch failed (HTTP "
+            + str(response.status_code) + "): " + str(response.text or "")[:240]
+        )
+    logging.getLogger(__name__).critical(
+        "Emergency Admin recovery workflow queued before protected shutdown: %s",
+        {key: value for key, value in (context or {}).items() if key in {"target_type", "name", "reason"}},
+    )
+    return {"dispatched": True, "workflow": "umn-admin-node.yml"}
+
+
 from umn_critical_control import register_critical_control_routes as _umn_register_critical_control_routes, restore_critical_control_maintenance_map as _umn_restore_critical_control_maintenance_map
 _umn_register_critical_control_routes(
     app, dashboard_authenticated, dashboard_csrf_ok, _dashboard_password,
     load_registry, cancel_active_hosting_workflows, dispatch_instance_start,
     _personal_runner_peers, _personal_runner_tailscale_snapshot,
     _stop_personal_runner, _start_personal_runner, _active_personal_runner_runs, sync_admin_vault_snapshot,
+    _umn_trigger_critical_admin_recovery,
 )
 
 
