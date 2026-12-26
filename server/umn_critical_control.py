@@ -1943,7 +1943,11 @@ def register_critical_control_routes(
                 services = sorted({name for name in (set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"}) if _is_managed_unit(name)})
                 containers = sorted({name for name in (set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"}) if _is_managed_container(name)})
                 state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
-                offline = set(state.get("offline_targets") or []) | set(services) | set(containers)
+                offline = {
+                    target for target in (set(state.get("offline_targets") or []) | set(services) | set(containers))
+                    if not (target.endswith(".service") and _is_protected_unit(target))
+                    and not _is_protected_container(target)
+                }
                 state["offline_targets"] = sorted(offline)
                 _save_state(state)
                 try:
