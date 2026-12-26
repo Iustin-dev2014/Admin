@@ -115,14 +115,16 @@ BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
 BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
 mkdir -p "$BUILD_CONTEXT"
 cp "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
+cp "$DRIVER_ROOT/benchmark-sd-engine-builds.sh" "$BUILD_CONTEXT/benchmark-sd-engine-builds.sh"
 cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake git clang llvm llvm-dev ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
+    build-essential cmake git clang llvm llvm-dev lld python3 ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
     && find /var/lib/apt/lists -mindepth 1 -delete
 COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
-RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine
+COPY benchmark-sd-engine-builds.sh /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
+RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds
 DOCKERFILE
 command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
 docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
@@ -158,7 +160,7 @@ if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-eng
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
     rmdir "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
     exit 4
   fi
   find "$ROOT/engine.previous.$" -mindepth 1 -delete
@@ -223,7 +225,7 @@ mv "$manifest_tmp" "$ROOT/.umn-vgpu-models.sha256"
 # Compare GCC/Clang, LTO on/off, and PGO on the actual RealVisXL inference
 # workload. Only promote the winner after a successful image and loader test.
 if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/dev/null; then
-  ENGINE_MATRIX="$ROOT/engine.matrix.$"
+  ENGINE_MATRIX="$ROOT/engine.matrix.$$"
   if [[ -d "$ENGINE_MATRIX" ]]; then find "$ENGINE_MATRIX" -mindepth 1 -delete; fi
   mkdir -p "$ENGINE_MATRIX"
   BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
