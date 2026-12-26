@@ -318,6 +318,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         peer = {"id": "100.64.0.25", "kind": "personal", "ip": "100.64.0.25"}
         peer["repository"] = "Iustin-dev2014/Runner-Pool"
         with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[], [peer]]), \
+             patch.object(spawner_module, "_control_panel_personal_runner_request", return_value={"ok":True,"runners":[]}), \
              patch.object(spawner_module, "_control_panel_start_personal_runner", return_value={
                  "repository":"Iustin-dev2014/Runner-Pool","dispatch":{"request_id":"0123456789abcdef"}
              }) as dispatch, \
@@ -389,6 +390,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         compatible = {"id":"100.64.0.27","kind":"personal","ip":"100.64.0.27","hostname":"umn-personal-runner-27-avx512"}
         compatible["repository"] = "Iustin-dev2014/Runner-Pool"
         with patch.object(spawner_module, "_personal_runner_peers", side_effect=[[],[compatible]]), \
+             patch.object(spawner_module, "_control_panel_personal_runner_request", return_value={"ok":True,"runners":[]}), \
              patch.object(spawner_module, "_control_panel_start_personal_runner", return_value={
                  "repository":"Iustin-dev2014/Runner-Pool","dispatch":{"request_id":"0123456789abcdef"}
              }) as dispatch, \
