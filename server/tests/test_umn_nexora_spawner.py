@@ -1198,7 +1198,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn('rm -rf -- "$CACHE_DIR"', workflow)
         self.assertNotIn('rm -rf -- "$CACHE_DIR/engine"', workflow)
         self.assertNotRegex(workflow, r"cache-[a-z0-9-]+-2026")
-        self.assertNotRegex(workflow, r"umn-permanent-\\d{8}-vgpu-models")
+        self.assertNotRegex(workflow, r"umn-permanent-\d{8}-vgpu-models")
         self.assertIn("engine/libstable-diffusion.so", keepalive)
         self.assertIn("path: /var/lib/umn-nexora/vgpu-models", workflow)
         self.assertIn("path: /var/lib/umn-nexora/vgpu-models", keepalive)
