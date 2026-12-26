@@ -204,29 +204,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -Eeuo pipefail
-          MARKER_PATH=".github/cache-reset-2027-01.done"
-          if gh api "repos/${GITHUB_REPOSITORY}/contents/$MARKER_PATH" >/dev/null 2>&1; then
-            echo "[UMN cache reset] The one-time 2027-01 reset is already complete."
-            exit 0
-          fi
-          echo "[UMN cache reset] Deleting every previous reusable runner/service cache before any restore."
-          gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/caches?per_page=100" \
-            --jq '.actions_caches[] | select(.key | test("^(cache-|umn-permanent-|Linux-umn-nexora-buildkit-mounts-|umn-nexora-image)")) | [.id, .key] | @tsv' \
-            > "$RUNNER_TEMP/umn-service-cache-reset.tsv"
-          while read -r cache_id cache_key; do
-            [ -n "$cache_id" ] || continue
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/caches/$cache_id"
-            echo "[UMN cache reset] Deleted: $cache_key"
-          done < "$RUNNER_TEMP/umn-service-cache-reset.tsv"
-          # Retire prior AI-memory branches; never import their contents.
-          git push origin --delete cache-ai-memory-2026 cache-ai-memory-2027 >/dev/null 2>&1 || true
-          gh api --method PUT "repos/${GITHUB_REPOSITORY}/contents/$MARKER_PATH" \
-            -f message="Reset legacy reusable service caches for 2027-01" \
-            -f content="$(printf 'reset=complete' | base64 -w0)" \
-            -f branch=main
-          echo "[UMN cache reset] Legacy reusable service caches are gone; no old snapshot was restored or migrated."
+        run: bash .github/scripts/umn-reset-service-caches.sh
 
       - name: Restore fixed-key Admin NEXORA OS package archive cache
         uses: actions/cache/restore@v4
