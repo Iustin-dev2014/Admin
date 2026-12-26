@@ -9,10 +9,15 @@ Required checks:
 - Deploy per-account NEXORA CPU/RAM/workspace limits and ensure the spawner reads them from the same NEXORA identity database.
 - Preserve all user data, workspaces, database contents, model caches, and service state unless an explicit operator action says otherwise.
 
-AI cache requirements:
-- Restore the stable cache-ai-llamacpp-qwen3-2027 and cache-ai-gemma-2027 entries.
-- Confirm the compiled llama-server binary is reused and that CMake/C++ compilation is skipped.
-- Never delete or purge any GitHub Actions cache entry during this deployment.
+CACHE RESET REQUIREMENTS — 2027-01:
+- Every reusable runner/service cache key and BuildKit scope must use cache-<service>-2027-01.
+- Delete all prior reusable runner/service Actions cache entries once before the first restore in the new Admin run. Do not retain, restore, read, migrate, copy, or fall back to any previous key or dated prefix.
+- Start llama.cpp/Qwen3, Gemma, MTX 3060, NEXORA APT/Python/BuildKit, Admin Python and AI memory from the clean 2027-01 namespace.
+- AI memory uses only branch cache-ai-memory-2027-01 and archive cache-ai-memory-2027-01.tar.zst. Retire the prior AI-memory branches; do not import their contents.
+- Keep per-account Cloud file/folder object snapshots isolated; they are user data, not reusable runner/service build caches.
+- After the one-time reset, all future restores and saves must use only exact 2027-01 keys. No restore-keys prefixes are permitted.
+- Verify every cache restore starts as a miss after reset, and every new cache is saved only after its owning build/runtime health checks pass.
+- No workflow may automatically cancel another workflow. Admin Node waits for earlier Admin Node runs to finish.
 
 Run the full Admin Node regression and service health checks. Report exact cache restore, compile-skip, NEXORA, Cloud, Mail, Personal Runner, site-mode and Critical Control evidence. Do not claim deployment success until the workflow and live checks finish successfully.
 
