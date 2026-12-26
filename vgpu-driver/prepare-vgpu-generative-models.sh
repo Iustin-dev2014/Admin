@@ -155,7 +155,7 @@ if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-eng
   if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
   mv "$ENGINE_BUILD" "$ROOT/engine"
   manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
-  (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
+  (cd "$ROOT" && find engine \( -type f -o -type l \) -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
   mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
@@ -249,7 +249,7 @@ if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/
   if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
   mv "$ENGINE_MATRIX" "$ROOT/engine"
   manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
-  (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
+  (cd "$ROOT" && find engine \( -type f -o -type l \) -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
   mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
