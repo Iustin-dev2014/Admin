@@ -41,13 +41,24 @@ def main():
         code,detail=run(["systemctl","start",name],90)
         if code: failures.append(name+": "+detail[-240:]); log.error("Service start failed: %s · %s",name,detail[-240:])
         else: log.info("Service online: %s",name)
-    code,output=run(["docker","ps","-aq","--no-trunc"],30)
-    ids=[x.strip() for x in output.splitlines() if x.strip()] if code==0 else []
-    if code: failures.append("Docker inventory: "+output[-240:])
-    elif ids:
-        code,output=run(["docker","start",*ids],180)
-        if code: failures.append("Docker container recovery: "+output[-400:])
-        else: log.info("Docker containers started: %d",len(ids))
+    code,output=run(["docker","ps","-a","--no-trunc","--format","{{.ID}}\\t{{.State}}"],30)
+    containers=[]
+    if code:
+        failures.append("Docker inventory: "+output[-240:])
+    else:
+        for line in output.splitlines():
+            fields=line.split("\\t",1)
+            if len(fields)==2 and fields[0].strip():
+                containers.append((fields[0].strip(),fields[1].strip().lower()))
+    recovered_containers=0
+    for container_id,status in containers:
+        if status=="running": continue
+        command=["docker","unpause",container_id] if status=="paused" else ["docker","start",container_id]
+        code,detail=run(command,90)
+        if code: failures.append("Docker "+status+" container "+container_id+": "+detail[-240:])
+        else:
+            recovered_containers+=1
+            log.info("Docker container restored: %s (%s)",container_id,status)
     state=control._state_file()
     hosts={str(h).strip().lower() for h in (state.get("site_modes") or {}) if str(h).strip()}
     hosts.add("admin.umn.internal")
@@ -85,6 +96,6 @@ def main():
     if failures:
         log.error("Recovery completed with %d issue(s): %s",len(failures)," | ".join(failures[:12]))
         return 1
-    log.info("PASS: recovered %d services, %d containers and %d websites",len(candidates),len(ids),len(hosts))
+    log.info("PASS: recovered %d services, %d containers and %d websites",len(candidates),recovered_containers,len(hosts))
     return 0
 if __name__=="__main__": raise SystemExit(main())
