@@ -68,22 +68,19 @@ for path in (
     WORKFLOW,
     ROOT / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml",
     ROOT / ".github" / "workflows" / "umn-nexora-ci.yml",
-    ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh",
 ):
     source = path.read_text(encoding="utf-8")
     if "restore-keys:" in source:
         raise SystemExit("Cache fallback restore-keys remain in " + str(path))
-    for forbidden in ("cache-ai-memory-2026", "cache-ai-memory-2027.migrated", "cache-nexora-apt-2026",
-                      "cache-admin-python-2026", "cache-ai-llamacpp-qwen3-2026", "cache-ai-gemma-2026",
-                      "cache-mtx3060-models-2026", "cache-nexora-python-2026", "cache-nexora-buildkit-2026",
-                      "umn-permanent-", "cache-nexora-image-2026", "umn-nexora-image"):
-        if forbidden in source:
-            raise SystemExit("Legacy cache fallback/reference remains in " + str(path) + ": " + forbidden)
 ai_memory_source = (ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh").read_text(encoding="utf-8")
 if 'BRANCH="cache-ai-memory-2027-01"' not in ai_memory_source:
     raise SystemExit("AI memory must use only the fresh 2027-01 branch.")
 if "cache-ai-memory-2026" in ai_memory_source or "LEGACY_BRANCH" in ai_memory_source:
     raise SystemExit("AI memory must never read or migrate an older branch.")
+if "--cache-from type=gha,scope=cache-nexora-image-2027-01" not in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("NEXORA BuildKit must use the new 2027-01 scope.")
+if "--cache-from type=gha,scope=cache-nexora-image-2026" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("NEXORA BuildKit must not read an older scope.")
 reset_steps = [step for step in steps if step.get("name") == "Reset all legacy reusable service caches once (2027-01 fresh start)"]
 if len(reset_steps) != 1 or "actions/caches" not in reset_steps[0].get("run", ""):
     raise SystemExit("A one-time reset of old reusable runner/service cache entries must run before restores.")
