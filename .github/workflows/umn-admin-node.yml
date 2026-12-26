@@ -450,7 +450,7 @@ jobs:
           set -euo pipefail
           AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 | tr -d '\n')"
           if git -c http.extraheader="$AUTH_HEADER" fetch --no-tags --depth=1 origin refs/heads/cache-ai-memory-2026:refs/remotes/origin/cache-ai-memory-2026 >/dev/null 2>&1; then
-            if git show refs/remotes/origin/cache-ai-memory-2026:cache-ai-memory-2026.migrated >/dev/null 2>&1; then
+            if git show refs/remotes/origin/cache-ai-memory-2026:cache-ai-memory-2026.migrated-v2 >/dev/null 2>&1; then
               echo "migrated=true" >> "$GITHUB_OUTPUT"
             else
               echo "migrated=false" >> "$GITHUB_OUTPUT"
