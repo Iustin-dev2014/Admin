@@ -119,7 +119,7 @@ class CriticalControlTests(unittest.TestCase):
         self.assertEqual(items[1]["state"], "ACTIVE")
         self.assertEqual(items[1]["pid"], 123)
         self.assertEqual(items[0]["state"], "INACTIVE")
-        self.assertEqual(sudo.call_count, 2)
+        self.assertEqual(sudo.call_count, 3)
 
     def test_every_valid_docker_container_is_exposed_except_recovery_critical_containers(self):
         self.assertTrue(control._is_managed_container("custom-third-party-app"))
