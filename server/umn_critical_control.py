@@ -124,7 +124,10 @@ def _dispatch_admin_node_recovery(reason: str) -> dict[str, Any]:
     # Import it as a top-level sibling so workflow recovery also works when the
     # Admin API was launched as a script (where the parent "server" package is
     # not importable from sys.path).
-    import umn_personal_runner_admin as runner_admin
+    if __package__:
+        from . import umn_personal_runner_admin as runner_admin
+    else:
+        import umn_personal_runner_admin as runner_admin
     repository = "Iustin-dev2014/Admin"
     token = runner_admin.github_app_token(repository, {"actions": "write"})
     response = runner_admin.requests.post(
@@ -1775,7 +1778,10 @@ def register_critical_control_routes(
         # for the owner to stop". Resolve the exact target against the complete
         # live inventory before allowing a one-at-a-time manual stop.
         read_only_target = False
-        if not _is_managed_unit(name) if target_type == "service" else not _is_managed_container(name):
+        managed_target = (
+            _is_managed_unit(name) if target_type == "service" else _is_managed_container(name)
+        )
+        if not managed_target:
             try:
                 live = inventory()
                 rows = live.get("services" if target_type == "service" else "containers", [])
