@@ -50,7 +50,7 @@ def run(index):
     target.unlink()
     return elapsed
 run("warmup")
-samples = [run(i) for i in range(2)]
+samples = [run(i) for i in range(3)]
 print(json.dumps({"candidate": name, "samples_seconds": samples,
                   "median_seconds": statistics.median(samples),
                   "resolution": "512x512", "steps": 4}))
