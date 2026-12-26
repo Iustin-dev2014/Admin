@@ -46,6 +46,9 @@ jobs:
           test -x "$CACHE_DIR/.engine-build-src/build-vgpu-engine-cache.sh"
           test -s "$CACHE_DIR/.engine-build-src/.umn-build-source.sha256"
           (cd "$CACHE_DIR/.engine-build-src" && sha256sum -c .umn-build-source.sha256)
+          test -d "$CACHE_DIR/.engine-build-src/stable-diffusion.cpp/.git"
+          test "$(git -C "$CACHE_DIR/.engine-build-src/stable-diffusion.cpp" rev-parse HEAD)" = "5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"
+          git -C "$CACHE_DIR/.engine-build-src/stable-diffusion.cpp" submodule status -- ggml | grep -q '^ '
           LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null
           echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
           du -sh "$CACHE_DIR"
