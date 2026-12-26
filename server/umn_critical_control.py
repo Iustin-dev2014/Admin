@@ -121,9 +121,10 @@ def _is_recovery_critical_target(kind: str, name: str) -> bool:
 def _dispatch_admin_node_recovery(reason: str) -> dict[str, Any]:
     """Queue a fresh Admin Node workflow before a protected control-plane stop."""
     from server import umn_personal_runner_admin as runner_admin
-    token = runner_admin.github_app_token(runner_admin.REPOSITORY, {"actions": "write"})
+    repository = "Iustin-dev2014/Admin"
+    token = runner_admin.github_app_token(repository, {"actions": "write"})
     response = runner_admin.requests.post(
-        "https://api.github.com/repos/" + runner_admin.REPOSITORY +
+        "https://api.github.com/repos/" + repository +
         "/actions/workflows/umn-admin-node.yml/dispatches",
         headers=runner_admin._github_headers(token), json={"ref": "main"}, timeout=20,
     )
