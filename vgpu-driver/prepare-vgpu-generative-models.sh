@@ -120,16 +120,17 @@ FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential cmake git ca-certificates pkg-config libopenblas-dev libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
+    && find /var/lib/apt/lists -mindepth 1 -delete
 COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
 RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine
 DOCKERFILE
 command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
 docker build --pull=false --tag "$BUILDER_TAG" "$BUILD_CONTEXT"
-rm -rf "$BUILD_CONTEXT"
+find "$BUILD_CONTEXT" -mindepth 1 -delete
+rmdir "$BUILD_CONTEXT"
 if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build" 2>/dev/null || ! grep -Fxq "commit=$ENGINE_COMMIT" "$ROOT/engine/.umn-engine-build" 2>/dev/null || [[ ! -s "$ENGINE_MANIFEST" ]] || ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
   echo "[UMN vGPU] Building stable-diffusion.cpp natively for the Ubuntu 22.04 runtime ABI."
-  rm -rf "$ENGINE_BUILD"
+  if [[ -d "$ENGINE_BUILD" ]]; then find "$ENGINE_BUILD" -mindepth 1 -delete; fi
   mkdir -p "$ENGINE_BUILD"
   BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
   docker run --rm --network bridge --cpus "$BUILD_JOBS" \
@@ -155,11 +156,13 @@ if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-eng
   (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
   mv -f "$manifest_tmp" "$ENGINE_MANIFEST"
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
-    rm -rf "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
+    find "$ROOT/engine" -mindepth 1 -delete
+    rmdir "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
     exit 4
   fi
-  rm -rf "$ROOT/engine.previous.$$"
+  find "$ROOT/engine.previous.$" -mindepth 1 -delete
+  rmdir "$ROOT/engine.previous.$"
   chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
   find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
   chmod 0444 "$ENGINE_MANIFEST"
