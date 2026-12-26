@@ -54,20 +54,21 @@ def _thread_context(threads=None):
         return contextlib.nullcontext()
 
 
-_AUTO_FP32_BACKEND = None
+_AUTO_FP32_BACKENDS = {}
 _AUTO_FP32_LOCK = threading.Lock()
 
 
-def _auto_fp32_backend() -> str:
-    """Calibrate NumPy BLAS versus PyTorch CPU matmul once per process."""
-    global _AUTO_FP32_BACKEND
-    if _AUTO_FP32_BACKEND is not None:
-        return _AUTO_FP32_BACKEND
+def _auto_fp32_backend(size: int = 512) -> str:
+    """Calibrate NumPy BLAS versus PyTorch CPU matmul for a matrix-size bucket."""
+    size = int(size)
+    bucket = 256 if size <= 256 else 512 if size <= 512 else 1024 if size <= 1024 else 2048
+    if bucket in _AUTO_FP32_BACKENDS:
+        return _AUTO_FP32_BACKENDS[bucket]
     with _AUTO_FP32_LOCK:
-        if _AUTO_FP32_BACKEND is not None:
-            return _AUTO_FP32_BACKEND
+        if bucket in _AUTO_FP32_BACKENDS:
+            return _AUTO_FP32_BACKENDS[bucket]
         np = _np()
-        size = 512
+        size = bucket
         rng = np.random.default_rng(20261226)
         a = rng.standard_normal((size, size), dtype=np.float32)
         b = rng.standard_normal((size, size), dtype=np.float32)
@@ -100,7 +101,7 @@ def _auto_fp32_backend() -> str:
                 selected = "torch"
         except (ImportError, RuntimeError, NotImplementedError):
             pass
-        _AUTO_FP32_BACKEND = selected
+        _AUTO_FP32_BACKENDS[bucket] = selected
         return selected
 
 
@@ -122,7 +123,8 @@ def capabilities() -> dict:
         },
         "profile": os.environ.get("UMN_VGPU_PROFILE", "ai"),
         "thread_budget": _thread_budget(),
-        "selected_fp32_backend": _AUTO_FP32_BACKEND or "auto-not-calibrated",
+        "selected_fp32_backend": dict(_AUTO_FP32_BACKENDS) or "auto-not-calibrated",
+        "fp32_backend_policy": "per-matrix-size calibration: NumPy/BLAS vs PyTorch CPU",
         "memory_budget_bytes": int(os.environ.get("UMN_VGPU_MEMORY_BUDGET_BYTES", "0") or 0),
         "precision_policy": os.environ.get("UMN_VGPU_PRECISION_POLICY", "auto"),
         "ai": {
@@ -167,7 +169,7 @@ def configure() -> dict:
         "profile": os.environ.get("UMN_VGPU_PROFILE", "ai"),
         "thread_limits": limited,
         "backend": discover_backends(),
-        "selected_fp32_backend": _AUTO_FP32_BACKEND or "auto-not-calibrated",
+        "selected_fp32_backend": dict(_AUTO_FP32_BACKENDS) or "auto-not-calibrated",
         "wait_policy": "passive",
         "idle_workers": 0,
     }
@@ -188,7 +190,8 @@ def gemm(a, b, precision="fp32", backend="auto"):
     normalized_backend = str(backend).strip().lower()
     if mode in {"fp32", "float32"}:
         if normalized_backend == "auto":
-            normalized_backend = _auto_fp32_backend()
+            matrix_size = max(np.asarray(a).shape[-2:], np.asarray(b).shape[-2:])
+            normalized_backend = _auto_fp32_backend(matrix_size)
         if normalized_backend in {"torch", "onednn", "pytorch"}:
             try:
                 import torch
@@ -333,8 +336,8 @@ def benchmark_ai(size=256, repeats=5):
         "device": __import__("vgpu_driver.device", fromlist=["device_info"]).device_info()["device"],
         "accelerator_model": __import__("vgpu_driver.profiles", fromlist=["current_model"]).current_model(),
         "device_type": "virtual-accelerator",
-        "execution_backend": _AUTO_FP32_BACKEND or backend["primary"],
-        "selected_fp32_backend": _AUTO_FP32_BACKEND or "not-calibrated",
+        "execution_backend": ", ".join(f"{size}:{name}" for size, name in sorted(_AUTO_FP32_BACKENDS.items())) or backend["primary"],
+        "selected_fp32_backends": dict(_AUTO_FP32_BACKENDS),
         "physical_gpu": False,
         "software_gpu_emulation": False,
         "matrix": f"{size}x{size}",
