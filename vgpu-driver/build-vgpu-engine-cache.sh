@@ -10,12 +10,27 @@ BUILDER_TAG="umn-vgpu-sd-builder:ubuntu-22.04"
 [[ "$ROOT" = /* && ! -L "$ROOT" ]] || { echo "Refusing invalid or symlink model-cache root." >&2; exit 2; }
 [[ -s "$ROOT/.umn-vgpu-models.sha256" ]] || { echo "Verified model manifest is missing." >&2; exit 2; }
 (cd "$ROOT" && sha256sum -c .umn-vgpu-models.sha256)
+BUILD_SOURCE="$ROOT/.engine-build-src"
 for file in build-sd-engine.sh benchmark-sd-engine-builds.sh; do
-  [[ -s "$DRIVER_ROOT/$file" ]] || { echo "Missing native engine builder source: $DRIVER_ROOT/$file" >&2; exit 2; }
+  [[ -s "$BUILD_SOURCE/$file" ]] || { echo "Missing native engine builder source: $BUILD_SOURCE/$file" >&2; exit 2; }
 done
-[[ -s "$DRIVER_ROOT/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ]] || exit 2
-[[ -s "$DRIVER_ROOT/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ]] || exit 2
+[[ -s "$BUILD_SOURCE/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl" ]] || exit 2
+[[ -s "$BUILD_SOURCE/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl" ]] || exit 2
+command -v git >/dev/null 2>&1 || { echo "Git is required to prepare the pinned stable-diffusion source cache." >&2; exit 2; }
 command -v docker >/dev/null 2>&1 || { echo "Docker is required for the ABI-pinned engine builder." >&2; exit 2; }
+SOURCE="$BUILD_SOURCE/stable-diffusion.cpp"
+if [[ ! -d "$SOURCE/.git" ]]; then
+  git clone --no-checkout https://github.com/leejet/stable-diffusion.cpp.git "$SOURCE"
+fi
+if [[ "$(git -C "$SOURCE" rev-parse HEAD 2>/dev/null || true)" != "$ENGINE_COMMIT" ]]; then
+  git -C "$SOURCE" fetch --depth 1 origin "$ENGINE_COMMIT"
+  git -C "$SOURCE" checkout --detach "$ENGINE_COMMIT"
+fi
+git -C "$SOURCE" submodule sync -- ggml
+if ! git -C "$SOURCE" submodule status -- ggml | grep -q '^ '; then
+  git -C "$SOURCE" submodule update --init --depth 1 ggml
+fi
+[[ -f "$SOURCE/ggml/CMakeLists.txt" ]] || { echo "Pinned ggml submodule is missing from source cache." >&2; exit 3; }
 
 cpu_model="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
 cpu_flags="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, -)"
@@ -35,8 +50,8 @@ fi
 BUILD_CONTEXT="${RUNNER_TEMP:-/tmp}/umn-vgpu-sd-builder-context-$$"
 ENGINE_MATRIX="$ROOT/engine.matrix.$$"
 mkdir -p "$BUILD_CONTEXT" "$ENGINE_MATRIX"
-cp "$DRIVER_ROOT/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
-cp "$DRIVER_ROOT/benchmark-sd-engine-builds.sh" "$BUILD_CONTEXT/benchmark-sd-engine-builds.sh"
+cp "$BUILD_SOURCE/build-sd-engine.sh" "$BUILD_CONTEXT/build-sd-engine.sh"
+cp "$BUILD_SOURCE/benchmark-sd-engine-builds.sh" "$BUILD_CONTEXT/benchmark-sd-engine-builds.sh"
 cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
@@ -52,14 +67,15 @@ find "$BUILD_CONTEXT" -mindepth 1 -delete
 rmdir "$BUILD_CONTEXT"
 BUILD_JOBS="${UMN_VGPU_BUILD_JOBS:-$(nproc)}"
 if ! docker run --rm --network bridge --cpus "$BUILD_JOBS" \
-  --mount "type=bind,src=$DRIVER_ROOT,dst=/opt/umn-vgpu-driver,readonly" \
+  --mount "type=bind,src=$BUILD_SOURCE,dst=/opt/umn-vgpu-driver,readonly" \
   --mount "type=bind,src=$ROOT/image,dst=/models/image,readonly" \
   --mount "type=bind,src=$ENGINE_MATRIX,dst=/out" \
   --env UMN_VGPU_DRIVER_ROOT=/opt/umn-vgpu-driver \
   --env UMN_VGPU_IMAGE_MODEL=/models/image/realvisxl-v5.0-lightning-Q4_K.gguf \
   --env UMN_VGPU_MATRIX_WORKDIR=/tmp/umn-vgpu-engine-matrix \
   --env UMN_VGPU_MATRIX_OUTPUT=/out \
-  --env UMN_VGPU_CPU_BUILD_SIGNATURE="$cpu_signature" \
+  --env UMN_VGPU_CPU_BUILD_SIGNATURE="$cpu_signature" \\
+  --env UMN_VGPU_SD_SOURCE_DIR=/opt/umn-vgpu-driver/stable-diffusion.cpp \
   "$BUILDER_TAG" bash /usr/local/bin/umn-vgpu-benchmark-sd-engine-builds; then
   echo "GCC/Clang/LTO/PGO engine comparison failed; the previous native engine is preserved." >&2
   find "$ENGINE_MATRIX" -mindepth 1 -delete
