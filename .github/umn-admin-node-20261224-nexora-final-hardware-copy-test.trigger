@@ -66,8 +66,8 @@ FINAL CACHE MIGRATION CORRECTION:
 
 AI MEMORY MIGRATION SAFETY:
 - The cache-ai-memory-2026 branch may already exist from an interrupted deployment. Do not treat branch existence alone as proof that legacy memory was migrated.
-- The branch is considered migrated only when cache-ai-memory-2026.migrated exists in that branch.
-- If the marker is absent, first restore the branch snapshot, then restore the latest legacy AI-memory cache via the one-time restore-only migration step, then save the merged result to the branch. The save helper must commit cache-ai-memory-2026.migrated alongside the archive.
+- The branch is considered migrated only when cache-ai-memory-2026.migrated-v2 exists in that branch.
+- If the marker is absent, first restore the branch snapshot, then restore the latest legacy AI-memory cache via the one-time restore-only migration step, then save the merged result to the branch. The save helper must commit cache-ai-memory-2026.migrated-v2 alongside the archive.
 - Future runs skip the legacy restore only after the marker is present.
 - Verify that the first successful save creates both cache-ai-memory-2026.tar.zst and cache-ai-memory-2026.migrated.
 
