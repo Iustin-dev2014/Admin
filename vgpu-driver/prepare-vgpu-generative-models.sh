@@ -119,7 +119,7 @@ cat > "$BUILD_CONTEXT/Dockerfile" <<'DOCKERFILE'
 FROM ubuntu:22.04
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential cmake git ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
+    build-essential cmake git clang llvm llvm-dev ca-certificates pkg-config libopenblas-dev libgomp1 libssl-dev \
     && find /var/lib/apt/lists -mindepth 1 -delete
 COPY build-sd-engine.sh /usr/local/bin/umn-vgpu-build-sd-engine
 RUN chmod 0755 /usr/local/bin/umn-vgpu-build-sd-engine
