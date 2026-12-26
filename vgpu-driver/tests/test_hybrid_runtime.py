@@ -94,6 +94,18 @@ def test_optional_int8_gemm_uses_int32_accumulation():
     assert np.all(result == 64)
 
 
+def test_fp32_auto_backend_calibrates_once_and_returns_valid_result():
+ import numpy as np
+ import vgpu_driver.runtime as runtime
+ runtime._AUTO_FP32_BACKEND = None
+ a = np.eye(64, dtype=np.float32)
+ b = np.eye(64, dtype=np.float32)
+ result = runtime.gemm(a, b, precision="fp32", backend="auto")
+ assert np.allclose(result, np.eye(64, dtype=np.float32))
+ assert runtime._AUTO_FP32_BACKEND in {"numpy", "torch"}
+ assert runtime._auto_fp32_backend() == runtime._AUTO_FP32_BACKEND
+
+
 def test_precision_suite_reports_each_dtype_separately():
     report = runtime.benchmark_precision_suite(size=128, repeats=1)
     assert report["benchmark"] == "umn-vgpu-cpu-gemm-precision-suite"
