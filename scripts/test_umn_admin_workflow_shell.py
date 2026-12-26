@@ -84,7 +84,7 @@ if "bash .github/scripts/umn-ai-memory-cache.sh restore" not in WORKFLOW.read_te
     raise SystemExit("AI memory must restore from its stable persistent branch.")
 if "bash .github/scripts/umn-ai-memory-cache.sh save" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("AI memory must save checkpoints to its stable persistent branch.")
-if "cache-ai-memory-2026.migrated" not in ai_memory_script.read_text(encoding="utf-8"):
+if "cache-ai-memory-2026.migrated-v2" not in ai_memory_script.read_text(encoding="utf-8"):
     raise SystemExit("AI memory branch must retain a one-time migration marker.")
 if "outputs.migrated != 'true'" not in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Legacy AI memory restore must run until the permanent branch migration marker exists.")
