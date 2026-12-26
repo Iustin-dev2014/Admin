@@ -9,15 +9,13 @@ Required checks:
 - Deploy per-account NEXORA CPU/RAM/workspace limits and ensure the spawner reads them from the same NEXORA identity database.
 - Preserve all user data, workspaces, database contents, model caches, and service state unless an explicit operator action says otherwise.
 
-CACHE RESET REQUIREMENTS — 2027-01:
+CACHE RESET + ORCHESTRATION — 2027-01:
 - Every reusable runner/service cache key and BuildKit scope must use cache-<service>-2027-01.
-- Delete all prior reusable runner/service Actions cache entries once before the first restore in the new Admin run. Do not retain, restore, read, migrate, copy, or fall back to any previous key or dated prefix.
-- Start llama.cpp/Qwen3, Gemma, MTX 3060, NEXORA APT/Python/BuildKit, Admin Python and AI memory from the clean 2027-01 namespace.
-- AI memory uses only branch cache-ai-memory-2027-01 and archive cache-ai-memory-2027-01.tar.zst. Retire the prior AI-memory branches; do not import their contents.
-- Keep per-account Cloud file/folder object snapshots isolated; they are user data, not reusable runner/service build caches.
-- After the one-time reset, all future restores and saves must use only exact 2027-01 keys. No restore-keys prefixes are permitted.
-- Verify every cache restore starts as a miss after reset, and every new cache is saved only after its owning build/runtime health checks pass.
-- No workflow may automatically cancel another workflow. Admin Node waits for earlier Admin Node runs to finish.
+- Before the first restore, delete all previous reusable runner/service Actions cache entries once. Never restore, read, migrate, copy or fall back to an older key or dated prefix.
+- AI memory uses only branch cache-ai-memory-2027-01 and archive cache-ai-memory-2027-01.tar.zst; retire older AI-memory branches without importing their contents.
+- Keep per-account Cloud file/folder object snapshots isolated because they are user data, not reusable build caches.
+- No restore-keys prefixes. Save each service cache only after its build, runtime and integrity checks succeed.
+- Restore the explicit Cancel Previous coordinator: it cancels older Admin Node workflow runs, then waits for their Admin jobs to exit before starting the replacement. Keep cancel-in-progress: false; no other workflow automatically cancels another.
 
 Run the full Admin Node regression and service health checks. Report exact cache restore, compile-skip, NEXORA, Cloud, Mail, Personal Runner, site-mode and Critical Control evidence. Do not claim deployment success until the workflow and live checks finish successfully.
 
@@ -36,7 +34,7 @@ Final deployment revision: edfe0df97cf6e359c777d7b293bdeebc4ad96057 (plus the pr
 - Apply the Personal Runner GitHub App granted-permission check, detailed GitHub API errors, and post-write GET/read-back verification.
 - DASHBIRD Critical Control CI #241, #242 and Personal Runner Admin CI #59 must remain green.
 - Verify the v3 llama.cpp runtime cache is restored and the compiled llama-server is reused; CMake/C++ must be skipped when the cached binary exists.
-- Do not purge any existing caches, and do not alter user data, model files, Cloud objects, workspaces or service databases.
+- Do not alter user data, model files, Cloud objects, workspaces or service databases during the cache namespace reset.
 
 URGENT llama.cpp cached-runtime repair (commit 693952ddb9b3ad5010bb85384de6702ceb025de0):
 - Install the concrete libopenblas-dev provider package on cache hits, not the virtual libopenblas0 package name.
@@ -46,11 +44,3 @@ URGENT llama.cpp cached-runtime repair (commit 693952ddb9b3ad5010bb85384de6702ce
 - Preserve the systemd-run LD_LIBRARY_PATH propagation and verify Qwen3 health.
 
 
-PERMANENT CACHE POLICY — 2027-01:
-- Every reusable runner/service cache and BuildKit scope uses cache-<service>-2027-01.
-- Delete all prior reusable runner/service Actions cache entries once before the first restore. Never restore, read, migrate, copy, or fall back to an older key.
-- AI memory uses only branch cache-ai-memory-2027-01 with archive cache-ai-memory-2027-01.tar.zst; prior AI-memory branches are retired without importing their contents.
-- Keep per-account Cloud file/folder object snapshots isolated because they are user data, not reusable runner/service build caches.
-- All cache restore steps have no restore-keys fallback.
-- Save llama.cpp, Gemma and MTX 3060 caches only after their full runtime and integrity checks succeed.
-- No workflow may automatically cancel another workflow; Admin Node waits for earlier Admin Node runs.
