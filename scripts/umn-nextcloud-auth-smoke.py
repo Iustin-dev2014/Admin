@@ -360,6 +360,12 @@ def main() -> int:
                     "Native Nextcloud login did not establish a browser session: "
                     f"Files app HTTP {files_page.status_code}; final path={files_path}."
                 )
+            if ("Storage with mount id" in files_page.text
+                    or "Storage is temporarily not available" in files_page.text):
+                raise SystemExit(
+                    "Nextcloud Files returned its unavailable external-storage error; "
+                    "the UMN Cloud root WebDAV mount is not usable for this login."
+                )
             if activity_bootstrap_disabled:
                 restore_activity_app()
                 activity_enabled_page = valid_session.get(
