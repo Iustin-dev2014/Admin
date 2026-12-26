@@ -115,7 +115,7 @@ async function confirmProtectedStop(){
  const target={...pendingProtectedStop};busy=true;$('protectedStopConfirm').disabled=true;
  try{
   await api('/dashboard/critical-control/service',{...target,action:'stop',manual_protected_confirmation:true,override_full_stop:true});
-  closeProtectedStop();toast('Emergency recovery queued; individual protected shutdown accepted for '+target.name+'.');await refresh(true);
+  closeProtectedStop();toast('Protected shutdown queued. Recovery must dispatch successfully before the stop command for '+target.name+'.');await refresh(true);
  }catch(e){toast(e.message,true);$('protectedStopConfirm').disabled=false;}
  finally{busy=false;}
 }
