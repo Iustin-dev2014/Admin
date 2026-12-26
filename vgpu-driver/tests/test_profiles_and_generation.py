@@ -101,6 +101,8 @@ def test_model_preparation_builds_native_ubuntu_2204_engine():
  matrix=Path(__file__).resolve().parents[1]/"benchmark-sd-engine-builds.sh"
  assert matrix.is_file()
  assert "for compiler in gcc clang" in matrix.read_text(encoding="utf-8")
+ assert 'COPY benchmark-sd-engine-builds.sh' in script
+ assert 'matrix=compiler-lto-pgo-v1' in script
 
 
 def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
