@@ -615,7 +615,7 @@ class CriticalControlTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             self.assertTrue(response.get_json()["accepted"])
             thread_factory.assert_called_once()
-            self.assertEqual(thread_factory.call_args.kwargs["args"], ("service", "umn-nexora.service", "stop"))
+            self.assertEqual(thread_factory.call_args.kwargs["args"], ("service", "umn-nexora.service", "stop", False))
             thread_factory.return_value.start.assert_called_once()
 
     def test_stopped_sites_receive_a_valid_html_503_with_control_panel_recovery_link(self):
