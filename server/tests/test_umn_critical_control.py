@@ -639,13 +639,13 @@ class CriticalControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             hosts_file = Path(directory) / "hosts.umn.internal"
             hosts_file.write_text(
-                "# authoritative UMN DNS hosts\\n"
-                "100.64.0.1 admin.umn.internal api.umn.internal mail.umn.internal\\n"
-                "100.64.0.1 cloud.umn.internal nexora.umn.internal files.cloud.umn.internal\\n"
-                "100.64.0.1 custom.pages.umn.internal\\n",
+                "# authoritative UMN DNS hosts\n"
+                "100.64.0.1 admin.umn.internal api.umn.internal mail.umn.internal\n"
+                "100.64.0.1 cloud.umn.internal nexora.umn.internal files.cloud.umn.internal\n"
+                "100.64.0.1 custom.pages.umn.internal\n",
                 encoding="utf-8",
             )
-            with patch.object(control, "UMN_HOSTS_FILE", hosts_file), \\
+            with patch.object(control, "UMN_HOSTS_FILE", hosts_file), \
                  patch.object(control, "_sudo", return_value=subprocess.CompletedProcess(
                      ["nginx", "-T"], 0,
                      "server { server_name admin.umn.internal; }",
@@ -666,11 +666,11 @@ class CriticalControlTests(unittest.TestCase):
                     with client.session_transaction() as state:
                         state["umn_dashboard_authenticated"] = True
                         state["umn_critical_control_until"] = 9999999999
-                    with patch.object(control, "_unit_inventory", return_value=[]), \\
-                         patch.object(control, "_container_inventory", return_value=[]), \\
+                    with patch.object(control, "_unit_inventory", return_value=[]), \
+                         patch.object(control, "_container_inventory", return_value=[]), \
                          patch.object(control, "_cached_runner_inventory", return_value={
                              "peers": [], "workflows": [], "runner_error": "", "workflow_error": ""
-                         }), \\
+                         }), \
                          patch.object(control, "_host_metrics", return_value={}):
                         response = client.get("/dashboard/critical-control/state")
                     self.assertEqual(response.status_code, 200)
