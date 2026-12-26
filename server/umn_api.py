@@ -11824,7 +11824,7 @@ def main():
     if vault_restore_ok:
         try:
             restored_hosts = _umn_restore_critical_control_maintenance_map()
-            app.logger.info("Emergency Control Nginx 503 map restored from Admin Vault (%s hosts).", len(restored_hosts))
+            app.logger.info("Emergency Control startup reconciliation completed (%s offline service/container targets remain).", len(restored_hosts))
         except Exception:
             app.logger.exception("Emergency Control Nginx maintenance map restore failed; saved service state remains available for retry.")
     if vault_restore_ok:
