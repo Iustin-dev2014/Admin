@@ -136,6 +136,10 @@ class CriticalControlTests(unittest.TestCase):
     def test_protected_manual_stop_requires_exact_mega_warning_confirmation(self):
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "_unit_inventory", return_value=[{
+                 "name": "docker.service", "state": "ACTIVE", "available": True,
+                 "manageable": False, "protected": True,
+             }]), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
@@ -153,6 +157,7 @@ class CriticalControlTests(unittest.TestCase):
             )
             self.assertEqual(allowed.status_code, 200)
             thread_factory.assert_called_once()
+            self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
             thread_factory.return_value.start.assert_called_once()
 
     def test_every_read_only_inventory_service_and_container_is_manual_stop_only(self):
@@ -836,6 +841,47 @@ class CriticalControlTests(unittest.TestCase):
                         "cloud.umn.internal", "nexora.umn.internal",
                         "files.cloud.umn.internal", "custom.pages.umn.internal",
                     }.issubset(found))
+
+    def test_protected_flag_is_honored_even_if_manageable_flag_is_true(self):
+        live = [{
+            "name": "custom-control.service", "state": "ACTIVE",
+            "available": True, "manageable": True, "protected": True,
+        }]
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "_unit_inventory", return_value=live), \
+             patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            blocked = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf": "test-csrf", "type": "service", "name": "custom-control.service", "action": "stop"},
+            )
+            self.assertEqual(blocked.status_code, 428)
+            allowed = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "custom-control.service",
+                    "action": "stop", "protected_confirmation": control.PROTECTED_CONFIRMATION,
+                },
+            )
+            self.assertEqual(allowed.status_code, 200)
+            self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+
+    def test_manual_protected_stop_requires_target_to_be_online_and_present(self):
+        with patch.object(control, "_unit_inventory", return_value=[
+            {"name": "nginx.service", "state": "INACTIVE", "manageable": False, "protected": True}
+        ]):
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "nginx.service", "action": "stop",
+                    "protected_confirmation": control.PROTECTED_CONFIRMATION,
+                },
+            )
+        self.assertEqual(response.status_code, 409)
 
     def test_control_panel_renders_full_inventory_read_only_markers_and_site_filter(self):
         response = self.client.get("/control-panel")
