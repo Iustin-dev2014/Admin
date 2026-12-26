@@ -137,7 +137,10 @@ def test_mtx3060_model_cache_downloader_handles_unbound_target_and_recovers():
     assert 'part="${target}.part"' in script
     assert 'for attempt in 1 2; do' in script
     assert 'SHA-256 mismatch' in script
-    assert 'rm -f -- "$part"' in script
+    assert 'rm -f -- "$part"' not in script
+    assert 'preserving partial' in script
+    assert 'Existing checksum-invalid cache file is preserved' in script
+    assert 'rm -rf' not in script and 'rm -f' not in script
     assert 'curl "${base_args[@]}" --continue-at - "$url" --output "$part"' in script
     assert 'mv -f -- "$part" "$target"' in script
     assert 'chmod 0444 "$target"' in script
