@@ -69,6 +69,38 @@ def test_optional_bf16_gemm_uses_torch_backend():
     assert torch.backends.mkldnn.is_available()
 
 
+def test_optional_fp16_gemm_uses_cpu_torch_backend():
+    pytest.importorskip("torch")
+    a = np.ones((32, 32), dtype=np.float32)
+    b = np.full((32, 32), 2, dtype=np.float32)
+    try:
+        result = gemm(a, b, precision="fp16")
+    except (RuntimeError, NotImplementedError):
+        pytest.skip("This CPU/PyTorch build does not expose a working FP16 matmul kernel.")
+    assert result.shape == (32, 32)
+    assert np.allclose(result, 64.0, atol=1.0)
+
+
+def test_optional_int8_gemm_uses_int32_accumulation():
+    pytest.importorskip("torch")
+    a = np.ones((32, 32), dtype=np.int8)
+    b = np.full((32, 32), 2, dtype=np.int8)
+    try:
+        result = gemm(a, b, precision="int8")
+    except (RuntimeError, NotImplementedError):
+        pytest.skip("This CPU/PyTorch build does not expose a working INT8 matmul kernel.")
+    assert result.dtype == np.int32
+    assert result.shape == (32, 32)
+    assert np.all(result == 64)
+
+
+def test_precision_suite_reports_each_dtype_separately():
+    report = runtime.benchmark_precision_suite(size=128, repeats=1)
+    assert report["benchmark"] == "umn-vgpu-cpu-gemm-precision-suite"
+    assert {item["precision"] for item in report["measurements"]} == {"FP32", "BF16", "FP16", "INT8"}
+    assert report["best"] is None or report["best"]["status"] == "measured"
+
+
 def test_adaptive_executor_runs_and_closes():
     executor = AdaptiveExecutor(workers=2)
     futures = [executor.submit(lambda value: value * value, value) for value in range(5)]

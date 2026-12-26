@@ -166,6 +166,7 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'host(admin,prepare,timeout=4*60*60,check=False)' in source
     assert 'subprocess.Popen(' in source
     assert 'sha256sum -c .umn-vgpu-engine.sha256' in source
+    assert 'matrix=compiler-lto-pgo-v1' in source
     assert 'timeout=90,check=False' in source
     assert 'timeout=120,check=False' in source
     assert 'destination.communicate(timeout=4*60*60)' in source
@@ -175,5 +176,19 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'mkdir -p "$ROOT/image" "$ROOT/video"' in downloader
     assert '--retry 20 --retry-all-errors' in downloader
     assert '--speed-time 180 --speed-limit 16384 --max-time 0' in downloader
-    assert "find \"$ROOT/engine\" -maxdepth 1 -type f -name '*.so*' -exec install -m 0555 {} /usr/local/lib/ \\;" in downloader
-    assert "\\\\;" not in downloader
+    assert 'FROM ubuntu:22.04' in downloader
+    assert 'ENGINE_BUILD="$ROOT/engine.new.$$"' in downloader
+    assert 'UMN_VGPU_CMAKE_LTO=ON' in downloader
+    assert 'sha256sum -c .umn-vgpu-engine.sha256' in downloader
+    assert 'LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine' in downloader
+    assert 'benchmark-sd-engine-builds.sh' in downloader
+    assert 'matrix=compiler-lto-pgo-v1' in downloader
+    assert 'libc.so.6' not in downloader
+    assert 'ld-linux-x86-64.so.2' not in downloader
+    build_script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8")
+    matrix_script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "benchmark-sd-engine-builds.sh").read_text(encoding="utf-8")
+    subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh")], check=True)
+    subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[2] / "vgpu-driver" / "benchmark-sd-engine-builds.sh")], check=True)
+    assert 'UMN_VGPU_COMPILER' in build_script and 'UMN_VGPU_PGO_MODE' in build_script
+    assert 'for compiler in gcc clang' in matrix_script
+    assert 'LTO' in matrix_script and 'pgo' in matrix_script

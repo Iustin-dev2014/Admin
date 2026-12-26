@@ -588,6 +588,7 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
   "vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl|vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl"
   "scripts/prepare-vgpu-generative-models.sh|scripts/prepare-vgpu-generative-models.sh"
   "vgpu-driver/build-sd-engine.sh|vgpu-driver/build-sd-engine.sh"
+  "vgpu-driver/benchmark-sd-engine-builds.sh|vgpu-driver/benchmark-sd-engine-builds.sh"
   "vgpu-driver/prepare-vgpu-generative-models.sh|vgpu-driver/prepare-vgpu-generative-models.sh"
   "vgpu-driver/vgpu_driver/llama_benchmark.py|vgpu-driver/vgpu_driver/llama_benchmark.py"
   "nexora/python-sdk/pyproject.toml|python-sdk/pyproject.toml"
@@ -618,7 +619,7 @@ if [ ! -s "$CONTEXT/.umn-source-sha" ] || ! grep -Fxq "$SOURCE_SHA" "$CONTEXT/.u
 else
  echo "[NEXORA source cache] Reusing permanent source context for $SOURCE_SHA."
 fi
-for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl vgpu-driver/build-sd-engine.sh vgpu-driver/prepare-vgpu-generative-models.sh scripts/prepare-vgpu-generative-models.sh vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
+for required in Dockerfile vgpu-command vgpu-driver/setup.py vgpu-driver/vgpu_driver/_graphics_ext.c root-control/package.json root-control/.yarnrc.yml root-control/src/index.js root-control/nexora-entrypoint root-control/nexora-poweroff python-sdk/pyproject.toml python-sdk/nexora/__init__.py python-sdk/nexora/toolkit.py python-sdk/nexora/cli.py vgpu-driver/pyproject.toml vgpu-driver/vgpu_driver/backend.py vgpu-driver/vgpu_driver/profiles.py vgpu-driver/vgpu_driver/generation.py vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-txt2video.dgl vgpu-driver/vgpu_driver/dgl_templates/wan2-2-ti2v-5b-fastwan-img2video.dgl vgpu-driver/build-sd-engine.sh vgpu-driver/benchmark-sd-engine-builds.sh vgpu-driver/prepare-vgpu-generative-models.sh scripts/prepare-vgpu-generative-models.sh vgpu-driver/vulkan-layer/umn_vgpu_identity.c vgpu-driver/vulkan-layer/VK_LAYER_UMN_vgpu_identity.json vgpu-driver/vulkan-layer/vgpu_vulkan_smoke.c; do
  test -s "$CONTEXT/$required" || {{ echo "NEXORA cached build context is incomplete: $required"; exit 1; }}
 done
 DOCKER_BUILDKIT=1 docker build --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --progress=plain --label "umn.nexora.source-sha=$IMAGE_BUILD_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t {image_ref} -f "$CONTEXT/Dockerfile" "$CONTEXT"
@@ -683,10 +684,13 @@ def _vgpu_cache_verify_script(root):
 ROOT={q}
 [ ! -L "$ROOT" ]
 [ -x "$ROOT/engine/sd-cli" ]
-[ -s "$ROOT/engine/libstable-diffusion.so" ]
+[ -s "$ROOT/engine/.umn-engine-build" ]
+grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build"
+grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build"
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
+LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine" "$ROOT/engine/sd-cli" -h >/dev/null
 """
 
 
@@ -708,8 +712,8 @@ tar -C "$ROOT" -xf -
 (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256 && sha256sum -c .umn-vgpu-models.sha256)
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
+find "$ROOT/engine" -type f -exec chmod 0444 {{}} +
 chmod 0555 "$ROOT/engine/sd-cli"
-chmod 0444 "$ROOT/engine/libstable-diffusion.so"
 """
  source=subprocess.Popen(
   ["tar","-C",str(source_root),"-cf","-","image","video","engine",".umn-vgpu-engine.sha256",".umn-vgpu-models.sha256"],
@@ -1163,7 +1167,7 @@ def singleuser_environment(spawner):
   profile=str(row["profile"] or "balanced").strip().lower()
   if profile not in {"balanced","compute","ai","graphics","mixed"}:raise RuntimeError("Selected NEXORA VGPU profile is invalid.")
   runner_state=getattr(spawner,"runner",None) or {}
-  threads=4 if runner_state.get("kind")=="personal" else 3
+  threads="auto"
   purposes=["ai","scientific","python"] if model=="mtx2080" else ["ai","scientific","image","video","python"]
   if profile=="graphics":purposes=["graphics","python"] if model=="mtx2080" else ["graphics","image","video","python"]
   env["UMN_VGPU_MODE"]="vgpu"

@@ -38,8 +38,11 @@ def _thread_budget(precision=None) -> int:
             count = min(count, 2)
     if os.environ.get("UMN_VGPU_PRIORITY_POLICY", "normal") == "low":
         count = max(1, count // 2)
-    if cpu_pressure() >= 20.0:
-        count = max(1, count // 2)
+    # PSI avg10 is the percentage of time tasks were stalled waiting for CPU.
+    # Scale the budget gradually under contention instead of switching abruptly.
+    pressure = max(0.0, min(100.0, cpu_pressure()))
+    if pressure >= 10.0:
+        count = max(1, int(count * max(0.25, 1.0 - pressure / 100.0)))
     return max(1, count)
 
 
@@ -127,22 +130,79 @@ def _np():
 
 
 def gemm(a, b, precision="fp32"):
+    """Measured CPU GEMM paths; low-precision paths require real native dispatch."""
     np = _np()
-    if precision in {"bf16", "bfloat16"}:
+    mode = str(precision).strip().lower()
+    if mode in {"bf16", "bfloat16", "fp16", "float16", "int8", "i8"}:
         try:
             import torch
         except ImportError as exc:
-            raise RuntimeError("BF16 GEMM requires the optional PyTorch CPU backend; install vgpu-driver[torch].") from exc
-        threads = _thread_budget(precision)
+            raise RuntimeError(f"{mode.upper()} GEMM requires the optional PyTorch CPU backend.") from exc
+        threads = _thread_budget(mode)
         torch.set_num_threads(threads)
         with _thread_context(threads):
-            left = torch.as_tensor(a, dtype=torch.bfloat16)
-            right = torch.as_tensor(b, dtype=torch.bfloat16)
-            # Return a NumPy FP32 array for a stable public API across precisions.
-            return torch.matmul(left, right).to(dtype=torch.float32).numpy()
-    dtype = np.float16 if precision in {"fp16", "float16"} else np.float32
+            if mode in {"bf16", "bfloat16"}:
+                left = torch.as_tensor(a, dtype=torch.bfloat16).contiguous()
+                right = torch.as_tensor(b, dtype=torch.bfloat16).contiguous()
+                result = torch.matmul(left, right)
+            elif mode in {"fp16", "float16"}:
+                left = torch.as_tensor(a, dtype=torch.float16).contiguous()
+                right = torch.as_tensor(b, dtype=torch.float16).contiguous()
+                result = torch.matmul(left, right)
+            else:
+                left = torch.as_tensor(a, dtype=torch.int8).contiguous()
+                right = torch.as_tensor(b, dtype=torch.int8).contiguous()
+                if left.ndim != 2 or right.ndim != 2 or left.shape[1] != right.shape[0]:
+                    raise ValueError("INT8 GEMM requires compatible two-dimensional matrices.")
+                int_mm = getattr(torch, "_int_mm", None)
+                if int_mm is None:
+                    raise RuntimeError("This PyTorch CPU build does not expose the native INT8 matmul kernel.")
+                result = int_mm(left, right)
+            return result.to(dtype=torch.float32).numpy() if result.is_floating_point() else result.to(dtype=torch.int32).numpy()
+    if mode not in {"fp32", "float32"}:
+        raise ValueError(f"Unsupported GEMM precision: {precision}")
     with _thread_context():
-        return np.matmul(np.asarray(a, dtype=dtype), np.asarray(b, dtype=dtype))
+        return np.matmul(np.asarray(a, dtype=np.float32), np.asarray(b, dtype=np.float32))
+
+
+def benchmark_precision_suite(size=2048, repeats=5):
+    """Compare FP32/BF16/FP16/INT8 CPU GEMM without mixing precision results."""
+    np = _np()
+    size = max(128, min(int(size), 4096))
+    repeats = max(1, min(int(repeats), 30))
+    rng = np.random.default_rng(20261226)
+    inputs = {
+        "fp32": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
+        "bf16": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
+        "fp16": (rng.standard_normal((size, size), dtype=np.float32), rng.standard_normal((size, size), dtype=np.float32)),
+        "int8": (rng.integers(-8, 8, (size, size), dtype=np.int8), rng.integers(-8, 8, (size, size), dtype=np.int8)),
+    }
+    report = {"benchmark": "umn-vgpu-cpu-gemm-precision-suite", "matrix": f"{size}x{size}",
+              "logical_cpus": cpu_count(), "cpu_features": cpu_features(), "measurements": []}
+    for precision, (a, b) in inputs.items():
+        try:
+            gemm(a, b, precision=precision)
+            samples = []
+            for _ in range(repeats):
+                started = time.perf_counter()
+                result = gemm(a, b, precision=precision)
+                samples.append(time.perf_counter() - started)
+            median = sorted(samples)[len(samples) // 2]
+            report["measurements"].append({
+                "precision": precision.upper(), "status": "measured",
+                "median_seconds": round(median, 6), "samples_seconds": [round(x, 6) for x in samples],
+                "gflops": round(2.0 * size**3 / max(median, 1e-12) / 1e9, 3),
+                "threads": _thread_budget(precision),
+                "result_finite": bool(np.isfinite(result).all()),
+                "accumulation": "int32" if precision == "int8" else "fp32",
+            })
+        except (RuntimeError, NotImplementedError, TypeError) as exc:
+            report["measurements"].append({"precision": precision.upper(), "status": "unsupported",
+                                            "reason": str(exc)[:500]})
+    measured = [item for item in report["measurements"] if item["status"] == "measured"]
+    report["best"] = max(measured, key=lambda item: item["gflops"]) if measured else None
+    report["note"] = "GFLOPS are reported per precision; do not compare as equivalent-quality work without considering precision and accumulation."
+    return report
 
 
 def softmax(x, axis=-1):

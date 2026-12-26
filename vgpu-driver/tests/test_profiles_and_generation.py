@@ -79,8 +79,7 @@ def test_missing_configured_engine_falls_back_to_image_binary(monkeypatch,tmp_pa
  monkeypatch.setattr(generation,"_root",lambda:tmp_path/"models")
  monkeypatch.setattr(generation.shutil,"which",lambda name:None)
  fallback=tmp_path/"sd-cli";fallback.write_text("#!/bin/sh\\nexit 0\\n");fallback.chmod(0o755)
- real_path=generation.pathlib.Path
- monkeypatch.setattr(generation.pathlib,"Path",lambda p:fallback if str(p)=="/usr/local/bin/sd-cli" else real_path(p))
+ monkeypatch.setattr(generation.shutil,"which",lambda name:str(fallback))
  assert generation._binary()==str(fallback.resolve())
 
 def test_nexora_image_uses_runner_cache_for_native_sd_cli():
@@ -89,35 +88,36 @@ def test_nexora_image_uses_runner_cache_for_native_sd_cli():
  assert "/opt/umn-vgpu/models/engine" in dockerfile
  assert "build-sd-engine.sh" not in dockerfile
 
-def test_model_preparation_downloads_prebuilt_engine_without_compilation():
+def test_model_preparation_builds_native_ubuntu_2204_engine():
  script=(Path(__file__).resolve().parents[1]/"prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
- assert 'ENGINE_TAG="master-1300-43c763e"' in script
- assert 'ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"' in script
- assert "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip" in script
- assert '"$ENGINE" -h' in script
- assert '"$ENGINE" -M dgl --script' in script
- assert "build-sd-engine.sh" not in script
- assert "cmake --build" not in script
- assert "git clone" not in script
- assert "c++" not in script
- assert "libstable-diffusion.so" in script
- assert "LD_LIBRARY_PATH" in script
- assert "ldconfig" in script
- assert "/usr/local/lib" in script
- assert "find engine -maxdepth 1 -type f" in script
+ assert 'FROM ubuntu:22.04' in script
+ assert 'ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"' in script
+ assert 'UMN_VGPU_CMAKE_LTO=ON' in script
+ assert 'ENGINE_BUILD="$ROOT/engine.new.$$"' in script
+ assert 'sha256sum -c .umn-vgpu-engine.sha256' in script
+ assert 'sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip' not in script
+ assert 'libc.so.6' not in script
+ assert 'ld-linux-x86-64.so.2' not in script
+ matrix=Path(__file__).resolve().parents[1]/"benchmark-sd-engine-builds.sh"
+ assert matrix.is_file()
+ assert "for compiler in gcc clang" in matrix.read_text(encoding="utf-8")
+ assert 'COPY benchmark-sd-engine-builds.sh' in script
+ assert 'matrix=compiler-lto-pgo-v1' in script
+
 
 def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
  (tmp_path/"engine").mkdir()
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.setenv("LD_LIBRARY_PATH","/usr/lib")
  value=generation._environment()["LD_LIBRARY_PATH"].split(os.pathsep)
- assert value[:2]==[str(tmp_path/"engine"),"/usr/lib"]
+ assert value[:3]==[str(tmp_path/"engine"),str(tmp_path/"engine"/"lib"),"/usr/lib"]
 
-def test_runtime_capability_requires_prebuilt_shared_library(tmp_path,monkeypatch):
+def test_runtime_capability_probes_actual_engine_loader(tmp_path,monkeypatch):
  engine=tmp_path/"engine";engine.mkdir()
- binary=engine/"sd-cli";binary.write_text("#!/bin/sh\\nexit 0\\n");binary.chmod(0o755)
+ binary=engine/"sd-cli";binary.write_text("#!/bin/sh\nexit 0\n");binary.chmod(0o755)
  monkeypatch.setenv("UMN_VGPU_MODELS_DIR",str(tmp_path))
  monkeypatch.setenv("UMN_VGPU_SD_CLI",str(binary))
- assert generation_capabilities()["runtime_installed"] is False
- (engine/"libstable-diffusion.so").write_bytes(b"prebuilt-runtime-library")
- assert generation_capabilities()["runtime_installed"] is True
+ monkeypatch.setattr(generation.subprocess,"run",lambda *args,**kwargs:__import__("types").SimpleNamespace(returncode=0))
+ status=generation_capabilities()
+ assert status["runtime_installed"] is True
+ assert status["engine_loader_verified"] is True
