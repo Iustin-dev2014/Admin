@@ -54,6 +54,57 @@ def _thread_context(threads=None):
         return contextlib.nullcontext()
 
 
+_AUTO_FP32_BACKEND = None
+_AUTO_FP32_LOCK = threading.Lock()
+
+
+def _auto_fp32_backend() -> str:
+    """Calibrate NumPy BLAS versus PyTorch CPU matmul once per process."""
+    global _AUTO_FP32_BACKEND
+    if _AUTO_FP32_BACKEND is not None:
+        return _AUTO_FP32_BACKEND
+    with _AUTO_FP32_LOCK:
+        if _AUTO_FP32_BACKEND is not None:
+            return _AUTO_FP32_BACKEND
+        np = _np()
+        size = 512
+        rng = np.random.default_rng(20261226)
+        a = rng.standard_normal((size, size), dtype=np.float32)
+        b = rng.standard_normal((size, size), dtype=np.float32)
+
+        started = time.perf_counter()
+        with _thread_context():
+            np.matmul(a, b)
+            numpy_samples = []
+            for _ in range(2):
+                tick = time.perf_counter()
+                np.matmul(a, b)
+                numpy_samples.append(time.perf_counter() - tick)
+        best_time = sorted(numpy_samples)[len(numpy_samples) // 2]
+        selected = "numpy"
+
+        try:
+            import torch
+            threads = _thread_budget("fp32")
+            torch.set_num_threads(threads)
+            left = torch.from_numpy(a)
+            right = torch.from_numpy(b)
+            with _thread_context(threads):
+                torch.matmul(left, right)
+                torch_samples = []
+                for _ in range(2):
+                    tick = time.perf_counter()
+                    torch.matmul(left, right)
+                    torch_samples.append(time.perf_counter() - tick)
+            torch_time = sorted(torch_samples)[len(torch_samples) // 2]
+            if torch_time < best_time:
+                selected = "torch"
+        except (ImportError, RuntimeError, NotImplementedError):
+            pass
+        _AUTO_FP32_BACKEND = selected
+        return selected
+
+
 def capabilities() -> dict:
     require_driver()
     from .device import device_info
@@ -72,6 +123,7 @@ def capabilities() -> dict:
         },
         "profile": os.environ.get("UMN_VGPU_PROFILE", "ai"),
         "thread_budget": _thread_budget(),
+        "selected_fp32_backend": _AUTO_FP32_BACKEND or "auto-not-calibrated",
         "memory_budget_bytes": int(os.environ.get("UMN_VGPU_MEMORY_BUDGET_BYTES", "0") or 0),
         "precision_policy": os.environ.get("UMN_VGPU_PRECISION_POLICY", "auto"),
         "ai": {
@@ -133,17 +185,23 @@ def gemm(a, b, precision="fp32", backend="auto"):
     """Measured CPU GEMM paths; low-precision paths require real native dispatch."""
     np = _np()
     mode = str(precision).strip().lower()
-    if mode in {"fp32", "float32"} and str(backend).strip().lower() in {"torch", "onednn", "pytorch"}:
-        try:
-            import torch
-        except ImportError as exc:
-            raise RuntimeError("PyTorch FP32 GEMM requires the optional CPU backend.") from exc
-        threads = _thread_budget(mode)
-        torch.set_num_threads(threads)
-        with _thread_context(threads):
-            left = torch.as_tensor(a, dtype=torch.float32).contiguous()
-            right = torch.as_tensor(b, dtype=torch.float32).contiguous()
-            return torch.matmul(left, right).numpy()
+    normalized_backend = str(backend).strip().lower()
+    if mode in {"fp32", "float32"}:
+        if normalized_backend == "auto":
+            normalized_backend = _auto_fp32_backend()
+        if normalized_backend in {"torch", "onednn", "pytorch"}:
+            try:
+                import torch
+            except ImportError as exc:
+                raise RuntimeError("PyTorch FP32 GEMM requires the optional CPU backend.") from exc
+            threads = _thread_budget(mode)
+            torch.set_num_threads(threads)
+            with _thread_context(threads):
+                left = torch.as_tensor(a, dtype=torch.float32).contiguous()
+                right = torch.as_tensor(b, dtype=torch.float32).contiguous()
+                return torch.matmul(left, right).numpy()
+        if normalized_backend not in {"numpy", "blas", "openblas"}:
+            raise ValueError(f"Unsupported FP32 GEMM backend: {backend}")
     if mode in {"bf16", "bfloat16", "fp16", "float16", "int8", "i8"}:
         if str(backend).strip().lower() not in {"auto", "torch", "onednn", "pytorch"}:
             raise ValueError(f"{mode.upper()} requires the PyTorch/oneDNN CPU backend.")
@@ -187,7 +245,7 @@ def benchmark_precision_suite(size=2048, repeats=5):
     floats_a = rng.standard_normal((size, size), dtype=np.float32)
     floats_b = rng.standard_normal((size, size), dtype=np.float32)
     inputs = [
-        ("FP32", "NumPy/BLAS", "fp32", "auto", floats_a, floats_b),
+        ("FP32", "NumPy/BLAS", "fp32", "numpy", floats_a, floats_b),
         ("FP32", "PyTorch CPU", "fp32", "torch", floats_a, floats_b),
         ("BF16", "PyTorch CPU (oneDNN if available)", "bf16", "torch", floats_a, floats_b),
         ("FP16", "PyTorch CPU", "fp16", "torch", floats_a, floats_b),
