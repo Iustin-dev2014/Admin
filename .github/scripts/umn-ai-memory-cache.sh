@@ -58,8 +58,14 @@ for item in database/umn-max-features.sqlite3 database/.umn-max-vault.key; do
 done
 tar --zstd -cf "$REPO_DIR/$ARCHIVE" -C "$WORKSPACE" "${paths[@]}"
 MARKER="cache-ai-memory-2026.migrated-v2"
-printf 'schema=1\nmigration=complete\n' > "$REPO_DIR/$MARKER"
-git -C "$REPO_DIR" add "$ARCHIVE" "$MARKER"
+git -C "$REPO_DIR" add "$ARCHIVE"
+if [[ "${UMN_AI_MEMORY_MIGRATION_CONFIRMED:-false}" == "true" ]]; then
+  printf 'schema=1\nmigration=complete\n' > "$REPO_DIR/$MARKER"
+  git -C "$REPO_DIR" add "$MARKER"
+  echo "[UMN AI memory] Legacy cache migration was explicitly confirmed; the v2 marker will be committed."
+else
+  echo "[UMN AI memory] Saving the snapshot without marking legacy migration complete."
+fi
 if git -C "$REPO_DIR" diff --cached --quiet; then
   echo "[UMN AI memory] Persistent snapshot is unchanged; existing history is retained."
   exit 0
