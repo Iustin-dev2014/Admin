@@ -687,9 +687,9 @@ ROOT={q}
 [ -s "$ROOT/engine/.umn-engine-build" ]
 grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-engine-build"
 grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build"
-CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ {gsub(/^[[:space:]]+/, "", $2); print $2; exit}' /proc/cpuinfo)"
-CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ {print $2; exit}' /proc/cpuinfo | tr ' ' '\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, - || true)"
-CPU_SIGNATURE="$(printf '%s|%s' "$CPU_MODEL" "$CPU_FLAGS" | sha256sum | awk '{print $1}')"
+CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ {{gsub(/^[[:space:]]+/, "", $2); print $2; exit}}' /proc/cpuinfo)"
+CPU_FLAGS="$(awk '/^flags[[:space:]]*:/ {{print $2; exit}}' /proc/cpuinfo | tr ' ' '\\n' | grep -E '^(avx|fma|amx|sse)' | sort -u | paste -sd, - || true)"
+CPU_SIGNATURE="$(printf '%s|%s' "$CPU_MODEL" "$CPU_FLAGS" | sha256sum | awk '{{print $1}}')"
 grep -Fxq "cpu_signature=$CPU_SIGNATURE" "$ROOT/engine/.umn-engine-build"
 [ -s "$ROOT/.umn-vgpu-engine.sha256" ]
 [ -s "$ROOT/.umn-vgpu-models.sha256" ]
