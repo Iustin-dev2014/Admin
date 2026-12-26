@@ -738,7 +738,9 @@ tar -C "$ROOT" -xf -
 chmod 0755 "$ROOT" "$ROOT/image" "$ROOT/video" "$ROOT/engine" "$ROOT/engine/bin" "$ROOT/engine/lib" "$ROOT/.engine-build-src" "$ROOT/.engine-build-src/vgpu_driver" "$ROOT/.engine-build-src/vgpu_driver/dgl_templates"
 chmod 0444 "$ROOT/.umn-vgpu-engine.sha256" "$ROOT/.umn-vgpu-models.sha256" "$ROOT/image/"* "$ROOT/video/"*
 find "$ROOT/engine" -type f -exec chmod 0444 {{}} +
-find "$ROOT/.engine-build-src" -type f -exec chmod 0444 {{}} +
+chmod 0444 "$ROOT/.engine-build-src/build-sd-engine.sh" "$ROOT/.engine-build-src/benchmark-sd-engine-builds.sh" "$ROOT/.engine-build-src/.umn-build-source.sha256"
+find "$ROOT/.engine-build-src/vgpu_driver/dgl_templates" -type f -exec chmod 0444 {{}} +
+find "$ROOT/.engine-build-src" -maxdepth 1 -type f -name '.umn-vgpu-sd-builder-*.tar*' -exec chmod 0444 {{}} +
 chmod 0555 "$ROOT/engine/sd-cli" "$ROOT/engine/bin/sd-cli" "$ROOT/.engine-build-src/build-vgpu-engine-cache.sh"
 """
  source=subprocess.Popen(
