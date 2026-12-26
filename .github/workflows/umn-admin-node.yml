@@ -1936,9 +1936,12 @@ jobs:
           if [ -s "$CACHE_DIR/.umn-vgpu-models.sha256" ] && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 >/dev/null 2>&1); then
             models_valid=1
           fi
-          if [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/libstable-diffusion.so" ] \
+          if [ -x "$CACHE_DIR/engine/sd-cli" ] && [ -s "$CACHE_DIR/engine/.umn-engine-build" ] \
+             && grep -Fxq "abi=ubuntu-22.04" "$CACHE_DIR/engine/.umn-engine-build" \
+             && grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build" \
              && [ -s "$CACHE_DIR/.umn-vgpu-engine.sha256" ] \
-             && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1); then
+             && (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-engine.sha256 >/dev/null 2>&1) \
+             && LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null 2>&1; then
             engine_valid=1
           fi
           if [ "$models_valid" = "1" ] && [ "$engine_valid" = "1" ]; then
@@ -1955,7 +1958,7 @@ jobs:
             fi
           fi
 
-      - name: Download prebuilt MTX 3060 runtime and model cache directly on Admin Node
+      - name: Build ABI-pinned MTX 3060 engine and prepare model cache directly on Admin Node
         id: vgpu-model-cache-prepare
         shell: bash
         timeout-minutes: 180
@@ -1980,11 +1983,13 @@ jobs:
           # Avoid copying the 12 GiB model set a second time and exhausting the
           # hosted runner disk after download.
           sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
-          sudo chmod 0755 "$CACHE_DIR" "$CACHE_DIR/image" "$CACHE_DIR/video" "$CACHE_DIR/engine"
+          sudo chmod 0755 "$CACHE_DIR" "$CACHE_DIR/image" "$CACHE_DIR/video" "$CACHE_DIR/engine" "$CACHE_DIR/engine/bin" "$CACHE_DIR/engine/lib"
           sudo chmod 0444 "$CACHE_DIR/.umn-vgpu-models.sha256" "$CACHE_DIR/.umn-vgpu-engine.sha256" "$CACHE_DIR/image/"* "$CACHE_DIR/video/"*
-          sudo chmod 0555 "$CACHE_DIR/engine/sd-cli"
-          sudo chmod 0444 "$CACHE_DIR/engine/libstable-diffusion.so"
+          sudo find "$CACHE_DIR/engine" -type f -exec chmod 0444 {} +
+          sudo chmod 0555 "$CACHE_DIR/engine/sd-cli" "$CACHE_DIR/engine/bin/sd-cli"
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
+          grep -Fxq "matrix=compiler-lto-pgo-v1" "$CACHE_DIR/engine/.umn-engine-build"
+          LD_LIBRARY_PATH="$CACHE_DIR/engine/lib:$CACHE_DIR/engine" "$CACHE_DIR/engine/sd-cli" -h >/dev/null
           echo "[UMN vGPU cache] Admin Node cache verified in-place; no second 12 GiB copy was made."
           du -sh "$CACHE_DIR"
 
