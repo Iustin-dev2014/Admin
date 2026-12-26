@@ -160,7 +160,7 @@ if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-eng
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
     rmdir "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
     exit 4
   fi
   find "$ROOT/engine.previous.$" -mindepth 1 -delete
