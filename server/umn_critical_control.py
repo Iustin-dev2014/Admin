@@ -1015,11 +1015,11 @@ def register_critical_control_routes(
             "offline_targets": sorted(state.get("offline_targets") or []),
             "queued_operations": list(_GLOBAL_OPERATION_QUEUE),
             "can_full_start": bool(state.get("last_full_stop_snapshot")),
-            "can_start_services": bool(state.get("service_only_snapshot")) or any(x.get("available") and x.get("state") != "ACTIVE" for x in services) or any(x.get("state") != "RUNNING" for x in containers),
-            "can_stop_services": not bool(state.get("service_only_snapshot")) and (any(x.get("state") == "ACTIVE" for x in services) or any(x.get("state") == "RUNNING" for x in containers)),
+            "can_start_services": bool(state.get("service_only_snapshot")) or any(x.get("available") and x.get("state") != "ACTIVE" and _is_managed_unit(x.get("name", "")) for x in services) or any(x.get("state") != "RUNNING" and _is_managed_container(x.get("name", "")) for x in containers),
+            "can_stop_services": not bool(state.get("service_only_snapshot")) and (any(x.get("state") == "ACTIVE" and _is_managed_unit(x.get("name", "")) for x in services) or any(x.get("state") == "RUNNING" and _is_managed_container(x.get("name", "")) for x in containers)),
             "full_stop_active": bool(state.get("full_stop_active")),
             "job": _job_snapshot(),
-            "protected": {"admin_dashboard": "ONLINE · EXCLUDED FROM STOP", "nginx": "ONLINE · REQUIRED FOR 503 RESPONSES", "tailscale": "ONLINE · REQUIRED FOR PRIVATE ACCESS", "docker": "DAEMON PRESERVED", "coredns": "PRESERVED FOR PRIVATE DNS"},
+            "protected": {"admin_dashboard": "EXCLUDED FROM GLOBAL STOP · MANUAL MEGA WARNING ONLY", "nginx": "EXCLUDED FROM GLOBAL STOP · HTTPS / REVERSE PROXY", "tailscale": "EXCLUDED FROM GLOBAL STOP · PRIVATE ACCESS / SSH", "docker": "EXCLUDED FROM GLOBAL STOP · CONTAINER RUNTIME", "coredns": "EXCLUDED FROM GLOBAL STOP · PRIVATE DNS", "manual_stop_policy": "INDIVIDUAL STOP ONLY · DETAILED WARNING + EXACT CONFIRMATION", "critical_recovery": "CRITICAL COMPONENT STOP DISPATCHES A REPLACEMENT ADMIN NODE WORKFLOW"},
         }
 
     def resolve_task_manager_target(kind: str, identifier: str) -> str | None:
