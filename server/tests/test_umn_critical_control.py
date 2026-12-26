@@ -112,7 +112,8 @@ class CriticalControlTests(unittest.TestCase):
             "Id=postgresql.service\nActiveState=inactive\nSubState=dead\nMainPID=0\nMemoryCurrent=0\nCPUUsageNSec=0\n",
             "",
         )
-        with patch.object(control, "_sudo", side_effect=[listing, details]) as sudo:
+        loaded = subprocess.CompletedProcess([], 0, "", "")
+        with patch.object(control, "_sudo", side_effect=[listing, loaded, details]) as sudo:
             items = control._unit_inventory()
         self.assertEqual([item["name"] for item in items], ["postgresql.service", "umn-nexora.service"])
         self.assertEqual(items[1]["state"], "ACTIVE")
