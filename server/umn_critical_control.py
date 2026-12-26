@@ -519,9 +519,17 @@ def _write_maintenance_map(offline: set[str]) -> None:
         checked = _sudo(["nginx", "-t"], timeout=20)
         if checked.returncode:
             raise RuntimeError("Nginx rejected the maintenance map: " + (checked.stderr or checked.stdout)[-900:])
-        reloaded = _sudo(["systemctl", "reload", "nginx"], timeout=20)
-        if reloaded.returncode:
-            raise RuntimeError("Nginx could not reload the maintenance map: " + (reloaded.stderr or reloaded.stdout)[-900:])
+        # The maintenance map is a durable config file. When Nginx is stopped
+        # (for example after a service stop or during host recovery), there is
+        # no running worker to reload; the new map will be read on its next start.
+        # Only issue reload when systemd confirms that Nginx is active.
+        active = _sudo(["systemctl", "is-active", "--quiet", "nginx"], timeout=10)
+        if active.returncode == 0:
+            reloaded = _sudo(["systemctl", "reload", "nginx"], timeout=20)
+            if reloaded.returncode:
+                raise RuntimeError("Nginx could not reload the maintenance map: " + (reloaded.stderr or reloaded.stdout)[-900:])
+        else:
+            LOGGER.info("Nginx is not active; maintenance map was installed and will be applied on the next Nginx start.")
     finally:
         try:
             os.unlink(temporary)
