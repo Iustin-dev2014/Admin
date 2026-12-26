@@ -460,6 +460,7 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertTrue(control._state_file()["full_stop_active"])
                 thread_factory.assert_called_once()
 
+                control._JOB.update(state="completed", action="", progress=100)
                 single_blocked = self.client.post("/dashboard/critical-control/service", json={"csrf": "test-csrf", "type": "service", "name": "umn-nexora.service", "action": "stop"})
                 self.assertEqual(single_blocked.status_code, 409)
                 single_continued = self.client.post("/dashboard/critical-control/service", json={"csrf": "test-csrf", "type": "service", "name": "umn-nexora.service", "action": "stop", "override_full_stop": True})
