@@ -129,6 +129,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         source = Path(spawner_module.__file__).read_text(encoding="utf-8")
         self.assertEqual(source.count("*private_host_args()"), 2)
 
+    # Guard the runtime path that installs the driver before JupyterHub starts.
     def test_vgpu_entrypoint_installs_into_explicit_importable_python_prefix(self):
         root = Path(__file__).resolve().parents[2]
         entrypoint = (root / "nexora" / "root-control" / "nexora-entrypoint").read_text(encoding="utf-8")
