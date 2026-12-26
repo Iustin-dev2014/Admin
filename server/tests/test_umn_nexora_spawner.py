@@ -578,7 +578,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
                 self.assertEqual(env["UMN_VGPU_MODE"], "vgpu")
                 self.assertEqual(env["UMN_VGPU_MODEL"], model)
                 self.assertEqual(env["UMN_VGPU_PROFILE"], "compute")
-                self.assertEqual(env["UMN_VGPU_THREADS"], "4")
+                self.assertEqual(env["UMN_VGPU_THREADS"], "auto" if model == "mtx3060" else "4")
                 db.close()
 
     @patch("server.umn_nexora_spawner.snapshot", return_value=True)
@@ -1218,14 +1218,15 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("docker run", prepare_script)
         self.assertEqual(mocked_host.call_args_list[1].kwargs["timeout"], 4*60*60)
         prep = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
-        self.assertIn('ENGINE_TAG="master-1300-43c763e"', prep)
-        self.assertIn('ENGINE_URL="https://github.com/leejet/stable-diffusion.cpp/releases/download/${ENGINE_TAG}/${ENGINE_ARCHIVE}"', prep)
-        self.assertIn("libstable-diffusion.so", prep)
+        self.assertIn('FROM ubuntu:22.04', prep)
+        self.assertIn('ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"', prep)
+        self.assertIn("benchmark-sd-engine-builds.sh", prep)
+        self.assertIn("matrix=compiler-lto-pgo-v1", prep)
         self.assertIn("LD_LIBRARY_PATH", prep)
         self.assertIn("PID_IMAGE=$!", prep)
         self.assertIn("PID_VIDEO=$!", prep)
         self.assertIn('DRIVER_ROOT="${UMN_VGPU_DRIVER_ROOT:-/opt/umn-vgpu-driver}"', prep)
-        self.assertNotIn("build-sd-engine.sh", prep)
+        self.assertIn("build-sd-engine.sh", prep)
         self.assertNotIn("cmake --build", prep)
 
     @patch.object(spawner_module, "_copy_vgpu_cache_to_runner")
@@ -1242,7 +1243,9 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         mocked_copy.assert_called_once()
         self.assertEqual(mocked_copy.call_args.args[1]["kind"], "personal")
         verify = spawner_module._vgpu_cache_verify_script("/var/lib/umn-nexora/vgpu-models")
-        self.assertIn('[ -s "$ROOT/engine/libstable-diffusion.so" ]', verify)
+        self.assertIn('[ -s "$ROOT/engine/.umn-engine-build" ]', verify)
+        self.assertIn('matrix=compiler-lto-pgo-v1', verify)
+        self.assertIn('LD_LIBRARY_PATH="$ROOT/engine/lib:$ROOT/engine"', verify)
 
     def test_mtx3060_model_cache_is_prepared_and_persisted_by_admin_workflow(self):
         root = Path(__file__).resolve().parents[2]
