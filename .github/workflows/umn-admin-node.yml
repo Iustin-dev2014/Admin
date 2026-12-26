@@ -2742,7 +2742,7 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" filesystem_check_changes 1
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-permissions.json
           python - <<'PY'
-          import json
+          import os, json
           from pathlib import Path
           data=json.loads(Path("runtime/umn-nextcloud/external-mounts-permissions.json").read_text())
           found=[]
@@ -2765,7 +2765,7 @@ jobs:
           if config.get("host")!=os.environ["ADMIN_IP"]+":8787" or config.get("root")!="/cloud/webdav/":
               raise SystemExit("Nextcloud UMN Cloud root mount is not using the private Admin Tailscale WebDAV endpoint.")
           if config.get("secure") not in (False,"false",0,"0"):
-              raise SystemExit("Nextcloud UMN Cloud root mount must use the private HTTP loopback endpoint.")
+              raise SystemExit("Nextcloud UMN Cloud root mount must use the private HTTP Tailscale endpoint.")
           print("Verified root mount options and private Admin Tailscale WebDAV backend: read/write, sharing and refresh.")
           PY
           # Remove only the obsolete mount definition after the new root mount and
@@ -2797,7 +2797,7 @@ jobs:
           docker exec -u www-data umn-nextcloud php occ files:cleanup
           docker exec -u www-data umn-nextcloud php occ files_external:list --output=json_pretty > runtime/umn-nextcloud/external-mounts-final.json
           python - <<'PY'
-          import json
+          import os, json
           from pathlib import Path
           data=json.loads(Path("runtime/umn-nextcloud/external-mounts-final.json").read_text())
           roots=[]
