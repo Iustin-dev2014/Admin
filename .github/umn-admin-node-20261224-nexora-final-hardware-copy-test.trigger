@@ -52,3 +52,13 @@ PERMANENT CACHE POLICY (main revision after 2026-12-25):
 - The UMN Cloud per-file/folder vault cache remains content-addressed and versioned because it is persistent user data with per-account/path isolation, not a runner build cache. Preserve all historical Cloud objects and metadata; do not collapse these keys or delete them.
 - Run scripts/test_umn_admin_workflow_shell.py, server/tests/test_umn_vgpu.py, server/tests/test_umn_nexora_spawner.py, bash -n for .github/scripts/umn-ai-memory-cache.sh and vgpu-driver/prepare-vgpu-generative-models.sh, plus the complete Admin Node regression suite.
 - Confirm each new stable key is restored or saved, llama.cpp reuses the cached binary without CMake/C++ compilation, MTX 3060 files pass SHA-256, and no cache deletion command runs.
+
+
+FINAL CACHE MIGRATION CORRECTION:
+- Use the stable cache-product-2026 names as the only new write keys.
+- On the first run only, each stable Actions cache key may restore its matching old dated key through restore-keys, then save the restored payload under the new stable key. Never delete the old cache entry. Once the stable key exists, it wins and the old restore prefix is not used.
+- AI memory must be migrated before the permanent cache-ai-memory-2026 branch is created: check whether the branch exists; only if it does not, restore the latest legacy AI-memory snapshot using the old final/checkpoint restore prefixes, then seed the permanent branch. Every later run restores only from the branch. Do not seed an empty branch before this migration.
+- MTX 3060 migration must restore the old 12 GiB model/engine cache to the new cache-mtx3060-models-2026 key without redownloading if checksums are valid.
+- Migrate the old NEXORA BuildKit GHA scope as read-only fallback while writing to cache-nexora-image-2026.
+- Verify that the Admin workflow YAML contains exactly one workflow document and parses successfully. Run the Admin cache policy regression script and the NEXORA CI cache policy step before reporting success.
+- Preserve all old cache entries; no deletion, purge or cleanup command is permitted for persistent cache paths.
