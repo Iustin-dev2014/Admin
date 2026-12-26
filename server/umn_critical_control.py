@@ -21,9 +21,13 @@ LOGGER = logging.getLogger("umn-critical-control")
 PROTECTED_UNITS = {
     "nginx.service", "umn-nginx.service", "tailscaled.service", "umn-tailscale.service", "docker.service", "containerd.service",
     "ssh.service", "sshd.service", "systemd-resolved.service", "systemd-networkd.service",
-    "dbus.service", "cron.service", "umn-coredns.service", "umn-admin-api.service", "umn-admin-node.service",
+    "dbus.service", "cron.service", "postgresql.service", "postgresql@.service", "redis-server.service",
+    "umn-postgres.service", "umn-redis.service", "umn-coredns.service", "umn-admin-api.service", "umn-admin-node.service",
 }
-PROTECTED_CONTAINERS = {"umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node", "dashbird-admin"}
+PROTECTED_CONTAINERS = {
+    "umn-coredns", "umn-tailscale", "tailscale", "umn-admin-api", "umn-admin-node",
+    "dashbird-admin", "umn-postgres", "umn-redis", "umn-admin-postgres", "umn-admin-redis",
+}
 SERVICE_PREFIXES = ("umn-",)
 MANAGED_CONTAINER_PREFIXES = ("umn-", "nextcloud", "stalwart", "redis", "postgres", "mariadb", "mysql", "minio", "rabbitmq", "jupyter", "nexora", "vgpu", "pypi", "ollama", "llama", "bulwark", "php", "apache", "memcached")
 EXTRA_SERVICE_PATTERNS = ("postgresql", "postgresql@", "stalwart", "bulwark", "redis", "jupyterhub", "jupyter", "nexora", "nextcloud", "vgpu", "pypi", "minio", "ollama", "llama", "rabbitmq", "mariadb", "mysql", "memcached", "php", "apache2")
