@@ -88,21 +88,22 @@ def test_nexora_image_uses_runner_cache_for_native_sd_cli():
  assert "/opt/umn-vgpu/models/engine" in dockerfile
  assert "build-sd-engine.sh" not in dockerfile
 
-def test_model_preparation_builds_native_ubuntu_2204_engine():
+def test_model_preparation_builds_cpu_signature_matched_engine():
  script=(Path(__file__).resolve().parents[1]/"prepare-vgpu-generative-models.sh").read_text(encoding="utf-8")
- assert 'FROM ubuntu:22.04' in script
- assert 'ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"' in script
- assert 'UMN_VGPU_CMAKE_LTO=ON' in script
- assert 'ENGINE_BUILD="$ROOT/engine.new.$$"' in script
- assert 'sha256sum -c .umn-vgpu-engine.sha256' in script
- assert 'sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip' not in script
- assert 'libc.so.6' not in script
- assert 'ld-linux-x86-64.so.2' not in script
+ helper=(Path(__file__).resolve().parents[1]/"build-vgpu-engine-cache.sh").read_text(encoding="utf-8")
+ build=(Path(__file__).resolve().parents[1]/"build-sd-engine.sh").read_text(encoding="utf-8")
  matrix=Path(__file__).resolve().parents[1]/"benchmark-sd-engine-builds.sh"
- assert matrix.is_file()
+ assert ".engine-build-src" in script
+ assert "build-vgpu-engine-cache.sh" in script
+ assert 'FROM ubuntu:22.04' in helper
+ assert 'ENGINE_COMMIT="5078b7a7198698c28189be1b0ac6f83f1c8c1cc6"' in helper
+ assert "UMN_VGPU_CPU_BUILD_SIGNATURE" in helper
+ assert "cpu_signature=" in matrix.read_text(encoding="utf-8")
  assert "for compiler in gcc clang" in matrix.read_text(encoding="utf-8")
- assert 'COPY benchmark-sd-engine-builds.sh' in script
- assert 'matrix=compiler-lto-pgo-v1' in script
+ assert "UMN_VGPU_COMPILER" in build and "UMN_VGPU_PGO_MODE" in build
+ assert "sd-master-43c763e-bin-Linux-Ubuntu-24.04-x86_64.zip" not in script
+ assert "libc.so.6" not in helper
+ assert "ld-linux-x86-64.so.2" not in helper
 
 
 def test_prebuilt_engine_library_directory_is_first_in_runtime_search_path(tmp_path,monkeypatch):
