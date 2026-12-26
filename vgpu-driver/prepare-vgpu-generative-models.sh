@@ -163,8 +163,8 @@ if [[ ! -x "$ENGINE" ]] || ! grep -Fxq "abi=ubuntu-22.04" "$ROOT/engine/.umn-eng
     [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
     exit 4
   fi
-  find "$ROOT/engine.previous.$" -mindepth 1 -delete
-  rmdir "$ROOT/engine.previous.$"
+  find "$ROOT/engine.previous.$$" -mindepth 1 -delete
+  rmdir "$ROOT/engine.previous.$$"
   chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
   find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
   chmod 0444 "$ENGINE_MANIFEST"
@@ -246,7 +246,7 @@ if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/
   [[ -x "$ENGINE_MATRIX/sd-cli" && -s "$ENGINE_MATRIX/.umn-engine-build" ]] || { echo "Compiler matrix did not produce a verified winner." >&2; exit 6; }
   export LD_LIBRARY_PATH="$ENGINE_MATRIX/lib"
   "$ENGINE_MATRIX/sd-cli" -h >/dev/null
-  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$"; fi
+  if [[ -d "$ROOT/engine" ]]; then mv "$ROOT/engine" "$ROOT/engine.previous.$$"; fi
   mv "$ENGINE_MATRIX" "$ROOT/engine"
   manifest_tmp="$ROOT/.umn-vgpu-engine.sha256.tmp"
   (cd "$ROOT" && find engine -type f -print0 | sort -z | xargs -0 sha256sum > "$manifest_tmp")
@@ -254,11 +254,11 @@ if ! grep -Fxq "matrix=compiler-lto-pgo-v1" "$ROOT/engine/.umn-engine-build" 2>/
   if ! (cd "$ROOT" && sha256sum -c .umn-vgpu-engine.sha256); then
     find "$ROOT/engine" -mindepth 1 -delete
     rmdir "$ROOT/engine"
-    [[ ! -d "$ROOT/engine.previous.$" ]] || mv "$ROOT/engine.previous.$" "$ROOT/engine"
+    [[ ! -d "$ROOT/engine.previous.$$" ]] || mv "$ROOT/engine.previous.$$" "$ROOT/engine"
     exit 7
   fi
-  find "$ROOT/engine.previous.$" -mindepth 1 -delete
-  rmdir "$ROOT/engine.previous.$"
+  find "$ROOT/engine.previous.$$" -mindepth 1 -delete
+  rmdir "$ROOT/engine.previous.$$"
   chmod 0555 "$ROOT/engine" "$ROOT/engine/sd-cli" "$ROOT/engine/bin" "$ROOT/engine/lib"
   find "$ROOT/engine/lib" -type f -exec chmod 0444 {} +
   chmod 0444 "$ROOT/engine/.umn-engine-build" "$ROOT/engine/.umn-engine-matrix-report.json" "$ENGINE_MANIFEST"
