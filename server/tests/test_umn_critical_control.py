@@ -93,7 +93,7 @@ class CriticalControlTests(unittest.TestCase):
         response = self.client.get("/dashboard/critical-control/state")
         self.assertEqual(response.status_code, 401)
 
-    def test_protected_system_units_cannot_be_stopped(self):
+    def test_protected_system_units_cannot_be_stopped_without_manual_confirmation(self):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
         with patch.object(control, "_sudo") as sudo:
@@ -101,7 +101,8 @@ class CriticalControlTests(unittest.TestCase):
                 "/dashboard/critical-control/service",
                 json={"type": "service", "name": "docker.service", "action": "stop", "csrf": "test-csrf"},
             )
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 428)
+        self.assertTrue(response.get_json()["protected_confirmation_required"])
         sudo.assert_not_called()
 
     def test_systemd_inventory_batches_and_parses_multiple_services(self):
