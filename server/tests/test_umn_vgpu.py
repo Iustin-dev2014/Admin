@@ -186,6 +186,7 @@ def test_vgpu_cache_host_mount_prepares_writable_model_directories():
     assert 'ld-linux-x86-64.so.2' not in helper
     build_script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh").read_text(encoding="utf-8")
     matrix_script = (Path(__file__).resolve().parents[2] / "vgpu-driver" / "benchmark-sd-engine-builds.sh").read_text(encoding="utf-8")
+    subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-vgpu-engine-cache.sh")], check=True)
     subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[2] / "vgpu-driver" / "build-sd-engine.sh")], check=True)
     subprocess.run(["bash", "-n", str(Path(__file__).resolve().parents[2] / "vgpu-driver" / "benchmark-sd-engine-builds.sh")], check=True)
     assert 'UMN_VGPU_COMPILER' in build_script and 'UMN_VGPU_PGO_MODE' in build_script
