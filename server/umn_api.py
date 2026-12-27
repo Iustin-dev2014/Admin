@@ -1092,11 +1092,16 @@ def _validate_identity_database_before_vault_sync() -> int:
         if "accounts" not in tables:
             raise RuntimeError("Refusing to synchronize an UMN identity database without its accounts table.")
         count = int(connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0])
-        if count < 1:
+        active_verified = int(connection.execute(
+            "SELECT COUNT(*) FROM accounts WHERE lower(trim(status))='active' "
+            "AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0"
+        ).fetchone()[0])
+        if count < 1 or active_verified < 1:
             raise RuntimeError(
-                "Refusing to overwrite the last Admin-Vault UMN identity snapshot with an empty accounts table."
+                "Refusing to overwrite the last Admin-Vault UMN identity snapshot without at least "
+                "one active verified account; this protects existing Nextcloud/UMN logins."
             )
-        return count
+        return active_verified
     finally:
         connection.close()
 
