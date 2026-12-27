@@ -1021,12 +1021,13 @@ def register_cloud_routes(app, send_email):
         return error
 
     @bp.get("/cloud/sign-up")
+    @bp.get("/nextcloud/sign-up")
     def signup_form():
         session.permanent = True
         body = """
         <h1>Creează-ți contul UMN Cloud</h1>
         <p>Înregistrează-te cu numele de utilizator și adresa ta de email UMN. Îți vom trimite un cod de verificare din 6 cifre.</p>
-        <form method="post" action="/cloud/sign-up">
+        <form method="post" action="{{ signup_action }}">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           <div class="grid">
             <div><label>Nume de utilizator</label><input name="username" minlength="3" maxlength="32" autocomplete="username" required></div>
@@ -1039,9 +1040,10 @@ def register_cloud_routes(app, send_email):
         <p class="hint">Prin continuare nu se creează încă un cont. Contul va fi creat numai după verificarea emailului și acceptarea acordului UMN Cloud.</p>
         <p class="hint">Ai deja un cont UMN? Folosește aceleași date pentru autentificare în <a href="https://cloud.umn.internal/index.php/login">Nextcloud</a>.</p>
         """
-        return _render(render_template_string(body, csrf=_csrf()), "Create account")
+        return _render(render_template_string(body, csrf=_csrf(), signup_action=request.path), "Create account")
 
     @bp.post("/cloud/sign-up")
+    @bp.post("/nextcloud/sign-up")
     def signup_start():
         if not _check_csrf():
             abort(400)
