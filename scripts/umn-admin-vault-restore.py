@@ -14,7 +14,7 @@ from server import umn_api  # noqa: E402
 
 
 def validate_identity_database(database: Path) -> int:
-    """Validate the shared identity schema; an empty accounts table is valid."""
+    """Validate the shared identity schema and require active verified UMN identities."""
     if not database.is_file():
         raise SystemExit("Admin-Vault did not restore the shared UMN identity database.")
     with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=10) as connection:
@@ -46,7 +46,7 @@ def main() -> int:
     state = f"{count} active verified accounts"
     print(
         f"[Admin-Vault] Authoritative identity database restored and schema/integrity verified "
-        f"({state}; changed={bool(restored)}). Empty user directories are valid."
+        f"({state}; changed={bool(restored)})."
     )
     return 0
 
