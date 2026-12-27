@@ -330,6 +330,27 @@ def _decrypt_file(user_id, ciphertext):
     )
 
 
+def _durable_replace(target, payload, suffix):
+    """Atomically persist encrypted bytes and their directory entry before acknowledging WebDAV."""
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(target.name + str(suffix) + secrets.token_hex(8))
+    try:
+        with temporary.open("xb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+        directory_fd = os.open(str(target.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def _sync_vault():
     with VAULT_SYNC_LOCK:
         try:
@@ -1474,10 +1495,7 @@ def register_cloud_routes(app, send_email):
                 previous = target.stat().st_size if target.is_file() else 0
                 if used - previous + len(encrypted) > int(user["quota_bytes"]):
                     return jsonify(ok=False, error="quota_exceeded"), 413
-                temporary = target.with_name(target.name + ".webdav-" + secrets.token_hex(6))
-                temporary.write_bytes(encrypted)
-                os.chmod(temporary, 0o600)
-                temporary.replace(target)
+                _durable_replace(target, encrypted, ".webdav-")
                 _audit(user["user_id"], "webdav_put", str(relative))
                 vault_sync_queued = _queue_vault_sync()
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "file")
@@ -1798,21 +1816,17 @@ def register_cloud_routes(app, send_email):
             target = _resolve_user_path(user, destination_relative, allow_missing=True)
             if target.exists():
                 return jsonify(ok=False, error="file_exists"), 409
-            temp = target.with_name(target.name + ".upload-" + secrets.token_hex(6))
             plaintext = file.stream.read(MAX_FILE_BYTES + 1)
             size = len(plaintext)
             if size > MAX_FILE_BYTES:
                 return jsonify(ok=False, error="file_too_large", max_file_bytes=MAX_FILE_BYTES), 413
             encrypted = _encrypt_file(user["user_id"], plaintext)
-            temp.write_bytes(encrypted)
-            os.chmod(temp, 0o600)
             stored_size = len(encrypted)
             used, _ = _usage(user)
             if used + stored_size > int(user["quota_bytes"]):
-                temp.unlink(missing_ok=True)
                 return jsonify(ok=False, error="quota_or_file_limit_exceeded",
                                max_file_bytes=MAX_FILE_BYTES, quota=user["quota_bytes"], used=used), 413
-            temp.replace(target)
+            _durable_replace(target, encrypted, ".upload-")
             _audit(user["user_id"], "upload", str(relative / name))
             vault_sync_queued = _queue_vault_sync()
             cache_job_id, cache_error = _cache_snapshot_start(user, str(relative / name), "file")
