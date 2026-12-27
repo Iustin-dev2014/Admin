@@ -109,9 +109,12 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             if (!hash_equals($expected, $actual)) {
                 return false;
             }
-            $uid = (string)$row['username'];
-            $this->initializeFirstLogin($uid);
-            return $uid;
+            // Do not touch the user's filesystem while checkPassword() is running.
+            // Nextcloud's password::logincredentials external mount (UMN Cloud root)
+            // receives the just-validated credentials only after this method returns.
+            // Trying getUserFolder() here raises StorageNotAvailableException
+            // ("No login credentials saved") and incorrectly rejects a valid login.
+            return (string)$row['username'];
         } catch (\Throwable $exception) {
             $this->logDatabaseFailure('password_check', $exception);
             return false;
