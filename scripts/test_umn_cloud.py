@@ -476,7 +476,7 @@ class UmnCloudTests(unittest.TestCase):
             root = Path(directory)
             (root / "database").mkdir()
             (root / "database" / "hosts.umn.internal").write_text(
-                "100.64.0.10 tenant-site.umn.internal\\n", encoding="utf-8"
+                "100.64.0.10 tenant-site.umn.internal\n", encoding="utf-8"
             )
             units = [
                 {"name": "third-party.service", "available": True, "load_state": "loaded",
@@ -490,10 +490,7 @@ class UmnCloudTests(unittest.TestCase):
             ]
             module.ROOT = root
             module.run = lambda command, timeout=90: events.append(command) or (0, "")
-            with patch.object(module.control, "_unit_inventory", return_value=units), \\
-                 patch.object(module.control, "_state_file", return_value={"site_modes": {"saved-site.umn.internal": "maintenance"}}), \\
-                 patch.object(module.control, "_save_state", side_effect=lambda value: saved.update(value)), \\
-                 patch.object(module.control, "_write_maintenance_map"):
+            with patch.object(module.control, "_unit_inventory", return_value=units), patch.object(module.control, "_state_file", return_value={"site_modes": {"saved-site.umn.internal": "maintenance"}}), patch.object(module.control, "_save_state", side_effect=lambda value: saved.update(value)), patch.object(module.control, "_write_maintenance_map"):
                 with patch.object(sys, "argv", ["umn-admin-boot-recovery.py", "--boot"]):
                     result = module.main()
         self.assertEqual(result, 0)
