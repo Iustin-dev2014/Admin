@@ -118,7 +118,7 @@
         node.querySelector('.umn-count').textContent = 'Server confirmation';
         if (pollFailures >= 4) {
             const error = node.querySelector('.umn-error');
-            error.textContent = 'The file is already uploaded; cache/Vault confirmation is temporarily unavailable. This check will keep retrying.';
+            error.textContent = 'The file has been saved on the server; live cache progress is temporarily unavailable. Admin-Vault synchronization continues independently and retries at the next checkpoint.';
             error.hidden = false;
             node.querySelector('.umn-close').hidden = false;
         }
