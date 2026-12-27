@@ -49,6 +49,7 @@ CACHE_SNAPSHOT_LATEST_ERRORS = {}
 VAULT_SYNC_STATE_LOCK = threading.Lock()
 VAULT_SYNC_PROCESS = None
 VAULT_SYNC_PENDING = False
+VAULT_SYNC_TIMER = None
 CLOUD_HOST = os.environ.get("UMN_CLOUD_HOST", "legacy.cloud.umn.internal")
 NEXTCLOUD_HOST = os.environ.get("UMN_CLOUD_NEXTCLOUD_HOST", "cloud.umn.internal")
 SHARE_HOST = os.environ.get("UMN_CLOUD_SHARE_HOST", "share.cloud.umn.internal")
@@ -384,8 +385,9 @@ def _sync_vault():
 
 
 def _queue_vault_sync():
-    """Queue a non-blocking Admin-Vault sync; the Admin supervisor retries every minute."""
-    global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING
+    """Debounce non-blocking Admin-Vault syncs so rapid uploads share one checkpoint."""
+    global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING, VAULT_SYNC_TIMER
+
     def launch_locked():
         global VAULT_SYNC_PROCESS, VAULT_SYNC_PENDING
         log_path = ROOT / "logs" / "umn-cloud-vault-sync.log"
@@ -418,21 +420,40 @@ def _queue_vault_sync():
                 logging.getLogger(__name__).info("UMN Cloud Admin-Vault background sync finished (pid=%s, exit=%s).", process.pid, code)
                 if VAULT_SYNC_PENDING:
                     VAULT_SYNC_PENDING = False
-                    launch_locked()
+                    schedule_locked()
 
         threading.Thread(target=monitor, name="umn-cloud-vault-sync", daemon=True).start()
+
+    def schedule_locked():
+        global VAULT_SYNC_TIMER
+        if VAULT_SYNC_TIMER is not None:
+            return
+
+        def start_after_quiet_window():
+            global VAULT_SYNC_TIMER, VAULT_SYNC_PENDING
+            with VAULT_SYNC_STATE_LOCK:
+                VAULT_SYNC_TIMER = None
+                if VAULT_SYNC_PROCESS is not None and VAULT_SYNC_PROCESS.poll() is None:
+                    VAULT_SYNC_PENDING = True
+                    return
+                try:
+                    launch_locked()
+                except Exception:
+                    logging.getLogger(__name__).exception("UMN Cloud Admin-Vault background sync could not start.")
+
+        # Let consecutive WebDAV PUTs finish first; one Git scan/commit then
+        # captures the whole burst instead of competing with each upload.
+        VAULT_SYNC_TIMER = threading.Timer(2.0, start_after_quiet_window)
+        VAULT_SYNC_TIMER.daemon = True
+        VAULT_SYNC_TIMER.start()
 
     with VAULT_SYNC_STATE_LOCK:
         if VAULT_SYNC_PROCESS is not None and VAULT_SYNC_PROCESS.poll() is None:
             VAULT_SYNC_PENDING = True
             logging.getLogger(__name__).info("UMN Cloud Admin-Vault sync coalesced; another pass is queued for new file changes.")
             return True
-        try:
-            launch_locked()
-            return True
-        except Exception:
-            logging.getLogger(__name__).exception("UMN Cloud Admin-Vault background sync could not be queued.")
-            return False
+        schedule_locked()
+        return True
 
 
 def _session_serializer():
