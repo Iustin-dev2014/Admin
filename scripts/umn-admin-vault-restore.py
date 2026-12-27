@@ -29,7 +29,7 @@ def validate_identity_database(database: Path) -> int:
         if not required.issubset(columns):
             raise SystemExit("Restored UMN identity database is missing required account identity fields.")
         count = connection.execute(
-            "SELECT COUNT(*) FROM accounts WHERE status='active' AND email_verified_at > 0"
+            "SELECT COUNT(*) FROM accounts WHERE lower(trim(status))='active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0"
         ).fetchone()[0]
     return int(count)
 
