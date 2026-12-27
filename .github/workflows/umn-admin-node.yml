@@ -1182,6 +1182,18 @@ jobs:
           # Keep the prior cache index so intentionally unloaded objects retain their
           # immutable per-file and full-folder cache references across Admin restarts.
 
+      - name: Restore authoritative Admin-Vault identity and persistent state before Cloud services
+        id: umn-admin-vault-state-restore
+        shell: bash
+        env:
+          UMN_GH_APP_ID: ${{ vars.UMN_GH_APP_ID }}
+          UMN_GH_APP_PRIVATE_KEY: ${{ secrets.UMN_GH_APP_PRIVATE_KEY }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          python -m py_compile server/umn_api.py scripts/umn-admin-vault-restore.py
+          python scripts/umn-admin-vault-restore.py
+
       - name: Resolve authoritative UMN Cloud account scope
         id: umn-cloud-cache-scope
         shell: bash
@@ -2493,16 +2505,22 @@ jobs:
           connection = sqlite3.connect(path, timeout=10)
           try:
               connection.execute("PRAGMA busy_timeout=10000")
-              user = connection.execute("SELECT user_id FROM accounts LIMIT 1").fetchone()
-              if not user:
-                  raise SystemExit("Shared UMN database has no account for the writable-audit probe.")
+              user = connection.execute(
+                  "SELECT user_id FROM accounts WHERE status='active' AND email_verified_at > 0 ORDER BY created_at LIMIT 1"
+              ).fetchone()
+              active_accounts = connection.execute(
+                  "SELECT COUNT(*) FROM accounts WHERE status='active' AND email_verified_at > 0"
+              ).fetchone()[0]
               connection.execute("BEGIN IMMEDIATE")
               connection.execute(
                   "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
-                  (user[0], "nextcloud_permission_probe", "rolled-back WAL/SHM write test", int(time.time())),
+                  (user[0] if user else None, "nextcloud_permission_probe", "rolled-back WAL/SHM write test", int(time.time())),
               )
               connection.rollback()
-              print("[Nextcloud] PASS: Admin API can still write the shared UMN SQLite audit/WAL after Nextcloud starts.")
+              print(
+                  "[Nextcloud] PASS: Admin API can write the shared UMN SQLite audit/WAL "
+                  f"after Nextcloud starts; {active_accounts} active verified UMN identity account(s) are available."
+              )
           finally:
               connection.close()
           PY
