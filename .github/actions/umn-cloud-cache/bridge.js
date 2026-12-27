@@ -82,7 +82,7 @@ function runSnapshotQueue(){
   else writeJob(job.id,{...latest,status:"failed",stage:error?"Cache worker could not start":"Cache snapshot failed",error:String(error?.message||("Cache worker exited with code "+code)).slice(0,300),origin:job.origin});
   console.log("[UMN Cloud Cache] Worker finished job="+job.id+" status="+(code===0?"complete":"failed")+" exit_code="+code+(error?" error="+String(error.message||error):""));
   if(job.userId)activeUserJobs.delete(job.userId);
-  activeSnapshot=false;runSnapshotQueue();
+  activeSnapshot=false;scheduleSnapshotQueue();
  };
  child.on("error",error=>finish(-1,error));
  child.on("close",code=>finish(code));
