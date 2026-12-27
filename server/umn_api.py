@@ -73,6 +73,15 @@ AI_CAPABILITIES_PATH = ROOT / "database" / "ai-capabilities.json"
 REGISTRATION_EPOCH_FLOOR_PATH = ROOT / "runtime" / "umn-registration-epoch.json"
 COMMANDS_PATH = ROOT / "database" / "commands.json"
 HOSTS_PATH = ROOT / "database" / "hosts.umn.internal"
+# Hostnames confirmed in Admin/main history. Retain them across workflow rebuilds.
+PRESERVED_UMN_HOSTNAMES = {
+    "checkout.api.umn.internal",
+    "martac.dashboard.umn.internal",
+    "shop.umn.internal",
+    "umn-1473573546.umn.internal",
+    "umn-1473573546.dashboard.umn.internal",
+    "iustin.umn.internal",
+}
 DOMAINS_PATH = ROOT / "database" / "domains.json"
 CREDENTIALS_DIR = ROOT / "database" / "credentials"
 MAILBOXES_PATH = ROOT / "database" / "mailboxes.json"
@@ -755,6 +764,24 @@ def active_finance_host(registry):
 
 
 def write_hosts(registry):
+    # Rebuilding DNS must never erase historical/user hostnames. Preserve the
+    # labels and use the current Admin IP as a safe fallback; generated live
+    # instance/finance records below take precedence.
+    preserved_host_ips = {}
+    try:
+        for raw_line in HOSTS_PATH.read_text(encoding="utf-8").splitlines():
+            fields = raw_line.split("#", 1)[0].split()
+            if len(fields) < 2:
+                continue
+            for candidate in fields[1:]:
+                host = candidate.strip().lower().rstrip(".")
+                if ((host.endswith(f".{DOMAIN.lower()}") or host.endswith(f".pages.{DOMAIN.lower()}"))
+                        and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host)):
+                    preserved_host_ips.setdefault(host, fields[0])
+    except OSError:
+        pass
+    for host in PRESERVED_UMN_HOSTNAMES:
+        preserved_host_ips.setdefault(host, ADMIN_IP)
     lines = ["# Managed by server/umn_api.py. Do not edit by hand."]
     if ADMIN_IP:
         lines.append(f"{ADMIN_IP} admin.{DOMAIN} api.{DOMAIN} auth.api.{DOMAIN} identity.{DOMAIN} mail.{DOMAIN} cloud.{DOMAIN} signup.api.{DOMAIN} nexora.{DOMAIN} vgpu.{DOMAIN} pages.{DOMAIN} {DOMAIN}")
@@ -865,6 +892,24 @@ def write_hosts(registry):
             aliases.append(name)
         if aliases:
             lines.append(f"{ip} {' '.join(dict.fromkeys(aliases))}")
+    # Include every tenant hostname in the operator inventory, even when
+    # its site is draft/deleted or its runner is temporarily offline.
+    for website in website_registry.get("sites", {}).values():
+        if not isinstance(website, dict):
+            continue
+        fqdn = str(website.get("hostname", "")).strip().lower().rstrip(".")
+        if ((fqdn.endswith(f".{DOMAIN.lower()}") or fqdn.endswith(f".pages.{DOMAIN.lower()}"))
+                and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", fqdn)):
+            preserved_host_ips.setdefault(fqdn, ADMIN_IP)
+    generated_hosts = set()
+    for line in lines[1:]:
+        fields = line.split()
+        if len(fields) >= 2:
+            generated_hosts.update(fields[1:])
+    for host in sorted(set(preserved_host_ips) - generated_hosts):
+        target_ip = ADMIN_IP or preserved_host_ips.get(host, "")
+        if target_ip:
+            lines.append(f"{target_ip} {host}")
     HOSTS_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
