@@ -1,15 +1,14 @@
-Deploy the fully tested UMN Cloud / Nextcloud persistence correction from main.
+Deploy the verified UMN Cloud / Nextcloud login, WebDAV performance and cache-queue corrections from main.
 
-Required changes in this revision:
-1. Nextcloud cache-progress PHP controller must call the Admin API at the validated UMN_ADMIN_TAILSCALE_IP:8787 address. The Admin API binds to the Tailscale IPv4; do not use 127.0.0.1 for this request.
-2. The umn-nextcloud container must receive UMN_ADMIN_TAILSCALE_IP in its environment.
-3. Fix all three Nextcloud files_external:config invocations to the supported syntax:
-   php occ files_external:config <mount_id> <key> <value>
-   There must be no extra "set" argument.
-4. Encrypted upload and WebDAV PUT must use fsync + atomic replace + parent-directory fsync before acknowledging success.
-5. The Vault sync worker must receive UMN_CLOUD_DATA_DIR=str(DATA_ROOT), exactly matching the directory used by the upload handler.
-6. Keep the progress UI honest: cache status outage must not claim Vault is unavailable; Vault sync runs independently and retries at the next checkpoint.
+Verified code changes:
+- Nextcloud UserBackend no longer initializes or accesses the user's filesystem inside checkPassword(); the root WebDAV mount is first accessed after Nextcloud has established the login credentials.
+- WebDAV PROPFIND reads the plaintext size from the authenticated AES-GCM file header instead of loading and decrypting the entire file just to report its size.
+- Cloud cache snapshots debounce and coalesce rapid mutations, including a debounced follow-up after an active snapshot worker finishes.
 
-Do not delete, overwrite, reset, or migrate user data destructively. Preserve the existing shared identity DB, Nextcloud PostgreSQL config, WebDAV files, Admin-Vault branch and cache metadata.
-
-Run the full Nextcloud auth/WebDAV smoke test. It must create a folder, PUT a file, MOVE it, GET and verify its contents, verify the shared storage mapping, and clean up its smoke data. Confirm the corrected progress endpoint is healthy for an authenticated Nextcloud user, and capture Admin-Vault sync logs/status. Run final regression suites and leave all Admin control-plane services healthy.
+Required deployment checks:
+1. Preserve the existing UMN Cloud root external mount ID/configuration and all user files. Do not delete the root mount or reset the shared identity database.
+2. Confirm the authenticated Nextcloud browser login works by both UMN email and username, and the Files app shows no "Storage with mount id" / "Storage is temporarily not available" error.
+3. Confirm Nextcloud DAV PROPFIND returns 207 and exercise MKCOL, PUT, MOVE, GET, public-share creation/download, and cleanup against the shared WebDAV storage.
+4. Confirm the progress endpoint is account-scoped and cache jobs reach complete/failed rather than hanging indefinitely.
+5. Capture WebDAV, Nextcloud, Vault sync and cache-bridge diagnostics. Verify encrypted file payloads remain on disk and survive Admin restart.
+6. Run all Cloud, Admin shell, and NEXORA regression suites. Preserve unrelated Admin, NEXORA, AI, Mail, and Minecraft services/configuration.
