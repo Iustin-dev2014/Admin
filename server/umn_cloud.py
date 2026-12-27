@@ -330,6 +330,20 @@ def _decrypt_file(user_id, ciphertext):
     )
 
 
+def _plaintext_file_size(path):
+    """Return a file's plaintext length without reading/decrypting its full payload."""
+    path = Path(path)
+    stored_size = path.stat().st_size
+    with path.open("rb") as stream:
+        magic = stream.read(len(FILE_MAGIC))
+    if magic != FILE_MAGIC:
+        return stored_size
+    overhead = len(FILE_MAGIC) + 12 + 16  # magic + AES-GCM nonce + authentication tag
+    if stored_size < overhead:
+        raise RuntimeError("Encrypted UMN Cloud file header is corrupt.")
+    return stored_size - overhead
+
+
 def _durable_replace(target, payload, suffix):
     """Atomically persist encrypted bytes and their directory entry before acknowledging WebDAV."""
     target = Path(target)
@@ -927,7 +941,7 @@ def _webdav_xml(user, relative, depth):
         if item.is_dir():
             ET.SubElement(resource_type, "{DAV:}collection")
         stat = item.stat()
-        plain_size = len(_decrypt_file(user["user_id"], item.read_bytes())) if item.is_file() else 0
+        plain_size = _plaintext_file_size(item) if item.is_file() else 0
         ET.SubElement(prop, "{DAV:}getcontentlength").text = str(plain_size)
         ET.SubElement(prop, "{DAV:}getlastmodified").text = datetime.fromtimestamp(
             stat.st_mtime, timezone.utc
