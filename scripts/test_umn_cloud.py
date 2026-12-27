@@ -419,7 +419,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('"database/website-sites.json"', api_source)
         self.assertIn('"database/critical-control-state.json"', api_source)
         self.assertIn('"database/hosts.umn.internal"', api_source)
-        self.assertNotIn('if relative == "database/hosts.umn.internal":\\n            continue', api_source)
+        self.assertNotIn('if relative == "database/hosts.umn.internal":', api_source)
         restore_call = workflow.index("python scripts/umn-admin-vault-restore.py")
         refresh_hosts = workflow.index('path = Path("database/hosts.umn.internal")')
         self.assertLess(restore_call, refresh_hosts)
