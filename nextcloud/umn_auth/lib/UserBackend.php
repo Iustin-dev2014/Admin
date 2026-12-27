@@ -143,25 +143,25 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         // Never run it from checkPassword(): password::logincredentials has not
         // persisted the just-validated credentials at that point.
         try {
-            $config = \\OC::$server->get(\\OCP\\IConfig::class);
+            $config = \OC::$server->get(\OCP\IConfig::class);
             $version = $config->getSystemValueString('version', '0.0.0');
             if (version_compare($version, '34.0.0', '>=')) {
-                $setupManager = \\OC::$server->get(\\OCP\\Files\\ISetupManager::class);
+                $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
                 if (!$setupManager->isSetupComplete($user)) {
                     $setupManager->setupForUser($user);
                 }
             } else {
-                \\OC_Util::setupFS($uid);
+                \OC_Util::setupFS($uid);
             }
-            $userFolder = \\OC::$server->get(\\OCP\\Files\\IRootFolder::class)->getUserFolder($uid);
+            $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
             if ($firstLogin) {
-                \\OC_Util::copySkeleton($uid, $userFolder);
+                \OC_Util::copySkeleton($uid, $userFolder);
             }
-        } catch (\\Throwable $exception) {
+        } catch (\Throwable $exception) {
             // A transient WebDAV/login-credentials availability problem must
             // never turn a valid UMN password into a failed Nextcloud login.
             // Keep lastLogin at zero so the next authenticated page load retries.
-            \\OC::$server->get(\\Psr\\Log\\LoggerInterface::class)->warning(
+            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
                 'UMN Cloud first-login filesystem bootstrap deferred until the authenticated WebDAV credentials are available.',
                 ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
             );
