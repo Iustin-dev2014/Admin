@@ -7,6 +7,7 @@ This suite is intentionally network-free; live Vault sync is verified by Admin s
 The same suite is run again whenever the Cloud account security model changes.
 """
 import io
+import json
 import base64
 import os
 import re
