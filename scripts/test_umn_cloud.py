@@ -465,6 +465,47 @@ class UmnCloudTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 module.validate_identity_database(database)
 
+    def test_admin_boot_recovery_starts_all_loaded_services_and_restores_sites_online(self):
+        script_path = Path(__file__).resolve().parent / "umn-admin-boot-recovery.py"
+        spec = importlib.util.spec_from_file_location("umn_admin_boot_recovery_test", script_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        events = []
+        saved = {}
+        with tempfile.TemporaryDirectory(prefix="umn-admin-boot-test-") as directory:
+            root = Path(directory)
+            (root / "database").mkdir()
+            (root / "database" / "hosts.umn.internal").write_text(
+                "100.64.0.10 tenant-site.umn.internal\\n", encoding="utf-8"
+            )
+            units = [
+                {"name": "third-party.service", "available": True, "load_state": "loaded",
+                 "enabled": "disabled", "service_type": "simple"},
+                {"name": "protected-readonly.service", "available": True, "load_state": "loaded",
+                 "enabled": "enabled", "service_type": "simple"},
+                {"name": "masked.service", "available": True, "load_state": "loaded",
+                 "enabled": "masked", "service_type": "simple"},
+                {"name": "oneshot.service", "available": True, "load_state": "loaded",
+                 "enabled": "enabled", "service_type": "oneshot"},
+            ]
+            module.ROOT = root
+            module.run = lambda command, timeout=90: events.append(command) or (0, "")
+            with patch.object(module.control, "_unit_inventory", return_value=units), \\
+                 patch.object(module.control, "_state_file", return_value={"site_modes": {"saved-site.umn.internal": "maintenance"}}), \\
+                 patch.object(module.control, "_save_state", side_effect=lambda value: saved.update(value)), \\
+                 patch.object(module.control, "_write_maintenance_map"):
+                with patch.object(sys, "argv", ["umn-admin-boot-recovery.py", "--boot"]):
+                    result = module.main()
+        self.assertEqual(result, 0)
+        started = {command[-1] for command in events if len(command) >= 3 and command[-3:-1] == ["start", command[-1]]}
+        self.assertIn("third-party.service", started)
+        self.assertIn("protected-readonly.service", started)
+        self.assertNotIn("masked.service", started)
+        self.assertNotIn("oneshot.service", started)
+        self.assertEqual(saved["site_modes"]["tenant-site.umn.internal"], "online")
+        self.assertEqual(saved["site_modes"]["saved-site.umn.internal"], "online")
+        self.assertEqual(saved["offline_targets"], [])
+
     def test_admin_vault_sync_refuses_to_overwrite_a_nonempty_identity_with_empty_database(self):
         root = Path(__file__).resolve().parents[1]
         api_source = (root / "server" / "umn_api.py").read_text(encoding="utf-8")
