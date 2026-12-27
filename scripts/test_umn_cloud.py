@@ -31,6 +31,9 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("lower(trim(status)) = 'active'", backend)
         self.assertNotIn("AND status = 'active'", backend)
         self.assertNotIn("WHERE status = 'active'", backend)
+        vault_restore = (Path(__file__).resolve().parents[1] / "scripts" / "umn-admin-vault-restore.py").read_text(encoding="utf-8")
+        self.assertIn("if count < 1:", vault_restore)
+        self.assertIn("active verified accounts", vault_restore)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="umn-cloud-test-")
@@ -852,7 +855,7 @@ class UmnCloudTests(unittest.TestCase):
         identity_backend = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "UserBackend.php").read_text(encoding="utf-8")
         self.assertIn("email_verified_at > 0", identity_application)
         self.assertNotIn("email_verified_at IS NOT NULL", identity_application)
-        self.assertEqual(identity_backend.count("email_verified_at > 0"), 3)
+        self.assertEqual(identity_backend.count("COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0"), 3)
         self.assertNotIn("email_verified_at IS NOT NULL", identity_backend)
         self.assertIn("initializeFirstLogin", identity_backend)
         self.assertIn("return $this->findByIdentity((string)$uid) !== null;", identity_backend)
