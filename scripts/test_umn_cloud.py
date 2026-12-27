@@ -425,7 +425,6 @@ class UmnCloudTests(unittest.TestCase):
         self.assertLess(restore_call, refresh_hosts)
         self.assertIn("active verified accounts", restore)
         self.assertIn("Empty user directories are valid.", restore)
-        self.assertIn("Empty user directories are valid.", restore)
         self.assertNotIn("refusing to start Nextcloud with an empty user directory", restore)
 
     def test_admin_vault_accepts_empty_but_valid_identity_database(self):
@@ -480,6 +479,8 @@ class UmnCloudTests(unittest.TestCase):
         restore = (root / "scripts" / "umn-admin-vault-restore.py").read_text(encoding="utf-8")
         self.assertIn("(user[0] if user else None, \"nextcloud_permission_probe\"", workflow)
         self.assertNotIn('raise SystemExit("Shared UMN database has no account for the writable-audit probe.")', workflow)
+        self.assertIn("zero accounts is a valid empty state and signup remains available", workflow)
+        self.assertIn("No active verified accounts exist yet; there are no welcome emails to send", workflow)
         self.assertIn("active verified accounts", restore)
 
     def test_vault_restore_removes_only_untracked_bootstrap_markers(self):
