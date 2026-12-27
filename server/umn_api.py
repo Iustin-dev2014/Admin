@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import sqlite3
 import io
 import zipfile
 import base64
@@ -1030,9 +1031,35 @@ def _read_vault_snapshot(headers):
     return snapshot, str(response.json().get("sha", ""))
 
 
+def _validate_identity_database_before_vault_sync() -> int:
+    """Never let an empty/corrupt local checkout erase the last durable UMN accounts."""
+    path = ROOT / "database" / "umn-cloud" / "umn-cloud.sqlite3"
+    if not path.is_file():
+        raise RuntimeError("Refusing to synchronize Admin-Vault without the shared UMN identity database.")
+    connection = sqlite3.connect(f"file:{path.resolve()}?mode=ro", uri=True, timeout=8)
+    try:
+        integrity = connection.execute("PRAGMA quick_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError("Refusing to synchronize a corrupt UMN identity database to Admin-Vault.")
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'"
+        )}
+        if "accounts" not in tables:
+            raise RuntimeError("Refusing to synchronize an UMN identity database without its accounts table.")
+        count = int(connection.execute("SELECT COUNT(*) FROM accounts").fetchone()[0])
+        if count < 1:
+            raise RuntimeError(
+                "Refusing to overwrite the last Admin-Vault UMN identity snapshot with an empty accounts table."
+            )
+        return count
+    finally:
+        connection.close()
+
+
 def sync_admin_vault_snapshot():
     """Commit a complete, checksummed snapshot of persistent Admin database files to private Vault."""
     with VAULT_SYNC_LOCK:
+        identity_accounts = _validate_identity_database_before_vault_sync()
         files = _vault_snapshot_files()
         snapshot = {
             "schema_version": 1,
@@ -1043,6 +1070,7 @@ def sync_admin_vault_snapshot():
         encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
         if len(encoded) > VAULT_SNAPSHOT_LIMIT:
             raise RuntimeError("Admin Vault snapshot exceeds the safe 25 MiB limit; no partial snapshot was written.")
+        app.logger.info("Admin Vault identity guard passed (%s account rows); syncing persistent state.", identity_accounts)
         headers = _vault_api_headers()
         url = f"https://api.github.com/repos/{VAULT_REPOSITORY}/contents/{VAULT_SNAPSHOT_PATH}"
         for attempt in range(5):
