@@ -1114,7 +1114,10 @@ def restore_admin_vault_snapshot():
             local_epoch = 0
         # A newer Admin/main commit may represent a deliberate deletion.
         # Preserve that tombstone even when the working-tree file is absent.
-        if local_epoch > snapshot_epoch:
+        # The shared identity database is private Vault-owned state. A
+        # missing/untracked SQLite file on Admin/main is not an intentional
+        # account deletion and must never suppress restoration from Vault.
+        if local_epoch > snapshot_epoch and relative != "database/umn-cloud/umn-cloud.sqlite3":
             continue
         if destination.is_file() and hashlib.sha256(destination.read_bytes()).hexdigest() == record["sha256"]:
             continue
