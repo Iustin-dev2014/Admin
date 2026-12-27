@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -241,18 +242,70 @@ class CriticalControlTests(unittest.TestCase):
         self.assertIn("/repos/Iustin-dev2014/Admin/actions/workflows/umn-admin-node.yml/dispatches", post.call_args.args[0])
         self.assertEqual(post.call_args.kwargs["json"], {"ref": "main"})
 
-    def test_protected_start_does_not_require_mega_warning(self):
+    def test_protected_start_requires_mega_warning_and_is_manual_only(self):
+        live = [{
+            "name": "nginx.service", "state": "INACTIVE", "available": True,
+            "manageable": False, "protected": True,
+        }]
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "_unit_inventory", return_value=live), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
+            missing_confirmation = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf": "test-csrf", "type": "service", "name": "nginx.service", "action": "start"},
+            )
+            self.assertEqual(missing_confirmation.status_code, 428)
+            self.assertIn("MEGA WARNING", missing_confirmation.get_json()["warning"])
             response = self.client.post(
                 "/dashboard/critical-control/service",
-                json={"csrf":"test-csrf","type":"service","name":"nginx.service","action":"start"},
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "nginx.service", "action": "start",
+                    "protected_confirmation": control.PROTECTED_START_CONFIRMATION,
+                },
             )
             self.assertEqual(response.status_code, 200)
             thread_factory.assert_called_once()
+            self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+
+    def test_bulk_lifecycle_eligibility_rejects_all_protected_and_read_only_targets(self):
+        self.assertFalse(control._bulk_lifecycle_eligible("service", {
+            "name": "umn-custom.service", "available": True, "manageable": True, "protected": True,
+        }))
+        self.assertFalse(control._bulk_lifecycle_eligible("service", {
+            "name": "umn-custom.service", "available": True, "manageable": False, "protected": False,
+        }))
+        self.assertFalse(control._bulk_lifecycle_eligible("container", {
+            "name": "custom-container", "manageable": False, "protected": False,
+        }))
+        self.assertTrue(control._bulk_lifecycle_eligible("service", {
+            "name": "umn-custom.service", "available": True, "manageable": True, "protected": False,
+        }))
+
+    def test_multi_select_rejects_managed_name_marked_protected_or_read_only(self):
+        with patch.object(control, "_unit_inventory", return_value=[{
+            "name": "umn-custom.service", "state": "ACTIVE", "available": True,
+            "manageable": True, "protected": True,
+        }]), \
+             patch.object(control, "_container_inventory", return_value=[]), \
+             patch.object(control, "_cached_runner_inventory", return_value={
+                 "peers": [], "workflows": [], "runner_error": "", "workflow_error": ""
+             }), \
+             patch.object(control, "_host_metrics", return_value={}), \
+             patch.object(control, "load_registry", return_value={"instances": {}}), \
+             patch.object(control, "load_personal_runner_admin_module", return_value=types.SimpleNamespace(
+                 personal_runner_lifecycle=lambda: []
+             )):
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            response = self.client.post(
+                "/dashboard/critical-control/selection",
+                json={"csrf": "test-csrf", "action": "stop",
+                      "targets": [{"type": "service", "name": "umn-custom.service"}]},
+            )
+        self.assertEqual(response.status_code, 403)
 
     def test_every_valid_docker_container_is_exposed_except_recovery_critical_containers(self):
         self.assertTrue(control._is_managed_container("custom-third-party-app"))
@@ -812,7 +865,12 @@ class CriticalControlTests(unittest.TestCase):
                      "server { server_name admin.umn.internal; }",
                      "",
                  )):
-                with patch.object(control, "STATE_PATH", Path(directory) / "state.json"):
+                state_path = Path(directory) / "state.json"
+                state_path.write_text(json.dumps({"site_modes": {
+                    "restored-site.umn.internal": "online",
+                    "restored.pages.umn.internal": "online",
+                }}), encoding="utf-8")
+                with patch.object(control, "STATE_PATH", state_path):
                     app = Flask(__name__)
                     app.secret_key = "test-only"
                     app.config.update(TESTING=True)
@@ -840,6 +898,7 @@ class CriticalControlTests(unittest.TestCase):
                         "admin.umn.internal", "api.umn.internal", "mail.umn.internal",
                         "cloud.umn.internal", "nexora.umn.internal",
                         "files.cloud.umn.internal", "custom.pages.umn.internal",
+                        "restored-site.umn.internal", "restored.pages.umn.internal",
                     }.issubset(found))
 
     def test_protected_flag_is_honored_even_if_manageable_flag_is_true(self):
@@ -888,7 +947,9 @@ class CriticalControlTests(unittest.TestCase):
         body = response.get_data(as_text=True)
         self.assertIn("VISIBLE · PROTECTED / READ-ONLY", body)
         self.assertIn("MEGA WARNING · STOP", body)
+        self.assertIn("MANUAL ONLY · MEGA WARNING · START", body)
         self.assertIn("I UNDERSTAND THE CONTROL PLANE WILL BE INTERRUPTED", body)
+        self.assertIn("I UNDERSTAND THIS PROTECTED COMPONENT WILL BE STARTED", body)
         self.assertIn("'siteRows'", body)
 
     def test_control_panel_live_refresh_is_not_blocked_by_an_action_submission(self):
