@@ -1000,7 +1000,13 @@ def register_critical_control_routes(
 
     def inventory() -> dict[str, Any]:
         services = _unit_inventory()
-        containers = _container_inventory()
+        try:
+            containers = _container_inventory()
+            container_error = ""
+        except Exception as exc:
+            containers = []
+            container_error = type(exc).__name__ + ": " + str(exc)[:180]
+            LOGGER.warning("Docker inventory unavailable; systemd and website inventories remain available: %s", container_error)
         try:
             sites = site_inventory()
             site_error = ""
@@ -1067,7 +1073,7 @@ def register_critical_control_routes(
             admin_node["error"] = type(exc).__name__ + ": " + str(exc)[:160]
             admin_node["status"] = "starting" if admin_node["run_id"] else "offline"
         return {
-            "ok": True, "host": _host_metrics(), "admin_node": admin_node, "services": services, "containers": containers,
+            "ok": True, "host": _host_metrics(), "admin_node": admin_node, "services": services, "containers": containers, "container_error": container_error,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows,
             "personal_runner_lifecycle": runner_lifecycle, "minecraft_instances": instances,
             "sites": sites, "site_error": site_error,
