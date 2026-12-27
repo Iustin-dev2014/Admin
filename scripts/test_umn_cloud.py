@@ -462,7 +462,7 @@ class UmnCloudTests(unittest.TestCase):
             with patch.object(module, "run") as run:
                 module.stage_vault_changes({"GIT_TERMINAL_PROMPT": "0"})
             command = run.call_args.args[0]
-            self.assertEqual(command[:6], ["git", "-C", root, "add", "--all", "--", "."])
+            self.assertEqual(command[:7], ["git", "-C", root, "add", "--all", "--", "."])
             self.assertIn(":(exclude)nexora/workspaces", command)
             self.assertIn(":(exclude)nexora/workspaces/**", command)
 
