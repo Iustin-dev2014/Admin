@@ -38,7 +38,8 @@ def main():
                     candidate.unlink(missing_ok=True)
             elif re.fullmatch(r".+\.restore-[0-9a-f]{16}", candidate.name) and candidate.is_file():
                 candidate.unlink(missing_ok=True)
-    staged = 0
+    retained = 0
+    missing = []
     for entry in entries:
         if entry.get("kind") != "file":
             continue
@@ -52,24 +53,33 @@ def main():
         target = DATA / "users" / user_id / Path(*rel.parts)
         if target.is_symlink():
             raise SystemExit("Symbolic link found while staging UMN Cloud file.")
-        if target.exists():
-            if not target.is_file():
-                raise SystemExit("UMN Cloud cache index file path is not a regular file.")
-            target.unlink()
-            staged += 1
-        entry["loaded"] = False
-        # The local Vault worktree must retain its tracked blob without treating
-        # this intentional lazy staging as a deletion to be synchronized.
+        if target.is_file():
+            entry["loaded"] = True
+            retained += 1
+        else:
+            # Nextcloud reads this same tree through WebDAV. Removing local file
+            # payloads here leaves folders visible but makes DAV GET/PROPFIND fail
+            # until a separate UMN Cloud UI restore is requested. Keep payloads
+            # resident; cache snapshots remain available as an additional backup.
+            entry["loaded"] = False
+            missing.append(str(target))
         rel_git = Path("users") / user_id / Path(*rel.parts)
-        subprocess.run(["git", "-C", str(DATA), "update-index", "--skip-worktree", "--", rel_git.as_posix()],
+        subprocess.run(["git", "-C", str(DATA), "update-index", "--no-skip-worktree", "--", rel_git.as_posix()],
                        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     for entry in entries:
         if entry.get("kind") == "folder":
-            entry["loaded"] = False
+            user_id = str(entry.get("user_id", ""))
+            rel = PurePosixPath(str(entry.get("path", "")))
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", user_id) or rel.is_absolute() or any(p in {"", ".", ".."} for p in rel.parts):
+                raise SystemExit("Unsafe folder path in UMN Cloud cache index.")
+            target = DATA / "users" / user_id / Path(*rel.parts)
+            entry["loaded"] = target.is_dir() and not target.is_symlink()
     temp = INDEX.with_suffix(INDEX.suffix + ".tmp")
     temp.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
     os.chmod(temp, 0o600)
     temp.replace(INDEX)
-    print(f"[UMN Cloud Cache] Staged {staged} file payloads; names and types remain indexed.")
+    print(f"[UMN Cloud Cache] Kept {retained} encrypted file payloads locally; lazy staging is disabled for the shared Nextcloud WebDAV tree.")
+    if missing:
+        print(f"[UMN Cloud Cache] WARNING: {len(missing)} indexed file payload(s) are missing after Admin-Vault restore; they were not deleted or hidden.")
 if __name__ == "__main__":
     main()
