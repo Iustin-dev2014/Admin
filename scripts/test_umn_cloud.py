@@ -433,8 +433,9 @@ class UmnCloudTests(unittest.TestCase):
         refresh_hosts = workflow.index('path = Path("database/hosts.umn.internal")')
         self.assertLess(restore_call, refresh_hosts)
         self.assertIn("active verified accounts", restore)
-        self.assertIn("Empty user directories are valid.", restore)
-        self.assertNotIn("refusing to start Nextcloud with an empty user directory", restore)
+        self.assertIn("if count < 1:", restore)
+        self.assertIn("refusing to start Nextcloud", restore)
+        self.assertIn("active verified UMN accounts", restore)
 
     def test_admin_vault_accepts_empty_but_valid_identity_database(self):
         root = Path(__file__).resolve().parents[1]
@@ -515,7 +516,8 @@ class UmnCloudTests(unittest.TestCase):
         sync = api_source[sync_start:api_source.index("def restore_admin_vault_snapshot", sync_start)]
         self.assertIn("PRAGMA quick_check", guard)
         self.assertIn("SELECT COUNT(*) FROM accounts", guard)
-        self.assertIn("if count < 1", guard)
+        self.assertIn("active_verified < 1", guard)
+        self.assertIn("if count < 1 or active_verified < 1", guard)
         self.assertIn("Refusing to overwrite the last Admin-Vault UMN identity snapshot", guard)
         self.assertIn("_validate_identity_database_before_vault_sync()", sync)
         self.assertLess(sync.index("_validate_identity_database_before_vault_sync()"), sync.index("_vault_snapshot_files()"))
