@@ -13,9 +13,8 @@ if str(ROOT) not in sys.path:
 from server import umn_api  # noqa: E402
 
 
-def main() -> int:
-    restored = umn_api.restore_admin_vault_snapshot()
-    database = ROOT / "database" / "umn-cloud" / "umn-cloud.sqlite3"
+def validate_identity_database(database: Path) -> int:
+    """Validate the shared identity schema; an empty accounts table is valid."""
     if not database.is_file():
         raise SystemExit("Admin-Vault did not restore the shared UMN identity database.")
     with sqlite3.connect(f"file:{database.resolve()}?mode=ro", uri=True, timeout=10) as connection:
@@ -32,14 +31,17 @@ def main() -> int:
         count = connection.execute(
             "SELECT COUNT(*) FROM accounts WHERE status='active' AND email_verified_at > 0"
         ).fetchone()[0]
-    if count < 1:
-        raise SystemExit(
-            "Admin-Vault identity snapshot contains no active verified accounts; "
-            "refusing to start Nextcloud with an empty user directory."
-        )
+    return int(count)
+
+
+def main() -> int:
+    restored = umn_api.restore_admin_vault_snapshot()
+    database = ROOT / "database" / "umn-cloud" / "umn-cloud.sqlite3"
+    count = validate_identity_database(database)
+    state = "ready for signups; no verified accounts exist yet" if count == 0 else f"{count} active verified accounts"
     print(
-        f"[Admin-Vault] Authoritative identity database restored and verified "
-        f"({count} active verified accounts; changed={bool(restored)})."
+        f"[Admin-Vault] Authoritative identity database restored and schema/integrity verified "
+        f"({state}; changed={bool(restored)}). Empty user directories are valid."
     )
     return 0
 
