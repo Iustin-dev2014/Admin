@@ -292,6 +292,38 @@ class CriticalControlTests(unittest.TestCase):
             thread_factory.assert_called_once()
             self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
 
+    def test_protected_container_start_requires_manual_confirmation_and_is_serialized(self):
+        with patch.object(control, "_container_inventory", return_value=[{
+            "name": "vendor-db", "state": "EXITED", "available": True,
+            "manageable": False, "protected": True,
+        }]), patch.object(control.threading, "Thread") as thread_factory:
+            with self.client.session_transaction() as state:
+                state["umn_critical_control_until"] = 9999999999
+            missing = self.client.post(
+                "/dashboard/critical-control/service",
+                json={"csrf": "test-csrf", "type": "container", "name": "vendor-db", "action": "start"},
+            )
+            self.assertEqual(missing.status_code, 428)
+            self.assertIn("MEGA WARNING", missing.get_json()["warning"])
+            accepted = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "container", "name": "vendor-db", "action": "start",
+                    "protected_confirmation": control.PROTECTED_START_CONFIRMATION,
+                },
+            )
+            self.assertEqual(accepted.status_code, 200)
+            thread_factory.assert_called_once()
+            self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+
+    def test_control_panel_exposes_manual_start_for_every_protected_or_read_only_row(self):
+        html = (Path(__file__).resolve().parents[1] / "templates" / "control_panel.html").read_text(encoding="utf-8")
+        self.assertIn("manualOnly=!!x.protected||x.manageable===false", html)
+        self.assertIn("singleAction(\\'service\\'", html)
+        self.assertIn("singleAction(\\'container\\'", html)
+        self.assertIn("MANUAL ONLY · MEGA WARNING · START", html)
+        self.assertIn("FULL START, START SERVICES and multi-select cannot start this component", html)
+
     def test_bulk_lifecycle_eligibility_rejects_all_protected_and_read_only_targets(self):
         self.assertFalse(control._bulk_lifecycle_eligible("service", {
             "name": "umn-custom.service", "available": True, "manageable": True, "protected": True,
