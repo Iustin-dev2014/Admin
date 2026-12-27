@@ -356,7 +356,8 @@ def _sync_vault():
         try:
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "umn-cloud-vault-sync.py"), "sync"],
-                cwd=ROOT, env=os.environ.copy(), capture_output=True, text=True, timeout=120,
+                cwd=ROOT, env={**os.environ.copy(), "UMN_CLOUD_DATA_DIR": str(DATA_ROOT)},
+                capture_output=True, text=True, timeout=120,
             )
             if result.returncode:
                 current_app.logger.error("UMN Cloud Vault sync failed: %s", (result.stderr or result.stdout)[-1200:])
@@ -377,9 +378,16 @@ def _queue_vault_sync():
         log_path.parent.mkdir(parents=True, exist_ok=True)
         stream = log_path.open("ab")
         try:
+            sync_env = {
+                **os.environ.copy(),
+                # Pin the Vault worker to the exact directory written by the
+                # WebDAV/API upload handler; never rely on a different default.
+                "UMN_CLOUD_DATA_DIR": str(DATA_ROOT),
+                "UMN_CLOUD_VAULT_SYNC_WAIT": "1",
+            }
             process = subprocess.Popen(
                 [sys.executable, str(ROOT / "scripts" / "umn-cloud-vault-sync.py"), "sync"],
-                cwd=ROOT, env={**os.environ.copy(), "UMN_CLOUD_VAULT_SYNC_WAIT": "1"}, stdout=stream, stderr=subprocess.STDOUT,
+                cwd=ROOT, env=sync_env, stdout=stream, stderr=subprocess.STDOUT,
                 start_new_session=True,
             )
         finally:
