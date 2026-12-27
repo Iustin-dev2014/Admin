@@ -141,8 +141,10 @@ class UMNMaxFeaturesTests(unittest.TestCase):
     def test_admin_workflow_persists_encrypted_vault_database_and_key(self):
         workflow = (pathlib.Path(__file__).resolve().parents[2] /
                     ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        cache_script = (pathlib.Path(__file__).resolve().parents[2] /
+                        ".github" / "scripts" / "umn-ai-memory-cache.sh").read_text(encoding="utf-8")
         self.assertIn("database/umn-max-features.sqlite3", workflow)
-        self.assertIn("database/.umn-max-vault.key", workflow)
+        self.assertIn("database/.umn-max-vault.key", cache_script)
         self.assertIn("PRAGMA wal_checkpoint(TRUNCATE)", workflow)
 
     def test_secret_chat_forwards_explicit_gpu_target_to_local_runner(self):
