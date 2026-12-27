@@ -929,9 +929,10 @@ class CriticalControlTests(unittest.TestCase):
                 with client.session_transaction() as state:
                     state["umn_dashboard_authenticated"] = True
                     state["umn_critical_control_until"] = 9999999999
-                with patch.object(control, "_unit_inventory", return_value=[]), patch.object(control, "_container_inventory", return_value=[]), patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), patch.object(control, "_host_metrics", return_value={}):
+                with patch.object(control, "_unit_inventory", return_value=[]), patch.object(control, "_container_inventory", side_effect=RuntimeError("Docker daemon is stopped")), patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), patch.object(control, "_host_metrics", return_value={}):
                     response = client.get("/dashboard/critical-control/state")
                 self.assertEqual(response.status_code, 200)
+                self.assertIn("Docker daemon is stopped", response.get_json()["container_error"])
                 rows = {item["host"]: item for item in response.get_json()["sites"]}
                 self.assertIn("old-site.umn.internal", rows)
                 self.assertIn("draft-site.umn.internal", rows)
