@@ -821,6 +821,29 @@ class UmnCloudTests(unittest.TestCase):
             self.assertTrue(entries[0]["loaded"])
             self.assertTrue(entries[1]["loaded"])
 
+    def test_nextcloud_login_does_not_initialize_logincredential_storage_inside_password_check(self):
+        backend = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "UserBackend.php").read_text(encoding="utf-8")
+        check_password = backend.split("public function checkPassword", 1)[1].split("public function userExists", 1)[0]
+        self.assertIn("return (string)$row['username'];", check_password)
+        self.assertNotIn("$this->initializeFirstLogin($uid)", check_password)
+        self.assertIn("No login credentials saved", backend)
+        self.assertIn("StorageNotAvailableException", backend)
+
+    def test_webdav_propfind_reads_encrypted_file_size_without_decrypting_payload(self):
+        cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
+        self.assertIn("def _plaintext_file_size(path):", cloud_source)
+        self.assertIn("overhead = len(FILE_MAGIC) + 12 + 16", cloud_source)
+        self.assertIn("plain_size = _plaintext_file_size(item) if item.is_file() else 0", cloud_source)
+        self.assertNotIn("len(_decrypt_file(user[\"user_id\"], item.read_bytes()))", cloud_source)
+
+    def test_cache_bridge_coalesces_mutations_during_active_snapshot_and_debounces_queue(self):
+        bridge = (Path(__file__).resolve().parents[1] / ".github" / "actions" / "umn-cloud-cache" / "bridge.js").read_text(encoding="utf-8")
+        self.assertIn("function scheduleSnapshotQueue()", bridge)
+        self.assertIn("},1500);", bridge)
+        self.assertIn("activeUserJobs.has(userId)", bridge)
+        self.assertIn("Waiting for the current account snapshot", bridge)
+        self.assertIn("activeSnapshot=false;scheduleSnapshotQueue();", bridge)
+
     def test_upload_and_webdav_files_are_fsynced_before_success_response(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         self.assertIn("def _durable_replace(target, payload, suffix):", cloud_source)
