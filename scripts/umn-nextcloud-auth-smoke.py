@@ -12,6 +12,8 @@ from urllib.parse import quote, urljoin, urlsplit
 import requests
 import secrets
 import subprocess
+import hashlib
+import time
 
 
 class LoginFormParser(html.parser.HTMLParser):
@@ -432,6 +434,7 @@ def main() -> int:
         folder_url = nextcloud_dav_url + quote(smoke_folder, safe="")
         source_url = folder_url + "/before.txt"
         renamed_url = folder_url + "/after.txt"
+        speed_url = folder_url + "/speed-probe.bin"
         share_id = ""
         try:
             created_folder = dav_session.request(
@@ -531,6 +534,46 @@ def main() -> int:
                     "Nextcloud public share link did not download the UMN Cloud file: "
                     f"HTTP {public_download.status_code}."
                 )
+            # Benchmark a representative photo-sized upload through the actual
+            # Nextcloud external mount. Report all phases separately; do not
+            # impose a brittle runner-dependent throughput threshold.
+            speed_payload = secrets.token_bytes(4 * 1024 * 1024)
+            put_started = time.perf_counter()
+            speed_upload = dav_session.put(
+                speed_url, data=speed_payload,
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 60),
+            )
+            put_seconds = max(0.001, time.perf_counter() - put_started)
+            if speed_upload.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud 4 MiB WebDAV speed probe upload failed: "
+                    f"HTTP {speed_upload.status_code}."
+                )
+            propfind_started = time.perf_counter()
+            speed_listing = dav_session.request(
+                "PROPFIND", folder_url + "/", headers={"Depth": "1"},
+                auth=(args.valid_uid, args.valid_password), timeout=(8, 30),
+            )
+            propfind_seconds = max(0.001, time.perf_counter() - propfind_started)
+            if speed_listing.status_code != 207 or "speed-probe.bin" not in speed_listing.text:
+                raise SystemExit(
+                    "Nextcloud UMN Cloud 4 MiB WebDAV PROPFIND did not list the uploaded file: "
+                    f"HTTP {speed_listing.status_code}."
+                )
+            get_started = time.perf_counter()
+            speed_download = dav_session.get(
+                speed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 60),
+            )
+            get_seconds = max(0.001, time.perf_counter() - get_started)
+            if speed_download.status_code != 200 or hashlib.sha256(speed_download.content).digest() != hashlib.sha256(speed_payload).digest():
+                raise SystemExit("Nextcloud UMN Cloud 4 MiB WebDAV GET failed integrity verification.")
+            mib = len(speed_payload) / (1024 * 1024)
+            print(
+                "[UMN Cloud Performance] 4 MiB WebDAV PUT="
+                + f"{put_seconds:.3f}s ({mib / put_seconds:.2f} MiB/s); "
+                + f"PROPFIND={propfind_seconds:.3f}s; GET={get_seconds:.3f}s "
+                + f"({mib / get_seconds:.2f} MiB/s); SHA-256 verified."
+            )
             print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
         finally:
             if share_id:
@@ -539,6 +582,9 @@ def main() -> int:
                     headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                     auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
                 )
+            dav_session.delete(
+                speed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+            )
             dav_session.delete(
                 renamed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
             )
