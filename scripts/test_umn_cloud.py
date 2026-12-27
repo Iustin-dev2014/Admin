@@ -828,6 +828,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertNotIn("$this->initializeFirstLogin($uid)", check_password)
         self.assertIn("public function initializeFirstLogin(string $uid): void", backend)
         self.assertIn("authenticated WebDAV credentials are available", backend)
+        self.assertIn("$setupComplete = $setupManager->isSetupComplete($user);", backend)
+        self.assertIn("if ($setupComplete && !$firstLogin)", backend)
         controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
         self.assertIn("(new UserBackend())->initializeFirstLogin($user->getUID())", controller)
         self.assertIn("password::logincredentials", backend)
