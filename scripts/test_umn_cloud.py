@@ -497,7 +497,7 @@ class UmnCloudTests(unittest.TestCase):
                 with patch.object(sys, "argv", ["umn-admin-boot-recovery.py", "--boot"]):
                     result = module.main()
         self.assertEqual(result, 0)
-        started = {command[-1] for command in events if len(command) >= 3 and command[-3:-1] == ["start", command[-1]]}
+        started = {command[-1] for command in events if len(command) >= 3 and command[-2] == "start"}
         self.assertIn("third-party.service", started)
         self.assertIn("protected-readonly.service", started)
         self.assertNotIn("masked.service", started)
