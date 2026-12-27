@@ -93,6 +93,7 @@ def _sudo(args: list[str], timeout: int = 25) -> subprocess.CompletedProcess[str
 
 
 PROTECTED_CONFIRMATION = "I UNDERSTAND THE CONTROL PLANE WILL BE INTERRUPTED"
+PROTECTED_START_CONFIRMATION = "I UNDERSTAND THIS PROTECTED COMPONENT WILL BE STARTED"
 RECOVERY_CRITICAL_UNITS = {
     "nginx.service", "umn-nginx.service", "tailscaled.service", "umn-tailscale.service",
     "docker.service", "containerd.service", "ssh.service", "sshd.service",
@@ -187,6 +188,18 @@ def _is_managed_container(name: str) -> bool:
     # through the root Task Manager. Process command lines are also sanitized before
     # they are returned to the authenticated Control Panel.
     return bool(CONTAINER_RE.fullmatch(name)) and name not in PROTECTED_CONTAINERS and not name.startswith("umn-admin")
+
+
+def _bulk_lifecycle_eligible(kind: str, item: dict[str, Any] | None) -> bool:
+    """Only explicitly manageable, non-protected live inventory may enter bulk actions."""
+    if not isinstance(item, dict) or item.get("protected") or not item.get("manageable", False):
+        return False
+    name = str(item.get("name") or "")
+    if kind == "service":
+        return bool(item.get("available")) and _is_managed_unit(name)
+    if kind == "container":
+        return _is_managed_container(name)
+    return False
 
 
 def _host_metrics() -> dict[str, Any]:
@@ -934,6 +947,16 @@ def register_critical_control_routes(
         hosts.add("admin.umn.internal")
         state = _state_file()
         explicit = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
+        # The signed Admin-Vault control-state snapshot is also a durable site
+        # registry. Include every valid saved hostname even if a workflow has
+        # temporarily rebuilt DNS/Nginx and the live files are incomplete.
+        for candidate in explicit:
+            host = str(candidate).strip().lower().rstrip(".")
+            if (
+                (host.endswith(".umn.internal") or host.endswith(".pages.umn.internal"))
+                and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host)
+            ):
+                hosts.add(host)
         return [
             {
                 "host": host,
@@ -1627,12 +1650,12 @@ def register_critical_control_routes(
                 seen.add(identity)
                 if kind == "service":
                     item = service_states.get(name)
-                    if not _is_managed_unit(name) or not item or not item.get("available"):
+                    if not item or not _bulk_lifecycle_eligible("service", item):
                         return jsonify(ok=False, error="A selected systemd service is not managed or is not present in the live inventory: " + name), 403
                     online = item.get("state") == "ACTIVE"
                 elif kind == "container":
                     item = container_states.get(name)
-                    if not _is_managed_container(name) or not item:
+                    if not item or not _bulk_lifecycle_eligible("container", item):
                         return jsonify(ok=False, error="A selected Docker container is not managed or is not present in the live inventory: " + name), 403
                     online = item.get("state") == "RUNNING"
                 else:
@@ -1769,6 +1792,20 @@ def register_critical_control_routes(
         action = str(payload.get("action") or "")
         if action not in {"start", "stop"} or target_type not in {"service", "container"}:
             return jsonify(ok=False, error="Invalid lifecycle action."), 400
+        try:
+            rows = _unit_inventory() if target_type == "service" else _container_inventory()
+            item = next((row for row in rows if row.get("name") == name), None)
+        except Exception as exc:
+            return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
+        if item is None:
+            return jsonify(ok=False, error="This exact target is not present in the complete live inventory."), 404
+        live_state = str(item.get("state") or "").upper()
+        online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
+        if action == "stop" and not online_state:
+            return jsonify(ok=False, error="Only an ONLINE/ACTIVE inventory target can be stopped."), 409
+        if action == "start" and online_state:
+            return jsonify(ok=False, error="This target is already ONLINE/ACTIVE."), 409
+
         explicit_protected = (
             target_type == "service" and _is_protected_unit(name)
         ) or (
@@ -1779,42 +1816,39 @@ def register_critical_control_routes(
         ) or (
             target_type == "container" and _is_managed_container(name)
         )
-        protected_target = False
+        read_only_target = bool(item.get("protected") or not item.get("manageable", False))
+        protected_target = explicit_protected or read_only_target
+        if not protected_target and not managed_target:
+            return jsonify(ok=False, error="This target is not eligible for lifecycle control."), 403
 
-        if action == "stop":
-            # Explicitly protected infrastructure and valid managed targets have
-            # stable identities, so they remain actionable if detail metadata is
-            # temporarily unavailable. Unknown read-only entries are verified
-            # against the complete live inventory.
-            item = None
-            if not (explicit_protected or managed_target):
-                try:
-                    rows = _unit_inventory() if target_type == "service" else _container_inventory()
-                    item = next((row for row in rows if row.get("name") == name), None)
-                except Exception as exc:
-                    return jsonify(ok=False, error="Could not verify the live target inventory: " + str(exc)[:180]), 503
-                if item is None:
-                    return jsonify(ok=False, error="This exact read-only target is not present in the complete live inventory."), 404
-                live_state = str(item.get("state") or "").upper()
-                online_state = live_state == ("ACTIVE" if target_type == "service" else "RUNNING")
-                if not online_state:
-                    return jsonify(ok=False, error="Only an ONLINE/ACTIVE inventory target can be stopped."), 409
-            read_only_target = bool(item and (item.get("protected") or not item.get("manageable", False)))
-            protected_target = explicit_protected or read_only_target
-            if not protected_target and not managed_target:
-                return jsonify(ok=False, error="This target is not eligible for lifecycle control."), 403
-        elif explicit_protected:
-            # Preserve the existing manual START behavior for explicitly named
-            # protected infrastructure; the mega-warning is a STOP safeguard.
-            protected_target = False
-        elif not managed_target:
-            try:
-                rows = _unit_inventory() if target_type == "service" else _container_inventory()
-                item = next((row for row in rows if row.get("name") == name), None)
-            except Exception as exc:
-                return jsonify(ok=False, error="Could not verify this read-only target: " + str(exc)[:180]), 503
-            if item is None or not item.get("manageable", False) or item.get("protected"):
-                return jsonify(ok=False, error="Read-only components are manual STOP ONLY; START is not exposed here."), 403
+        if protected_target:
+            required_confirmation = (
+                PROTECTED_CONFIRMATION if action == "stop" else PROTECTED_START_CONFIRMATION
+            )
+            if payload.get("protected_confirmation") != required_confirmation:
+                if action == "stop":
+                    warning = (
+                        "MEGA WARNING — STOP. This one protected/read-only component will be stopped. "
+                        "Depending on its role, DASHBIRD, private DNS, HTTPS routing, SSH/Tailscale, "
+                        "Docker workloads or recovery commands may become unavailable. A fresh Admin "
+                        "Node workflow is dispatched before the stop; recovery is asynchronous. "
+                        "This target is excluded from FULL STOP, STOP SERVICES and multi-select."
+                    )
+                else:
+                    warning = (
+                        "MEGA WARNING — START. This one protected/read-only component will be started "
+                        "with systemd or Docker. It may reclaim ports, change network/DNS/HTTPS routing, "
+                        "activate dependent workloads, or expose its configured endpoints. Other "
+                        "protected components will not be touched. This target is excluded from FULL "
+                        "START, START SERVICES and multi-select; only this individual action is allowed."
+                    )
+                return jsonify(
+                    ok=False,
+                    error="Protected/read-only components require the exact manual mega-warning confirmation.",
+                    protected_confirmation_required=True,
+                    action=action,
+                    warning=warning,
+                ), 428
         if _state_file().get("full_stop_active") and payload.get("override_full_stop") is not True:
             return jsonify(ok=False, error="FULL STOP mode is active. Continue Anyway will run this explicitly selected service/container action without clearing the Full Stop recovery snapshot.", override_available=True), 409
         if protected_target and action == "stop":
