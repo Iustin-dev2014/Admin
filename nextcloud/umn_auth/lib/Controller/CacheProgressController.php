@@ -29,6 +29,20 @@ final class CacheProgressController extends Controller {
                 return new JSONResponse(['ok' => false, 'error' => 'authentication_required'], 401);
             }
 
+            // This endpoint runs only after Nextcloud has established the
+            // authenticated session, so logincredentials for the root WebDAV
+            // mount are now available. Bootstrap the native user filesystem
+            // here rather than inside the password-check callback.
+            try {
+                (new UserBackend())->initializeFirstLogin($user->getUID());
+            } catch (\\Throwable $bootstrapError) {
+                Util::writeLog(
+                    $this->appName,
+                    'UMN Cloud post-login filesystem bootstrap was deferred: ' . get_class($bootstrapError) . ': ' . $bootstrapError->getMessage(),
+                    Util::WARN
+                );
+            }
+
             $tokenPath = '/run/umn-cloud-cache-bridge.token';
             $token = @file_get_contents($tokenPath);
             if (!is_string($token) || trim($token) === '') {
