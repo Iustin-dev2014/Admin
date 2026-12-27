@@ -809,7 +809,7 @@ class UmnCloudTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
         controller = (root / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
-        nextcloud_step = workflow.split("name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files", 1)[1].split("\\n      - name:", 1)[0]
+        nextcloud_step = workflow.split("name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files", 1)[1].split("\n      - name:", 1)[0]
         self.assertIn('-e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"', nextcloud_step)
         self.assertIn("getenv('UMN_ADMIN_TAILSCALE_IP')", controller)
         self.assertIn("FILTER_VALIDATE_IP, FILTER_FLAG_IPV4", controller)
