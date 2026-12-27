@@ -35,10 +35,18 @@ final class CacheProgressController extends Controller {
                 return new JSONResponse(['ok' => false, 'error' => 'cache_status_secret_unavailable'], 503);
             }
 
-            // Use Nextcloud's HTTP client abstraction rather than calling PHP
-            // curl_* functions directly. This avoids fatal errors on images
-            // where the cURL extension is not loaded in the Apache container.
-            $url = 'http://127.0.0.1:8787/cloud/internal/cache/latest?username='
+            // The Admin API deliberately binds to its Tailscale IPv4, not
+            // 127.0.0.1. Nextcloud shares the host network namespace, but the
+            // loopback address is not a listener; using it made every progress
+            // lookup fail after an otherwise successful WebDAV upload.
+            $adminIp = trim((string)getenv('UMN_ADMIN_TAILSCALE_IP'));
+            if ($adminIp === '' || filter_var($adminIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+                Util::writeLog($this->appName, 'UMN Admin Tailscale IPv4 is unavailable for cache progress.', Util::ERROR);
+                return new JSONResponse(['ok' => false, 'error' => 'admin_cache_listener_unavailable'], 503);
+            }
+
+            // Use Nextcloud's HTTP client abstraction rather than PHP curl_*.
+            $url = 'http://' . $adminIp . ':8787/cloud/internal/cache/latest?username='
                 . rawurlencode($user->getUID());
             $response = $this->clientService->newClient()->get($url, [
                 'timeout' => 7,
