@@ -483,9 +483,9 @@ class UmnCloudTests(unittest.TestCase):
                 "100.64.0.10 tenant-site.umn.internal\n", encoding="utf-8"
             )
             units = [
-                {"name": "third-party.service", "available": True, "load_state": "loaded",
+                {"name": "third-party.service", "available": True, "manageable": True, "load_state": "loaded",
                  "enabled": "disabled", "service_type": "simple"},
-                {"name": "protected-readonly.service", "available": True, "load_state": "loaded",
+                {"name": "protected-readonly.service", "available": True, "manageable": False, "load_state": "loaded",
                  "enabled": "enabled", "service_type": "simple"},
                 {"name": "masked.service", "available": True, "load_state": "loaded",
                  "enabled": "masked", "service_type": "simple"},
@@ -796,6 +796,15 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(fake.request[1], {"job_id": "a" * 32})
         self.assertEqual(denied.status_code, 401)
 
+    def test_upload_and_webdav_files_are_fsynced_before_success_response(self):
+        cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
+        self.assertIn("def _durable_replace(target, payload, suffix):", cloud_source)
+        self.assertIn("os.fsync(stream.fileno())", cloud_source)
+        self.assertIn("os.replace(temporary, target)", cloud_source)
+        self.assertIn("os.fsync(directory_fd)", cloud_source)
+        self.assertIn('_durable_replace(target, encrypted, ".upload-")', cloud_source)
+        self.assertIn('_durable_replace(target, encrypted, ".webdav-")', cloud_source)
+
     def test_nextcloud_cache_progress_uses_admin_tailscale_listener_and_valid_occ_syntax(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
@@ -851,8 +860,9 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("/ dav password::logincredentials", workflow)
         self.assertIn('-c host="$ADMIN_IP:8787"', workflow)
         self.assertIn("-c root=/cloud/webdav/ -c secure=false", workflow)
-        self.assertIn('files_external:config "$ROOT_MOUNT_ID" set host "$ADMIN_IP:8787"', workflow)
-        self.assertIn('files_external:config "$ROOT_MOUNT_ID" set secure false', workflow)
+        self.assertIn('files_external:config "$ROOT_MOUNT_ID" host "$ADMIN_IP:8787"', workflow)
+        self.assertIn('files_external:config "$ROOT_MOUNT_ID" secure false', workflow)
+        self.assertNotIn('files_external:config "$ROOT_MOUNT_ID" set ', workflow)
         self.assertIn("php occ files:cleanup", workflow)
         self.assertIn("external-mounts-final.json", workflow)
         self.assertIn("DAV_PRECHECK_CODE=", workflow)
