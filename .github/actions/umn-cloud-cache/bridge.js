@@ -29,14 +29,32 @@ const queue=[];
 const activeUserJobs=new Map();
 const queuedUserJobs=new Map();
 let activeSnapshot=false;
+let snapshotStartTimer=null;
+function scheduleSnapshotQueue(){
+ if(activeSnapshot||snapshotStartTimer||!queue.length)return;
+ // A short quiet window batches rapid WebDAV PUT/MOVE operations into one
+ // account-wide cache reconciliation instead of rescanning the entire account
+ // after every individual file.
+ snapshotStartTimer=setTimeout(()=>{
+  snapshotStartTimer=null;
+  runSnapshotQueue();
+ },1500);
+}
 function enqueueSnapshot(id,origin,userId=""){
  if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return null;
  if(userId&&queuedUserJobs.has(userId)){const existing=queuedUserJobs.get(userId);console.log("[UMN Cloud Cache] Coalesced file mutation into queued snapshot job="+existing+" account="+crypto.createHash("sha256").update(userId).digest("hex").slice(0,16)+" path="+origin.path);return existing;}
+ if(userId&&activeUserJobs.has(userId)){
+  writeJob(id,{status:"queued",stage:"Waiting for the current account snapshot; latest file changes will be included",percent:0,origin});
+  queue.push({id,origin,userId});
+  queuedUserJobs.set(userId,id);
+  console.log("[UMN Cloud Cache] Coalesced mutations during active account snapshot into one follow-up job="+id+" account="+crypto.createHash("sha256").update(userId).digest("hex").slice(0,16));
+  return id;
+ }
  writeJob(id,{status:"queued",stage:"Waiting for the cache worker",percent:0,origin});
  queue.push({id,origin,userId});
  if(userId)queuedUserJobs.set(userId,id);
  console.log("[UMN Cloud Cache] Snapshot queued job="+id+" account="+(userId?crypto.createHash("sha256").update(userId).digest("hex").slice(0,16):"all")+" kind="+origin.kind+" path="+(origin.path||"/")+". A unique key will be created for each changed file and folder.");
- runSnapshotQueue();
+ scheduleSnapshotQueue();
  return id;
 }
 function runSnapshotQueue(){
