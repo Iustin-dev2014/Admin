@@ -31,7 +31,10 @@ def main():
     for item in units:
         name=str(item.get("name") or "")
         if not name or not item.get("available"): continue
-        if not (control._is_managed_unit(name) or control._is_protected_unit(name)): continue
+        # A fresh Admin Node workflow is the explicit recovery boundary:
+        # restore every loaded service, including protected/read-only and
+        # third-party units. Those flags restrict dashboard lifecycle actions,
+        # not automatic boot recovery.
         if str(item.get("load_state") or "").lower()!="loaded": continue
         if str(item.get("enabled") or "").lower()=="masked": continue
         if str(item.get("service_type") or "").lower()=="oneshot": continue
