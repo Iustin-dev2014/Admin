@@ -830,7 +830,7 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("authenticated WebDAV credentials are available", backend)
         controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
         self.assertIn("(new UserBackend())->initializeFirstLogin($user->getUID())", controller)
-        self.assertIn("password::logincredentials", controller)
+        self.assertIn("password::logincredentials", backend)
 
     def test_webdav_propfind_reads_encrypted_file_size_without_decrypting_payload(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
