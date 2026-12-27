@@ -2507,11 +2507,13 @@ jobs:
           try:
               connection.execute("PRAGMA busy_timeout=10000")
               user = connection.execute(
-                  "SELECT user_id FROM accounts WHERE status='active' AND email_verified_at > 0 ORDER BY created_at LIMIT 1"
+                  "SELECT user_id FROM accounts WHERE lower(trim(status))='active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0 ORDER BY created_at LIMIT 1"
               ).fetchone()
               active_accounts = connection.execute(
-                  "SELECT COUNT(*) FROM accounts WHERE status='active' AND email_verified_at > 0"
+                  "SELECT COUNT(*) FROM accounts WHERE lower(trim(status))='active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0"
               ).fetchone()[0]
+              if active_accounts < 1:
+                  raise SystemExit("The restored shared UMN identity database contains no active verified accounts; refusing to report Nextcloud authentication as healthy.")
               connection.execute("BEGIN IMMEDIATE")
               connection.execute(
                   "INSERT INTO audit(user_id,action,detail,created_at) VALUES(?,?,?,?)",
