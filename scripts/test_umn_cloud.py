@@ -456,15 +456,17 @@ class UmnCloudTests(unittest.TestCase):
             workspace = root / "nexora" / "workspaces"
             workspace.mkdir(parents=True)
             (workspace / "runner-private.json").write_text("private runner data", encoding="utf-8")
+            (root / "visible.txt").write_text("x", encoding="utf-8")
             module.DATA_DIR = root
             with patch.object(module, "MAX_FILE_BYTES", 1):
-                self.assertEqual(module.validate_limits(), 0)
-            with patch.object(module, "run") as run:
-                module.stage_vault_changes({"GIT_TERMINAL_PROMPT": "0"})
-            command = run.call_args.args[0]
-            self.assertEqual(command[:7], ["git", "-C", root, "add", "--all", "--", "."])
-            self.assertIn(":(exclude)nexora/workspaces", command)
-            self.assertIn(":(exclude)nexora/workspaces/**", command)
+                self.assertEqual(module.validate_limits(), 1)
+            subprocess.run(["git", "init", "--quiet", str(root)], check=True)
+            module.stage_vault_changes(os.environ.copy())
+            tracked = subprocess.run(
+                ["git", "-C", str(root), "ls-files"], check=True, text=True, capture_output=True
+            ).stdout.splitlines()
+            self.assertIn("visible.txt", tracked)
+            self.assertNotIn("nexora/workspaces/runner-private.json", tracked)
 
     def test_cloud_signup_opens_separate_portal_in_new_window(self):
         page = self.cloud_client.get("/cloud/", base_url="https://cloud.test")
