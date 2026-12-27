@@ -144,6 +144,19 @@ for workflow_path in (
             key = step.get("with", {}).get("key", "")
             if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", str(key)):
                 raise SystemExit("Non-standard cache key in " + str(workflow_path) + ": " + repr(key))
+boot_recovery = (ROOT / "scripts" / "umn-admin-boot-recovery.py").read_text(encoding="utf-8")
+if 'for unit in ("containerd.service","docker.service","tailscaled.service"' in boot_recovery.replace(" ", ""):
+    raise SystemExit("Boot recovery must not auto-start protected infrastructure.")
+if "control._is_protected_unit(name)" not in boot_recovery or "control._is_protected_container(name)" not in boot_recovery:
+    raise SystemExit("Boot recovery must identify protected services and containers explicitly.")
+if 'not item.get("manageable", False)' not in boot_recovery:
+    raise SystemExit("Boot recovery must treat every read-only inventory row as manual-only.")
+if 'state.pop("last_full_stop_snapshot"' in boot_recovery or 'state.pop("service_only_snapshot"' in boot_recovery:
+    raise SystemExit("Boot recovery must preserve existing lifecycle recovery snapshots.")
+if 'state["offline_targets"] = []' in boot_recovery:
+    raise SystemExit("Boot recovery must preserve manual-only offline target gates.")
+if 'MANUAL ONLY' not in boot_recovery:
+    raise SystemExit("Boot recovery must report protected/read-only components left for manual actions.")
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
     raise SystemExit("setup-python generated a non-standard cache key in vGPU CI.")
