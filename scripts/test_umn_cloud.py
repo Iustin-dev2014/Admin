@@ -487,9 +487,9 @@ class UmnCloudTests(unittest.TestCase):
                  "enabled": "disabled", "service_type": "simple"},
                 {"name": "protected-readonly.service", "available": True, "manageable": False, "load_state": "loaded",
                  "enabled": "enabled", "service_type": "simple"},
-                {"name": "masked.service", "available": True, "load_state": "loaded",
+                {"name": "masked.service", "available": True, "manageable": True, "load_state": "loaded",
                  "enabled": "masked", "service_type": "simple"},
-                {"name": "oneshot.service", "available": True, "load_state": "loaded",
+                {"name": "oneshot.service", "available": True, "manageable": True, "load_state": "loaded",
                  "enabled": "enabled", "service_type": "oneshot"},
             ]
             module.ROOT = root
