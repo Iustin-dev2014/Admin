@@ -958,10 +958,9 @@ def _vault_snapshot_files():
             # the small JSON release index remains snapshotted below.
             if relative.startswith("database/releases/") and path.suffix.lower() == ".zip":
                 continue
-            # hosts.umn.internal is derived from the live Tailscale IP and registry;
-            # never restore a stale address from a previous Admin session.
-            if relative == "database/hosts.umn.internal":
-                continue
+            # Preserve the complete tenant/site hostname registry in Admin-Vault.
+            # The Admin Node workflow refreshes only the fixed Admin aliases to
+            # its current Tailscale IP immediately after restoration.
             raw = path.read_bytes()
             try:
                 content = raw.decode("utf-8")
@@ -1080,8 +1079,6 @@ def restore_admin_vault_snapshot():
         raise RuntimeError("Admin Vault snapshot timestamp is invalid; refusing restoration.") from exc
     restored = 0
     for relative, record in snapshot["files"].items():
-        if relative == "database/hosts.umn.internal":
-            continue
         if not (relative.startswith("database/") or relative == "runtime/umn-registration-epoch.json"):
             raise RuntimeError(f"Admin Vault snapshot contains a path outside the persistent allowlist: {relative}")
         if not isinstance(record, dict) or not isinstance(record.get("content"), str):
@@ -1121,6 +1118,7 @@ def restore_admin_vault_snapshot():
             "database/umn-cloud/umn-cloud.sqlite3",
             "database/critical-control-state.json",
             "database/website-sites.json",
+            "database/hosts.umn.internal",
         }
         if local_epoch > snapshot_epoch and relative not in vault_authoritative_paths:
             continue
