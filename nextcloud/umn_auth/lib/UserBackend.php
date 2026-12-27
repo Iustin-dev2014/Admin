@@ -131,7 +131,7 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
      * The UMN Cloud root remains the external WebDAV mount; this only creates
      * Nextcloud's own home/storage metadata and does not copy or move user files.
      */
-    private function initializeFirstLogin(string $uid): void {
+    public function initializeFirstLogin(string $uid): void {
         $userManager = \OC::$server->get(\OCP\IUserManager::class);
         $user = $userManager->get($uid);
         if ($user === null) {
@@ -139,33 +139,33 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         }
         $firstLogin = $user->getLastLogin() === 0;
 
-        // Ensure the native filesystem is mounted for every successful UMN
-        // authentication, not only users whose lastLogin happens to be zero.
-        // Existing UMN accounts can predate this backend and still lack a
-        // Nextcloud home after the OIDC-to-shared-identity migration.
-        $config = \OC::$server->get(\OCP\IConfig::class);
-        $version = $config->getSystemValueString('version', '0.0.0');
-        if (version_compare($version, '34.0.0', '>=')) {
-            $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
-            if (!$setupManager->isSetupComplete($user)) {
-                $setupManager->setupForUser($user);
-            }
-        } else {
-            \OC_Util::setupFS($uid);
-        }
-
+        // This method is invoked from an authenticated post-login request.
+        // Never run it from checkPassword(): password::logincredentials has not
+        // persisted the just-validated credentials at that point.
         try {
-            $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
-            if ($firstLogin) {
-                \OC_Util::copySkeleton($uid, $userFolder);
+            $config = \\OC::$server->get(\\OCP\\IConfig::class);
+            $version = $config->getSystemValueString('version', '0.0.0');
+            if (version_compare($version, '34.0.0', '>=')) {
+                $setupManager = \\OC::$server->get(\\OCP\\Files\\ISetupManager::class);
+                if (!$setupManager->isSetupComplete($user)) {
+                    $setupManager->setupForUser($user);
+                }
+            } else {
+                \\OC_Util::setupFS($uid);
             }
-        } catch (\OCP\Files\NotFoundException|\OCP\Files\NotPermittedException $exception) {
-            // The UMN Cloud WebDAV root can be unavailable or read-only for a
-            // given account; log the storage issue without invalidating its password.
-            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
-                'UMN Cloud first-login filesystem setup could not access the user folder.',
+            $userFolder = \\OC::$server->get(\\OCP\\Files\\IRootFolder::class)->getUserFolder($uid);
+            if ($firstLogin) {
+                \\OC_Util::copySkeleton($uid, $userFolder);
+            }
+        } catch (\\Throwable $exception) {
+            // A transient WebDAV/login-credentials availability problem must
+            // never turn a valid UMN password into a failed Nextcloud login.
+            // Keep lastLogin at zero so the next authenticated page load retries.
+            \\OC::$server->get(\\Psr\\Log\\LoggerInterface::class)->warning(
+                'UMN Cloud first-login filesystem bootstrap deferred until the authenticated WebDAV credentials are available.',
                 ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
             );
+            return;
         }
 
         if ($firstLogin) {
