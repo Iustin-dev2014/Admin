@@ -902,6 +902,42 @@ class CriticalControlTests(unittest.TestCase):
                     self.assertIn(["systemctl", "is-active", "--quiet", "nginx"], commands)
                     self.assertNotIn(["systemctl", "reload", "nginx"], commands)
 
+    def test_site_inventory_keeps_registry_hostnames_visible_when_nginx_is_unavailable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            hosts_file = root / "hosts.umn.internal"
+            hosts_file.write_text("100.64.0.1 admin.umn.internal api.umn.internal\\n", encoding="utf-8")
+            sites_file = root / "website-sites.json"
+            sites_file.write_text(json.dumps({"sites": {
+                "old-site": {"hostname": "old-site.umn.internal", "status": "deleted", "updated_at": 2},
+                "draft-site": {"hostname": "draft-site.umn.internal", "status": "draft", "updated_at": 3},
+            }}), encoding="utf-8")
+            state_path = root / "state.json"
+            state_path.write_text(json.dumps({"site_modes": {}}), encoding="utf-8")
+            with patch.object(control, "UMN_HOSTS_FILE", hosts_file), patch.object(control, "UMN_WEBSITE_SITES_FILE", sites_file), patch.object(control, "STATE_PATH", state_path), patch.object(control, "_sudo", return_value=subprocess.CompletedProcess(["nginx", "-T"], 1, "", "temporarily unavailable")):
+                app = Flask(__name__)
+                app.secret_key = "test-only"
+                app.config.update(TESTING=True)
+                control.register_critical_control_routes(
+                    app, lambda: True, lambda payload=None: True, "password",
+                    lambda: {"instances": {}}, lambda item: [], lambda item: {},
+                    lambda snapshot: [], lambda: {"Peer": {}},
+                    lambda run_id, snapshot=None: {}, lambda: {},
+                    lambda: [], lambda: None,
+                )
+                client = app.test_client()
+                with client.session_transaction() as state:
+                    state["umn_dashboard_authenticated"] = True
+                    state["umn_critical_control_until"] = 9999999999
+                with patch.object(control, "_unit_inventory", return_value=[]), patch.object(control, "_container_inventory", return_value=[]), patch.object(control, "_cached_runner_inventory", return_value={"peers": [], "workflows": [], "runner_error": "", "workflow_error": ""}), patch.object(control, "_host_metrics", return_value={}):
+                    response = client.get("/dashboard/critical-control/state")
+                self.assertEqual(response.status_code, 200)
+                rows = {item["host"]: item for item in response.get_json()["sites"]}
+                self.assertIn("old-site.umn.internal", rows)
+                self.assertIn("draft-site.umn.internal", rows)
+                self.assertEqual(rows["old-site.umn.internal"]["mode"], "closed")
+                self.assertEqual(rows["draft-site.umn.internal"]["mode"], "maintenance")
+
     def test_site_inventory_includes_every_hostname_from_canonical_umn_hosts_file(self):
         with tempfile.TemporaryDirectory() as directory:
             hosts_file = Path(directory) / "hosts.umn.internal"
