@@ -460,6 +460,20 @@ class UmnCloudTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 module.validate_identity_database(database)
 
+    def test_admin_vault_sync_refuses_to_overwrite_a_nonempty_identity_with_empty_database(self):
+        root = Path(__file__).resolve().parents[1]
+        api_source = (root / "server" / "umn_api.py").read_text(encoding="utf-8")
+        guard_start = api_source.index("def _validate_identity_database_before_vault_sync")
+        sync_start = api_source.index("def sync_admin_vault_snapshot", guard_start)
+        guard = api_source[guard_start:sync_start]
+        sync = api_source[sync_start:api_source.index("def restore_admin_vault_snapshot", sync_start)]
+        self.assertIn("PRAGMA quick_check", guard)
+        self.assertIn("SELECT COUNT(*) FROM accounts", guard)
+        self.assertIn("if count < 1", guard)
+        self.assertIn("Refusing to overwrite the last Admin-Vault UMN identity snapshot", guard)
+        self.assertIn("_validate_identity_database_before_vault_sync()", sync)
+        self.assertLess(sync.index("_validate_identity_database_before_vault_sync()"), sync.index("_vault_snapshot_files()"))
+
     def test_nextcloud_writable_audit_probe_does_not_require_a_user_row(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
