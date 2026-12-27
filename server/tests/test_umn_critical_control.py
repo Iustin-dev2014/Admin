@@ -177,6 +177,7 @@ class CriticalControlTests(unittest.TestCase):
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
              patch.object(control, "_unit_inventory", side_effect=[
                  live["services"],
+                 live["services"],
                  [{**live["services"][0], "state": "INACTIVE"}],
                  [{**live["services"][0], "state": "INACTIVE"}],
              ]), \
@@ -314,11 +315,7 @@ class CriticalControlTests(unittest.TestCase):
              patch.object(control, "_cached_runner_inventory", return_value={
                  "peers": [], "workflows": [], "runner_error": "", "workflow_error": ""
              }), \
-             patch.object(control, "_host_metrics", return_value={}), \
-             patch.object(control, "load_registry", return_value={"instances": {}}), \
-             patch.object(control, "load_personal_runner_admin_module", return_value=types.SimpleNamespace(
-                 personal_runner_lifecycle=lambda: []
-             )):
+             patch.object(control, "_host_metrics", return_value={}):
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
             response = self.client.post(
@@ -656,7 +653,7 @@ class CriticalControlTests(unittest.TestCase):
             control._wait_for_tailscale_ip_offline("100.64.0.10", lambda: next(snapshots), timeout=2)
             control._wait_for_tailscale_ip_online("100.64.0.10", lambda: {"Peer": {"minecraft": {"TailscaleIPs": ["100.64.0.10"], "Online": True}}}, timeout=1)
     def test_selection_endpoint_queues_only_the_chosen_online_service(self):
-        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
+        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True, "manageable": True, "protected": False}, {"name": "umn-cloud.service", "state": "ACTIVE", "available": True, "manageable": True, "protected": False}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
             with (
                 patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
