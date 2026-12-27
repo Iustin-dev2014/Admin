@@ -500,12 +500,12 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(result, 0)
         started = {command[-1] for command in events if len(command) >= 3 and command[-2] == "start"}
         self.assertIn("third-party.service", started)
-        self.assertIn("protected-readonly.service", started)
+        self.assertNotIn("protected-readonly.service", started)
         self.assertNotIn("masked.service", started)
         self.assertNotIn("oneshot.service", started)
         self.assertEqual(saved["site_modes"]["tenant-site.umn.internal"], "online")
         self.assertEqual(saved["site_modes"]["saved-site.umn.internal"], "online")
-        self.assertEqual(saved["offline_targets"], [])
+        self.assertEqual(saved["offline_targets"], ["protected-readonly.service"])
 
     def test_admin_vault_sync_refuses_to_overwrite_a_nonempty_identity_with_empty_database(self):
         root = Path(__file__).resolve().parents[1]
@@ -795,6 +795,21 @@ class UmnCloudTests(unittest.TestCase):
         self.assertFalse(fake.trust_env)
         self.assertEqual(fake.request[1], {"job_id": "a" * 32})
         self.assertEqual(denied.status_code, 401)
+
+    def test_nextcloud_cache_progress_uses_admin_tailscale_listener_and_valid_occ_syntax(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        controller = (root / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
+        nextcloud_step = workflow.split("name: Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files", 1)[1].split("\\n      - name:", 1)[0]
+        self.assertIn('-e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP"', nextcloud_step)
+        self.assertIn("getenv('UMN_ADMIN_TAILSCALE_IP')", controller)
+        self.assertIn("FILTER_VALIDATE_IP, FILTER_FLAG_IPV4", controller)
+        self.assertIn("http://' . $adminIp . ':8787/cloud/internal/cache/latest?username='", controller)
+        self.assertNotIn("http://127.0.0.1:8787/cloud/internal/cache/latest", controller)
+        self.assertIn('files_external:config "$ROOT_MOUNT_ID" host "$ADMIN_IP:8787"', nextcloud_step)
+        self.assertIn('files_external:config "$ROOT_MOUNT_ID" root /cloud/webdav/', nextcloud_step)
+        self.assertIn('files_external:config "$ROOT_MOUNT_ID" secure false', nextcloud_step)
+        self.assertNotIn('files_external:config "$ROOT_MOUNT_ID" set ', nextcloud_step)
 
     def test_admin_mail_console_password_matches_the_active_bulwark_credential(self):
         root = Path(__file__).resolve().parents[1]
