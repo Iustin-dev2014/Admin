@@ -804,6 +804,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("os.fsync(directory_fd)", cloud_source)
         self.assertIn('_durable_replace(target, encrypted, ".upload-")', cloud_source)
         self.assertIn('_durable_replace(target, encrypted, ".webdav-")', cloud_source)
+        self.assertIn('"UMN_CLOUD_DATA_DIR": str(DATA_ROOT)', cloud_source)
+        self.assertIn('env={**os.environ.copy(), "UMN_CLOUD_DATA_DIR": str(DATA_ROOT)}', cloud_source)
 
     def test_nextcloud_cache_progress_uses_admin_tailscale_listener_and_valid_occ_syntax(self):
         root = Path(__file__).resolve().parents[1]
