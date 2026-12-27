@@ -26,6 +26,12 @@ import umn_cloud
 
 
 class UmnCloudTests(unittest.TestCase):
+    def test_nextcloud_shared_identity_backend_uses_case_insensitive_active_status(self):
+        backend = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "UserBackend.php").read_text(encoding="utf-8")
+        self.assertIn("lower(trim(status)) = 'active'", backend)
+        self.assertNotIn("AND status = 'active'", backend)
+        self.assertNotIn("WHERE status = 'active'", backend)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="umn-cloud-test-")
         root = Path(self.temp.name)
