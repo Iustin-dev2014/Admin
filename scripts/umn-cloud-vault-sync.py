@@ -204,7 +204,12 @@ def restore():
 def validate_limits():
     total = 0
     for root, dirs, files in os.walk(DATA_DIR):
-        dirs[:] = [d for d in dirs if d not in {".git"} and not d.startswith("appdata_")]
+        relative_root = Path(root).relative_to(DATA_DIR)
+        dirs[:] = [
+            d for d in dirs
+            if d not in {".git"} and not d.startswith("appdata_")
+            and not (relative_root == Path("nexora") and d == "workspaces")
+        ]
         for name in files:
             path = Path(root) / name
             if path == DATA_DIR / ".gitignore" or path == DATA_DIR / ".ocdata":
@@ -223,6 +228,17 @@ def validate_limits():
     return total
 
 
+def stage_vault_changes(env):
+    # NEXORA runner workspaces are a separate runtime volume, not UMN Cloud
+    # user files. Exclude them before Git scans the tree: files can be owned by
+    # isolated runner UIDs and must never block or enter the Cloud Vault sync.
+    run([
+        "git", "-C", DATA_DIR, "add", "--all", "--", ".",
+        ":(exclude)nexora/workspaces",
+        ":(exclude)nexora/workspaces/**",
+    ], env=env)
+
+
 def sync():
     token = vault_token()
     env = git_environment(token)
@@ -239,7 +255,7 @@ def sync():
         if (DATA_DIR / relative).is_file():
             run(["git", "-C", DATA_DIR, "update-index", "--no-skip-worktree", "--", relative], env=env)
     total = validate_limits()
-    run(["git", "-C", DATA_DIR, "add", "--all"], env=env)
+    stage_vault_changes(env)
     changed = run(["git", "-C", DATA_DIR, "diff", "--cached", "--quiet"], env=env, check=False)
     if changed.returncode == 0:
         log("No file changes to synchronize.")
