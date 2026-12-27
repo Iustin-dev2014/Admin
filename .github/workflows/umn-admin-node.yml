@@ -2407,6 +2407,7 @@ jobs:
             -e OVERWRITEHOST=cloud.umn.internal -e OVERWRITEPROTOCOL=https \
             -e TRUSTED_PROXIES=127.0.0.1 -e APACHE_BODY_LIMIT=67108864 \
             -e PHP_UPLOAD_LIMIT=64M -e PHP_MEMORY_LIMIT=512M \
+            -e UMN_ADMIN_TAILSCALE_IP="$ADMIN_IP" \
             -e UMN_AUTH_DATABASE_PATH=/var/lib/umn-auth-db/umn-cloud.sqlite3 \
             -v "$GITHUB_WORKSPACE/database/umn-cloud:/var/lib/umn-auth-db" \
             -v "$GITHUB_WORKSPACE/nextcloud/umn_auth:/var/www/html/custom_apps/umn_auth:ro" \
@@ -2765,9 +2766,11 @@ jobs:
           # Nextcloud shares the Admin Node network namespace. The Admin API
           # binds to its Tailscale IPv4 (not 127.0.0.1), so use that private
           # listener directly instead of looping through public HTTPS/Nginx.
-          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set host "$ADMIN_IP:8787"
-          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set root /cloud/webdav/
-          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" set secure false
+          # Nextcloud's files_external:config syntax is <mount_id> <key> <value>.
+          # There is no "set" subcommand; the extra token made all three calls fail.
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" host "$ADMIN_IP:8787"
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" root /cloud/webdav/
+          docker exec -u www-data umn-nextcloud php occ files_external:config "$ROOT_MOUNT_ID" secure false
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" enable_sharing true
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" readonly false
           docker exec -u www-data umn-nextcloud php occ files_external:option "$ROOT_MOUNT_ID" filesystem_check_changes 1
