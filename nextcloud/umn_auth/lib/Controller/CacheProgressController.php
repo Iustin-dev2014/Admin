@@ -10,6 +10,7 @@ use OCP\Http\Client\IClientService;
 use OCP\IRequest;
 use OCP\IUserSession;
 use OCP\Util;
+use OCA\UMNAuth\UserBackend;
 
 final class CacheProgressController extends Controller {
     public function __construct(
@@ -35,7 +36,7 @@ final class CacheProgressController extends Controller {
             // here rather than inside the password-check callback.
             try {
                 (new UserBackend())->initializeFirstLogin($user->getUID());
-            } catch (\\Throwable $bootstrapError) {
+            } catch (\Throwable $bootstrapError) {
                 Util::writeLog(
                     $this->appName,
                     'UMN Cloud post-login filesystem bootstrap was deferred: ' . get_class($bootstrapError) . ': ' . $bootstrapError->getMessage(),
