@@ -147,7 +147,14 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             $version = $config->getSystemValueString('version', '0.0.0');
             if (version_compare($version, '34.0.0', '>=')) {
                 $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
-                if (!$setupManager->isSetupComplete($user)) {
+                $setupComplete = $setupManager->isSetupComplete($user);
+                // CacheProgressController polls while a file snapshot is running.
+                // Once the native home is ready, never re-open the external WebDAV
+                // mount on every poll; that would add a PROPFIND to each status check.
+                if ($setupComplete && !$firstLogin) {
+                    return;
+                }
+                if (!$setupComplete) {
                     $setupManager->setupForUser($user);
                 }
             } else {
