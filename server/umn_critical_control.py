@@ -2015,12 +2015,26 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Inspecting application service inventory…", steps=[])
             before = inventory()
+            service_items = {str(x.get("name") or ""): x for x in before["services"]}
+            container_items = {str(x.get("name") or ""): x for x in before["containers"]}
+            eligible_service_names = {
+                name for name, item in service_items.items() if _bulk_lifecycle_eligible("service", item)
+            }
+            eligible_container_names = {
+                name for name, item in container_items.items() if _bulk_lifecycle_eligible("container", item)
+            }
             state = _state_file()
             if action == "stop-services":
                 previous = state.get("service_only_snapshot") or {}
                 previous_offline = set(state.get("offline_targets") or [])
-                services = sorted({name for name in (set(previous.get("services") or []) | {x["name"] for x in before["services"] if x["state"] == "ACTIVE"}) if _is_managed_unit(name)})
-                containers = sorted({name for name in (set(previous.get("containers") or []) | {x["name"] for x in before["containers"] if x["state"] == "RUNNING"}) if _is_managed_container(name)})
+                services = sorted(
+                    (set(str(name) for name in (previous.get("services") or [])) & eligible_service_names)
+                    | {name for name in eligible_service_names if service_items[name].get("state") == "ACTIVE"}
+                )
+                containers = sorted(
+                    (set(str(name) for name in (previous.get("containers") or [])) & eligible_container_names)
+                    | {name for name in eligible_container_names if container_items[name].get("state") == "RUNNING"}
+                )
                 state["service_only_snapshot"] = {"services": services, "containers": containers, "created_at": int(time.time())}
                 offline = {
                     target for target in (set(state.get("offline_targets") or []) | set(services) | set(containers))
@@ -2062,12 +2076,15 @@ def register_critical_control_routes(
             else:
                 snapshot = state.get("service_only_snapshot") or {}
                 if not snapshot:
-                    services = [x["name"] for x in before["services"] if x.get("available") and x["state"] != "ACTIVE" and _is_managed_unit(x["name"])]
-                    containers = [x["name"] for x in before["containers"] if x["state"] != "RUNNING" and _is_managed_container(x["name"])]
+                    services = [name for name in sorted(eligible_service_names) if service_items[name].get("available") and service_items[name].get("state") != "ACTIVE"]
+                    containers = [name for name in sorted(eligible_container_names) if container_items[name].get("state") != "RUNNING"]
                     snapshot = {"services": services, "containers": containers, "created_at": int(time.time())}
                     state["service_only_snapshot"] = snapshot
-                services = list(snapshot.get("services") or [])
-                containers = list(snapshot.get("containers") or [])
+                # Older Full Stop snapshots may contain components that
+                # were later marked protected/read-only. Never replay those
+                # entries through the bulk FULL START path.
+                services = [str(name) for name in (snapshot.get("services") or []) if str(name) in eligible_service_names]
+                containers = [str(name) for name in (snapshot.get("containers") or []) if str(name) in eligible_container_names]
                 offline = set(state.get("offline_targets") or [])
                 offline.update(services)
                 offline.update(containers)
@@ -2188,8 +2205,16 @@ def register_critical_control_routes(
         try:
             _record_job(state="running", action=action, progress=0, completed=0, total=1, message="Collecting a verified pre-operation snapshot…", steps=[])
             before = inventory()
-            active_services = [x["name"] for x in before["services"] if x["state"] == "ACTIVE" and _is_managed_unit(x["name"])]
-            active_containers = [x["name"] for x in before["containers"] if x["state"] == "RUNNING" and _is_managed_container(x["name"])]
+            service_items = {str(x.get("name") or ""): x for x in before["services"]}
+            container_items = {str(x.get("name") or ""): x for x in before["containers"]}
+            eligible_service_names = {
+                name for name, item in service_items.items() if _bulk_lifecycle_eligible("service", item)
+            }
+            eligible_container_names = {
+                name for name, item in container_items.items() if _bulk_lifecycle_eligible("container", item)
+            }
+            active_services = [name for name in sorted(eligible_service_names) if service_items[name].get("state") == "ACTIVE"]
+            active_containers = [name for name in sorted(eligible_container_names) if container_items[name].get("state") == "RUNNING"]
             online_runners = [x for x in before["personal_runners"] if x.get("online")]
             active_runner_workflows = before.get("personal_runner_workflows") or []
             active_instances = [x for x in before["minecraft_instances"] if x.get("lifecycle_active", x.get("online"))]
@@ -2209,8 +2234,8 @@ def register_critical_control_routes(
                 # unsafe FULL STOP. Never replay those entries.
                 previous_snapshot = {
                     **previous_snapshot,
-                    "services": [name for name in (previous_snapshot.get("services") or []) if _is_managed_unit(str(name))],
-                    "containers": [name for name in (previous_snapshot.get("containers") or []) if _is_managed_container(str(name))],
+                    "services": [str(name) for name in (previous_snapshot.get("services") or []) if str(name) in eligible_service_names],
+                    "containers": [str(name) for name in (previous_snapshot.get("containers") or []) if str(name) in eligible_container_names],
                 }
                 runner_run_ids = sorted({
                     str(item.get("run_id") or "")
@@ -2222,8 +2247,8 @@ def register_critical_control_routes(
                 service_snapshot = state.get("service_only_snapshot") or {}
                 service_snapshot = {
                     **service_snapshot,
-                    "services": [name for name in (service_snapshot.get("services") or []) if _is_managed_unit(str(name))],
-                    "containers": [name for name in (service_snapshot.get("containers") or []) if _is_managed_container(str(name))],
+                    "services": [str(name) for name in (service_snapshot.get("services") or []) if str(name) in eligible_service_names],
+                    "containers": [str(name) for name in (service_snapshot.get("containers") or []) if str(name) in eligible_container_names],
                 }
                 runner_repositories = dict(previous_snapshot.get("personal_runner_repositories") or {})
                 runner_repositories.update({
@@ -2338,22 +2363,25 @@ def register_critical_control_routes(
                         _step("Service stop failed: " + name + " · " + str(exc)[:180], False)
             else:
                 snapshot = state.get("last_full_stop_snapshot") or {}
-                services = list(snapshot.get("services") or [])
-                containers = list(snapshot.get("containers") or [])
+                services = [str(name) for name in (snapshot.get("services") or []) if str(name) in eligible_service_names]
+                containers = [str(name) for name in (snapshot.get("containers") or []) if str(name) in eligible_container_names]
                 offline = set(state.get("offline_targets") or [])
                 total = len(services) + len(containers) + len(snapshot.get("minecraft_instances") or []) + int(snapshot.get("personal_runner_count") or 0)
                 _record_job(total=max(total, 1), message="Restoring the services and runner fleet from the last Full Stop snapshot…")
                 try:
-                    known_service_names = {str(item.get("name") or "") for item in _unit_inventory()}
+                    known_service_items = {str(item.get("name") or ""): item for item in _unit_inventory()}
                 except Exception:
-                    known_service_names = None
+                    known_service_items = None
                 for name in sorted(services, key=lambda x: (0 if "postgres" in x else 1, x)):
                     _check_cancelled()
-                    if known_service_names is not None and name not in known_service_names:
+                    if known_service_items is not None and name not in known_service_items:
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
                         _step("Skipped stale Full Stop snapshot entry; systemd unit is no longer installed: " + name)
+                        continue
+                    if known_service_items is not None and not _bulk_lifecycle_eligible("service", known_service_items[name]):
+                        _step("Skipped protected/read-only service; FULL START cannot start it: " + name)
                         continue
                     try:
                         result = _sudo(["systemctl", "start", name], timeout=60)
@@ -2369,16 +2397,19 @@ def register_critical_control_routes(
                             raise
                         _step("Service start failed: " + name + " · " + str(exc)[:180], False)
                 try:
-                    known_container_names = {str(item.get("name") or "") for item in _container_inventory()}
+                    known_container_items = {str(item.get("name") or ""): item for item in _container_inventory()}
                 except Exception:
-                    known_container_names = None
+                    known_container_items = None
                 for name in containers:
                     _check_cancelled()
-                    if known_container_names is not None and name not in known_container_names:
+                    if known_container_items is not None and name not in known_container_items:
                         offline.discard(name)
                         state["offline_targets"] = sorted(offline)
                         _save_state(state)
                         _step("Skipped stale Full Stop snapshot entry; Docker container no longer exists: " + name)
+                        continue
+                    if known_container_items is not None and not _bulk_lifecycle_eligible("container", known_container_items[name]):
+                        _step("Skipped protected/read-only container; FULL START cannot start it: " + name)
                         continue
                     try:
                         result = _sudo(["docker", "start", name], timeout=45)
@@ -2472,7 +2503,7 @@ def register_critical_control_routes(
                 # is still genuinely offline; GitHub workflow checks are optional.
                 remaining_service_container_gates = {
                     target for target in remaining_offline
-                    if target.endswith(".service") or _is_managed_container(target)
+                    if target in eligible_service_names or target in eligible_container_names
                 }
                 if not remaining_service_container_gates:
                     final_state.pop("last_full_stop_snapshot", None)
