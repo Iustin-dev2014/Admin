@@ -64,6 +64,7 @@ HOSTS_BY_SERVICE = {
 STATE_PATH = Path(os.environ.get("UMN_CRITICAL_CONTROL_STATE", str(Path(__file__).resolve().parents[1] / "database" / "critical-control-state.json")))
 NGINX_MAP_PATH = "/etc/nginx/umn/critical-control.map"
 UMN_HOSTS_FILE = Path(__file__).resolve().parents[1] / "database" / "hosts.umn.internal"
+UMN_WEBSITE_SITES_FILE = Path(__file__).resolve().parents[1] / "database" / "website-sites.json"
 _LOCK = threading.RLock()
 _SINGLE_ACTION_LOCK = threading.Lock()
 _CANCEL_EVENT = threading.Event()
@@ -913,9 +914,12 @@ def register_critical_control_routes(
 
     def site_inventory() -> list[dict[str, Any]]:
         result = _sudo(["nginx", "-T"], timeout=25)
+        nginx_output = result.stdout if result.returncode == 0 else ""
         if result.returncode:
-            raise RuntimeError("Nginx site inventory unavailable: " + (result.stderr or result.stdout)[-400:])
+            LOGGER.warning("Nginx configuration is unavailable; continuing website inventory from durable registries: %s",
+                           (result.stderr or result.stdout)[-400:])
         hosts: set[str] = set()
+        registry_modes: dict[str, str] = {}
         # The repository's CoreDNS hosts file is the canonical UMN hostname
         # registry. Nginx -T is only a runtime supplement: it may temporarily
         # expose just the Admin vhost while application vhosts are stopped or
@@ -935,7 +939,7 @@ def register_critical_control_routes(
                         hosts.add(host)
         except OSError as exc:
             LOGGER.warning("Canonical UMN hostname registry is unavailable at %s: %s", UMN_HOSTS_FILE, exc)
-        for match in re.finditer(r"(?m)^\s*server_name\s+([^;]+);", result.stdout):
+        for match in re.finditer(r"(?m)^\s*server_name\s+([^;]+);", nginx_output):
             for host in match.group(1).split():
                 host = host.strip().lower().rstrip(".")
                 if host.startswith("*.") or not (
@@ -944,6 +948,32 @@ def register_critical_control_routes(
                     continue
                 if re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host):
                     hosts.add(host)
+        # Tenant registry is a separate durable source. Keep every valid
+        # hostname visible even if draft/deleted, runner-offline or absent in Nginx.
+        try:
+            website_data = json.loads(UMN_WEBSITE_SITES_FILE.read_text(encoding="utf-8"))
+            website_rows = website_data.get("sites", {}) if isinstance(website_data, dict) else {}
+            ordered_rows = sorted(
+                (row for row in website_rows.values() if isinstance(row, dict)),
+                key=lambda row: int(row.get("updated_at") or row.get("created_at") or 0),
+            ) if isinstance(website_rows, dict) else []
+            for website in ordered_rows:
+                host = str(website.get("hostname") or "").strip().lower().rstrip(".")
+                if not (
+                    (host.endswith(".umn.internal") or host.endswith(".pages.umn.internal"))
+                    and re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,250}", host)
+                ):
+                    continue
+                hosts.add(host)
+                status = str(website.get("status") or "").strip().lower()
+                if status == "deleted":
+                    registry_modes[host] = "closed"
+                elif status in {"draft", "suspended", "disabled"}:
+                    registry_modes[host] = "maintenance"
+                elif status == "published":
+                    registry_modes[host] = "online"
+        except (OSError, ValueError, TypeError) as exc:
+            LOGGER.warning("Durable tenant website registry could not be read: %s", exc)
         hosts.add("admin.umn.internal")
         state = _state_file()
         explicit = state.get("site_modes") if isinstance(state.get("site_modes"), dict) else {}
@@ -960,7 +990,7 @@ def register_critical_control_routes(
         return [
             {
                 "host": host,
-                "mode": "online" if host == "admin.umn.internal" else str(explicit.get(host) or "online"),
+                "mode": "online" if host == "admin.umn.internal" else str(explicit.get(host) or registry_modes.get(host) or "online"),
                 "service_gate": False,
                 "explicit": host in explicit,
                 "protected": host == "admin.umn.internal",
