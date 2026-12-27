@@ -38,7 +38,12 @@ def main() -> int:
     restored = umn_api.restore_admin_vault_snapshot()
     database = ROOT / "database" / "umn-cloud" / "umn-cloud.sqlite3"
     count = validate_identity_database(database)
-    state = "ready for signups; no verified accounts exist yet" if count == 0 else f"{count} active verified accounts"
+    if count < 1:
+        raise SystemExit(
+            "Admin-Vault restored no active verified UMN accounts; refusing to start Nextcloud "
+            "with an empty identity directory because existing users would appear not to exist."
+        )
+    state = f"{count} active verified accounts"
     print(
         f"[Admin-Vault] Authoritative identity database restored and schema/integrity verified "
         f"({state}; changed={bool(restored)}). Empty user directories are valid."
