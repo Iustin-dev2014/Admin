@@ -839,6 +839,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("plain_size = _plaintext_file_size(item) if item.is_file() else 0", cloud_source)
         self.assertNotIn("len(_decrypt_file(user[\"user_id\"], item.read_bytes()))", cloud_source)
 
+    def test_vault_sync_is_debounced_to_batch_rapid_uploads(self):
+        cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
+        self.assertIn("VAULT_SYNC_TIMER = None", cloud_source)
+        self.assertIn("threading.Timer(2.0, start_after_quiet_window)", cloud_source)
+        self.assertIn("schedule_locked()", cloud_source)
+        self.assertIn("sync coalesced; another pass is queued", cloud_source)
+
     def test_cache_bridge_coalesces_mutations_during_active_snapshot_and_debounces_queue(self):
         bridge = (Path(__file__).resolve().parents[1] / ".github" / "actions" / "umn-cloud-cache" / "bridge.js").read_text(encoding="utf-8")
         self.assertIn("function scheduleSnapshotQueue()", bridge)
