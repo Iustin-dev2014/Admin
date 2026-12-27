@@ -796,6 +796,30 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(fake.request[1], {"job_id": "a" * 32})
         self.assertEqual(denied.status_code, 401)
 
+    def test_cloud_cache_stage_preserves_local_webdav_file_payloads(self):
+        script_path = Path(__file__).resolve().parent / "umn-cloud-cache-stage.py"
+        spec = importlib.util.spec_from_file_location("umn_cloud_cache_stage_test", script_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="umn-cloud-stage-test-") as directory:
+            root = Path(directory)
+            data = root / "data"
+            index = root / "cache-index.json"
+            file_path = data / "users" / "cloud-user-1" / "Pictures" / "photo.jpg"
+            file_path.parent.mkdir(parents=True)
+            file_path.write_bytes(b"encrypted-photo-payload")
+            index.write_text(json.dumps({"schema": 1, "entries": [
+                {"user_id": "cloud-user-1", "path": "Pictures/photo.jpg", "kind": "file", "loaded": False},
+                {"user_id": "cloud-user-1", "path": "Pictures", "kind": "folder", "loaded": False},
+            ]}), encoding="utf-8")
+            module.DATA = data
+            module.INDEX = index
+            module.main()
+            self.assertEqual(file_path.read_bytes(), b"encrypted-photo-payload")
+            entries = json.loads(index.read_text(encoding="utf-8"))["entries"]
+            self.assertTrue(entries[0]["loaded"])
+            self.assertTrue(entries[1]["loaded"])
+
     def test_upload_and_webdav_files_are_fsynced_before_success_response(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         self.assertIn("def _durable_replace(target, payload, suffix):", cloud_source)
