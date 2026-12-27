@@ -410,6 +410,30 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn(response.status_code, (400, 404))
         self.assertEqual(client.get("/cloud/api/list", base_url="https://signup.test").status_code, 404)
 
+    def test_admin_vault_restores_complete_website_registry_and_hostnames_before_services(self):
+        root = Path(__file__).resolve().parents[1]
+        api_source = (root / "server" / "umn_api.py").read_text(encoding="utf-8")
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        restore = (root / "scripts" / "umn-admin-vault-restore.py").read_text(encoding="utf-8")
+
+        self.assertIn('"database/website-sites.json"', api_source)
+        self.assertIn('"database/critical-control-state.json"', api_source)
+        self.assertIn('"database/hosts.umn.internal"', api_source)
+        self.assertNotIn('if relative == "database/hosts.umn.internal":\\n            continue', api_source)
+        restore_call = workflow.index("python scripts/umn-admin-vault-restore.py")
+        refresh_hosts = workflow.index('path = Path("database/hosts.umn.internal")')
+        self.assertLess(restore_call, refresh_hosts)
+        self.assertIn("active verified accounts", restore)
+        self.assertIn("refusing to start Nextcloud with an empty user directory", restore)
+
+    def test_nextcloud_writable_audit_probe_does_not_require_a_user_row(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        restore = (root / "scripts" / "umn-admin-vault-restore.py").read_text(encoding="utf-8")
+        self.assertIn("(user[0] if user else None, \"nextcloud_permission_probe\"", workflow)
+        self.assertNotIn('raise SystemExit("Shared UMN database has no account for the writable-audit probe.")', workflow)
+        self.assertIn("active verified accounts", restore)
+
     def test_vault_restore_removes_only_untracked_bootstrap_markers(self):
         script_path = Path(__file__).resolve().parent / "umn-cloud-vault-sync.py"
         spec = importlib.util.spec_from_file_location("umn_cloud_vault_sync_test", script_path)
