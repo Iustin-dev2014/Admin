@@ -429,6 +429,43 @@ class UmnCloudTests(unittest.TestCase):
             self.assertTrue((root / ".gitignore").is_file())
             self.assertFalse((root / ".ocdata").exists())
 
+    def test_nextcloud_signup_alias_keeps_the_existing_email_verification_flow(self):
+        page = self.signup_client.get("/nextcloud/sign-up", base_url="https://signup.test")
+        self.assertEqual(page.status_code, 200)
+        body = page.get_data(as_text=True)
+        self.assertIn('action="/nextcloud/sign-up"', body)
+        self.assertIn("cod de verificare din 6 cifre", body.lower())
+        csrf = self.hidden_value(body, "csrf")
+        rejected = self.signup_client.post(
+            "/nextcloud/sign-up", base_url="https://signup.test",
+            data={
+                "csrf": csrf, "username": "aliasuser", "email": "not-an-umn-email@example.com",
+                "password": "Correct-Horse-Battery-1!", "password_confirm": "Correct-Horse-Battery-1!",
+            },
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertNotEqual(rejected.status_code, 404)
+
+    def test_vault_sync_excludes_runner_workspaces_from_validation_and_git_staging(self):
+        script_path = Path(__file__).resolve().parent / "umn-cloud-vault-sync.py"
+        spec = importlib.util.spec_from_file_location("umn_cloud_vault_sync_workspace_test", script_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="umn-cloud-workspace-test-") as directory:
+            root = Path(directory)
+            workspace = root / "nexora" / "workspaces"
+            workspace.mkdir(parents=True)
+            (workspace / "runner-private.json").write_text("private runner data", encoding="utf-8")
+            module.DATA_DIR = root
+            with patch.object(module, "MAX_FILE_BYTES", 1):
+                self.assertEqual(module.validate_limits(), 0)
+            with patch.object(module, "run") as run:
+                module.stage_vault_changes({"GIT_TERMINAL_PROMPT": "0"})
+            command = run.call_args.args[0]
+            self.assertEqual(command[:6], ["git", "-C", root, "add", "--all", "--", "."])
+            self.assertIn(":(exclude)nexora/workspaces", command)
+            self.assertIn(":(exclude)nexora/workspaces/**", command)
+
     def test_cloud_signup_opens_separate_portal_in_new_window(self):
         page = self.cloud_client.get("/cloud/", base_url="https://cloud.test")
         self.assertEqual(page.status_code, 200)
