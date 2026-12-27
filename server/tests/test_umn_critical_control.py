@@ -97,7 +97,10 @@ class CriticalControlTests(unittest.TestCase):
     def test_protected_system_units_cannot_be_stopped_without_manual_confirmation(self):
         with self.client.session_transaction() as state:
             state["umn_critical_control_until"] = 9999999999
-        with patch.object(control, "_sudo") as sudo:
+        with patch.object(control, "_unit_inventory", return_value=[{
+            "name": "docker.service", "state": "ACTIVE", "available": True,
+            "manageable": False, "protected": True,
+        }]), patch.object(control, "_sudo") as sudo:
             response = self.client.post(
                 "/dashboard/critical-control/service",
                 json={"type": "service", "name": "docker.service", "action": "stop", "csrf": "test-csrf"},
@@ -172,7 +175,11 @@ class CriticalControlTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
-             patch.object(control, "_unit_inventory", return_value=live["services"]), \
+             patch.object(control, "_unit_inventory", side_effect=[
+                 live["services"],
+                 [{**live["services"][0], "state": "INACTIVE"}],
+                 [{**live["services"][0], "state": "INACTIVE"}],
+             ]), \
              patch.object(control, "_container_inventory", return_value=live["containers"]), \
              patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
@@ -202,14 +209,28 @@ class CriticalControlTests(unittest.TestCase):
                     "action": "start",
                 },
             )
-            self.assertEqual(denied_start.status_code, 403)
-            self.assertEqual(thread_factory.call_count, 2)
+            self.assertEqual(denied_start.status_code, 428)
+            self.assertTrue(denied_start.get_json()["protected_confirmation_required"])
+            allowed_start = self.client.post(
+                "/dashboard/critical-control/service",
+                json={
+                    "csrf": "test-csrf", "type": "service", "name": "vendor-agent.service",
+                    "action": "start", "protected_confirmation": control.PROTECTED_START_CONFIRMATION,
+                },
+            )
+            self.assertEqual(allowed_start.status_code, 200)
+            self.assertTrue(thread_factory.call_args.kwargs["args"][-1])
+            self.assertEqual(thread_factory.call_count, 3)
 
     def test_manual_protected_stop_dispatches_recovery_before_stop_command(self):
         events = []
         completed = subprocess.CompletedProcess([], 0, "", "")
         with tempfile.TemporaryDirectory() as directory, \
              patch.object(control, "STATE_PATH", Path(directory) / "state.json"), \
+             patch.object(control, "_unit_inventory", return_value=[{
+                 "name": "nginx.service", "state": "ACTIVE", "available": True,
+                 "manageable": False, "protected": True,
+             }]), \
              patch.object(control, "_dispatch_admin_node_recovery", side_effect=lambda reason: events.append("dispatch") or {"accepted": True, "workflow": "umn-admin-node.yml"}), \
              patch.object(control, "_sudo", side_effect=lambda args, timeout=25: events.append("stop") or completed), \
              patch.object(control, "_wait_for_target_state"), \
@@ -652,7 +673,7 @@ class CriticalControlTests(unittest.TestCase):
                 self.assertEqual(response.get_json()["target_count"], 1)
                 self.assertEqual(thread_factory.call_args.kwargs["args"][1], [{"type": "service", "name": "umn-nexora.service"}])
     def test_full_stop_override_allows_explicit_single_and_selected_service_actions(self):
-        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
+        inventory = {"services": [{"name": "umn-nexora.service", "state": "ACTIVE", "available": True, "manageable": True, "protected": False}], "containers": [], "personal_runners": [], "personal_runner_workflows": [], "minecraft_instances": [], "registry_error": "", "runner_workflow_error": ""}
         with tempfile.TemporaryDirectory() as directory:
             with (
                 patch.object(control, "STATE_PATH", Path(directory) / "state.json"),
@@ -692,7 +713,10 @@ class CriticalControlTests(unittest.TestCase):
         thread_factory.assert_called_once()
         thread_factory.return_value.start.assert_called_once()
     def test_service_stop_is_queued_without_blocking_the_control_panel(self):
-        with patch.object(control.threading, "Thread") as thread_factory:
+        with patch.object(control, "_unit_inventory", return_value=[{
+            "name": "umn-nexora.service", "state": "ACTIVE", "available": True,
+            "manageable": True, "protected": False,
+        }]), patch.object(control.threading, "Thread") as thread_factory:
             with self.client.session_transaction() as state:
                 state["umn_critical_control_until"] = 9999999999
             response = self.client.post(
