@@ -424,7 +424,41 @@ class UmnCloudTests(unittest.TestCase):
         refresh_hosts = workflow.index('path = Path("database/hosts.umn.internal")')
         self.assertLess(restore_call, refresh_hosts)
         self.assertIn("active verified accounts", restore)
-        self.assertIn("refusing to start Nextcloud with an empty user directory", restore)
+        self.assertIn("Empty user directories are valid.", restore)
+        self.assertIn("Empty user directories are valid.", restore)
+        self.assertNotIn("refusing to start Nextcloud with an empty user directory", restore)
+
+    def test_admin_vault_accepts_empty_but_valid_identity_database(self):
+        root = Path(__file__).resolve().parents[1]
+        sys.path.insert(0, str(root))
+        script = root / "scripts" / "umn-admin-vault-restore.py"
+        spec = importlib.util.spec_from_file_location("umn_admin_vault_restore_test", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="umn-empty-identity-") as directory:
+            database = Path(directory) / "umn-cloud.sqlite3"
+            import sqlite3
+            with sqlite3.connect(database) as connection:
+                connection.execute(
+                    "CREATE TABLE accounts (user_id TEXT PRIMARY KEY, username TEXT, email TEXT, "
+                    "password_salt TEXT, password_hash BLOB, status TEXT, email_verified_at INTEGER)"
+                )
+            self.assertEqual(module.validate_identity_database(database), 0)
+
+    def test_admin_vault_rejects_missing_identity_schema_even_when_empty(self):
+        root = Path(__file__).resolve().parents[1]
+        sys.path.insert(0, str(root))
+        script = root / "scripts" / "umn-admin-vault-restore.py"
+        spec = importlib.util.spec_from_file_location("umn_admin_vault_restore_schema_test", script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="umn-bad-identity-") as directory:
+            database = Path(directory) / "umn-cloud.sqlite3"
+            import sqlite3
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE unrelated (id INTEGER)")
+            with self.assertRaises(SystemExit):
+                module.validate_identity_database(database)
 
     def test_nextcloud_writable_audit_probe_does_not_require_a_user_row(self):
         root = Path(__file__).resolve().parents[1]
@@ -884,6 +918,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("nextcloud_permission_probe", workflow)
         self.assertIn('setfacl -m "u:${RUNNER_USER}:rw"', workflow)
         self.assertIn('SELECT COUNT(*) FROM accounts', workflow)
+        self.assertIn("zero accounts is a valid empty state and signup remains available", workflow)
+        self.assertIn("No active verified accounts exist yet; there are no welcome emails to send", workflow)
         self.assertIn('grep -qi "MTX 3060" /tmp/umn-vgpu-portal.html', workflow)
         self.assertIn('grep -qi "direct în NEXORA" /tmp/umn-vgpu-portal.html', workflow)
         self.assertIn('grep -qi "nu mai folosește conturi separate" /tmp/umn-vgpu-portal.html', workflow)
