@@ -59,7 +59,7 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             "SELECT user_id, username, email, password_salt, password_hash, status, email_verified_at
              FROM accounts
              WHERE (username = :username COLLATE NOCASE OR email = :email COLLATE NOCASE)
-               AND status = 'active' AND email_verified_at > 0
+               AND lower(trim(status)) = 'active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0
              LIMIT 1"
         );
         $statement->execute([':username' => $identity, ':email' => $identity]);
@@ -76,7 +76,7 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             "SELECT username, email, status, email_verified_at
              FROM accounts
              WHERE username = :username COLLATE NOCASE
-               AND status = 'active' AND email_verified_at > 0
+               AND lower(trim(status)) = 'active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0
              LIMIT 1"
         );
         $statement->execute([':username' => $uid]);
@@ -195,7 +195,7 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             $pdo = $this->connect();
             $search = trim((string)$search);
             $sql = "SELECT username FROM accounts
-                    WHERE status = 'active' AND email_verified_at > 0";
+                    WHERE lower(trim(status)) = 'active' AND COALESCE(CAST(email_verified_at AS INTEGER), 0) > 0";
             $params = [];
             if ($search !== '') {
                 $sql .= " AND (username LIKE :username ESCAPE '\\' OR email LIKE :email ESCAPE '\\')";
@@ -267,7 +267,7 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
                  SET password_salt = :salt,
                      password_hash = :hash,
                      session_version = session_version + 1
-                 WHERE username = :username COLLATE NOCASE AND status = 'active'"
+                 WHERE username = :username COLLATE NOCASE AND lower(trim(status)) = 'active'"
             );
             $statement->bindValue(':salt', $salt, PDO::PARAM_LOB);
             $statement->bindValue(':hash', $hash, PDO::PARAM_LOB);
