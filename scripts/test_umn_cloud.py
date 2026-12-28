@@ -1308,7 +1308,7 @@ class UmnCloudTests(unittest.TestCase):
             method="PROPFIND", headers={**headers, "Depth": "0"},
         )
         self.assertEqual(missing_hidden.status_code, 404)
-        with patch.object(umn_cloud, "_queue_vault_sync", return_value=True), \\
+        with patch.object(umn_cloud, "_queue_vault_sync", return_value=True), \
              patch.object(umn_cloud, "_cache_snapshot_start", return_value=("d" * 32, None)):
             hidden_upload = webdav.put(
                 "/cloud/webdav/" + hidden_path, base_url="http://127.0.0.1:8787",
