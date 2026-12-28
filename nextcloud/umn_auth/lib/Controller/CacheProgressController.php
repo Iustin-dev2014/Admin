@@ -5,6 +5,7 @@ namespace OCA\UMNAuth\Controller;
 
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
+use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\Http\Client\IClientService;
 use OCP\IRequest;
@@ -21,7 +22,18 @@ final class CacheProgressController extends Controller {
         parent::__construct($appName, $request);
     }
 
+    private function unavailable(string $reason): JSONResponse {
+        return new JSONResponse([
+            'ok' => true,
+            'job' => [
+                'status' => 'failed',
+                'error' => 'Cache progress is temporarily unavailable (' . $reason . '); the file remains saved.',
+            ],
+        ], 200);
+    }
+
     #[NoAdminRequired]
+    #[NoCSRFRequired]
     public function latest(): JSONResponse {
         try {
             $user = $this->userSession->getUser();
@@ -36,7 +48,7 @@ final class CacheProgressController extends Controller {
             $tokenPath = '/run/umn-cloud-cache-bridge.token';
             $token = @file_get_contents($tokenPath);
             if (!is_string($token) || trim($token) === '') {
-                return new JSONResponse(['ok' => false, 'error' => 'cache_status_secret_unavailable'], 503);
+                return $this->unavailable('cache_status_secret_unavailable');
             }
 
             // The Admin API deliberately binds to its Tailscale IPv4, not
@@ -46,7 +58,7 @@ final class CacheProgressController extends Controller {
             $adminIp = trim((string)getenv('UMN_ADMIN_TAILSCALE_IP'));
             if ($adminIp === '' || filter_var($adminIp, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
                 Util::writeLog($this->appName, 'UMN Admin Tailscale IPv4 is unavailable for cache progress.', Util::ERROR);
-                return new JSONResponse(['ok' => false, 'error' => 'admin_cache_listener_unavailable'], 503);
+                return $this->unavailable('admin_cache_listener_unavailable');
             }
 
             // Use Nextcloud's HTTP client abstraction rather than PHP curl_*.
@@ -71,17 +83,13 @@ final class CacheProgressController extends Controller {
                     'UMN Cloud cache progress upstream returned HTTP ' . $status . ' for user ' . $user->getUID(),
                     Util::WARN
                 );
-                return new JSONResponse([
-                    'ok' => false,
-                    'error' => 'cache_snapshot_status_unavailable',
-                    'upstream_status' => $status,
-                ], 503);
+                return $this->unavailable('cache_snapshot_status_unavailable (upstream HTTP ' . $status . ')');
             }
 
             $payload = json_decode($body, true);
             if (!is_array($payload)) {
                 Util::writeLog($this->appName, 'UMN Cloud cache progress upstream returned invalid JSON.', Util::WARN);
-                return new JSONResponse(['ok' => false, 'error' => 'invalid_cache_status_response'], 503);
+                return $this->unavailable('invalid_cache_status_response');
             }
 
             return new JSONResponse($payload);
