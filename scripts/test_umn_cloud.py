@@ -1320,6 +1320,36 @@ class UmnCloudTests(unittest.TestCase):
             umn_cloud._safe_relative(".umn-folder")
 
 
+    def test_webdav_put_stays_successful_when_post_commit_audit_or_vault_queue_fails(self):
+        client = self.create_account()
+        credentials = __import__("base64").b64encode(
+            b"clouduser@mail.umn.internal:Correct-Horse-Battery-1!"
+        ).decode("ascii")
+        headers = {"Authorization": "Basic " + credentials}
+        webdav = self.app.test_client()
+        with patch.object(umn_cloud, "_audit", side_effect=RuntimeError("simulated audit outage")), \\
+             patch.object(umn_cloud, "_queue_vault_sync", side_effect=RuntimeError("simulated Vault queue outage")), \\
+             patch.object(umn_cloud, "_cache_snapshot_start", return_value=("e" * 32, None)):
+            response = webdav.put(
+                "/cloud/webdav/post-commit-resilience.txt",
+                base_url="http://127.0.0.1:8787",
+                headers=headers,
+                data=b"durably committed despite secondary outages",
+            )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.headers.get("X-UMN-Cache-Job-ID"), "e" * 32)
+        with umn_cloud.db() as conn:
+            user_id = conn.execute(
+                "SELECT user_id FROM accounts WHERE username='clouduser'"
+            ).fetchone()["user_id"]
+        stored = Path(umn_cloud.DATA_ROOT) / "users" / user_id / "post-commit-resilience.txt"
+        self.assertTrue(stored.is_file())
+        self.assertTrue(stored.read_bytes().startswith(umn_cloud.FILE_MAGIC))
+        self.assertEqual(
+            umn_cloud._decrypt_file(user_id, stored.read_bytes()),
+            b"durably committed despite secondary outages",
+        )
+
     def test_filestash_configuration_uses_um_n_cloud_passthrough_credentials(self):
         with tempfile.TemporaryDirectory(prefix="umn-filestash-config-") as directory:
             with patch.dict(os.environ, {
