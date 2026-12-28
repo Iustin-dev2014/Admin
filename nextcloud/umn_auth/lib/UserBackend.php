@@ -159,11 +159,17 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
                 \OC_Util::setupFS($uid);
             }
 
-            // Force resolution of the actual user root while credentials are
-            // available. If WebDAV is briefly unreachable, leave the marker
-            // unset so the next authenticated request retries safely.
+            // Match Nextcloud's own first-login setup sequence (user_oidc):
+            // create the user root, copy the configured skeleton, dispatch the
+            // first-login events, then persist the completed bootstrap marker.
+            // This must happen after logincredentials are stored by files_external.
             $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
             $userFolder->getId();
+            \OC_Util::copySkeleton($uid, $userFolder);
+            $events = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
+            $events->dispatch(\OCP\IUser::class . '::firstLogin', new \OCP\EventDispatcher\GenericEvent($user));
+            $events->dispatchTyped(new \OCP\User\Events\UserFirstTimeLoggedInEvent($user));
+            $user->updateLastLoginTimestamp();
             $config->setUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '1');
         } catch (\Throwable $exception) {
             \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
