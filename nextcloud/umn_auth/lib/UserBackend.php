@@ -137,55 +137,41 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         if ($user === null) {
             return;
         }
-        $firstLogin = $user->getLastLogin() === 0;
 
-        // This method is invoked from an authenticated post-login request.
-        // Never run it from checkPassword(): password::logincredentials has not
-        // persisted the just-validated credentials at that point.
+        $config = \OC::$server->get(\OCP\IConfig::class);
+        if ($config->getUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '0') === '1') {
+            return;
+        }
+
+        // Nextcloud dispatches UserLoggedInEvent after files_external has had
+        // the opportunity to persist password::logincredentials. Use that
+        // event (with a late listener priority) to initialize the root mount.
+        // Do not infer first login from getLastLogin(): Nextcloud updates that
+        // timestamp before dispatching UserLoggedInEvent.
         try {
-            $config = \OC::$server->get(\OCP\IConfig::class);
             $version = $config->getSystemValueString('version', '0.0.0');
             if (version_compare($version, '34.0.0', '>=')) {
                 $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
-                $setupComplete = $setupManager->isSetupComplete($user);
-                // CacheProgressController polls while a file snapshot is running.
-                // Once the native home is ready, never re-open the external WebDAV
-                // mount on every poll; that would add a PROPFIND to each status check.
-                if ($setupComplete && !$firstLogin) {
-                    return;
-                }
-                if (!$setupComplete) {
+                if (!$setupManager->isSetupComplete($user)) {
                     $setupManager->setupForUser($user);
                 }
             } else {
                 \OC_Util::setupFS($uid);
             }
+
+            // Force resolution of the actual user root while credentials are
+            // available. If WebDAV is briefly unreachable, leave the marker
+            // unset so the next authenticated request retries safely.
             $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
-            if ($firstLogin) {
-                \OC_Util::copySkeleton($uid, $userFolder);
-            }
+            $userFolder->getId();
+            $config->setUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '1');
         } catch (\Throwable $exception) {
-            // A transient WebDAV/login-credentials availability problem must
-            // never turn a valid UMN password into a failed Nextcloud login.
-            // Keep lastLogin at zero so the next authenticated page load retries.
             \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
-                'UMN Cloud first-login filesystem bootstrap deferred until the authenticated WebDAV credentials are available.',
+                'UMN Cloud filesystem bootstrap deferred until the authenticated root WebDAV mount is available.',
                 ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
             );
             return;
         }
-
-        if ($firstLogin) {
-            $eventDispatcher = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
-            $eventDispatcher->dispatch(
-                \OCP\IUser::class . '::firstLogin',
-                new \Symfony\Component\EventDispatcher\GenericEvent($user)
-            );
-            $eventDispatcher->dispatchTyped(
-                new \OCP\User\Events\UserFirstTimeLoggedInEvent($user)
-            );
-        }
-        $user->updateLastLoginTimestamp();
     }
 
     public function userExists($uid): bool {
