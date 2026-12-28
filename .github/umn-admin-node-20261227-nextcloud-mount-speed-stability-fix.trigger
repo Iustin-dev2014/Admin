@@ -11,3 +11,5 @@ Critical fixes in this revision:
 8. Run the authenticated Nextcloud smoke test with both email and username login, Files app root, WebDAV MKCOL/PUT/MOVE/GET, public share, and exact content verification. Confirm there is no "Storage with mount id 26 is not available" or "No login credentials saved" error.
 9. Verify a representative 4 MiB WebDAV upload and record upload/PROPFIND/GET timings. Confirm listing no longer reads/decrypts every file payload.
 10. Run UMN Cloud CI and final Admin regression tests. Keep all Admin control-plane services available and do not stop, hide or delete any service, container, website or user file.
+
+Deploy the corrected UMN Nextcloud post-login storage listener. Keep Activity enabled during first-login initialization, verify password::logincredentials is saved before resolving the root WebDAV mount, set external_storage.auth_availability_delay to 60 seconds, and run the authenticated Nextcloud smoke test with both email and username login plus MKCOL, PUT, MOVE, GET, public share, file DELETE and folder DELETE. Preserve root mount ID 26, all user data and all services; do not recreate or delete the root mount.
