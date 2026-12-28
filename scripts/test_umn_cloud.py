@@ -1300,6 +1300,25 @@ class UmnCloudTests(unittest.TestCase):
         self.assertEqual(downloaded.status_code, 200)
         self.assertEqual(downloaded.data, b"WebDAV private content")
 
+        # Nextcloud's DAV storage probes a dot-prefixed temporary name before
+        # creating a file. It must receive 404 (not 400) and then be able to PUT.
+        hidden_path = ".umn-progress-smoke-test.txt"
+        missing_hidden = webdav.open(
+            "/cloud/webdav/" + hidden_path, base_url="http://127.0.0.1:8787",
+            method="PROPFIND", headers={**headers, "Depth": "0"},
+        )
+        self.assertEqual(missing_hidden.status_code, 404)
+        with patch.object(umn_cloud, "_queue_vault_sync", return_value=True), \\
+             patch.object(umn_cloud, "_cache_snapshot_start", return_value=("d" * 32, None)):
+            hidden_upload = webdav.put(
+                "/cloud/webdav/" + hidden_path, base_url="http://127.0.0.1:8787",
+                headers=headers, data=b"Nextcloud temporary upload probe",
+            )
+        self.assertEqual(hidden_upload.status_code, 201)
+        self.assertEqual(hidden_upload.headers.get("X-UMN-Cache-Job-ID"), "d" * 32)
+        with self.assertRaises(ValueError):
+            umn_cloud._safe_relative(".umn-folder")
+
 
     def test_filestash_configuration_uses_um_n_cloud_passthrough_credentials(self):
         with tempfile.TemporaryDirectory(prefix="umn-filestash-config-") as directory:
