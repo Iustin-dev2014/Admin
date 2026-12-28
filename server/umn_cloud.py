@@ -1542,9 +1542,25 @@ def register_cloud_routes(app, send_email):
                 previous = target.stat().st_size if target.is_file() else 0
                 if used - previous + len(encrypted) > int(user["quota_bytes"]):
                     return jsonify(ok=False, error="quota_exceeded"), 413
+                # The durable encrypted write is the WebDAV commit point.
+                # Audit, Vault queueing and cache snapshot creation are secondary
+                # services: none may turn a successfully saved file into HTTP 500.
                 _durable_replace(target, encrypted, ".webdav-")
-                _audit(user["user_id"], "webdav_put", str(relative))
-                vault_sync_queued = _queue_vault_sync()
+                try:
+                    _audit(user["user_id"], "webdav_put", str(relative))
+                except Exception:
+                    current_app.logger.exception(
+                        "UMN Cloud saved %s but could not append its WebDAV upload audit event.",
+                        str(relative),
+                    )
+                try:
+                    vault_sync_queued = bool(_queue_vault_sync())
+                except Exception:
+                    current_app.logger.exception(
+                        "UMN Cloud saved %s but could not queue Admin-Vault synchronization.",
+                        str(relative),
+                    )
+                    vault_sync_queued = False
                 cache_job_id, cache_error = _cache_snapshot_start(user, str(relative), "file")
                 return Response(status=204 if previous else 201, headers={
                     "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
