@@ -327,6 +327,24 @@ def main() -> int:
                     "Nextcloud rejected a valid UMN email/username and shared password "
                     "through its native browser login form."
                 )
+            progress_status_url = urljoin(
+                base, "/index.php/apps/umn_auth/cache-progress/latest"
+            )
+            progress_status = valid_session.get(
+                progress_status_url, timeout=(8, 15), allow_redirects=False
+            )
+            if progress_status.status_code != 200:
+                raise SystemExit(
+                    "Authenticated UMN Cloud cache-progress endpoint returned "
+                    f"HTTP {progress_status.status_code}."
+                )
+            try:
+                progress_payload = progress_status.json()
+            except ValueError:
+                raise SystemExit("UMN Cloud cache-progress endpoint returned invalid JSON.")
+            if not isinstance(progress_payload, dict) or "job" not in progress_payload:
+                raise SystemExit("UMN Cloud cache-progress endpoint returned an invalid job payload.")
+            print("PASS: authenticated UMN Cloud cache-progress endpoint returned HTTP 200.")
             files_page = valid_session.get(
                 urljoin(base, "/index.php/apps/files/"),
                 timeout=(8, 25), allow_redirects=True,
