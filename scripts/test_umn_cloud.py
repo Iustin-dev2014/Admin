@@ -907,7 +907,7 @@ class UmnCloudTests(unittest.TestCase):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         delete_block = cloud_source.split('            if method == "DELETE":', 1)[1].split('            if method in {"MOVE", "COPY"}:', 1)[0]
         self.assertIn('target.rename(stored)', delete_block)
-        self.assertIn('DELETE FROM trash WHERE trash_id=?', delete_block)
+        self.assertIn('stored.rename(target)', delete_block)
         self.assertIn('except Exception:', delete_block)
         self.assertIn('_cache_index_remove(user["user_id"], original)', delete_block)
         self.assertIn('_queue_vault_sync()', delete_block)
