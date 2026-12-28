@@ -1068,9 +1068,9 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("HTTP 400", nextcloud_auth_smoke)
         self.assertIn("valid challenge and RP ID", nextcloud_auth_smoke)
         self.assertIn('app:list", "--enabled", "--output=json', nextcloud_auth_smoke)
-        self.assertIn('app:disable", "activity', nextcloud_auth_smoke)
-        self.assertIn('app:enable", "activity', nextcloud_auth_smoke)
-        self.assertIn("Files root remains healthy with Activity enabled", nextcloud_auth_smoke)
+        self.assertNotIn('app:disable", "activity', nextcloud_auth_smoke)
+        self.assertNotIn('app:enable", "activity', nextcloud_auth_smoke)
+        self.assertIn("Activity remains enabled during UMN first-login storage bootstrap", nextcloud_auth_smoke)
         nexora_service_step = workflow[workflow.index("name: Install and start UMN NEXORA notebook platform"):workflow.index("name: Save reusable NEXORA Python runtime")]
         self.assertIn("if: ${{ !cancelled() }}", nexora_service_step)
         mail_delivery_step = workflow[workflow.index("name: Prepare authenticated UMN Mail delivery for NEXORA verification codes"):workflow.index("name: Send the NEXORA welcome guide once to every existing verified account")]
