@@ -1334,9 +1334,11 @@ class UmnCloudTests(unittest.TestCase):
         ).decode("ascii")
         headers = {"Authorization": "Basic " + credentials}
         webdav = self.app.test_client()
-        with patch.object(umn_cloud, "_audit", side_effect=RuntimeError("simulated audit outage")), \\
-             patch.object(umn_cloud, "_queue_vault_sync", side_effect=RuntimeError("simulated Vault queue outage")), \\
-             patch.object(umn_cloud, "_cache_snapshot_start", return_value=("e" * 32, None)):
+        with (
+            patch.object(umn_cloud, "_audit", side_effect=RuntimeError("simulated audit outage")),
+            patch.object(umn_cloud, "_queue_vault_sync", side_effect=RuntimeError("simulated Vault queue outage")),
+            patch.object(umn_cloud, "_cache_snapshot_start", return_value=("e" * 32, None)),
+        ):
             response = webdav.put(
                 "/cloud/webdav/post-commit-resilience.txt",
                 base_url="http://127.0.0.1:8787",
