@@ -536,23 +536,23 @@ def main() -> int:
             print("PASS: UMN Cloud root mount supports MKCOL, PUT, MOVE, GET and public-link creation.")
         finally:
             if share_id:
-                dav_session.delete(
+                revoked = dav_session.delete(
                     base + "/ocs/v2.php/apps/files_sharing/api/v1/shares/" + quote(share_id, safe=""),
                     headers={"OCS-APIRequest": "true", "Accept": "application/json"},
                     auth=(args.valid_uid, args.valid_password), timeout=(8, 25),
                 )
-            dav_session.delete(
-                speed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
-            )
-            dav_session.delete(
-                renamed_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
-            )
-            dav_session.delete(
-                source_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
-            )
-            dav_session.delete(
-                folder_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
-            )
+                if revoked.status_code not in {200, 202, 204, 404}:
+                    raise SystemExit(f"Nextcloud public-share cleanup failed: HTTP {revoked.status_code}.")
+            for cleanup_url in (speed_url, renamed_url, source_url, folder_url):
+                removed = dav_session.delete(
+                    cleanup_url, auth=(args.valid_uid, args.valid_password), timeout=(8, 25)
+                )
+                if removed.status_code not in {200, 204, 404}:
+                    raise SystemExit(
+                        "Nextcloud UMN Cloud root mount file/folder deletion failed: "
+                        f"HTTP {removed.status_code} for {cleanup_url.rsplit('/', 1)[-1]!r}."
+                    )
+            print("PASS: Nextcloud UMN Cloud root mount supports file and folder deletion.")
 
         legacy_dav_url = f"https://{args.legacy_host}/cloud/webdav/"
         legacy_dav = dav_session.request(
