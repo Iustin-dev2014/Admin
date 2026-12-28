@@ -884,6 +884,12 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('"UMN_CLOUD_DATA_DIR": str(DATA_ROOT)', cloud_source)
         self.assertIn('env={**os.environ.copy(), "UMN_CLOUD_DATA_DIR": str(DATA_ROOT)}', cloud_source)
 
+    def test_nextcloud_auth_smoke_checks_authenticated_cache_progress_endpoint(self):
+        smoke = (Path(__file__).resolve().parents[1] / "scripts" / "umn-nextcloud-auth-smoke.py").read_text(encoding="utf-8")
+        self.assertIn("/index.php/apps/umn_auth/cache-progress/latest", smoke)
+        self.assertIn("cache-progress endpoint returned HTTP 200", smoke)
+        self.assertIn("progress_payload", smoke)
+
     def test_webdav_delete_moves_to_vault_trash_without_creating_a_cache_snapshot(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         delete_block = cloud_source.split('            if method == "DELETE":', 1)[1].split('            if method in {"MOVE", "COPY"}:', 1)[0]
