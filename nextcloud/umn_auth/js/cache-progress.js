@@ -61,7 +61,7 @@
         const node = ensureDialog();
         const percent = total > 0 ? Math.max(1, Math.min(25, Math.round(loaded / total * 25))) : 1;
         node.hidden = false;
-        node.querySelector('.umn-title').textContent = 'Uploading to UMN Cloud';
+        node.querySelector('.umn-title').textContent = 'Saving to UMN Cloud';
         node.querySelector('.umn-stage').textContent =
             'Network transfer: ' + (loaded / 1048576).toFixed(2) + ' MB / ' +
             (total / 1048576).toFixed(2) + ' MB · ' + rateLabel(bytesPerSecond);
@@ -114,7 +114,7 @@
         const node = ensureDialog();
         node.hidden = false;
         node.querySelector('.umn-stage').textContent =
-            'Upload received. ' + message + ' Retrying automatically…';
+            'Change saved. ' + message + ' Retrying automatically…';
         node.querySelector('.umn-count').textContent = 'Server confirmation';
         if (pollFailures >= 4) {
             const error = node.querySelector('.umn-error');
@@ -171,7 +171,7 @@
     }
 
     function isCloudMutation(method, url) {
-        return ['PUT', 'MKCOL', 'MOVE', 'COPY', 'DELETE'].includes(method)
+        // DELETE is a Vault-trash operation, not a cache snapshot operation.\n        return ['PUT', 'MKCOL', 'MOVE', 'COPY'].includes(method)
             && /\/remote\.php\/(?:dav|webdav)\//i.test(url);
     }
 
