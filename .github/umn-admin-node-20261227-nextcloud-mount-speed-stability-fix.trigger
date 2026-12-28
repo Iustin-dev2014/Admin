@@ -13,3 +13,12 @@ Critical fixes in this revision:
 10. Run UMN Cloud CI and final Admin regression tests. Keep all Admin control-plane services available and do not stop, hide or delete any service, container, website or user file.
 
 Deploy the corrected UMN Nextcloud post-login storage listener. Keep Activity enabled during first-login initialization, verify password::logincredentials is saved before resolving the root WebDAV mount, set external_storage.auth_availability_delay to 60 seconds, and run the authenticated Nextcloud smoke test with both email and username login plus MKCOL, PUT, MOVE, GET, public share, file DELETE and folder DELETE. Preserve root mount ID 26, all user data and all services; do not recreate or delete the root mount.
+
+URGENT FOLLOW-UP — deploy the latest tested main revision for the remaining UMN Cloud defects:
+11. Complete the Nextcloud first-login sequence after password::logincredentials is stored: setupForUser, getUserFolder, copySkeleton, dispatch the standard first-login events, update last-login timestamp, then set filesystem_bootstrap_complete. Do not initialize the filesystem inside checkPassword.
+12. Verify the authenticated Files landing page returns HTTP 200; investigate the exact "The root directory of the user's files is missing" exception if it does not.
+13. Verify authenticated GET /index.php/apps/umn_auth/cache-progress/latest returns HTTP 200 with a JSON job payload after login and after a browser-session upload.
+14. WebDAV DELETE must move the object into encrypted Vault trash, remove its old cache-index entry, queue Vault sync, and MUST NOT enqueue a GitHub cache snapshot or trigger the upload/cache-progress panel.
+15. Confirm the progress JavaScript only monitors PUT, MKCOL, MOVE and COPY; DELETE must not be treated as an upload.
+16. Preserve external root mount ID 26, its existing configuration, all accounts, all encrypted payloads, and Admin-Vault history. Do not recreate the mount or delete user data.
+17. Deploy Nextcloud app version 1.1.2 and verify its updated cache-progress JavaScript is served.
