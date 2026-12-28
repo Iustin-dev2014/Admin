@@ -906,10 +906,19 @@ class UmnCloudTests(unittest.TestCase):
     def test_webdav_delete_moves_to_vault_trash_without_creating_a_cache_snapshot(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
         delete_block = cloud_source.split('            if method == "DELETE":', 1)[1].split('            if method in {"MOVE", "COPY"}:', 1)[0]
+        self.assertIn('target.rename(stored)', delete_block)
+        self.assertIn('DELETE FROM trash WHERE trash_id=?', delete_block)
+        self.assertIn('except Exception:', delete_block)
         self.assertIn('_cache_index_remove(user["user_id"], original)', delete_block)
         self.assertIn('_queue_vault_sync()', delete_block)
         self.assertNotIn('_cache_snapshot_start(', delete_block)
         self.assertNotIn('X-UMN-Cache-Job-ID', delete_block)
+
+    def test_cache_progress_controller_is_read_only_and_returns_retryable_json(self):
+        controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
+        self.assertNotIn("initializeFirstLogin", controller)
+        self.assertIn("'status' => 'failed'", controller)
+        self.assertIn("], 200);", controller)
 
     def test_nextcloud_progress_ui_does_not_poll_after_webdav_delete(self):
         script = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "js" / "cache-progress.js").read_text(encoding="utf-8")
