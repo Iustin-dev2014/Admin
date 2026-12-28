@@ -840,6 +840,10 @@ class UmnCloudTests(unittest.TestCase):
         controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
         self.assertIn("(new UserBackend())->initializeFirstLogin($user->getUID())", controller)
         self.assertIn("password::logincredentials", backend)
+        self.assertIn("PostLoginListener::class, -100", app)
+        smoke = (Path(__file__).resolve().parents[1] / "scripts" / "umn-nextcloud-auth-smoke.py").read_text(encoding="utf-8")
+        self.assertNotIn('occ + ["app:disable", "activity"]', smoke)
+        self.assertNotIn("activity_bootstrap_disabled", smoke)
 
     def test_webdav_propfind_reads_encrypted_file_size_without_decrypting_payload(self):
         cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
