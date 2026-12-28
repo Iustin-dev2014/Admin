@@ -322,11 +322,9 @@ def main() -> int:
                 + ("email" if identifier == args.valid_user else "username")
                 + f": HTTP {valid_result.status_code}; final path={final_path}"
             )
-            if valid_result.status_code >= 400 or "/login" in final_path:
-                raise SystemExit(
-                    "Nextcloud rejected a valid UMN email/username and shared password "
-                    "through its native browser login form."
-                )
+            # Probe the authenticated progress route even when the initial
+            # Files redirect failed; this separates a progress-controller 500
+            # from a missing root mount on /apps/files/.
             progress_status_url = urljoin(
                 base, "/index.php/apps/umn_auth/cache-progress/latest"
             )
@@ -345,6 +343,11 @@ def main() -> int:
             if not isinstance(progress_payload, dict) or "job" not in progress_payload:
                 raise SystemExit("UMN Cloud cache-progress endpoint returned an invalid job payload.")
             print("PASS: authenticated UMN Cloud cache-progress endpoint returned HTTP 200.")
+            if valid_result.status_code >= 400 or "/login" in final_path:
+                raise SystemExit(
+                    "Nextcloud rejected a valid UMN email/username and shared password "
+                    "through its native browser login form."
+                )
             files_page = valid_session.get(
                 urljoin(base, "/index.php/apps/files/"),
                 timeout=(8, 25), allow_redirects=True,
@@ -387,6 +390,87 @@ def main() -> int:
         nextcloud_dav_url = (
             base + "/remote.php/dav/files/" + quote(args.valid_uid, safe="") + "/"
         )
+        # Exercise the same cookie-authenticated WebDAV mutation path used by
+        # the browser UI, then prove DELETE does not enqueue a second snapshot.
+        progress_probe_url = nextcloud_dav_url + ".umn-progress-smoke-" + secrets.token_hex(6) + ".txt"
+        progress_probe_uploaded = False
+        try:
+            before_response = valid_session.get(
+                progress_status_url, timeout=(8, 15), allow_redirects=False
+            )
+            if before_response.status_code != 200:
+                raise SystemExit(
+                    "Cache-progress endpoint failed before browser upload: "
+                    f"HTTP {before_response.status_code}."
+                )
+            before_job = (before_response.json().get("job") or {})
+            before_job_id = before_job.get("job_id")
+            browser_upload = valid_session.put(
+                progress_probe_url,
+                data=b"UMN browser-session cache-progress smoke",
+                headers={"Content-Type": "text/plain"},
+                timeout=(8, 25),
+            )
+            if browser_upload.status_code not in {201, 204}:
+                raise SystemExit(
+                    "Browser-session WebDAV upload failed: "
+                    f"HTTP {browser_upload.status_code}."
+                )
+            progress_probe_uploaded = True
+            upload_job = {}
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                after_upload_response = valid_session.get(
+                    progress_status_url, timeout=(8, 15), allow_redirects=False
+                )
+                if after_upload_response.status_code != 200:
+                    raise SystemExit(
+                        "Cache-progress endpoint returned an HTTP error after browser upload: "
+                        f"HTTP {after_upload_response.status_code}."
+                    )
+                upload_job = after_upload_response.json().get("job") or {}
+                if upload_job.get("job_id"):
+                    if before_job.get("status") not in {"queued", "running"} and upload_job.get("job_id") == before_job_id:
+                        time.sleep(0.5)
+                        continue
+                    break
+                time.sleep(0.5)
+            if not upload_job.get("job_id") or upload_job.get("status") not in {"queued", "running", "complete"}:
+                raise SystemExit(
+                    "Browser-session upload did not produce a healthy cache snapshot job: "
+                    + str(upload_job.get("status") or "missing")
+                )
+            upload_job_id = upload_job["job_id"]
+            browser_delete = valid_session.delete(
+                progress_probe_url, timeout=(8, 25)
+            )
+            if browser_delete.status_code not in {200, 204}:
+                raise SystemExit(
+                    "Browser-session WebDAV DELETE failed: "
+                    f"HTTP {browser_delete.status_code}."
+                )
+            progress_probe_uploaded = False
+            after_delete_response = valid_session.get(
+                progress_status_url, timeout=(8, 15), allow_redirects=False
+            )
+            if after_delete_response.status_code != 200:
+                raise SystemExit(
+                    "Cache-progress endpoint returned an HTTP error after DELETE: "
+                    f"HTTP {after_delete_response.status_code}."
+                )
+            after_delete_job = after_delete_response.json().get("job") or {}
+            if after_delete_job.get("job_id") != upload_job_id:
+                raise SystemExit("WebDAV DELETE unexpectedly created a new cache snapshot key.")
+            if after_delete_job.get("status") == "failed":
+                raise SystemExit("Browser-session cache snapshot job failed after DELETE.")
+            print("PASS: browser-session upload has a healthy progress job; DELETE creates no new cache key.")
+        finally:
+            if progress_probe_uploaded:
+                try:
+                    valid_session.delete(progress_probe_url, timeout=(8, 25))
+                except requests.RequestException:
+                    pass
+
         nextcloud_dav = dav_session.request(
             "PROPFIND", nextcloud_dav_url, headers={"Depth": "0"},
             auth=(args.valid_uid, args.valid_password), timeout=(8, 25),

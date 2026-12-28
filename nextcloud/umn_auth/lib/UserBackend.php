@@ -143,11 +143,10 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             return;
         }
 
-        // Nextcloud dispatches UserLoggedInEvent after files_external has had
-        // the opportunity to persist password::logincredentials. Use that
-        // event (with a late listener priority) to initialize the root mount.
-        // Do not infer first login from getLastLogin(): Nextcloud updates that
-        // timestamp before dispatching UserLoggedInEvent.
+        // The PostLoginEvent credentials listener (priority 100) stores the
+        // encrypted password before files_external's MountCacheService (priority 0)
+        // registers the root DAV mount. This listener runs at priority -100,
+        // after that mount is available. Do not infer first login from getLastLogin().
         try {
             $version = $config->getSystemValueString('version', '0.0.0');
             if (version_compare($version, '34.0.0', '>=')) {
@@ -164,7 +163,10 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             // first-login events, then persist the completed bootstrap marker.
             // This must happen after logincredentials are stored by files_external.
             $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
-            $userFolder->getId();
+            $rootId = $userFolder->getId();
+            if ($rootId < 1) {
+                throw new \RuntimeException('Nextcloud returned an invalid root filecache ID for the UMN WebDAV mount.');
+            }
             \OC_Util::copySkeleton($uid, $userFolder);
             $events = \OC::$server->get(\OCP\EventDispatcher\IEventDispatcher::class);
             $events->dispatch(\OCP\IUser::class . '::firstLogin', new \OCP\EventDispatcher\GenericEvent($user));
@@ -172,8 +174,8 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
             $user->updateLastLoginTimestamp();
             $config->setUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '1');
         } catch (\Throwable $exception) {
-            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
-                'UMN Cloud filesystem bootstrap deferred until the authenticated root WebDAV mount is available.',
+            \OC::$server->get(\Psr\Log\LoggerInterface::class)->error(
+                'UMN Cloud filesystem bootstrap failed before the Files landing page could be served.',
                 ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
             );
             return;

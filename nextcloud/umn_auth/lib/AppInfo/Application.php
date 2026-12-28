@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace OCA\UMNAuth\AppInfo;
 
+use OCA\UMNAuth\Listener\LoginCredentialsListener;
 use OCA\UMNAuth\Listener\PostLoginListener;
 use OCA\UMNAuth\UserBackend;
 use OCP\AppFramework\App;
@@ -11,7 +12,6 @@ use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\IConfig;
 use OCP\IUserManager;
-use OCP\User\Events\UserLoggedInEvent;
 
 /**
  * Register UMN as the authoritative identity backend before Nextcloud handles
@@ -26,9 +26,12 @@ final class Application extends App implements IBootstrap {
     }
 
     public function register(IRegistrationContext $context): void {
-        // Run after files_external's StorePasswordListener so the root DAV
-        // mount already has the encrypted login credentials.
-        $context->registerEventListener(UserLoggedInEvent::class, PostLoginListener::class, -100);
+        // Persist the password before files_external's PostLoginEvent listener
+        // (MountCacheService, priority 0) constructs the root DAV mount.
+        $context->registerEventListener(\OCP\User\Events\PostLoginEvent::class, LoginCredentialsListener::class, 100);
+        // Initialize the user root only after MountCacheService has registered
+        // the now-authenticated external root mount.
+        $context->registerEventListener(\OCP\User\Events\PostLoginEvent::class, PostLoginListener::class, -100);
         $userManager = $this->getContainer()->get(IUserManager::class);
         $config = $this->getContainer()->get(IConfig::class);
         $version = $config->getSystemValueString('version', '0.0.0');
