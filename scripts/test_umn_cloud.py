@@ -881,6 +881,20 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('"UMN_CLOUD_DATA_DIR": str(DATA_ROOT)', cloud_source)
         self.assertIn('env={**os.environ.copy(), "UMN_CLOUD_DATA_DIR": str(DATA_ROOT)}', cloud_source)
 
+    def test_webdav_delete_moves_to_vault_trash_without_creating_a_cache_snapshot(self):
+        cloud_source = (Path(__file__).resolve().parents[1] / "server" / "umn_cloud.py").read_text(encoding="utf-8")
+        delete_block = cloud_source.split('            if method == "DELETE":', 1)[1].split('            if method in {"MOVE", "COPY"}:', 1)[0]
+        self.assertIn('_cache_index_remove(user["user_id"], original)', delete_block)
+        self.assertIn('_queue_vault_sync()', delete_block)
+        self.assertNotIn('_cache_snapshot_start(', delete_block)
+        self.assertNotIn('X-UMN-Cache-Job-ID', delete_block)
+
+    def test_nextcloud_progress_ui_does_not_poll_after_webdav_delete(self):
+        script = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "js" / "cache-progress.js").read_text(encoding="utf-8")
+        mutation_filter = script.split("function isCloudMutation", 1)[1].split("const originalOpen", 1)[0]
+        self.assertIn("['PUT', 'MKCOL', 'MOVE', 'COPY']", mutation_filter)
+        self.assertNotIn("'DELETE'", mutation_filter)
+
     def test_nextcloud_cache_progress_uses_admin_tailscale_listener_and_valid_occ_syntax(self):
         root = Path(__file__).resolve().parents[1]
         workflow = (root / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
