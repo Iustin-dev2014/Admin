@@ -210,8 +210,25 @@
                 }, { once: true });
             }
             this.addEventListener('load', () => {
-                if (this.status >= 200 && this.status < 300) triggerPoll();
+                if (this.status >= 200 && this.status < 300) {
+                    triggerPoll();
+                    return;
+                }
+                // Do not leave the custom panel frozen at 28% when Nextcloud
+                // rejects the final DAV PUT/MOVE (for example with HTTP 403).
+                render({
+                    status: 'failed',
+                    error: 'Nextcloud rejected the file operation (HTTP ' + this.status + '). The upload was not confirmed; check the server-side access policy and retry.'
+                });
             }, { once: true });
+            this.addEventListener('error', () => render({
+                status: 'failed',
+                error: 'The connection ended before Nextcloud confirmed the file operation.'
+            }), { once: true });
+            this.addEventListener('abort', () => render({
+                status: 'failed',
+                error: 'The upload was cancelled before Nextcloud confirmed the file operation.'
+            }), { once: true });
         }
         return originalSend.apply(this, arguments);
     };
