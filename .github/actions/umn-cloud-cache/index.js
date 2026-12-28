@@ -114,16 +114,7 @@ function trackedUserPaths(dataDir,userId) {
 function readVaultFile(dataDir,root,userId,rel) {
  const full=path.join(root,...rel.split("/"));
  if(fs.existsSync(full)){const st=fs.lstatSync(full);if(st.isSymbolicLink()||!st.isFile())throw new Error("Unsafe UMN Cloud file: "+userId+"/"+rel);return fs.readFileSync(full);}
- try {
-  return execFileSync("git",["-C",dataDir,"show",":"+("users/"+userId+"/"+rel)],{encoding:null,maxBuffer:64*1024*1024});
- } catch(error) {
-  const detail=Buffer.isBuffer(error.stderr)?error.stderr.toString("utf8"):String(error.message||"");
-  // A file can be moved to trash or removed between a directory scan and
-  // materialization. Treat that one stale path as a concurrent mutation;
-  // the next coalesced snapshot will capture the committed state.
-  if(detail.includes("does not exist (neither on disk nor in the index)"))return null;
-  throw error;
- }
+ return execFileSync("git",["-C",dataDir,"show",":"+("users/"+userId+"/"+rel)],{encoding:null,maxBuffer:64*1024*1024});
 }
 function buildTrackedFolder(dataDir,root,userId,folderRel,trackedPaths,destination) {
  fs.rmSync(destination,{recursive:true,force:true});fs.mkdirSync(destination,{recursive:true});let bytes=0;
@@ -131,9 +122,7 @@ function buildTrackedFolder(dataDir,root,userId,folderRel,trackedPaths,destinati
  for(const rel of trackedPaths){if(!rel.startsWith(prefix))continue;const inner=rel.slice(prefix.length),parts=inner.split("/");
   for(let i=1;i<parts.length;i++)fs.mkdirSync(path.join(destination,...parts.slice(0,i)),{recursive:true});
   if(transientName(parts[parts.length-1]))continue;
-  const content=readVaultFile(dataDir,root,userId,rel);
-  if(content===null)continue;
-  const target=path.join(destination,...parts);
+  const content=readVaultFile(dataDir,root,userId,rel),target=path.join(destination,...parts);
   fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,content,{mode:0o600});bytes+=content.length;
  }
  return {digest:treeDigest(destination),bytes};
@@ -205,9 +194,7 @@ async function main() {
    const accountWork=path.join(workBase,sha(userId));fs.rmSync(accountWork,{recursive:true,force:true});fs.mkdirSync(accountWork,{recursive:true});
    try{
     for(const rel of filePaths){
-     const content=readVaultFile(dataDir,root,userId,rel);
-     if(content===null){console.log("[UMN Cloud Cache] Skipped a path removed during the Vault/cache handoff: "+userId+"/"+rel);continue;}
-     const digest=sha(content);
+     const content=readVaultFile(dataDir,root,userId,rel),digest=sha(content);
      const pathId=sha("umn-cloud-file-path-v2\0"+userId+"\0"+rel).slice(0,24),versionId=sha("umn-cloud-file-version-v2\0"+userId+"\0"+rel+"\0"+digest);
      const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2",staged=path.join(accountWork,"files",...rel.split("/"));
      fs.mkdirSync(path.dirname(staged),{recursive:true});fs.writeFileSync(staged,content,{mode:0o600});liveKeys.add(key);
