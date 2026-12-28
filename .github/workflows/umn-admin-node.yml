@@ -3104,8 +3104,8 @@ jobs:
             --legacy-host legacy.cloud.umn.internal \
             --share-host share.cloud.umn.internal 2>&1 | tee runtime/umn-nextcloud/auth-smoke.log; then
             NEXTCLOUD_AUTH_SMOKE_FAILED=1
-            if grep -Fq "unavailable external-storage error" runtime/umn-nextcloud/auth-smoke.log; then
-              echo "::error::UMN Cloud root storage is unavailable through Nextcloud; refusing to report Cloud as healthy."
+            if grep -Eiq 'unavailable external-storage error|cache-progress endpoint|browser-session.*(upload|DELETE)|cache snapshot job|DELETE unexpectedly created' runtime/umn-nextcloud/auth-smoke.log; then
+              echo "::error::UMN Cloud cache-progress or browser WebDAV upload/delete smoke failed; refusing to report Cloud as healthy."
               exit 1
             fi
             echo "::warning::Nextcloud identity smoke verification failed for a non-storage integration check. The HTTP service remains online."
@@ -3129,8 +3129,8 @@ jobs:
                 --legacy-host legacy.cloud.umn.internal \
                 --share-host share.cloud.umn.internal 2>&1 | tee runtime/umn-nextcloud/auth-smoke-after-password-rotation.log; then
                 NEXTCLOUD_AUTH_SMOKE_FAILED=1
-                if grep -Fq "unavailable external-storage error" runtime/umn-nextcloud/auth-smoke-after-password-rotation.log; then
-                  echo "::error::UMN Cloud root storage became unavailable after password rotation."
+                if grep -Eiq 'unavailable external-storage error|cache-progress endpoint|browser-session.*(upload|DELETE)|cache snapshot job|DELETE unexpectedly created' runtime/umn-nextcloud/auth-smoke-after-password-rotation.log; then
+                  echo "::error::UMN Cloud cache-progress or browser WebDAV upload/delete smoke failed after password rotation."
                   exit 1
                 fi
                 echo "::warning::Nextcloud password-rotation integration check failed for a non-storage reason; Nextcloud remains online."
@@ -3288,6 +3288,8 @@ jobs:
             runtime/umn-nextcloud/diagnostics.log
             runtime/umn-nextcloud/external-mounts.json
             runtime/umn-nextcloud/external-mounts-after.json
+            runtime/umn-nextcloud/auth-smoke.log
+            runtime/umn-nextcloud/auth-smoke-after-password-rotation.log
             runtime/umn-mail/health.log
             runtime/umn-mail/backup.log
           if-no-files-found: warn
