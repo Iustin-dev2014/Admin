@@ -21,3 +21,8 @@ UPLOAD ACCESS-CONTROL AND 28% PROGRESS FIX:
 - The upload progress UI must show a terminal error with the actual HTTP status for failed PUT/MOVE requests; never remain frozen at 28%.
 - Run the live Nextcloud external-storage smoke test, including 4 MiB PUT/GET integrity, MKCOL, MOVE, DELETE cleanup, and cache-progress endpoint verification.
 - Keep the existing permanent llama.cpp and model caches unchanged.
+
+
+DIAGNOSTIC RESTART:
+- Previous deployment run 52278822648 marked "Install and start Nextcloud with the shared UMN identity database and UMN WebDAV files" as failed. Cancel that run cleanly, preserve the newly saved permanent AI caches, and expose its job logs for diagnosis.
+- Re-run Admin Node from this exact main revision after cancellation. Do not clear any cache namespace again.
