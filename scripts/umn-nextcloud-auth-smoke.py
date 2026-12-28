@@ -377,6 +377,13 @@ def main() -> int:
                     f"HTTP {landing_page.status_code}; final path={landing_path}."
                 )
             print("PASS: authenticated Nextcloud home opens the UMN Cloud Files root.")
+            browser_requesttoken = files_form.request_token or valid_form.request_token
+            if not browser_requesttoken:
+                raise SystemExit("Authenticated Files page did not expose a fresh WebDAV requesttoken.")
+            browser_dav_headers = {
+                "requesttoken": browser_requesttoken,
+                "Content-Type": "text/plain",
+            }
 
             print(
                 "PASS: Nextcloud browser login accepted "
@@ -408,7 +415,7 @@ def main() -> int:
             browser_upload = valid_session.put(
                 progress_probe_url,
                 data=b"UMN browser-session cache-progress smoke",
-                headers={"Content-Type": "text/plain"},
+                headers=browser_dav_headers,
                 timeout=(8, 25),
             )
             if browser_upload.status_code not in {201, 204}:
@@ -442,7 +449,9 @@ def main() -> int:
                 )
             upload_job_id = upload_job["job_id"]
             browser_delete = valid_session.delete(
-                progress_probe_url, timeout=(8, 25)
+                progress_probe_url,
+                headers={"requesttoken": browser_requesttoken},
+                timeout=(8, 25),
             )
             if browser_delete.status_code not in {200, 204}:
                 raise SystemExit(
@@ -467,7 +476,11 @@ def main() -> int:
         finally:
             if progress_probe_uploaded:
                 try:
-                    valid_session.delete(progress_probe_url, timeout=(8, 25))
+                    valid_session.delete(
+                        progress_probe_url,
+                        headers={"requesttoken": browser_requesttoken},
+                        timeout=(8, 25),
+                    )
                 except requests.RequestException:
                     pass
 
