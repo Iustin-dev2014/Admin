@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 
-namespace OCA\\UMNAuth\\Listener;
+namespace OCA\UMNAuth\Listener;
 
-use OCA\\UMNAuth\\UserBackend;
-use OCP\\EventDispatcher\\Event;
-use OCP\\EventDispatcher\\IEventListener;
-use OCP\\User\\Events\\UserLoggedInEvent;
+use OCA\UMNAuth\UserBackend;
+use OCP\EventDispatcher\Event;
+use OCP\EventDispatcher\IEventListener;
+use OCP\User\Events\UserLoggedInEvent;
 
 /**
  * Initialize the shared UMN root storage only after the login-credentials

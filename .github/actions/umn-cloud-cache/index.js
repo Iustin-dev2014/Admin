@@ -205,7 +205,9 @@ async function main() {
    const accountWork=path.join(workBase,sha(userId));fs.rmSync(accountWork,{recursive:true,force:true});fs.mkdirSync(accountWork,{recursive:true});
    try{
     for(const rel of filePaths){
-     const content=readVaultFile(dataDir,root,userId,rel),digest=sha(content);
+     const content=readVaultFile(dataDir,root,userId,rel);
+     if(content===null){console.log("[UMN Cloud Cache] Skipped a path removed during the Vault/cache handoff: "+userId+"/"+rel);continue;}
+     const digest=sha(content);
      const pathId=sha("umn-cloud-file-path-v2\0"+userId+"\0"+rel).slice(0,24),versionId=sha("umn-cloud-file-version-v2\0"+userId+"\0"+rel+"\0"+digest);
      const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2",staged=path.join(accountWork,"files",...rel.split("/"));
      fs.mkdirSync(path.dirname(staged),{recursive:true});fs.writeFileSync(staged,content,{mode:0o600});liveKeys.add(key);

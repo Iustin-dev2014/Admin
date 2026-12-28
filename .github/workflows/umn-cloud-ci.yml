@@ -59,6 +59,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends php-cli php-sqlite3 php-curl
           php -l nextcloud/umn_auth/lib/UserBackend.php
+          php -l nextcloud/umn_auth/lib/Listener/PostLoginListener.php
           php -l nextcloud/umn_auth/lib/AppInfo/Application.php
           php -l nextcloud/umn_auth/lib/Controller/CacheProgressController.php
           php -l nextcloud/umn_auth/appinfo/routes.php

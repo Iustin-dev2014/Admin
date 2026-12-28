@@ -67,7 +67,7 @@ function loadRegisteredUserIds(){
   "rows=db.execute(\"SELECT user_id FROM accounts WHERE lower(trim(status))='active' AND COALESCE(CAST(email_verified_at AS INTEGER),0)>0 ORDER BY user_id\").fetchall()",
   "print(json.dumps([str(row[0]) for row in rows]))",
   "db.close()"
- ].join("\\n");
+ ].join("\n");
  const output=execFileSync("python3",["-c",code,database],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});
  const ids=JSON.parse(output);
  if(!Array.isArray(ids)||ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id)))throw new Error("The live UMN Identity database returned an invalid active-account scope.");

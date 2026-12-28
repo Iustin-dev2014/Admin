@@ -132,13 +132,13 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
      * Nextcloud's own home/storage metadata and does not copy or move user files.
      */
     public function initializeFirstLogin(string $uid): void {
-        $userManager = \\OC::$server->get(\\OCP\\IUserManager::class);
+        $userManager = \OC::$server->get(\OCP\IUserManager::class);
         $user = $userManager->get($uid);
         if ($user === null) {
             return;
         }
 
-        $config = \\OC::$server->get(\\OCP\\IConfig::class);
+        $config = \OC::$server->get(\OCP\IConfig::class);
         if ($config->getUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '0') === '1') {
             return;
         }
@@ -151,22 +151,22 @@ final class UserBackend extends \OC\User\Backend implements ICheckPasswordBacken
         try {
             $version = $config->getSystemValueString('version', '0.0.0');
             if (version_compare($version, '34.0.0', '>=')) {
-                $setupManager = \\OC::$server->get(\\OCP\\Files\\ISetupManager::class);
+                $setupManager = \OC::$server->get(\OCP\Files\ISetupManager::class);
                 if (!$setupManager->isSetupComplete($user)) {
                     $setupManager->setupForUser($user);
                 }
             } else {
-                \\OC_Util::setupFS($uid);
+                \OC_Util::setupFS($uid);
             }
 
             // Force resolution of the actual user root while credentials are
             // available. If WebDAV is briefly unreachable, leave the marker
             // unset so the next authenticated request retries safely.
-            $userFolder = \\OC::$server->get(\\OCP\\Files\\IRootFolder::class)->getUserFolder($uid);
+            $userFolder = \OC::$server->get(\OCP\Files\IRootFolder::class)->getUserFolder($uid);
             $userFolder->getId();
             $config->setUserValue($uid, 'umn_auth', 'filesystem_bootstrap_complete', '1');
-        } catch (\\Throwable $exception) {
-            \\OC::$server->get(\\Psr\\Log\\LoggerInterface::class)->warning(
+        } catch (\Throwable $exception) {
+            \OC::$server->get(\Psr\Log\LoggerInterface::class)->warning(
                 'UMN Cloud filesystem bootstrap deferred until the authenticated root WebDAV mount is available.',
                 ['app' => 'umn_auth', 'uid' => $uid, 'exception' => $exception]
             );
