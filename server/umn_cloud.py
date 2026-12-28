@@ -1577,14 +1577,15 @@ def register_cloud_routes(app, send_email):
                 with db() as conn:
                     conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
                                  (trash_id, user["user_id"], original, ".trash/" + trash_id, now()))
+                _cache_index_remove(user["user_id"], original)
                 _audit(user["user_id"], "webdav_delete", original)
                 vault_sync_queued = _queue_vault_sync()
-                cache_job_id, cache_error = _cache_snapshot_start(user, original, "folder" if was_directory else "file")
+                # DELETE moves the object into the encrypted Vault trash. It is
+                # not a new upload: do not enqueue a snapshot for the now-missing
+                # original path or start the cache-progress UI.
                 return Response(status=204, headers={
                     "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
                     "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
-                    "X-UMN-Cache-Job-ID": cache_job_id or "",
-                    "X-UMN-Cache-Status": "queued" if cache_job_id else (cache_error or "unavailable"),
                 })
             if method in {"MOVE", "COPY"}:
                 destination_header = request.headers.get("Destination", "")
