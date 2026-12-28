@@ -23,7 +23,7 @@ final class Application extends App implements IBootstrap {
         parent::__construct(self::APP_ID, $urlParams);
     }
 
-    public function register(IRegistrationContext $context): void {
+    public function register(IRegistrationContext $context): void {\n        // Run after files_external's StorePasswordListener so the root DAV\n        // mount already has the encrypted login credentials.\n        $context->registerEventListener(UserLoggedInEvent::class, PostLoginListener::class, -100);
         $userManager = $this->getContainer()->get(IUserManager::class);
         $config = $this->getContainer()->get(IConfig::class);
         $version = $config->getSystemValueString('version', '0.0.0');

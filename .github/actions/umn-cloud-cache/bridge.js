@@ -38,7 +38,7 @@ function scheduleSnapshotQueue(){
  snapshotStartTimer=setTimeout(()=>{
   snapshotStartTimer=null;
   runSnapshotQueue();
- },1500);
+ },3500);
 }
 function enqueueSnapshot(id,origin,userId=""){
  if(origin.kind==="periodic"&&(activeSnapshot||queue.some(item=>item.origin.kind==="periodic")))return null;
@@ -57,22 +57,61 @@ function enqueueSnapshot(id,origin,userId=""){
  scheduleSnapshotQueue();
  return id;
 }
+function loadRegisteredUserIds(){
+ const workspace=path.resolve(process.env.GITHUB_WORKSPACE||process.cwd());
+ const database=path.join(workspace,"database","umn-cloud","umn-cloud.sqlite3");
+ const code=[
+  "import json, sqlite3, sys",
+  "db=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True,timeout=10)",
+  "db.execute('PRAGMA busy_timeout=10000')",
+  "rows=db.execute(\"SELECT user_id FROM accounts WHERE lower(trim(status))='active' AND COALESCE(CAST(email_verified_at AS INTEGER),0)>0 ORDER BY user_id\").fetchall()",
+  "print(json.dumps([str(row[0]) for row in rows]))",
+  "db.close()"
+ ].join("\\n");
+ const output=execFileSync("python3",["-c",code,database],{encoding:"utf8",stdio:["ignore","pipe","pipe"]});
+ const ids=JSON.parse(output);
+ if(!Array.isArray(ids)||ids.some(id=>typeof id!=="string"||!/^[A-Za-z0-9_-]{1,128}$/.test(id)))throw new Error("The live UMN Identity database returned an invalid active-account scope.");
+ return ids;
+}
 function runSnapshotQueue(){
  if(activeSnapshot||!queue.length)return;
+ const job=queue[0];
+ let registeredUserIds;
+ try{registeredUserIds=loadRegisteredUserIds();}
+ catch(error){
+  queue.shift();
+  if(job.userId&&queuedUserJobs.get(job.userId)===job.id)queuedUserJobs.delete(job.userId);
+  writeJob(job.id,{status:"failed",stage:"Could not refresh the live UMN Identity account scope",percent:0,error:String(error.message||error).slice(0,300),origin:job.origin});
+  console.error("[UMN Cloud Cache] Cannot refresh live UMN Identity scope before snapshot:",error.message);
+  scheduleSnapshotQueue();
+  return;
+ }
+ queue.shift();
+ if(job.userId&&!registeredUserIds.includes(job.userId)){
+  if(queuedUserJobs.get(job.userId)===job.id)queuedUserJobs.delete(job.userId);
+  writeJob(job.id,{status:"complete",stage:"Snapshot skipped because this account is no longer active",percent:100,skipped:true,origin:job.origin});
+  console.log("[UMN Cloud Cache] Skipped stale snapshot request for an account no longer present in active UMN Identity.");
+  scheduleSnapshotQueue();
+  return;
+ }
  activeSnapshot=true;
- const job=queue.shift();
  if(job.userId){queuedUserJobs.delete(job.userId);activeUserJobs.set(job.userId,job.id);}
  const progressFile=jobPath(job.id);
- writeJob(job.id,{status:"running",stage:"Starting per-file and folder cache scan",percent:1,origin:job.origin});
+ writeJob(job.id,{status:"running",stage:"Waiting for the Admin-Vault write to finish",percent:1,origin:job.origin});
  const workerLogPath=path.resolve(process.env.GITHUB_WORKSPACE||process.cwd(),"logs","umn-cloud-cache-bridge.log");
  fs.mkdirSync(path.dirname(workerLogPath),{recursive:true});
  const workerLogFd=fs.openSync(workerLogPath,"a");
- const child=spawn(process.execPath,[path.join(__dirname,"index.js")],{
-  env:{...process.env,UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile,UMN_CLOUD_CACHE_USER_ID:job.userId||""},
+ const workspace=path.resolve(process.env.GITHUB_WORKSPACE||process.cwd());
+ const vaultLock=path.resolve(workspace,"runtime",".umn-cloud-vault-sync.lock");
+ // Hold a shared flock for the entire snapshot. Admin-Vault sync uses an
+ // exclusive flock on the same file, so Git index/tree reads cannot race a
+ // concurrent git add/commit/push.
+ const child=spawn("flock",["-s",vaultLock,process.execPath,path.join(__dirname,"index.js")],{
+  env:{...process.env,UMN_CLOUD_CACHE_USER_IDS:JSON.stringify(registeredUserIds),UMN_CLOUD_CACHE_BACKGROUND_RUN:"1",UMN_CLOUD_CACHE_PROGRESS_FILE:progressFile,UMN_CLOUD_CACHE_USER_ID:job.userId||""},
   stdio:["ignore",workerLogFd,workerLogFd]
  });
  fs.closeSync(workerLogFd);
- console.log("[UMN Cloud Cache] Worker started job="+job.id+" pid="+child.pid+"; detailed key creation, verification and retirement logs follow.");
+ console.log("[UMN Cloud Cache] Worker started job="+job.id+" pid="+child.pid+"; waiting for the shared Admin-Vault read lock before scanning.");
  let settled=false;
  const finish=(code,error=null)=>{
   if(settled)return;
