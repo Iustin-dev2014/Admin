@@ -914,6 +914,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertNotIn('_cache_snapshot_start(', delete_block)
         self.assertNotIn('X-UMN-Cache-Job-ID', delete_block)
 
+    def test_nextcloud_cache_progress_route_resolves_case_sensitive_controller_class(self):
+        routes = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "appinfo" / "routes.php").read_text(encoding="utf-8")
+        controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
+        self.assertIn("'name' => 'cacheProgress#latest'", routes)
+        self.assertIn("final class CacheProgressController", controller)
+        self.assertNotIn("'name' => 'cacheprogress#latest'", routes)
+
     def test_cache_progress_controller_is_read_only_and_returns_retryable_json(self):
         controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
         self.assertNotIn("initializeFirstLogin", controller)
