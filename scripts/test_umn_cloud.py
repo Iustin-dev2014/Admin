@@ -900,6 +900,8 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn("progress_payload", smoke)
         self.assertIn("valid_session.put(", smoke)
         self.assertIn("valid_session.delete(", smoke)
+        self.assertIn('"requesttoken": browser_requesttoken', smoke)
+        self.assertIn("browser_requesttoken = files_form.request_token or valid_form.request_token", smoke)
         self.assertIn("DELETE unexpectedly created a new cache snapshot key", smoke)
         self.assertLess(smoke.index("progress_status = valid_session.get"), smoke.index("if valid_result.status_code >= 400"))
 
