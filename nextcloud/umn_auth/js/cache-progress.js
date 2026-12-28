@@ -171,7 +171,8 @@
     }
 
     function isCloudMutation(method, url) {
-        // DELETE is a Vault-trash operation, not a cache snapshot operation.\n        return ['PUT', 'MKCOL', 'MOVE', 'COPY'].includes(method)
+        // DELETE is a Vault-trash operation, not a cache snapshot operation.
+        return ['PUT', 'MKCOL', 'MOVE', 'COPY'].includes(method)
             && /\/remote\.php\/(?:dav|webdav)\//i.test(url);
     }
 
