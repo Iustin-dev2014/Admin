@@ -1567,22 +1567,45 @@ def register_cloud_routes(app, send_email):
             if method == "DELETE":
                 if not target.exists() or target == _user_root(user):
                     return Response(status=404)
-                was_directory = target.is_dir()
                 trash_id = uuid.uuid4().hex
                 trash_root = _user_root(user) / ".trash"
-                trash_root.mkdir(exist_ok=True)
                 stored = trash_root / trash_id
                 original = str(target.relative_to(_user_root(user))).replace(os.sep, "/")
-                target.rename(stored)
-                with db() as conn:
-                    conn.execute("INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
-                                 (trash_id, user["user_id"], original, ".trash/" + trash_id, now()))
-                _cache_index_remove(user["user_id"], original)
-                _audit(user["user_id"], "webdav_delete", original)
-                vault_sync_queued = _queue_vault_sync()
-                # DELETE moves the object into the encrypted Vault trash. It is
-                # not a new upload: do not enqueue a snapshot for the now-missing
-                # original path or start the cache-progress UI.
+                try:
+                    trash_root.mkdir(mode=0o700, exist_ok=True)
+                    os.chmod(trash_root, 0o700)
+                    # Register restore metadata first. Roll it back if the move fails.
+                    with db() as conn:
+                        conn.execute(
+                            "INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
+                            (trash_id, user["user_id"], original, ".trash/" + trash_id, now()),
+                        )
+                    target.rename(stored)
+                except (OSError, sqlite3.Error):
+                    try:
+                        with db() as conn:
+                            conn.execute("DELETE FROM trash WHERE trash_id=?", (trash_id,))
+                    except Exception:
+                        current_app.logger.exception("UMN Cloud could not roll back failed WebDAV delete metadata.")
+                    current_app.logger.exception("UMN Cloud WebDAV delete failed for %s.", original)
+                    return Response(status=503, headers={"X-UMN-Delete-Status": "temporarily-unavailable"})
+                # The file is already safely in Vault trash. Secondary metadata
+                # and background sync must never turn a successful delete into
+                # an HTTP 500 that leaves Nextcloud believing the object remains.
+                try:
+                    _cache_index_remove(user["user_id"], original)
+                except Exception:
+                    current_app.logger.exception("UMN Cloud could not prune cache-index entries after delete of %s.", original)
+                try:
+                    _audit(user["user_id"], "webdav_delete", original)
+                except Exception:
+                    current_app.logger.exception("UMN Cloud could not audit completed WebDAV delete of %s.", original)
+                try:
+                    vault_sync_queued = bool(_queue_vault_sync())
+                except Exception:
+                    current_app.logger.exception("UMN Cloud could not queue Vault sync after delete of %s.", original)
+                    vault_sync_queued = False
+                # DELETE is a Vault-trash operation, never a cache snapshot.
                 return Response(status=204, headers={
                     "X-UMN-Vault-Synced": "queued" if vault_sync_queued else "unavailable",
                     "X-UMN-Vault-Sync-Queued": "true" if vault_sync_queued else "false",
