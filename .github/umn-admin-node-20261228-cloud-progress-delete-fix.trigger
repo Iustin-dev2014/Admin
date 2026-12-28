@@ -12,3 +12,12 @@ FINAL FOLLOW-UP:
 - Verify cache-progress endpoint returns HTTP 200 with a structured job and no HTTP 500/503 on cache-bridge errors.
 - Live smoke must prove browser-session upload, successful cache progress, WebDAV DELETE HTTP 204, and unchanged cache job ID after deletion.
 - The previous run has already saved the fresh llama.cpp/Qwen3 and Gemma caches successfully. Reuse those exact fresh cache keys; do not rebuild or clear them.
+
+
+UPLOAD ACCESS-CONTROL AND 28% PROGRESS FIX:
+- Deploy commits 97bb1802ae317ee83739a8438b36398ccab0af9a, c241af3d5cb759b5056f4f6edd9be3959c9d7ef3, f73a783adc480d3a38c29396266a5323316f4ef9 and 4a76d517511e7b4b7a10aa12c7ba8eafc8b57669.
+- Disable Nextcloud files_accesscontrol because UMN Cloud has no configured MIME/path upload-deny policy; verify it is absent from enabled apps.
+- Deploy UMN Auth app version 1.1.5 to bust cached JavaScript.
+- The upload progress UI must show a terminal error with the actual HTTP status for failed PUT/MOVE requests; never remain frozen at 28%.
+- Run the live Nextcloud external-storage smoke test, including 4 MiB PUT/GET integrity, MKCOL, MOVE, DELETE cleanup, and cache-progress endpoint verification.
+- Keep the existing permanent llama.cpp and model caches unchanged.
