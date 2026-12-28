@@ -1574,19 +1574,22 @@ def register_cloud_routes(app, send_email):
                 try:
                     trash_root.mkdir(mode=0o700, exist_ok=True)
                     os.chmod(trash_root, 0o700)
-                    # Register restore metadata first. Roll it back if the move fails.
-                    with db() as conn:
-                        conn.execute(
-                            "INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
-                            (trash_id, user["user_id"], original, ".trash/" + trash_id, now()),
-                        )
+                    # Move first, then commit restore metadata. If SQLite rejects
+                    # the record, put the object back at its original path.
                     target.rename(stored)
-                except (OSError, sqlite3.Error):
                     try:
                         with db() as conn:
-                            conn.execute("DELETE FROM trash WHERE trash_id=?", (trash_id,))
-                    except Exception:
-                        current_app.logger.exception("UMN Cloud could not roll back failed WebDAV delete metadata.")
+                            conn.execute(
+                                "INSERT INTO trash(trash_id,user_id,original_path,stored_path,deleted_at) VALUES(?,?,?,?,?)",
+                                (trash_id, user["user_id"], original, ".trash/" + trash_id, now()),
+                            )
+                    except (OSError, sqlite3.Error):
+                        try:
+                            stored.rename(target)
+                        except OSError:
+                            current_app.logger.exception("UMN Cloud could not roll back the physical WebDAV delete for %s.", original)
+                        raise
+                except (OSError, sqlite3.Error):
                     current_app.logger.exception("UMN Cloud WebDAV delete failed for %s.", original)
                     return Response(status=503, headers={"X-UMN-Delete-Status": "temporarily-unavailable"})
                 # The file is already safely in Vault trash. Secondary metadata
