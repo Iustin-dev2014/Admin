@@ -2557,6 +2557,18 @@ jobs:
           # force-install it or leave a dangling backend class in config.php.
           docker exec -u www-data umn-nextcloud php occ app:enable files_external
           docker exec -u www-data umn-nextcloud php occ app:enable files_sharing
+          # UMN Cloud has no Nextcloud file-access policy that should block valid uploads.
+          # The bundled Access Control app can return HTTP 403 for MIME/path rules; this
+          # surfaces in Files as "Operation is blocked by access control". Keep it disabled
+          # so upload permissions are governed by the verified writable UMN WebDAV mount.
+          ENABLED_ACCESS_CONTROL="$(docker exec -u www-data umn-nextcloud php occ app:list --enabled --output=json | python -c 'import json,sys; d=json.load(sys.stdin); print("true" if "files_accesscontrol" in (d.get("enabled") or {}) else "false")')"
+          if [ "$ENABLED_ACCESS_CONTROL" = "true" ]; then
+            docker exec -u www-data umn-nextcloud php occ app:disable files_accesscontrol
+            echo "[Nextcloud] Disabled files_accesscontrol: UMN Cloud does not apply MIME/path upload-deny rules."
+          else
+            echo "[Nextcloud] files_accesscontrol is already disabled; no upload-deny rules are active."
+          fi
+          test "$(docker exec -u www-data umn-nextcloud php occ app:list --enabled --output=json | python -c 'import json,sys; d=json.load(sys.stdin); print("true" if "files_accesscontrol" in (d.get("enabled") or {}) else "false")')" = "false"
           docker exec -u www-data umn-nextcloud php occ config:system:set shareapi_allow_links --type=boolean --value=true
           test "$(docker exec -u www-data umn-nextcloud php occ config:system:get shareapi_allow_links)" = "true"
           docker exec -u www-data umn-nextcloud php <<'PHP'
