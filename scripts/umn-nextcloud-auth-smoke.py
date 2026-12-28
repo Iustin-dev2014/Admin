@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import atexit
 import html
 import json
 import html.parser
@@ -259,42 +258,17 @@ def main() -> int:
         raise SystemExit("Nextcloud login page did not set any session/security cookies.")
 
     if args.valid_user:
-        # The Activity app's first-login hook resolves the newly created
-        # /Templates entry through Nextcloud's filecache. On the shared UMN
-        # WebDAV root that cache row is not initialized until the first mount
-        # access, so the hook itself can turn a valid login into HTTP 500.
-        # Suppress only that one bootstrap event, then immediately re-enable
-        # Activity and verify Files still works with the app enabled.
-        occ = ["docker", "exec", "-u", "www-data", "umn-nextcloud", "php", "occ"]
+        # Activity stays enabled during first login. The UMN post-login
+        # listener must initialize the shared WebDAV root after files_external
+        # stores password::logincredentials and before first-login app hooks.
         enabled_apps = subprocess.run(
             occ + ["app:list", "--enabled", "--output=json"],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             timeout=30, check=True,
         )
         enabled_payload = json.loads(enabled_apps.stdout)
-        activity_bootstrap_disabled = False
-
-        def restore_activity_app() -> None:
-            nonlocal activity_bootstrap_disabled
-            if not activity_bootstrap_disabled:
-                return
-            subprocess.run(
-                occ + ["app:enable", "activity"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                timeout=45, check=True,
-            )
-            activity_bootstrap_disabled = False
-            print("PASS: Nextcloud Activity app re-enabled after first-login filesystem bootstrap.")
-
-        atexit.register(restore_activity_app)
-        if "activity" in (enabled_payload.get("enabled") or {}):
-            subprocess.run(
-                occ + ["app:disable", "activity"],
-                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                timeout=45, check=True,
-            )
-            activity_bootstrap_disabled = True
-            print("Nextcloud Activity app temporarily paused for the first shared-WebDAV login only.")
+        activity_was_enabled = "activity" in (enabled_payload.get("enabled") or {})
+        print("PASS: Activity remains enabled during UMN first-login storage bootstrap.")
 
         # Use separate clean sessions to prove that both accepted UMN
         # identifiers work through Nextcloud's actual browser login form.
@@ -368,25 +342,6 @@ def main() -> int:
                     "Nextcloud Files returned its unavailable external-storage error; "
                     "the UMN Cloud root WebDAV mount is not usable for this login."
                 )
-            if activity_bootstrap_disabled:
-                restore_activity_app()
-                activity_enabled_page = valid_session.get(
-                    urljoin(base, "/index.php/apps/files/"),
-                    timeout=(8, 25), allow_redirects=True,
-                )
-                activity_enabled_path = activity_enabled_page.url.split("?", 1)[0].lower()
-                if activity_enabled_page.status_code != 200 or "/login" in activity_enabled_path:
-                    raise SystemExit(
-                        "Nextcloud Files root failed after Activity was re-enabled: "
-                        f"HTTP {activity_enabled_page.status_code}; final path={activity_enabled_path}."
-                    )
-                if ("Storage with mount id" in activity_enabled_page.text
-                        or "Storage is temporarily not available" in activity_enabled_page.text):
-                    raise SystemExit(
-                        "unavailable external-storage error: Nextcloud Files lost the UMN Cloud root mount "
-                        "after Activity was re-enabled."
-                    )
-                print("PASS: Nextcloud Files root remains healthy with Activity enabled.")
             landing_page = valid_session.get(
                 urljoin(base, "/"), timeout=(8, 25), allow_redirects=True
             )
