@@ -1,0 +1,7 @@
+Deploy only the latest main revision's UMN Cloud and Nextcloud fixes:
+- Deploy the transactional WebDAV DELETE-to-Vault-trash fix. A successful move to trash must return HTTP 204 even if cache-index cleanup, audit logging, or background Vault sync has a transient error. Failed physical moves must roll back their trash metadata and return a controlled 503.
+- Deploy the read-only Nextcloud cache-progress endpoint. It must not initialize user filesystems during polling and must return structured HTTP 200 JSON with a failed progress job when the optional cache bridge is unavailable, never HTTP 500/503 for progress-only failures.
+- Deploy UMN Shared Identity app version 1.1.4 and the updated cache-progress JavaScript.
+- Preserve all existing Cloud files, trash entries, cache snapshots, model caches, databases, mailboxes, accounts, workspaces, services and all unrelated settings. Do not clear or reset any cache namespace.
+- Run the live Nextcloud browser-session upload, cache-progress polling and WebDAV DELETE smoke checks. Verify upload progress, then delete the probe file and confirm DELETE returns 204 and does not create a new cache key.
+- Report success only after the Admin Node workflow and live smoke checks complete successfully.
