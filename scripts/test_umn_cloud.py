@@ -916,6 +916,13 @@ class UmnCloudTests(unittest.TestCase):
         self.assertNotIn('_cache_snapshot_start(', delete_block)
         self.assertNotIn('X-UMN-Cache-Job-ID', delete_block)
 
+    def test_admin_workflow_rechecks_live_nextcloud_upload_access_policy(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "umn-admin-node.yml").read_text(encoding="utf-8")
+        self.assertIn("Enforce UMN Cloud upload access policy after Nextcloud startup", workflow)
+        self.assertIn("occ app:disable files_accesscontrol", workflow)
+        self.assertIn("files_accesscontrol is still enabled", workflow)
+        self.assertIn("umn-nextcloud-upload-access-policy", workflow)
+
     def test_nextcloud_cache_progress_route_resolves_case_sensitive_controller_class(self):
         routes = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "appinfo" / "routes.php").read_text(encoding="utf-8")
         controller = (Path(__file__).resolve().parents[1] / "nextcloud" / "umn_auth" / "lib" / "Controller" / "CacheProgressController.php").read_text(encoding="utf-8")
