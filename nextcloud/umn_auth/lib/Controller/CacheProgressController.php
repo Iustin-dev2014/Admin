@@ -10,7 +10,6 @@ use OCP\Http\Client\IClientService;
 use OCP\IRequest;
 use OCP\IUserSession;
 use OCP\Util;
-use OCA\UMNAuth\UserBackend;
 
 final class CacheProgressController extends Controller {
     public function __construct(
@@ -30,19 +29,9 @@ final class CacheProgressController extends Controller {
                 return new JSONResponse(['ok' => false, 'error' => 'authentication_required'], 401);
             }
 
-            // This endpoint runs only after Nextcloud has established the
-            // authenticated session, so logincredentials for the root WebDAV
-            // mount are now available. Bootstrap the native user filesystem
-            // here rather than inside the password-check callback.
-            try {
-                (new UserBackend())->initializeFirstLogin($user->getUID());
-            } catch (\Throwable $bootstrapError) {
-                Util::writeLog(
-                    $this->appName,
-                    'UMN Cloud post-login filesystem bootstrap was deferred: ' . get_class($bootstrapError) . ': ' . $bootstrapError->getMessage(),
-                    Util::WARN
-                );
-            }
+            // Filesystem bootstrap is handled once by PostLoginListener after
+            // external-mount credentials are registered. Progress polling is
+            // read-only and must never mutate or initialize a user's filesystem.
 
             $tokenPath = '/run/umn-cloud-cache-bridge.token';
             $token = @file_get_contents($tokenPath);
@@ -102,10 +91,15 @@ final class CacheProgressController extends Controller {
                 'UMN Cloud cache progress controller failed: ' . get_class($error) . ': ' . $error->getMessage(),
                 Util::ERROR
             );
+            // An optional cache bridge outage must not turn a successful
+            // WebDAV upload into a failed operation in the Files interface.
             return new JSONResponse([
-                'ok' => false,
-                'error' => 'cache_progress_temporarily_unavailable',
-            ], 503);
+                'ok' => true,
+                'job' => [
+                    'status' => 'failed',
+                    'error' => 'Cache progress is temporarily unavailable; the file remains saved.',
+                ],
+            ], 200);
         }
     }
 }
