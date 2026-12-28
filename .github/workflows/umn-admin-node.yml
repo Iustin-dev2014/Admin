@@ -3166,6 +3166,28 @@ jobs:
           fi
           echo "Nextcloud admin password is stored root-only at /run/umn-nextcloud-admin-password."
           
+      - name: Enforce UMN Cloud upload access policy after Nextcloud startup
+        id: umn-nextcloud-upload-access-policy
+        if: ${{ always() && !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! docker inspect -f '{{.State.Running}}' umn-nextcloud 2>/dev/null | grep -qx true; then
+            echo "::error::Nextcloud is not running; cannot verify the live UMN Cloud upload access policy."
+            docker ps -a --filter name=umn-nextcloud --no-trunc || true
+            exit 1
+          fi
+          enabled="$(docker exec -u www-data umn-nextcloud php occ app:list --enabled --output=json | python -c 'import json,sys; d=json.load(sys.stdin); print("true" if "files_accesscontrol" in (d.get("enabled") or {}) else "false")')"
+          if [ "$enabled" = "true" ]; then
+            docker exec -u www-data umn-nextcloud php occ app:disable files_accesscontrol
+          fi
+          verified="$(docker exec -u www-data umn-nextcloud php occ app:list --enabled --output=json | python -c 'import json,sys; d=json.load(sys.stdin); print("true" if "files_accesscontrol" in (d.get("enabled") or {}) else "false")')"
+          if [ "$verified" != "false" ]; then
+            echo "::error::Nextcloud files_accesscontrol is still enabled and can reject valid UMN Cloud uploads."
+            exit 1
+          fi
+          echo "[Nextcloud] PASS: files_accesscontrol is disabled in the live instance; no MIME/path access-control rule can block UMN Cloud uploads."
+
       - name: Verify UMN Mail and shared HTTPS ingress after Nextcloud
         id: umn-mail-post-nextcloud-health
         if: ${{ !cancelled() && steps.umn-mail-service.outcome == 'success' && steps.umn-nextcloud-service.outcome == 'success' }}
