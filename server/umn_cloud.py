@@ -542,8 +542,12 @@ def _safe_relative(value):
     path = PurePosixPath(raw)
     if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
         raise ValueError("Invalid file path.")
-    if any(part.startswith(".") and part not in {".trash"} for part in path.parts):
-        raise ValueError("Hidden system paths are not accessible.")
+    # Nextcloud probes and writes dot-prefixed transfer files (for example
+    # .umn-progress-smoke-*.txt and .ocTransferId*.part) before committing
+    # an upload. They are ordinary user files, not system paths. Keep only
+    # UMN's own folder marker reserved; traversal and symlinks remain blocked.
+    if any(part == ".umn-folder" for part in path.parts):
+        raise ValueError("Reserved UMN system path is not accessible.")
     return path
 
 
