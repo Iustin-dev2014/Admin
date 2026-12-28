@@ -261,6 +261,7 @@ def main() -> int:
         # Activity stays enabled during first login. The UMN post-login
         # listener must initialize the shared WebDAV root after files_external
         # stores password::logincredentials and before first-login app hooks.
+        occ = ["docker", "exec", "-u", "www-data", "umn-nextcloud", "php", "occ"]
         enabled_apps = subprocess.run(
             occ + ["app:list", "--enabled", "--output=json"],
             text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -268,7 +269,10 @@ def main() -> int:
         )
         enabled_payload = json.loads(enabled_apps.stdout)
         activity_was_enabled = "activity" in (enabled_payload.get("enabled") or {})
-        print("PASS: Activity remains enabled during UMN first-login storage bootstrap.")
+        if activity_was_enabled:
+            print("PASS: Activity remains enabled during UMN first-login storage bootstrap.")
+        else:
+            print("Activity was already disabled; the smoke test did not change its state.")
 
         # Use separate clean sessions to prove that both accepted UMN
         # identifiers work through Nextcloud's actual browser login form.
