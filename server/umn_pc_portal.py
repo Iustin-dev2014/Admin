@@ -168,7 +168,7 @@ def refreshed(row):
  if d["state"] not in {"queued","starting","ready"} or not d.get("workflow_run_id"):return d
  try:
   snap=tailscale_peer_snapshot();rid=int(d["workflow_run_id"])
-  p=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and x.get("Online") is True),None)
+  p=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and x.get("Online") is True and "tag:umn-instance" in (x.get("Tags") or [])),None)
   if p:
    ip=next((str(v) for v in p.get("TailscaleIPs",[]) if str(v).startswith("100.")),"")
    if ip:
