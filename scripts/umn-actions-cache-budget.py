@@ -147,7 +147,13 @@ def prune(repo: str, token: str) -> int:
         if not isinstance(cache_id, int) or cache_id <= 0:
             raise RuntimeError("Refusing to delete a cache with an invalid numeric ID.")
         url = f"https://api.github.com/repos/{repo}/actions/caches/{cache_id}"
-        status, _ = api_request(url, token, "DELETE")
+        try:
+            status, _ = api_request(url, token, "DELETE")
+        except RuntimeError as error:
+            if "HTTP 404" in str(error):
+                print(f"[UMN Cache Budget] Cache id={cache_id} was already evicted; continuing.")
+                continue
+            raise
         if status != 204:
             raise RuntimeError(f"GitHub did not confirm deletion of disposable cache {cache_id}.")
         deleted += 1
@@ -189,7 +195,7 @@ def check(
     elif candidate > max_entry_bytes:
         reason = f"candidate exceeds per-entry cap ({candidate}>{max_entry_bytes})"
         allowed = False
-    elif any(str(item.get("key", "")) == key for item in caches):
+    elif any(str(item.get("key", "")) == key and str(item.get("ref", "")) == "refs/heads/main" for item in caches):
         reason = "cache key already exists; immutable cache will not be overwritten"
         allowed = False
     else:
