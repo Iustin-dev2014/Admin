@@ -957,6 +957,14 @@ class UmnCloudTests(unittest.TestCase):
         self.assertIn('files_external:config "$ROOT_MOUNT_ID" secure false', nextcloud_step)
         self.assertNotIn('files_external:config "$ROOT_MOUNT_ID" set ', nextcloud_step)
 
+    def test_bulwark_nginx_quotes_pc_session_regex_quantifiers(self):
+        service = (Path(__file__).resolve().parents[1] / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
+        self.assertIn('location ~ "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/queue$" {{', service)
+        self.assertIn('location ~ "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$" {{', service)
+        self.assertIn('rewrite "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$" /$3 break;', service)
+        self.assertNotIn('location ~ ^/session/([a-f0-9]{{24}})', service)
+        self.assertNotIn('rewrite ^/session/([a-f0-9]{{24}})', service)
+
     def test_admin_mail_console_password_matches_the_active_bulwark_credential(self):
         root = Path(__file__).resolve().parents[1]
         service = (root / "scripts" / "umn-mail-service.py").read_text(encoding="utf-8")
