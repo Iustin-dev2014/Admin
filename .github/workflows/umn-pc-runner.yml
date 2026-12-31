@@ -166,21 +166,30 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $msi = Join-Path $env:RUNNER_TEMP 'tightvnc.msi'
           Invoke-WebRequest 'https://www.tightvnc.com/download/2.8.91/tightvnc-2.8.91-gpl-setup-64bit.msi' -OutFile $msi
-          $args = @('/i', $msi, '/quiet', '/norestart', 'ADDLOCAL=Server', 'SERVER_REGISTER_AS_SERVICE=1', 'SERVER_ADD_FIREWALL_EXCEPTION=0', 'SET_LOOPBACKONLY=1', 'VALUE_OF_LOOPBACKONLY=1', 'SET_ALLOWLOOPBACK=1', 'VALUE_OF_ALLOWLOOPBACK=1', 'SET_USEVNCAUTHENTICATION=0', 'VALUE_OF_USEVNCAUTHENTICATION=0')
-          $install = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+          $msiArguments = @('/i', $msi, '/quiet', '/norestart', 'ADDLOCAL=Server', 'SERVER_REGISTER_AS_SERVICE=1', 'SERVER_ADD_FIREWALL_EXCEPTION=0', 'SET_LOOPBACKONLY=1', 'VALUE_OF_LOOPBACKONLY=1', 'SET_ALLOWLOOPBACK=1', 'VALUE_OF_ALLOWLOOPBACK=1', 'SET_USEVNCAUTHENTICATION=0', 'VALUE_OF_USEVNCAUTHENTICATION=0')
+          $install = Start-Process msiexec.exe -ArgumentList $msiArguments -Wait -PassThru
           if ($install.ExitCode -notin @(0, 3010)) { throw "TightVNC installation failed: $($install.ExitCode)" }
           $reg = 'HKLM:\SOFTWARE\TightVNC\Server'
           Set-ItemProperty $reg -Name AllowLoopback -Type DWord -Value 1
           Set-ItemProperty $reg -Name LoopbackOnly -Type DWord -Value 1
           Start-Service tvnserver
-          if (-not (Test-NetConnection 127.0.0.1 -Port 5900 -InformationLevel Quiet)) { throw 'VNC loopback endpoint failed.' }
+          $vncReady = $false
+          for ($attempt = 0; $attempt -lt 20; $attempt++) {
+            if (Test-NetConnection 127.0.0.1 -Port 5900 -InformationLevel Quiet) { $vncReady = $true; break }
+            Start-Sleep -Seconds 1
+          }
+          if (-not $vncReady) { throw 'VNC loopback endpoint failed after 20 seconds.' }
           $novnc = Join-Path $env:RUNNER_TEMP 'noVNC'
           git clone --depth 1 https://github.com/novnc/noVNC.git $novnc
-          python -m pip install --disable-pip-version-check websockify
+          $pythonPackages = Join-Path $env:ProgramData 'UMN-PC\python-packages'
+          New-Item -ItemType Directory -Path $pythonPackages -Force | Out-Null
+          python -m pip install --disable-pip-version-check --target $pythonPackages websockify
+          $env:PYTHONPATH = $pythonPackages
           $bridge = Start-Process python -ArgumentList @('-m', 'websockify', '--web', $novnc, "$env:PC_TAILSCALE_IP`:6080", '127.0.0.1:5900') -PassThru -WindowStyle Hidden
           Start-Sleep -Seconds 4
-          if ($bridge.HasExited -or -not (Test-NetConnection $env:PC_TAILSCALE_IP -Port 6080 -InformationLevel Quiet)) { throw 'noVNC bridge failed to bind to Tailscale.' }
           New-NetFirewallRule -DisplayName 'UMN Admin Tailnet noVNC' -Direction Inbound -Action Allow -Protocol TCP -LocalAddress $env:PC_TAILSCALE_IP -LocalPort 6080 -RemoteAddress $env:ADMIN_IP -Profile Any | Out-Null
+          Start-Sleep -Seconds 3
+          if ($bridge.HasExited -or -not (Test-NetConnection $env:PC_TAILSCALE_IP -Port 6080 -InformationLevel Quiet)) { throw 'noVNC bridge failed to bind to Tailscale.' }
           $http = Invoke-WebRequest "http://$env:PC_TAILSCALE_IP`:6080/vnc.html" -UseBasicParsing -TimeoutSec 10
           if ($http.StatusCode -ne 200) { throw 'noVNC health check failed.' }
       - name: Arm Windows startup recovery and verify restart state
@@ -199,6 +208,7 @@ jobs:
             admin_ip = $env:ADMIN_IP
             tailscale_ip = $env:PC_TAILSCALE_IP
             python = $python
+            python_packages = (Join-Path $env:ProgramData 'UMN-PC\python-packages')
             novnc = (Join-Path $env:RUNNER_TEMP 'noVNC')
             expires_utc = [DateTime]::UtcNow.AddMinutes([int]${{ inputs.session_minutes }}).ToString('o')
           }
@@ -211,6 +221,11 @@ jobs:
           function Write-RecoveryLog([string]$message) {
             $line = "[$([DateTime]::UtcNow.ToString('o'))] $message"
             Add-Content -Path $logPath -Value $line -Encoding utf8
+            try {
+              Write-EventLog -LogName Application -Source 'UMN-PC-Recovery' -EntryType Information -EventId 100 -Message $line
+            } catch {
+              Add-Content -Path $logPath -Value ("[EVENT LOG WARNING] " + $_.Exception.Message) -Encoding utf8
+            }
             Write-Output $line
           }
           try {
@@ -226,8 +241,15 @@ jobs:
             $tsService = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
             if ($tsService -and $tsService.Status -ne 'Running') { Start-Service Tailscale; Start-Sleep 5 }
             if (Test-Path $ts) {
-              $ip = (& $ts ip -4 | Select-Object -First 1).Trim()
-              if ($ip -ne [string]$state.tailscale_ip) { Write-RecoveryLog '[RECOVERY WARNING] Tailscale IPv4 changed; Admin Node may need a refreshed peer mapping.' }
+              & $ts up "--hostname=umn-pc-$($state.workflow_run_id)" '--advertise-tags=tag:umn-instance' '--accept-routes=false' | Out-Null
+              if ($LASTEXITCODE -ne 0) { Write-RecoveryLog '[TAILSCALE RECOVERY FAILED] tailscale up could not restore the saved node identity.'; exit 6 }
+              $ipOutput = & $ts ip -4
+              $ip = if ($ipOutput) { ([string]($ipOutput | Select-Object -First 1)).Trim() } else { '' }
+              if ($ip -notmatch '^100\\.') { Write-RecoveryLog '[TAILSCALE RECOVERY FAILED] No Tailscale IPv4 address was assigned.'; exit 6 }
+              if ($ip -ne [string]$state.tailscale_ip) { Write-RecoveryLog '[RECOVERY WARNING] Tailscale IPv4 changed; Admin Node peer inventory will refresh it.' }
+            } else {
+              Write-RecoveryLog '[TAILSCALE RECOVERY FAILED] Tailscale CLI is missing.'
+              exit 6
             }
             $ssh = Get-Service -Name sshd -ErrorAction SilentlyContinue
             if ($ssh -and $ssh.Status -ne 'Running') { Start-Service sshd }
@@ -242,8 +264,9 @@ jobs:
             Write-RecoveryLog '[VNC RECOVERED] TightVNC is accepting local connections.'
             $bridgeReady = Test-NetConnection ([string]$state.tailscale_ip) -Port 6080 -InformationLevel Quiet
             if (!$bridgeReady) {
-              $args = @('-m','websockify','--web',[string]$state.novnc,([string]$state.tailscale_ip + ':6080'),'127.0.0.1:5900')
-              Start-Process -FilePath ([string]$state.python) -ArgumentList $args -WindowStyle Hidden
+              $env:PYTHONPATH = [string]$state.python_packages
+              $bridgeArguments = @('-m','websockify','--web',[string]$state.novnc,([string]$state.tailscale_ip + ':6080'),'127.0.0.1:5900')
+              Start-Process -FilePath ([string]$state.python) -ArgumentList $bridgeArguments -WindowStyle Hidden
               Start-Sleep 5
             }
             if (!(Test-NetConnection ([string]$state.tailscale_ip) -Port 6080 -InformationLevel Quiet)) {
