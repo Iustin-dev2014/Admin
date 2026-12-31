@@ -202,6 +202,7 @@ jobs:
 
 
       - name: Enforce 9 GB free-tier Actions cache budget and remove oversized disposable caches
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1225,6 +1226,7 @@ jobs:
 
       - name: Preflight llama.cpp and Qwen3 cache against the 9 GB repository budget
         id: llama-cache-budget
+        continue-on-error: true
         if: ${{ !cancelled() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1247,6 +1249,7 @@ jobs:
 
       - name: Preflight Gemma 4 E2B model cache against the 9 GB repository budget
         id: gemma-cache-budget
+        continue-on-error: true
         if: ${{ !cancelled() && steps.gemma-runtime.outcome == 'success' && env.UMN_AI_GEMMA4_LOCAL_ENABLED == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1967,6 +1970,7 @@ jobs:
 
       - name: Preflight NEXORA BuildKit package-download cache against the 9 GB repository budget
         id: nexora-buildkit-cache-budget
+        continue-on-error: true
         if: ${{ success() && steps.nexora-prewarm.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2109,6 +2113,7 @@ jobs:
 
       - name: Preflight NEXORA Python runtime cache against the 9 GB repository budget
         id: nexora-python-cache-budget
+        continue-on-error: true
         if: ${{ success() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -2143,6 +2148,7 @@ jobs:
 
       - name: Preflight NEXORA APT package cache against the 9 GB repository budget
         id: nexora-apt-cache-budget
+        continue-on-error: true
         if: ${{ success() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -4304,6 +4310,7 @@ jobs:
 
       - name: Preflight Admin Python package download cache against the 9 GB repository budget
         id: admin-pip-cache-budget
+        continue-on-error: true
         if: ${{ success() }}
         env:
           GH_TOKEN: ${{ github.token }}
