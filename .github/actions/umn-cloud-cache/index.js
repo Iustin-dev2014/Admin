@@ -179,6 +179,7 @@ async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefi
    reportProgress("New immutable cache committed and verified",key,{cache_id:committed.id});
    return true;
   }catch(error){
+   if(String(error&&error.message||error).includes("Staged cache SHA-256 mismatch"))throw error;
    cacheInventoryAvailable=false;
    console.log("[UMN Cloud Cache] WARNING: optional cache upload/verification failed; further cache writes are disabled for this checkpoint. Admin-Vault remains authoritative. "+String(error&&error.message||error));
    progressDone++;reportProgress("Optional Actions cache upload failed; Vault data remains authoritative",key,{status:"running",cache_skipped:true});
