@@ -68,6 +68,13 @@ def pc_configured_repositories():
  return sorted(values,key=str.lower)
 
 def public(r):return {k:r.get(k) for k in ("id","display_name","os","memory_gib","vcpu","state","workflow_run_id","created_at","updated_at","error")}
+def admin_inventory():
+ with db() as c:rows=c.execute("SELECT * FROM pc_instances ORDER BY created_at DESC LIMIT 200").fetchall()
+ items=[]
+ for row in rows:
+  d=refreshed(row)
+  items.append({**public(d),"username":str(d.get("username") or ""),"repository":str(d.get("repository") or ""),"tailscale_ip":str(d.get("tailscale_ip") or "")})
+ return items
 def ssh_pub():
  with SSH_KEY_LOCK:
   d=ROOT/"runtime"/"pc-ssh"
@@ -114,7 +121,7 @@ def deliver(repo,rid,pid,private):
  archive_response=requests.get(base+"/actions/artifacts/"+str(art["id"])+"/zip",headers=h,timeout=30)
  if archive_response.status_code!=200:raise RuntimeError(f"PC key artifact download failed HTTP {archive_response.status_code}.")
  with zipfile.ZipFile(io.BytesIO(archive_response.content)) as z:
-  ns=[n for n in z.namelist() if n.endswith("pc-public-key.json")]
+  ns=[n for n in z.namelist() if n.rsplit("/",1)[-1]=="pc-public.json" and not n.endswith("/")]
   if len(ns)!=1:raise RuntimeError("Invalid PC public-key artifact.")
   pdata=json.loads(z.read(ns[0]).decode())
  runid=int(run["id"])
