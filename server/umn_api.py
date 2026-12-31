@@ -58,7 +58,7 @@ from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
 from umn_cloud import register_cloud_routes as _umn_register_cloud_routes
-from umn_pc_portal import register_pc_portal as _register_pc_portal
+from umn_pc_portal import register_pc_portal as _register_pc_portal, db as _pc_db
 
 from umn_personal_runner_admin import (
     personal_runner_peers as _personal_runner_peers,
@@ -8977,12 +8977,35 @@ def dashboard_data():
     except Exception as exc:
         app.logger.warning("Unable to refresh Personal Runner inventory for DASHBIRD SSH: %s", exc)
         personal_runners = []
+    personal_pcs = []
+    try:
+        with _pc_db() as pc_connection:
+            pc_rows = pc_connection.execute(
+                "SELECT workflow_run_id,tailscale_ip,state,display_name FROM pc_instances WHERE state IN ('starting','ready') AND workflow_run_id IS NOT NULL"
+            ).fetchall()
+        pc_snapshot = _personal_runner_tailscale_snapshot()
+        for pc_row in pc_rows:
+            run_id = str(int(pc_row["workflow_run_id"] or 0))
+            peer = next((peer for peer in (pc_snapshot.get("Peer") or {}).values()
+                         if isinstance(peer, dict)
+                         and str(peer.get("HostName") or "").split(".")[0] == "umn-pc-" + run_id
+                         and peer.get("Online") is True
+                         and "tag:umn-instance" in (peer.get("Tags") or [])), None)
+            if not peer:
+                continue
+            peer_ip = next((str(value) for value in (peer.get("TailscaleIPs") or []) if str(value).startswith("100.")), "")
+            if peer_ip and peer_ip == str(pc_row["tailscale_ip"] or ""):
+                personal_pcs.append({"run_id": run_id, "hostname": "umn-pc-" + run_id, "ip": peer_ip,
+                                     "online": True, "label": str(pc_row["display_name"] or "Windows PC"),
+                                     "target_id": "personal-pc-" + run_id, "platform": "windows"})
+    except Exception as exc:
+        app.logger.warning("Unable to refresh Windows PC inventory for DASHBIRD SSH: %s", exc)
     return jsonify(ok=True, total=len(items),
                    online=sum(1 for x in items if x["online"]),
                    connected=sum(1 for x in items if x["runner_connected"]),
                    updated_at=registry.get("updated_at"),
                    registration_epoch=int(registry.get("registration_epoch", 1)),
-                   instances=items, commands=commands, personal_runners=personal_runners)
+                   instances=items, commands=commands, personal_runners=personal_runners, personal_pcs=personal_pcs)
 
 
 
@@ -9041,6 +9064,45 @@ def dashboard_ssh_connect():
             return jsonify(ok=False, error=f"Unable to verify Admin Tailscale state: {type(exc).__name__}."), 503
         command = ["sudo", "-n", "-i"] if os.geteuid() != 0 else ["/bin/bash", "-l"]
         label = "UMN Admin Node"
+    elif re.fullmatch(r"personal-pc-\d{6,20}", target_id):
+        run_id = target_id.removeprefix("personal-pc-")
+        try:
+            with _pc_db() as pc_connection:
+                pc_row = pc_connection.execute(
+                    "SELECT workflow_run_id,tailscale_ip,state FROM pc_instances WHERE workflow_run_id=? ORDER BY created_at DESC LIMIT 1",
+                    (int(run_id),),
+                ).fetchone()
+            if not pc_row or pc_row["state"] != "ready":
+                return jsonify(ok=False, error="This Windows PC is not in the ready state."), 409
+            snapshot = _personal_runner_tailscale_snapshot()
+            peer = next((item for item in (snapshot.get("Peer") or {}).values()
+                         if isinstance(item, dict)
+                         and str(item.get("HostName") or "").split(".")[0] == "umn-pc-" + run_id
+                         and item.get("Online") is True
+                         and "tag:umn-instance" in (item.get("Tags") or [])), None)
+            if not peer:
+                return jsonify(ok=False, error="The exact Windows PC Tailscale peer is offline; SSH was not attempted."), 409
+            peer_ip = next((str(value) for value in (peer.get("TailscaleIPs") or []) if str(value).startswith("100.")), "")
+            if not peer_ip or peer_ip != str(pc_row["tailscale_ip"] or ""):
+                return jsonify(ok=False, error="Windows PC Tailscale identity does not match the stored enrollment record."), 409
+            key_path = ROOT / "runtime" / "pc-ssh" / "admin_ed25519"
+            if not key_path.is_file():
+                return jsonify(ok=False, error="The Admin Node Windows PC SSH identity is unavailable."), 503
+            ssh_client = shutil.which("ssh")
+            if not ssh_client:
+                return jsonify(ok=False, error="OpenSSH client is not installed on the Admin Node."), 503
+            known_hosts = ROOT / "runtime" / "pc-ssh" / ("known_hosts-" + run_id)
+            known_hosts.parent.mkdir(parents=True, exist_ok=True)
+            command = [
+                ssh_client, "-tt", "-i", str(key_path), "-o", "IdentitiesOnly=yes",
+                "-o", "StrictHostKeyChecking=accept-new", "-o", "UserKnownHostsFile=" + str(known_hosts),
+                "-o", "ConnectTimeout=8", "-o", "ServerAliveInterval=30",
+                "-o", "ServerAliveCountMax=3", "runneradmin@" + peer_ip,
+            ]
+            label = "UMN Windows PC #" + run_id
+        except Exception as exc:
+            app.logger.exception("Unable to verify Windows PC SSH identity for workflow %s.", run_id)
+            return jsonify(ok=False, error=f"Unable to verify Windows PC SSH identity: {type(exc).__name__}."), 503
     elif re.fullmatch(r"personal-runner-\d{6,20}", target_id):
         run_id = target_id.removeprefix("personal-runner-")
         try:

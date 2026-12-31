@@ -9,7 +9,7 @@ except ImportError:
 
 def start_pc_from_admin(repository: str, memory_gib: int, vcpu: int) -> dict[str, Any]:
     repository=str(repository or "").strip()
-    if repository not in portal.configured_personal_runner_repositories():
+    if repository not in portal.pc_configured_repositories():
         raise ValueError("Selected repository is not configured for UMN PC workflows.")
     memory=int(memory_gib); cpu=int(vcpu)
     if not 1<=memory<=16 or not 1<=cpu<=4:

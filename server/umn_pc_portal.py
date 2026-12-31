@@ -1,20 +1,33 @@
 from __future__ import annotations
 import base64,hashlib,hmac,json,logging,os,re,secrets,sqlite3,threading,time,io,zipfile
+from contextlib import contextmanager
 from pathlib import Path
 import requests
 from flask import Blueprint,abort,current_app,jsonify,redirect,render_template,request,session
 try:
- from .umn_personal_runner_admin import github_app_token,_github_headers,_runner_repository_branch,configured_personal_runner_repositories,tailscale_peer_snapshot
+ from .umn_personal_runner_admin import github_app_token,_github_headers,_runner_repository_branch,configured_personal_runner_repositories,_runner_repo_registry,tailscale_peer_snapshot
 except ImportError:
- from umn_personal_runner_admin import github_app_token,_github_headers,_runner_repository_branch,configured_personal_runner_repositories,tailscale_peer_snapshot
+ from umn_personal_runner_admin import github_app_token,_github_headers,_runner_repository_branch,configured_personal_runner_repositories,_runner_repo_registry,tailscale_peer_snapshot
 ROOT=Path(__file__).resolve().parents[1]
 DB=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-cloud-data"/"nexora"/"nexora.sqlite3"))
 WF=".github/workflows/umn-pc-runner.yml"; WFN="umn-pc-runner.yml"; ROUNDS=310000
 bp=Blueprint("umn_pc_portal",__name__); LOCK=threading.RLock(); ATTEMPTS={}
 ID_RE=re.compile(r"^[a-f0-9]{24}$"); TOKEN_RE=re.compile(r"^[A-Za-z0-9_-]{40,100}$")
+@contextmanager
 def db():
- DB.parent.mkdir(parents=True,exist_ok=True); c=sqlite3.connect(DB,timeout=25); c.row_factory=sqlite3.Row
- c.execute("PRAGMA journal_mode=WAL"); c.execute("PRAGMA foreign_keys=ON"); return c
+ DB.parent.mkdir(parents=True,exist_ok=True)
+ connection=sqlite3.connect(DB,timeout=25)
+ connection.row_factory=sqlite3.Row
+ try:
+  connection.execute("PRAGMA journal_mode=WAL")
+  connection.execute("PRAGMA foreign_keys=ON")
+  yield connection
+  connection.commit()
+ except Exception:
+  connection.rollback()
+  raise
+ finally:
+  connection.close()
 def init_db():
  with db() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS pc_instances(id TEXT PRIMARY KEY,username TEXT NOT NULL COLLATE NOCASE,display_name TEXT NOT NULL,os TEXT NOT NULL CHECK(os='windows'),memory_gib INTEGER NOT NULL CHECK(memory_gib BETWEEN 1 AND 16),vcpu INTEGER NOT NULL CHECK(vcpu BETWEEN 1 AND 4),state TEXT NOT NULL,repository TEXT NOT NULL,request_id TEXT NOT NULL DEFAULT '',workflow_run_id INTEGER,tailscale_ip TEXT NOT NULL DEFAULT '',session_token_hash TEXT NOT NULL DEFAULT '',created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,error TEXT NOT NULL DEFAULT ''); CREATE INDEX IF NOT EXISTS pc_owner_idx ON pc_instances(username,created_at DESC); CREATE TABLE IF NOT EXISTS pc_auth_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,username TEXT NOT NULL,action TEXT NOT NULL,created_at INTEGER NOT NULL,remote_ip TEXT NOT NULL DEFAULT '');""")
@@ -40,6 +53,20 @@ def who():
  return n
 def owned(pid,name):
  with db() as c:return c.execute("SELECT * FROM pc_instances WHERE id=? AND username=? COLLATE NOCASE",(pid,name)).fetchone()
+def pc_configured_repositories():
+ try:
+  registry=_runner_repo_registry()
+ except Exception:
+  logging.getLogger("umn-pc-portal").exception("PC workflow repository registry could not be read.")
+  return []
+ values=[]
+ for key,item in (registry.get("repositories") or {}).items():
+  if not isinstance(item,dict) or not item.get("managed",True):continue
+  if str(item.get("pc_workflow_path") or "")!=WF:continue
+  repo=str(item.get("repository") or key).strip()
+  if repo and repo not in values:values.append(repo)
+ return sorted(values,key=str.lower)
+
 def public(r):return {k:r.get(k) for k in ("id","display_name","os","memory_gib","vcpu","state","workflow_run_id","created_at","updated_at","error")}
 def ssh_pub():
  d=ROOT/"runtime"/"pc-ssh";d.mkdir(parents=True,exist_ok=True);pr=d/"admin_ed25519";pu=d/"admin_ed25519.pub"
@@ -71,8 +98,9 @@ def deliver(repo,rid,pid,private):
    if art:break
   time.sleep(4)
  if not run or not art:raise TimeoutError("Windows runner did not publish its ephemeral RSA key.")
- archive=checked(requests.get(base+"/actions/artifacts/"+str(art["id"])+"/zip",headers=h,timeout=30),(200,),"PC key artifact")
- with zipfile.ZipFile(io.BytesIO(archive.content)) as z:
+ archive_response=requests.get(base+"/actions/artifacts/"+str(art["id"])+"/zip",headers=h,timeout=30)
+ if archive_response.status_code!=200:raise RuntimeError(f"PC key artifact download failed HTTP {archive_response.status_code}.")
+ with zipfile.ZipFile(io.BytesIO(archive_response.content)) as z:
   ns=[n for n in z.namelist() if n.endswith("pc-public-key.json")]
   if len(ns)!=1:raise RuntimeError("Invalid PC public-key artifact.")
   pdata=json.loads(z.read(ns[0]).decode())
@@ -175,8 +203,8 @@ def create_pc():
  except (ValueError,TypeError):return jsonify(ok=False,error="RAM și vCPU trebuie să fie întregi."),400
  if str(p.get("os") or "windows")!="windows":return jsonify(ok=False,error="macOS și Ubuntu sunt Coming Soon."),400
  if not 1<=ram<=16 or not 1<=cpu<=4:return jsonify(ok=False,error="Selectează 1–16 GB RAM și 1–4 vCPU."),400
- repos=configured_personal_runner_repositories()
- if not repos:return jsonify(ok=False,error="No Personal Runner repository configured."),503
+ repos=pc_configured_repositories()
+ if not repos:return jsonify(ok=False,error="No repository is configured for the UMN Windows PC workflow. Run the Personal Runner repository wizard first."),503
  with db() as c:
   active=c.execute("SELECT COUNT(*) FROM pc_instances WHERE username=? COLLATE NOCASE AND state NOT IN ('stopped','deleted')",(name,)).fetchone()[0]
   if active>=2:return jsonify(ok=False,error="Maximum two active PC instances per account."),409
