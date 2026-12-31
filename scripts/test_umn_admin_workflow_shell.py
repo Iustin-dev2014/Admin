@@ -73,7 +73,7 @@ for path in (
 ):
     source = path.read_text(encoding="utf-8")
     if path == WORKFLOW:
-        if source.count("restore-keys:") != 1 or "restore-keys: |\n          cache-nexora-buildx-2027-01-" not in source:
+        if source.count("restore-keys:") != 1 or "restore-keys: |\n            cache-nexora-buildx-2027-01-" not in source:
             raise SystemExit("Only the bounded, content-addressed BuildKit cache may use a restore prefix.")
     elif "restore-keys:" in source:
         raise SystemExit("Cache fallback restore-keys remain in " + str(path))
