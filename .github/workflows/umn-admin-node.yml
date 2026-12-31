@@ -1813,7 +1813,9 @@ jobs:
         id: nexora-buildx-layers
         with:
           path: .cache/nexora-buildx
-          key: cache-nexora-buildx-2027-01
+          key: cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}
+        restore-keys: |
+          cache-nexora-buildx-2027-01-
 
       - name: Restore persistent NEXORA package download caches
         uses: actions/cache/restore@v4
@@ -1908,10 +1910,10 @@ jobs:
             else
               echo "[NEXORA prewarm] No valid local BuildKit layer cache; building without an external layer cache."
             fi
-            docker buildx build --load --progress=plain "${CACHE_FROM_ARGS[@]}" --cache-to "type=local,dest=$BUILDX_CACHE_NEXT,mode=min" --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            docker buildx build --load --progress=plain "${CACHE_FROM_ARGS[@]}" --cache-to "type=local,dest=$BUILDX_CACHE_NEXT,mode=min,ignore-error=true" --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' | grep -Fxq "$IMAGE_SOURCE_SHA"
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
-            if [ -s "$BUILDX_CACHE_NEXT/index.json" ]; then
+            if [ -s "$BUILDX_CACHE_NEXT/index.json" ] && python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); assert isinstance(d.get("manifests"), list) and d["manifests"]' "$BUILDX_CACHE_NEXT/index.json"; then
               if [ -d "$BUILDX_CACHE_DIR" ]; then mv "$BUILDX_CACHE_DIR" "$BUILDX_CACHE_BACKUP"; fi
               if mv "$BUILDX_CACHE_NEXT" "$BUILDX_CACHE_DIR"; then
                 rm -rf -- "$BUILDX_CACHE_BACKUP"
@@ -1921,7 +1923,7 @@ jobs:
                 echo "::warning::Could not install the new local BuildKit cache; previous cache restored."
               fi
             else
-              echo "::warning::BuildKit produced no local cache index; previous cache retained."
+              echo "::warning::BuildKit local cache export produced no valid OCI index; previous cache retained."
             fi
           fi
           prewarm_mark "NEXORA image build/reuse" "$IMAGE_STARTED"
@@ -2027,7 +2029,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python scripts/umn-actions-cache-budget.py check \
-            --key cache-nexora-buildx-2027-01 \
+            --key "cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}" \
             --path .cache/nexora-buildx \
             --max-entry-bytes 1000000000 \
             --reserve-bytes 400000000
@@ -2037,7 +2039,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/nexora-buildx
-          key: cache-nexora-buildx-2027-01
+          key: cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}
 
       - name: Validate the local MTX 3060 cache without using GitHub Actions storage
         if: ${{ !cancelled() }}
