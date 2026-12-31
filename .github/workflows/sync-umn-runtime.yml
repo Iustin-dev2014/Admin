@@ -27,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile \
             server/umn_api.py \
+            server/umn_pc_portal.py \
             server/umn_dashbird_updates.py \
             scripts/build-dashbird-update.py \
             server/tests/test_umn_dashbird_updates.py \
@@ -99,6 +100,8 @@ jobs:
             "server/ai_billing.html"
             "server/ai_billing.js"
             "server/umn_api.py"
+            "server/umn_pc_portal.py"
+            "server/templates/pc_dashboard.html"
             "server/umn_dashbird_updates.py"
             "server/tests/test_umn_dashbird_updates.py"
             "server/umn_premium_entitlements.py"
