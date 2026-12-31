@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedUserPaths,buildTrackedFolder}=require("./index.js");
+const {parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows}=require("./index.js");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {execFileSync}=require("node:child_process");
 test("authoritative account scope must exist and be valid",()=>{assert.throws(()=>parseRegisteredUserIds(""),/missing/);assert.throws(()=>parseRegisteredUserIds("{}"),/array/);assert.deepEqual([...parseRegisteredUserIds('["one","one"]')],["one"]);});
@@ -45,8 +45,31 @@ test("historical Cloud index entries are retained when current tracked paths cha
  assert.ok(merged.some(x=>x.key==="old-path-cache"));
  assert.equal(merged.find(x=>x.path==="Documents/current.txt").key,"new-current-cache");
 });
-test("Cloud cache engine contains no persistent cache DELETE request",()=>{
+test("Cloud cache budget enforces both the 9 GB repository cap and 1.5 GB Cloud allocation",()=>{
+ assert.equal(cacheBudgetAllows(7_000_000_000,500_000_000,1_000_000_000),true);
+ assert.equal(cacheBudgetAllows(7_000_000_000,500_000_001,1_000_000_000),false);
+ assert.equal(cacheBudgetAllows(8_900_000_000,100_000_000,100_000_000),false);
+ assert.equal(cacheBudgetAllows(0,0,0),false);
+});
+
+test("Cloud cache payload sizing counts files and rejects symlinks",()=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),"umn-cache-size-"));
+ try{
+  fs.writeFileSync(path.join(root,"payload.bin"),"12345");
+  fs.mkdirSync(path.join(root,"nested"));
+  fs.writeFileSync(path.join(root,"nested","part.bin"),"123");
+  assert.equal(cacheObjectBytes(root),8);
+  fs.symlinkSync(path.join(root,"payload.bin"),path.join(root,"nested","unsafe-link"));
+  assert.throws(()=>cacheObjectBytes(root),/Symbolic link/);
+ }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test("Cloud cache pruning is limited to stale registered-account snapshots",()=>{
  const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
- assert.doesNotMatch(source,/method\\s*:\\s*["']DELETE["']/i);
- assert.doesNotMatch(source,/deleteCacheEntries|deleteOld/);
+ assert.match(source,/actions\\/caches\\/[" ]?\\+ id/);
+ assert.match(source,/if\\(!registeredOwners\\.has\\(oldOwner\\)\\)\\{preservedOrphanCaches\\+\\+;continue;\\}/);
+ assert.match(source,/const active=liveKeysByOwner\\.get\\(oldOwner\\);/);
+ assert.match(source,/if\\(!active\\)continue;/);
+ assert.match(source,/await deleteCache\\(repo,token,item\\)/);
+ assert.match(source,/Admin-Vault is the source of truth/);
 });
