@@ -13,7 +13,7 @@ const transientName = name => name === ".umn-folder" || /\.(?:upload|restore|res
 const TOTAL_ACTIONS_CACHE_BUDGET = 9_000_000_000;
 const CLOUD_CACHE_BUDGET = 1_500_000_000;
 const ACTIONS_CACHE_SAFETY_RESERVE = 128 * 1024 * 1024;
-let progressTotal=0,progressDone=0;
+let progressTotal=0,progressDone=0,cacheInventoryAvailable=true;
 function reportProgress(stage,key=null,extra={}) {
   const file=process.env.UMN_CLOUD_CACHE_PROGRESS_FILE;
   if(!file) return;
@@ -141,6 +141,7 @@ function treeDigest(root) {
 async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefix) {
  const label=isFolder?"complete folder tree":"file";
  const githubOwner=String(repo).split("/")[0];
+ if(!cacheInventoryAvailable){console.log("[UMN Cloud Cache] SKIPPED "+label+": cache inventory unavailable; Admin-Vault remains authoritative.");progressDone++;reportProgress("Actions cache API unavailable; snapshot remains in Admin-Vault",key,{status:"running",cache_skipped:true});return false;}
  const existing=caches.find(x=>x.key===key&&x.ref==="refs/heads/main"&&Number(x.size_in_bytes)>0);
  if(existing){console.log("[UMN Cloud Cache] RECOGNIZED "+label+": "+key+" (cache "+existing.id+")");progressDone++;reportProgress("Recognized existing immutable cache without downloading it",key,{cache_id:existing.id});return true;}
  const candidateBytes=cacheObjectBytes(source);
@@ -149,7 +150,9 @@ async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefi
  if(!cacheBudgetAllows(usedBytes,cloudBytes,candidateBytes)){
   // Preserve historical snapshots while the repository is within budget. Only
   // supersede this object's old versions when a new verified snapshot needs room.
-  await pruneSupersededCaches(repo,token,caches,prefix,key,githubOwner);
+  try{await pruneSupersededCaches(repo,token,caches,prefix,key,githubOwner);}
+  catch(error){cacheInventoryAvailable=false;console.log("[UMN Cloud Cache] WARNING: superseded-cache cleanup failed; skipping optional snapshot. Admin-Vault remains authoritative. "+String(error&&error.message||error));progressDone++;reportProgress("Cache cleanup failed; snapshot remains in Admin-Vault",key,{status:"running",cache_skipped:true});return false;}
+  if(!cacheInventoryAvailable){console.log("[UMN Cloud Cache] SKIPPED "+label+": unable to verify cache cleanup; Admin-Vault remains authoritative.");progressDone++;reportProgress("Cache cleanup could not be verified; snapshot remains in Admin-Vault",key,{status:"running",cache_skipped:true});return false;}
   usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
   cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
  }
@@ -166,14 +169,21 @@ async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefi
   fs.mkdirSync(item);const payload=path.join(item,isFolder?"tree":"payload");
   if(isFolder)copyCloudTree(source,payload);else fs.copyFileSync(source,payload);
   fs.writeFileSync(path.join(item,".umn-cache-manifest.json"),JSON.stringify({schema:1,sha256:expectedHash,kind:isFolder?"folder":"file"}));
-  const id=await saveCache([item],key);if(typeof id!=="number"||id<0)throw new Error("Cache upload was not confirmed: "+key);
-  const committed=await waitForCommittedCache(repo,token,key);
-  const staged=path.join(item,isFolder?"tree":"payload");
-  if((isFolder?treeDigest(staged):fileHash(staged))!==expectedHash)throw new Error("Staged cache SHA-256 mismatch: "+key);
-  caches.push(committed);
-  console.log("[UMN Cloud Cache] CREATED "+label+": "+key+" (cache "+committed.id+", payload "+candidateBytes+" bytes)");progressDone++;
-  reportProgress("New immutable cache committed and verified",key,{cache_id:committed.id});
-  return true;
+  try{
+   const id=await saveCache([item],key);if(typeof id!=="number"||id<0)throw new Error("Cache upload was not confirmed: "+key);
+   const committed=await waitForCommittedCache(repo,token,key);
+   const staged=path.join(item,isFolder?"tree":"payload");
+   if((isFolder?treeDigest(staged):fileHash(staged))!==expectedHash)throw new Error("Staged cache SHA-256 mismatch: "+key);
+   caches.push(committed);
+   console.log("[UMN Cloud Cache] CREATED "+label+": "+key+" (cache "+committed.id+", payload "+candidateBytes+" bytes)");progressDone++;
+   reportProgress("New immutable cache committed and verified",key,{cache_id:committed.id});
+   return true;
+  }catch(error){
+   cacheInventoryAvailable=false;
+   console.log("[UMN Cloud Cache] WARNING: optional cache upload/verification failed; further cache writes are disabled for this checkpoint. Admin-Vault remains authoritative. "+String(error&&error.message||error));
+   progressDone++;reportProgress("Optional Actions cache upload failed; Vault data remains authoritative",key,{status:"running",cache_skipped:true});
+   return false;
+  }
  }finally{fs.rmSync(work,{recursive:true,force:true});}
 }
 
@@ -257,7 +267,10 @@ async function main() {
   const indexPath=path.resolve(dataDir,"..","umn-cloud-cache-index.json");
   let existingIndexEntries=[];
   if(fs.existsSync(indexPath)){const oldIndex=JSON.parse(fs.readFileSync(indexPath,"utf8"));if(!oldIndex||!Array.isArray(oldIndex.entries))throw new Error("Existing UMN Cloud cache index is malformed; refusing destructive cleanup.");existingIndexEntries=dedupeEntries(oldIndex.entries);}
-  const caches=await listCaches(repo,token);
+  let caches=[];
+  cacheInventoryAvailable=true;
+  try{caches=await listCaches(repo,token);}
+  catch(error){cacheInventoryAvailable=false;console.log("[UMN Cloud Cache] WARNING: Actions cache inventory unavailable; skipping optional cache writes and cleanup. Admin-Vault remains authoritative. "+String(error&&error.message||error));}
   let fileCount=0,folderCount=0;
   const catalog=[],liveKeysByOwner=new Map();
   const diskUserIds=[...registeredUserIds].filter(id=>{if(requestedUserId&&id!==requestedUserId)return false;try{const st=fs.lstatSync(path.join(usersRoot,id));return st.isDirectory()&&!st.isSymbolicLink();}catch{return false;}});
