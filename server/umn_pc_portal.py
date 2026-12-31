@@ -201,6 +201,24 @@ def refreshed(row):
  return d
 
 def register_pc_portal(app):init_db();app.register_blueprint(bp)
+
+@bp.after_request
+def pc_response_headers(response):
+ response.headers["Cache-Control"]="no-store, private, max-age=0"
+ response.headers["Pragma"]="no-cache"
+ response.headers["Vary"]="Cookie"
+ response.headers["X-Content-Type-Options"]="nosniff"
+ response.headers["Referrer-Policy"]="same-origin"
+ return response
+
+@bp.errorhandler(401)
+def pc_unauthorized(error):
+ return jsonify(ok=False,error="Sesiunea UMN PC a expirat. Autentifică-te din nou."),401
+
+@bp.errorhandler(403)
+def pc_forbidden(error):
+ return jsonify(ok=False,error="Cererea a fost refuzată. Reîncarcă pagina și încearcă din nou."),403
+
 @bp.get("/")
 def root():return redirect("/home",302)
 @bp.get("/home")
