@@ -165,11 +165,16 @@ def dispatch(pc):
  threading.Thread(target=worker,name="pc-key-"+rid,daemon=True).start()
 def refreshed(row):
  d=dict(row)
- if d["state"] not in {"queued","starting","ready"} or not d.get("workflow_run_id"):return d
+ if d["state"] not in {"queued","starting","ready","stopping"} or not d.get("workflow_run_id"):return d
  try:
   snap=tailscale_peer_snapshot();rid=int(d["workflow_run_id"])
-  p=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and x.get("Online") is True and "tag:umn-instance" in (x.get("Tags") or [])),None)
-  if p:
+  p=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and "tag:umn-instance" in (x.get("Tags") or [])),None)
+  online=bool(p and p.get("Online") is True)
+  if d["state"]=="stopping":
+   if not online:
+    with db() as c:c.execute("UPDATE pc_instances SET state='stopped',tailscale_ip='',updated_at=? WHERE id=?",(now(),d["id"]))
+    d.update(state="stopped",tailscale_ip="")
+  elif online:
    ip=next((str(v) for v in p.get("TailscaleIPs",[]) if str(v).startswith("100.")),"")
    if ip:
     with db() as c:c.execute("UPDATE pc_instances SET state='ready',tailscale_ip=?,updated_at=? WHERE id=?",(ip,now(),d["id"]))
@@ -253,8 +258,9 @@ def stop(pid):
   tok=github_app_token(r["repository"],{"actions":"write"})
   res=requests.post(f"https://api.github.com/repos/{r['repository']}/actions/runs/{run}/cancel",headers=_github_headers(tok),timeout=20)
   if res.status_code not in (202,409):return jsonify(ok=False,error=f"GitHub stop failed HTTP {res.status_code}."),503
- with db() as c:c.execute("UPDATE pc_instances SET state='stopping',session_token_hash='',updated_at=? WHERE id=?",(now(),pid))
- return jsonify(ok=True,state="stopping"),202
+ state="stopping" if run else "stopped"
+ with db() as c:c.execute("UPDATE pc_instances SET state=?,session_token_hash='',updated_at=? WHERE id=?",(state,now(),pid))
+ return jsonify(ok=True,state=state),202
 @bp.get("/session/<pid>/<token>/queue")
 def queue(pid,token):
  r=owned(pid,who())
