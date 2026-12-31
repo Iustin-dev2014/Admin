@@ -180,7 +180,7 @@ def refreshed(row):
   token=github_app_token(d["repository"],{"actions":"read"})
   response=requests.get(f"https://api.github.com/repos/{d['repository']}/actions/runs/{rid}",headers=_github_headers(token),timeout=12)
   if response.status_code!=200:
-   LOGGER.warning("GitHub run status lookup for PC %s returned HTTP %s.",d["id"],response.status_code)
+   logging.getLogger("umn-pc-portal").warning("GitHub run status lookup for PC %s returned HTTP %s.",d["id"],response.status_code)
    return d
   run=response.json()
   status=str(run.get("status") or "").lower()

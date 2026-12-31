@@ -14,6 +14,12 @@ def start_pc_from_admin(repository: str, memory_gib: int, vcpu: int) -> dict[str
     memory=int(memory_gib); cpu=int(vcpu)
     if not 1<=memory<=16 or not 1<=cpu<=4:
         raise ValueError("PC profile must be 1..16 GiB RAM and 1..4 vCPU.")
+    with portal.db() as connection:
+        active = connection.execute(
+            "SELECT COUNT(*) FROM pc_instances WHERE username='admin' COLLATE NOCASE AND state NOT IN ('stopped','deleted','error')"
+        ).fetchone()[0]
+    if active:
+        raise RuntimeError("An Admin Windows PC session is already active. Stop it before starting another.")
     pc_id=secrets.token_hex(12)
     token=secrets.token_urlsafe(36)
     now=int(time.time())
