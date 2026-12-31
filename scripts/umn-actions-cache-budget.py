@@ -201,11 +201,13 @@ def prune(repo: str, token: str) -> int:
                 if not isinstance(cache_id, int) or cache_id <= 0:
                     raise RuntimeError("Refusing to delete an optional cache with an invalid numeric ID.")
                 try:
-                    api_request(
+                    status, _ = api_request(
                         f"https://api.github.com/repos/{repo}/actions/caches/{cache_id}",
                         token,
                         "DELETE",
                     )
+                    if status != 204:
+                        raise RuntimeError(f"GitHub did not confirm deletion of optional cache {cache_id}.")
                 except RuntimeError as error:
                     if "HTTP 404" in str(error):
                         continue
