@@ -82,7 +82,11 @@ test("cache usage remains available after the inventory reconciliation block",()
  ];
  assert.deepEqual(cacheUsage(entries,"Iustin-dev2014"),{usedBytes:200,cloudBytes:125});
  const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
- assert.match(source,/let \\{usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates\\}=cacheUsage\\(caches,githubOwner\\);\\s*if\\(cacheInventoryAvailable\\)/);
+ const declaration=source.indexOf("let {usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner);");
+ const inventoryBranch=source.indexOf("if(cacheInventoryAvailable){",declaration);
+ assert.ok(declaration>=0,"cache usage must be initialized before reconciliation");
+ assert.ok(inventoryBranch>declaration,"cache usage declaration must be outside the inventory-only branch");
+ assert.ok(source.includes("({usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner));"));
  assert.ok(source.includes("usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET"));
 });
 
