@@ -1262,7 +1262,7 @@ class NexoraSpawnerPortTests(unittest.TestCase):
         self.assertNotIn("restore-keys: |", workflow)
         self.assertIn("TOTAL_BUDGET_BYTES = 9_000_000_000", budget)
         self.assertIn("cache-mtx3060-models-", budget)
-        self.assertIn("path: /var/lib/umn-nexora/vgpu-models", workflow)
+        self.assertIn("UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models", workflow)
         self.assertIn("no second 12 GiB copy was made", workflow)
         self.assertNotIn('cp -a "$CACHE_DIR/." /var/lib/umn-nexora/vgpu-models/', workflow)
         self.assertIn("UMN_NEXORA_VGPU_MODELS_CACHE: /var/lib/umn-nexora/vgpu-models", workflow)
