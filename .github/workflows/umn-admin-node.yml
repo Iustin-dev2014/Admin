@@ -200,11 +200,6 @@ jobs:
           fetch-depth: 1
           persist-credentials: true
 
-      - name: Reset all legacy reusable service caches once (2027-01 fresh start)
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/umn-reset-service-caches.sh
 
       - name: Restore fixed-key Admin NEXORA OS package archive cache
         uses: actions/cache/restore@v4
