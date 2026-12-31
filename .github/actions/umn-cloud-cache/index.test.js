@@ -1,6 +1,6 @@
 "use strict";
 const test=require("node:test"),assert=require("node:assert/strict");
-const {parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows}=require("./index.js");
+const {parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows,cacheUsage}=require("./index.js");
 const fs=require("node:fs"),os=require("node:os"),path=require("node:path");
 const {execFileSync}=require("node:child_process");
 test("authoritative account scope must exist and be valid",()=>{assert.throws(()=>parseRegisteredUserIds(""),/missing/);assert.throws(()=>parseRegisteredUserIds("{}"),/array/);assert.deepEqual([...parseRegisteredUserIds('["one","one"]')],["one"]);});
@@ -71,6 +71,19 @@ test("GitHub cache API outages cannot block Admin-Vault snapshot generation",()=
  assert.ok(source.includes('if(String(error&&error.message||error).includes("Staged cache SHA-256 mismatch"))throw error;'));
  assert.ok(source.includes("Skipped stale-cache cleanup because cache inventory or upload verification was unavailable."));
  assert.ok(source.includes("Admin-Vault remains authoritative."));
+});
+
+
+test("cache usage remains available after the inventory reconciliation block",()=>{
+ const id="0123456789abcdef01234567";
+ const entries=[
+  {key:"cloud-Iustin-dev2014-file-"+id+"-path-v1",size_in_bytes:125},
+  {key:"unrelated-cache-key",size_in_bytes:75}
+ ];
+ assert.deepEqual(cacheUsage(entries,"Iustin-dev2014"),{usedBytes:200,cloudBytes:125});
+ const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
+ assert.match(source,/let \\{usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates\\}=cacheUsage\\(caches,githubOwner\\);\\s*if\\(cacheInventoryAvailable\\)/);
+ assert.ok(source.includes("usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET"));
 });
 
 test("Cloud cache pruning is limited to stale registered-account snapshots",()=>{
