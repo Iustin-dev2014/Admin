@@ -905,7 +905,7 @@ jobs:
             --path .umn-ai-models/Qwen3-4B-Q4_K_M.gguf \
             --path .umn-llama.cpp \
             --max-entry-bytes 3200000000 \
-            --reserve-bytes 5600000000
+            --reserve-bytes 4600000000
 
       - name: Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification
         if: ${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' && steps.llama-cache-budget.outputs.allowed == 'true' }}
@@ -1032,7 +1032,7 @@ jobs:
             --key cache-ai-gemma-2027-01 \
             --path .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf \
             --max-entry-bytes 3000000000 \
-            --reserve-bytes 3000000000
+            --reserve-bytes 2000000000
 
       - name: Save fresh permanent Gemma 4 E2B model cache
         if: ${{ success() && steps.gemma-runtime.outcome == 'success' && env.UMN_AI_GEMMA4_LOCAL_ENABLED == 'true' && steps.gemma-cache-budget.outputs.allowed == 'true' }}
