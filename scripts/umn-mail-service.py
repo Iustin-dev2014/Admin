@@ -779,7 +779,7 @@ server {{
         proxy_connect_timeout 5s;
         proxy_read_timeout 10s;
     }}
-    location ~ ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/queue$ {{
+    location ~ "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/queue$" {{
         proxy_pass http://127.0.0.1:8788;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -788,11 +788,11 @@ server {{
         proxy_buffering off;
         proxy_read_timeout 30s;
     }}
-    location ~ ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$ {{
+    location ~ "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$" {{
         auth_request /_pc_auth;
         auth_request_set $pc_upstream $upstream_http_x_pc_upstream;
         resolver 100.100.100.100 valid=30s ipv6=off;
-        rewrite ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$ /$3 break;
+        rewrite "^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$" /$3 break;
         proxy_pass http://$pc_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
