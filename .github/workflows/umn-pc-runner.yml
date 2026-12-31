@@ -1,0 +1,283 @@
+name: UMN Windows Personal PC
+run-name: UMN PC ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Run-bound enrollment request
+        required: true
+        type: string
+      admin_tailscale_ip:
+        description: Admin Node Tailscale IPv4
+        required: true
+        type: string
+      memory_gib:
+        description: Requested RAM profile (runner hardware is fixed)
+        required: true
+        type: string
+      vcpu:
+        description: Requested vCPU profile (runner hardware is fixed)
+        required: true
+        type: string
+      session_minutes:
+        description: Maximum session duration
+        required: true
+        type: string
+        default: '340'
+      ssh_public_key:
+        description: Admin Node OpenSSH public key
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: umn-pc-${{ inputs.request_id }}
+  cancel-in-progress: true
+jobs:
+  windows-pc:
+    runs-on: windows-latest
+    timeout-minutes: 350
+    steps:
+      - name: Validate request and hardware
+        shell: pwsh
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          ADMIN_IP: ${{ inputs.admin_tailscale_ip }}
+          MEMORY_GIB: ${{ inputs.memory_gib }}
+          VCPU: ${{ inputs.vcpu }}
+          SESSION_MINUTES: ${{ inputs.session_minutes }}
+          SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:REQUEST_ID -notmatch '^[a-f0-9]{24}$') { throw 'Invalid request ID.' }
+          if ($env:ADMIN_IP -notmatch '^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.\d{1,3}\.\d{1,3}$') { throw 'Admin IP is not a Tailscale IPv4 address.' }
+          if ([int]$env:MEMORY_GIB -lt 1 -or [int]$env:MEMORY_GIB -gt 16) { throw 'RAM profile must be 1..16 GiB.' }
+          if ([int]$env:VCPU -lt 1 -or [int]$env:VCPU -gt 4) { throw 'vCPU profile must be 1..4.' }
+          if ([int]$env:SESSION_MINUTES -lt 10 -or [int]$env:SESSION_MINUTES -gt 340) { throw 'Session duration must be 10..340 minutes.' }
+          if ($env:SSH_PUBLIC_KEY -notmatch '^ssh-ed25519 [A-Za-z0-9+/=]+(?: .*)?$') { throw 'Invalid OpenSSH public key.' }
+          $system = Get-CimInstance Win32_ComputerSystem
+          $processors = (Get-CimInstance Win32_Processor | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
+          Write-Host ('Actual runner hardware: {0:N1} GiB RAM / {1} logical CPUs.' -f ($system.TotalPhysicalMemory / 1GB), $processors)
+          Write-Host ('Requested profile: {0} GiB / {1} vCPU. GitHub-hosted SKU controls actual allocation.' -f $env:MEMORY_GIB, $env:VCPU)
+      - name: Create ephemeral RSA enrollment key
+        shell: pwsh
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check cryptography
+          @'
+          import json, os
+          from cryptography.hazmat.primitives.asymmetric import rsa
+          from cryptography.hazmat.primitives import serialization
+          key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+          private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+          public = key.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+          open(os.path.join(os.environ['RUNNER_TEMP'], 'pc-private.pem'), 'wb').write(private)
+          with open(os.path.join(os.environ['RUNNER_TEMP'], 'pc-public.json'), 'w', encoding='utf-8') as stream:
+              json.dump({'request_id': os.environ['REQUEST_ID'], 'workflow_run_id': int(os.environ['GITHUB_RUN_ID']), 'public_key_pem': public.decode('ascii')}, stream)
+          '@ | python -
+          if (-not (Test-Path (Join-Path $env:RUNNER_TEMP 'pc-public.json'))) { throw 'RSA key generation failed.' }
+      - name: Publish run-bound public key artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pc-public-key-${{ inputs.request_id }}
+          path: ${{ runner.temp }}/pc-public.json
+          retention-days: 1
+      - name: Wait for encrypted one-use Tailscale key
+        shell: pwsh
+        env:
+          REQUEST_ID: ${{ inputs.request_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $branch = "umn-pc-auth-$env:REQUEST_ID"
+          $uri = "https://api.github.com/repos/${{ github.repository }}/contents/umn-pc-auth/$env:REQUEST_ID.json?ref=$branch"
+          $deadline = (Get-Date).AddMinutes(5)
+          $payload = $null
+          while ((Get-Date) -lt $deadline) {
+            try {
+              $item = Invoke-RestMethod -Uri $uri -Headers $headers -TimeoutSec 15
+              $raw = [Convert]::FromBase64String(($item.content -replace '\s',''))
+              $payload = [Text.Encoding]::UTF8.GetString($raw) | ConvertFrom-Json
+              break
+            } catch { Start-Sleep -Seconds 4 }
+          }
+          if (-not $payload -or $payload.request_id -ne $env:REQUEST_ID -or [int]$payload.workflow_run_id -ne [int]$env:GITHUB_RUN_ID) { throw 'No valid run-bound encrypted Tailscale key arrived.' }
+          $env:PC_CIPHER_JSON = $payload | ConvertTo-Json -Compress
+          @'
+          import base64, json, os
+          from cryptography.hazmat.primitives import hashes, serialization
+          from cryptography.hazmat.primitives.asymmetric import padding
+          key = serialization.load_pem_private_key(open(os.path.join(os.environ['RUNNER_TEMP'], 'pc-private.pem'), 'rb').read(), password=None)
+          payload = json.loads(os.environ['PC_CIPHER_JSON'])
+          clear = key.decrypt(base64.b64decode(payload['ciphertext_b64']), padding.OAEP(mgf=padding.MGF1(algorithm=hashes.SHA256()), algorithm=hashes.SHA256(), label=None))
+          open(os.path.join(os.environ['RUNNER_TEMP'], 'tailscale-authkey.txt'), 'wb').write(clear)
+          '@ | Out-File (Join-Path $env:RUNNER_TEMP 'decrypt.py') -Encoding utf8
+          python (Join-Path $env:RUNNER_TEMP 'decrypt.py')
+          if (-not (Test-Path (Join-Path $env:RUNNER_TEMP 'tailscale-authkey.txt'))) { throw 'Tailscale key decryption failed.' }
+      - name: Install and join Tailscale
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Join-Path $env:RUNNER_TEMP 'tailscale.msi'
+          Invoke-WebRequest 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-amd64.msi' -OutFile $msi
+          $install = Start-Process msiexec.exe -ArgumentList @('/i', $msi, '/quiet', '/norestart') -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) { throw "Tailscale MSI install failed: $($install.ExitCode)" }
+          $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+          $deadline = (Get-Date).AddMinutes(2)
+          while (-not (Test-Path $tailscale) -and (Get-Date) -lt $deadline) { Start-Sleep -Seconds 2 }
+          if (-not (Test-Path $tailscale)) { throw 'Tailscale CLI missing after installation.' }
+          $auth = (Get-Content -Path (Join-Path $env:RUNNER_TEMP 'tailscale-authkey.txt') -Raw).Trim()
+          if (-not $auth) { throw 'Decrypted Tailscale auth key is empty.' }
+          & $tailscale up "--authkey=$auth" "--hostname=umn-pc-$env:GITHUB_RUN_ID" '--advertise-tags=tag:umn-instance' '--accept-routes=false'
+          if ($LASTEXITCODE -ne 0) { throw "tailscale up failed: $LASTEXITCODE" }
+          Remove-Item (Join-Path $env:RUNNER_TEMP 'tailscale-authkey.txt') -Force
+          $ip = (& $tailscale ip -4 | Select-Object -First 1).Trim()
+          if ($ip -notmatch '^100\.') { throw 'Tailscale did not assign a CGNAT IPv4 address.' }
+          "PC_TAILSCALE_IP=$ip" >> $env:GITHUB_ENV
+          Write-Host "Tailscale connected: $ip"
+      - name: Configure native OpenSSH for Admin Node
+        shell: pwsh
+        env:
+          SSH_PUBLIC_KEY: ${{ inputs.ssh_public_key }}
+          ADMIN_IP: ${{ inputs.admin_tailscale_ip }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 | Out-Null
+          Set-Service -Name sshd -StartupType Automatic
+          $authorized = Join-Path $env:ProgramData 'ssh\administrators_authorized_keys'
+          Set-Content -Path $authorized -Value $env:SSH_PUBLIC_KEY -Encoding ascii
+          icacls $authorized /inheritance:r /grant 'SYSTEM:F' /grant 'BUILTIN\Administrators:F' | Out-Null
+          $config = Join-Path $env:ProgramData 'ssh\sshd_config'
+          if (-not (Select-String -Path $config -Pattern '^\s*PubkeyAuthentication\s+yes' -Quiet)) { Add-Content $config "`nPubkeyAuthentication yes" }
+          if (-not (Select-String -Path $config -Pattern '^\s*PasswordAuthentication\s+no' -Quiet)) { Add-Content $config "`nPasswordAuthentication no" }
+          Restart-Service sshd
+          Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+          New-NetFirewallRule -DisplayName 'UMN Admin Tailnet OpenSSH' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22 -RemoteAddress $env:ADMIN_IP -Profile Any | Out-Null
+          if (-not (Test-NetConnection 127.0.0.1 -Port 22 -InformationLevel Quiet)) { throw 'OpenSSH server did not start.' }
+      - name: Install loopback-only VNC and Tailscale-only noVNC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Join-Path $env:RUNNER_TEMP 'tightvnc.msi'
+          Invoke-WebRequest 'https://www.tightvnc.com/download/2.8.91/tightvnc-2.8.91-gpl-setup-64bit.msi' -OutFile $msi
+          $args = @('/i', $msi, '/quiet', '/norestart', 'ADDLOCAL=Server', 'SERVER_REGISTER_AS_SERVICE=1', 'SERVER_ADD_FIREWALL_EXCEPTION=0', 'SET_LOOPBACKONLY=1', 'VALUE_OF_LOOPBACKONLY=1', 'SET_ALLOWLOOPBACK=1', 'VALUE_OF_ALLOWLOOPBACK=1', 'SET_USEVNCAUTHENTICATION=0', 'VALUE_OF_USEVNCAUTHENTICATION=0')
+          $install = Start-Process msiexec.exe -ArgumentList $args -Wait -PassThru
+          if ($install.ExitCode -notin @(0, 3010)) { throw "TightVNC installation failed: $($install.ExitCode)" }
+          $reg = 'HKLM:\SOFTWARE\TightVNC\Server'
+          Set-ItemProperty $reg -Name AllowLoopback -Type DWord -Value 1
+          Set-ItemProperty $reg -Name LoopbackOnly -Type DWord -Value 1
+          Start-Service tvnserver
+          if (-not (Test-NetConnection 127.0.0.1 -Port 5900 -InformationLevel Quiet)) { throw 'VNC loopback endpoint failed.' }
+          $novnc = Join-Path $env:RUNNER_TEMP 'noVNC'
+          git clone --depth 1 https://github.com/novnc/noVNC.git $novnc
+          python -m pip install --disable-pip-version-check websockify
+          $bridge = Start-Process python -ArgumentList @('-m', 'websockify', '--web', $novnc, "$env:PC_TAILSCALE_IP`:6080", '127.0.0.1:5900') -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 4
+          if ($bridge.HasExited -or -not (Test-NetConnection $env:PC_TAILSCALE_IP -Port 6080 -InformationLevel Quiet)) { throw 'noVNC bridge failed to bind to Tailscale.' }
+          New-NetFirewallRule -DisplayName 'UMN Admin Tailnet noVNC' -Direction Inbound -Action Allow -Protocol TCP -LocalAddress $env:PC_TAILSCALE_IP -LocalPort 6080 -RemoteAddress $env:ADMIN_IP -Profile Any | Out-Null
+          $http = Invoke-WebRequest "http://$env:PC_TAILSCALE_IP`:6080/vnc.html" -UseBasicParsing -TimeoutSec 10
+          if ($http.StatusCode -ne 200) { throw 'noVNC health check failed.' }
+      - name: Arm Windows startup recovery and verify restart state
+        shell: pwsh
+        env:
+          ADMIN_IP: ${{ inputs.admin_tailscale_ip }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:ProgramData 'UMN-PC'
+          New-Item -ItemType Directory -Path $root -Force | Out-Null
+          $statePath = Join-Path $root 'recovery-state.json'
+          $scriptPath = Join-Path $root 'recover-pc.ps1'
+          $python = (Get-Command python -ErrorAction Stop).Source
+          $state = @{
+            workflow_run_id = [int]$env:GITHUB_RUN_ID
+            admin_ip = $env:ADMIN_IP
+            tailscale_ip = $env:PC_TAILSCALE_IP
+            python = $python
+            novnc = (Join-Path $env:RUNNER_TEMP 'noVNC')
+            expires_utc = [DateTime]::UtcNow.AddMinutes([int]${{ inputs.session_minutes }}).ToString('o')
+          }
+          $state | ConvertTo-Json -Depth 4 | Set-Content -Path $statePath -Encoding utf8
+          @'
+          $ErrorActionPreference = 'Continue'
+          $root = Join-Path $env:ProgramData 'UMN-PC'
+          $statePath = Join-Path $root 'recovery-state.json'
+          $logPath = Join-Path $root 'recovery.log'
+          function Write-RecoveryLog([string]$message) {
+            $line = "[$([DateTime]::UtcNow.ToString('o'))] $message"
+            Add-Content -Path $logPath -Value $line -Encoding utf8
+            Write-Output $line
+          }
+          try {
+            if (!(Test-Path $statePath)) { Write-RecoveryLog '[RECOVERY ABORT] State file is missing.'; exit 2 }
+            $state = Get-Content -Path $statePath -Raw | ConvertFrom-Json
+            if ([DateTime]::UtcNow -ge [DateTime]::Parse($state.expires_utc).ToUniversalTime()) {
+              Write-RecoveryLog '[RECOVERY EXPIRED] Session lifetime has elapsed.'
+              exit 0
+            }
+            Write-RecoveryLog "[RESTART DETECTED] Windows startup recovery for workflow $($state.workflow_run_id)."
+            Write-RecoveryLog '[RECOVERY START] Reinitializing Tailscale, OpenSSH, VNC and noVNC.'
+            $ts = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
+            $tsService = Get-Service -Name 'Tailscale' -ErrorAction SilentlyContinue
+            if ($tsService -and $tsService.Status -ne 'Running') { Start-Service Tailscale; Start-Sleep 5 }
+            if (Test-Path $ts) {
+              $ip = (& $ts ip -4 | Select-Object -First 1).Trim()
+              if ($ip -ne [string]$state.tailscale_ip) { Write-RecoveryLog '[RECOVERY WARNING] Tailscale IPv4 changed; Admin Node may need a refreshed peer mapping.' }
+            }
+            $ssh = Get-Service -Name sshd -ErrorAction SilentlyContinue
+            if ($ssh -and $ssh.Status -ne 'Running') { Start-Service sshd }
+            $vnc = Get-Service -Name tvnserver -ErrorAction SilentlyContinue
+            if ($vnc -and $vnc.Status -ne 'Running') { Start-Service tvnserver }
+            $vncReady = $false
+            for ($i=0; $i -lt 20; $i++) {
+              if (Test-NetConnection 127.0.0.1 -Port 5900 -InformationLevel Quiet) { $vncReady=$true; break }
+              Start-Sleep 2
+            }
+            if (!$vncReady) { Write-RecoveryLog '[VNC RECOVERY FAILED] Loopback port 5900 did not recover.'; exit 3 }
+            Write-RecoveryLog '[VNC RECOVERED] TightVNC is accepting local connections.'
+            $bridgeReady = Test-NetConnection ([string]$state.tailscale_ip) -Port 6080 -InformationLevel Quiet
+            if (!$bridgeReady) {
+              $args = @('-m','websockify','--web',[string]$state.novnc,([string]$state.tailscale_ip + ':6080'),'127.0.0.1:5900')
+              Start-Process -FilePath ([string]$state.python) -ArgumentList $args -WindowStyle Hidden
+              Start-Sleep 5
+            }
+            if (!(Test-NetConnection ([string]$state.tailscale_ip) -Port 6080 -InformationLevel Quiet)) {
+              Write-RecoveryLog '[NOVNC RECOVERY FAILED] WebSocket bridge did not recover.'
+              exit 4
+            }
+            Write-RecoveryLog '[NOVNC RECOVERED] Browser bridge is online on the Tailscale interface.'
+            Write-RecoveryLog '[NEW BROWSER URL] https://PC.umn.internal/ (session token remains validated by the Admin portal).'
+            Write-RecoveryLog '[RECOVERY COMPLETE] Windows remote services were restored after restart.'
+          } catch {
+            Write-RecoveryLog ("[RECOVERY ERROR] " + $_.Exception.Message)
+            exit 5
+          }
+          '@ | Set-Content -Path $scriptPath -Encoding utf8
+          $action = New-ScheduledTaskAction -Execute 'PowerShell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $scriptPath + '"')
+          $trigger = New-ScheduledTaskTrigger -AtStartup
+          $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+          $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+          Register-ScheduledTask -TaskName 'UMN-PC-Startup-Recovery' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force | Out-Null
+          Write-Host '[BOOT RECOVERY ARMED] UMN-PC-Startup-Recovery is registered for the next Windows restart.'
+          Write-Host '[RECOVERY STATE SAVED] Workflow ID, Tailscale IP, Admin IP and service paths persisted without credentials.'
+      - name: Keep the Windows desktop alive and monitor services
+        shell: pwsh
+        env:
+          SESSION_MINUTES: ${{ inputs.session_minutes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $deadline = (Get-Date).AddMinutes([int]$env:SESSION_MINUTES)
+          $heartbeat = Get-Date
+          while ((Get-Date) -lt $deadline) {
+            if ((Get-Service tvnserver).Status -ne 'Running') { Start-Service tvnserver }
+            if ((Get-Service sshd).Status -ne 'Running') { Start-Service sshd }
+            if (-not (Test-NetConnection $env:PC_TAILSCALE_IP -Port 6080 -InformationLevel Quiet)) { throw 'noVNC endpoint is unhealthy.' }
+            if (((Get-Date) - $heartbeat).TotalSeconds -ge 30) { Write-Host "PC_HEARTBEAT state=ready time=$([DateTime]::UtcNow.ToString('o')) ip=$env:PC_TAILSCALE_IP"; $heartbeat = Get-Date }
+            Start-Sleep -Seconds 5
+          }
+          Write-Host 'Configured PC lifetime reached; Windows runner is exiting.'

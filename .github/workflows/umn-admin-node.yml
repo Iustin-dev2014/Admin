@@ -1568,7 +1568,7 @@ jobs:
               "identity.umn.internal", "mail.umn.internal", "cloud.umn.internal",
               "legacy.cloud.umn.internal", "signup.api.umn.internal",
               "nexora.umn.internal", "share.cloud.umn.internal",
-              "files.cloud.umn.internal", "vgpu.umn.internal", "umn.internal",
+              "files.cloud.umn.internal", "vgpu.umn.internal", "PC.umn.internal", "umn.internal",
           )
           for hostname in admin_hosts:
               entries[hostname] = str(admin_ip)

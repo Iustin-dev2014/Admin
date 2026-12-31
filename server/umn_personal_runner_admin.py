@@ -88,6 +88,10 @@ def github_app_token(repository: str = REPOSITORY, permissions: dict[str, str] |
 RUNNER_REGISTRY_PATH = ".umn/personal-runner-repositories.json"
 RUNNER_IDENTITY_PATH = ".umn/personal-runner.json"
 RUNNER_MANAGED_MARKER = "UMN_DASHBIRD_MANAGED_PERSONAL_RUNNER"
+PC_WORKFLOW_PATH = ".github/workflows/umn-pc-runner.yml"
+PC_IDENTITY_PATH = ".umn/personal-pc.json"
+PC_MANAGED_MARKER = "UMN_DASHBIRD_MANAGED_PERSONAL_PC"
+PC_SOURCE_REPOSITORY = "Iustin-dev2014/Admin"
 _REPOSITORY_CONFIG_LOCK = threading.RLock()
 
 
@@ -223,22 +227,40 @@ def configure_personal_runner_repository(repository: str, display_name: str, con
         workflow, _ = _read_repo_file(REPOSITORY, WORKFLOW_PATH, source_token, "main")
         if not workflow or "workflow_dispatch:" not in workflow or "runner-public-key-" not in workflow:
             raise RuntimeError("The canonical Admin-Runners workflow template failed identity validation.")
-        marker = "# " + RUNNER_MANAGED_MARKER + "\n"
+        marker = "# " + RUNNER_MANAGED_MARKER + "\\n"
         if not workflow.startswith(marker):
             workflow = marker + workflow
+        pc_source_token = github_app_token(PC_SOURCE_REPOSITORY, {"contents": "read"})
+        pc_workflow, _ = _read_repo_file(PC_SOURCE_REPOSITORY, PC_WORKFLOW_PATH, pc_source_token, "main")
+        if not pc_workflow or "workflow_dispatch:" not in pc_workflow or "runs-on: windows-latest" not in pc_workflow or "tailscale" not in pc_workflow.lower() or "cloudflared" in pc_workflow.lower():
+            raise RuntimeError("The canonical Windows PC workflow template failed validation.")
+        pc_marker = "# " + PC_MANAGED_MARKER + "\\n"
+        if not pc_workflow.startswith(pc_marker):
+            pc_workflow = pc_marker + pc_workflow
         target_token = github_app_token(repository, {"contents": "write", "actions": "write", "workflows": "write"})
         existing_workflow, _ = _read_repo_file(repository, WORKFLOW_PATH, target_token, selected["default_branch"])
         if existing_workflow and RUNNER_MANAGED_MARKER not in existing_workflow and repository.lower() != REPOSITORY.lower():
             raise ValueError("This repository already has a workflow at the UMN Personal Runner path that is not marked as DASHBIRD-managed. Rename or review it before continuing.")
+        existing_pc_workflow, _ = _read_repo_file(repository, PC_WORKFLOW_PATH, target_token, selected["default_branch"])
+        if existing_pc_workflow and PC_MANAGED_MARKER not in existing_pc_workflow and repository.lower() != PC_SOURCE_REPOSITORY.lower():
+            raise ValueError("This repository already has an unmanaged workflow at the UMN PC workflow path. Rename or review it before continuing.")
         identity = {"schema_version": 1, "managed_by": RUNNER_MANAGED_MARKER, "repository": repository, "name": display_name,
-                    "workflow_path": WORKFLOW_PATH, "created_at": datetime.now(timezone.utc).isoformat()}
+                    "workflow_path": WORKFLOW_PATH, "pc_workflow_path": PC_WORKFLOW_PATH,
+                    "created_at": datetime.now(timezone.utc).isoformat()}
+        pc_identity = {"schema_version": 1, "managed_by": PC_MANAGED_MARKER, "repository": repository,
+                       "name": display_name, "workflow_path": PC_WORKFLOW_PATH,
+                       "created_at": datetime.now(timezone.utc).isoformat()}
         if repository.lower() != REPOSITORY.lower():
             _write_repo_file(repository, WORKFLOW_PATH, workflow, target_token, selected["default_branch"], "Configure UMN Personal Runner workflow")
+        if repository.lower() != PC_SOURCE_REPOSITORY.lower():
+            _write_repo_file(repository, PC_WORKFLOW_PATH, pc_workflow, target_token, selected["default_branch"], "Configure UMN Windows PC workflow")
         _write_repo_file(repository, RUNNER_IDENTITY_PATH, json.dumps(identity, ensure_ascii=False, indent=2), target_token,
                          selected["default_branch"], "Add UMN Personal Runner repository identity")
+        _write_repo_file(repository, PC_IDENTITY_PATH, json.dumps(pc_identity, ensure_ascii=False, indent=2), target_token,
+                         selected["default_branch"], "Add UMN Windows PC repository identity")
         registry = _runner_repo_registry()
         registry.setdefault("repositories", {})[repository.lower()] = {"repository": repository, "name": display_name,
-                                                                       "managed": True, "workflow_path": WORKFLOW_PATH,
+                                                                       "managed": True, "workflow_path": WORKFLOW_PATH, "pc_workflow_path": PC_WORKFLOW_PATH,
                                                                        "default_branch": selected["default_branch"]}
         _save_runner_repo_registry(registry)
     return {"ok": True, "repository": repository, "name": display_name, "workflow_path": WORKFLOW_PATH,
@@ -249,8 +271,8 @@ def remove_personal_runner_repository(repository: str, delete_repository: bool =
     repository = str(repository or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository):
         raise ValueError("Invalid Personal Runner repository identity.")
-    if repository.lower() == REPOSITORY.lower():
-        raise ValueError("The primary Admin-Runners repository is protected.")
+    if repository.lower() in {REPOSITORY.lower(), PC_SOURCE_REPOSITORY.lower()}:
+        raise ValueError("A canonical UMN runner source repository is protected.")
     with _REPOSITORY_CONFIG_LOCK:
         if delete_repository:
             try:
@@ -271,8 +293,19 @@ def remove_personal_runner_repository(repository: str, delete_repository: bool =
         identity = json.loads(identity_text)
         if identity.get("managed_by") != RUNNER_MANAGED_MARKER:
             raise ValueError("Repository identity is not managed by DASHBIRD.")
+        pc_identity_text, _ = _read_repo_file(repository, PC_IDENTITY_PATH, token, branch)
+        pc_managed = False
+        if pc_identity_text:
+            try:
+                pc_identity = json.loads(pc_identity_text)
+                pc_managed = pc_identity.get("managed_by") == PC_MANAGED_MARKER
+            except (TypeError, ValueError):
+                pc_managed = False
+        managed_paths = [WORKFLOW_PATH, RUNNER_IDENTITY_PATH]
+        if pc_managed:
+            managed_paths.extend((PC_WORKFLOW_PATH, PC_IDENTITY_PATH))
         removed = 0
-        for path in (WORKFLOW_PATH, RUNNER_IDENTITY_PATH):
+        for path in managed_paths:
             _, sha = _read_repo_file(repository, path, token, branch)
             if not sha:
                 continue

@@ -1922,6 +1922,18 @@ def register_critical_control_routes(
         run_id = str(payload.get("run_id") or "")
         if action not in {"start", "stop"} or (action == "stop" and not re.fullmatch(r"\d{6,20}", run_id)):
             return jsonify(ok=False, error="Invalid Personal Runner action or run ID."), 400
+        if action == "start" and not run_id and payload.get("pc_mode") is True:
+            try:
+                from umn_pc_admin_dispatch import start_pc_from_admin
+                result = start_pc_from_admin(
+                    str(payload.get("repository") or ""),
+                    int(payload.get("memory_gib") or 8),
+                    int(payload.get("vcpu") or 2),
+                )
+                return jsonify(ok=True, action=action, mode="windows-pc", result=result), 202
+            except Exception as exc:
+                app.logger.exception("Critical Control Windows PC start failed.")
+                return jsonify(ok=False, error=type(exc).__name__ + ": " + str(exc)[:240]), 502
         if action == "start" and not run_id:
             try:
                 require_avx512 = payload.get("require_avx512") is True
