@@ -20,8 +20,10 @@ class ActionsCacheBudgetTests(unittest.TestCase):
     def test_only_regenerable_mtx_and_buildkit_image_caches_are_pruned(self):
         self.assertTrue(budget.disposable_cache("cache-mtx3060-models-2027-01"))
         self.assertTrue(budget.disposable_cache("buildkit-scope-cache-nexora-image-2027-01"))
-        self.assertFalse(budget.disposable_cache("cache-nexora-buildkit-2027-01"))
-        self.assertFalse(budget.disposable_cache("cache-ai-llamacpp-qwen3-2027-01"))
+        self.assertFalse(budget.disposable_cache("cache-nexora-buildkit-2027-01", 600_000_000))
+        self.assertTrue(budget.disposable_cache("cache-nexora-buildkit-2027-01", 600_000_001))
+        self.assertFalse(budget.disposable_cache("cache-ai-llamacpp-qwen3-2027-01", 3_200_000_000))
+        self.assertTrue(budget.disposable_cache("cache-ai-llamacpp-qwen3-2027-01", 3_200_000_001))
         self.assertFalse(budget.disposable_cache("cloud-Iustin-dev2014-file-user-object-v2"))
 
     def test_directory_size_counts_files_without_following_symlinks(self):
