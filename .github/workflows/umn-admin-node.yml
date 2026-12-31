@@ -201,6 +201,12 @@ jobs:
           persist-credentials: true
 
 
+      - name: Enforce 9 GB free-tier Actions cache budget and remove oversized disposable caches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/umn-actions-cache-budget.py prune
+
       - name: Restore fixed-key Admin NEXORA OS package archive cache
         uses: actions/cache/restore@v4
         with:
@@ -231,7 +237,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Restore Python package download cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/pip
           key: cache-admin-python-2027-01
@@ -888,8 +894,21 @@ jobs:
           print("[UMN AI] Verified Qwen3-4B response through OpenAI-compatible API; GPU state is reported separately above.")
           PY
 
-      - name: Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification
+      - name: Preflight llama.cpp and Qwen3 cache against the 9 GB repository budget
+        id: llama-cache-budget
         if: ${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-ai-llamacpp-qwen3-2027-01 \
+            --path .umn-ai-models/Qwen3-4B-Q4_K_M.gguf \
+            --path .umn-llama.cpp \
+            --max-entry-bytes 3200000000 \
+            --reserve-bytes 5600000000
+
+      - name: Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification
+        if: ${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' && steps.llama-cache-budget.outputs.allowed == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: |
@@ -1003,8 +1022,20 @@ jobs:
             echo "[UMN AI] Gemma 4 E2B is unavailable on this Admin run; Qwen3-4B remains selectable and operational."
           fi
 
-      - name: Save fresh permanent Gemma 4 E2B model cache
+      - name: Preflight Gemma 4 E2B model cache against the 9 GB repository budget
+        id: gemma-cache-budget
         if: ${{ success() && steps.gemma-runtime.outcome == 'success' && env.UMN_AI_GEMMA4_LOCAL_ENABLED == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-ai-gemma-2027-01 \
+            --path .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf \
+            --max-entry-bytes 3000000000 \
+            --reserve-bytes 3000000000
+
+      - name: Save fresh permanent Gemma 4 E2B model cache
+        if: ${{ success() && steps.gemma-runtime.outcome == 'success' && env.UMN_AI_GEMMA4_LOCAL_ENABLED == 'true' && steps.gemma-cache-budget.outputs.allowed == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: .umn-ai-models/gemma-4-E2B-it-Q4_0.gguf
@@ -1761,16 +1792,8 @@ jobs:
           fi
           echo "Password reset endpoint rejects malformed tokens with HTTP 404."
 
-      - name: Restore permanent MTX 3060 model and engine cache
-        id: vgpu-model-cache-restore
-        uses: actions/cache/restore@v4
-        continue-on-error: true
-        with:
-          path: /var/lib/umn-nexora/vgpu-models
-          key: cache-mtx3060-models-2027-01
-
       - name: Restore cached NEXORA Python runtime
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
           key: cache-nexora-python-2027-01
@@ -1783,7 +1806,7 @@ jobs:
         id: buildx
         uses: docker/setup-buildx-action@v3
       - name: Restore persistent NEXORA package download caches
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         id: nexora-buildkit-mounts
         with:
           path: .cache/buildkit-nexora
@@ -1863,7 +1886,7 @@ jobs:
             echo "[NEXORA prewarm] Reusing exact source/CPU-matched image $IMAGE_TAG ($IMAGE_SOURCE_SHA; $CPU_BUILD_SIGNATURE)."
           else
             echo "[NEXORA prewarm] Building image; source or CPU fingerprint changed or image is absent."
-            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" --cache-from type=gha,scope=cache-nexora-image-2027-01  --cache-to type=gha,scope=cache-nexora-image-2027-01,mode=max -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
+            docker buildx build --load --progress=plain --build-arg "UMN_VGPU_CPU_BUILD_SIGNATURE=$CPU_BUILD_SIGNATURE" --label "umn.nexora.source-sha=$IMAGE_SOURCE_SHA" --label "umn.vgpu.cpu-build-signature=$CPU_BUILD_SIGNATURE" -t "$IMAGE_TAG" -f nexora/Dockerfile nexora
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' | grep -Fxq "$IMAGE_SOURCE_SHA"
             docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.vgpu.cpu-build-signature" }}' | grep -Fxq "$CPU_BUILD_SIGNATURE"
           fi
@@ -1873,6 +1896,25 @@ jobs:
           # Verify the complete installed root-control extension is readable by
           # the unprivileged notebook UID, traversable, and root-maintainable.
           docker run --rm --network=none --entrypoint python "$IMAGE_TAG" -c 'import os,stat; from pathlib import Path; root=Path("/usr/local/share/jupyter/labextensions/@umn/nexora-root-control"); assert root.is_dir(); paths=[root,*root.rglob("*")]; dirs=[p for p in paths if p.is_dir()]; files=[p for p in paths if p.is_file()]; assert dirs and files and (root/"package.json").is_file(); assert all((p.stat().st_mode & 0o755)==0o755 and p.stat().st_uid==0 for p in dirs), "directory permissions/ownership invalid"; assert all((p.stat().st_mode & 0o644)==0o644 and p.stat().st_uid==0 for p in files), "file permissions/ownership invalid"; assert os.access(root/"package.json",os.R_OK); print(f"NEXORA root-control permissions PASS: {len(files)} readable files, {len(dirs)} traversable root-owned directories.")'
+      - name: Preflight NEXORA BuildKit package-download cache against the 9 GB repository budget
+        id: nexora-buildkit-cache-budget
+        if: ${{ success() && steps.nexora-prewarm.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-nexora-buildkit-2027-01 \
+            --path .cache/buildkit-nexora \
+            --max-entry-bytes 600000000 \
+            --reserve-bytes 400000000
+
+      - name: Save reusable NEXORA BuildKit package-download cache
+        if: ${{ success() && steps.nexora-buildkit-cache-budget.outputs.allowed == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/buildkit-nexora
+          key: cache-nexora-buildkit-2027-01
+
           # Install the optional driver in a disposable gVisor test container,
           # select MTX 3060 explicitly, then exercise the public driver API.
           # The production spawn image remains driver-free until vGPU is selected.
@@ -1942,7 +1984,7 @@ jobs:
           fi
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
 
-      - name: Validate and repair local MTX 3060 cache without deleting GitHub entries
+      - name: Validate the local MTX 3060 cache without using GitHub Actions storage
         if: ${{ !cancelled() }}
         shell: bash
         run: |
@@ -1959,13 +2001,13 @@ jobs:
             engine_valid=1
           fi
           if [ "$models_valid" = "1" ] && [ "$engine_valid" = "1" ]; then
-            echo "[UMN vGPU cache] Restored GitHub cache is complete and checksum-valid."
+            echo "[UMN vGPU cache] Existing local model bundle is complete and checksum-valid."
           else
             echo "[UMN vGPU cache] Inspecting the existing local cache without deleting any files."
-            echo "[UMN vGPU cache] Existing immutable GitHub cache entries are preserved; repairing only this runner's local cache directory."
+            echo "[UMN vGPU cache] The 12 GiB model bundle is not stored in GitHub Actions Cache; repairing only this runner's local cache directory."
             [ ! -L "$CACHE_DIR" ] || { echo "::error::Refusing symlink model-cache workspace."; exit 1; }
             if [ "$models_valid" = "1" ]; then
-              echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights; replacing only the incomplete prebuilt runtime."
+              echo "[UMN vGPU cache] Preserving SHA-256 verified 12 GiB model weights already present on this runner; replacing only the incomplete prebuilt runtime."
               mkdir -p "$CACHE_DIR/engine"
             else
               echo "[UMN vGPU cache] Model weights are missing or corrupt; preserving existing files until verified replacements are ready."
@@ -1993,7 +2035,7 @@ jobs:
             echo "::error::Refusing symlink at the Admin Node vGPU model cache destination."
             exit 1
           fi
-          # The GitHub cache is restored directly into the final service path.
+          # Download directly into the final service path.
           # Avoid copying the 12 GiB model set a second time and exhausting the
           # hosted runner disk after download.
           sudo chown -R "$(id -u):$(id -g)" "$CACHE_DIR"
@@ -2002,15 +2044,8 @@ jobs:
           sudo chmod 0555 "$CACHE_DIR/engine/sd-cli"
           sudo chmod 0444 "$CACHE_DIR/engine/libstable-diffusion.so"
           (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
-          echo "[UMN vGPU cache] Admin Node cache verified in-place; no second 12 GiB copy was made."
+          echo "[UMN vGPU cache] Admin Node model bundle verified in-place; no second 12 GiB copy was made."
           du -sh "$CACHE_DIR"
-
-      - name: Save permanent MTX 3060 model and engine cache to GitHub
-        if: ${{ steps.vgpu-model-cache-prepare.outcome == 'success' }}
-        uses: actions/cache/save@v4
-        with:
-          path: /var/lib/umn-nexora/vgpu-models
-          key: cache-mtx3060-models-2027-01
 
       - name: Diagnose failed NEXORA prewarm
         if: failure() && steps.nexora-prewarm.outcome == 'failure'
@@ -2072,8 +2107,20 @@ jobs:
           python scripts/umn-nexora-service.py install
           echo "UMN NEXORA Hub passed its internal HTTP readiness gate; full regression suites run in the final post-start test stage."
 
-      - name: Save reusable NEXORA Python runtime before the long-lived service loop
+      - name: Preflight NEXORA Python runtime cache against the 9 GB repository budget
+        id: nexora-python-cache-budget
         if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-nexora-python-2027-01 \
+            --path ${{ runner.temp }}/umn-nexora-venv \
+            --max-entry-bytes 500000000 \
+            --reserve-bytes 400000000
+
+      - name: Save reusable NEXORA Python runtime before the long-lived service loop
+        if: ${{ success() && steps.nexora-python-cache-budget.outputs.allowed == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/umn-nexora-venv
@@ -2094,8 +2141,20 @@ jobs:
           fi
           echo "[NEXORA cache] Removed transient APT lock/work paths; retained reusable .deb archives only."
 
-      - name: Save reusable NEXORA OS package archives before the long-lived service loop
+      - name: Preflight NEXORA APT package cache against the 9 GB repository budget
+        id: nexora-apt-cache-budget
         if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-nexora-apt-2027-01 \
+            --path ${{ github.workspace }}/.cache/umn-nexora-apt/archives \
+            --max-entry-bytes 300000000 \
+            --reserve-bytes 200000000
+
+      - name: Save reusable NEXORA OS package archives before the long-lived service loop
+        if: ${{ success() && steps.nexora-apt-cache-budget.outputs.allowed == 'true' }}
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/.cache/umn-nexora-apt/archives
@@ -4242,6 +4301,25 @@ jobs:
           set -Eeuo pipefail
           python -m py_compile scripts/umn-admin-boot-recovery.py
           python scripts/umn-admin-boot-recovery.py
+
+      - name: Preflight Admin Python package download cache against the 9 GB repository budget
+        id: admin-pip-cache-budget
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-admin-python-2027-01 \
+            --path ~/.cache/pip \
+            --max-entry-bytes 200000000 \
+            --reserve-bytes 0
+
+      - name: Save Admin Python package download cache within the free-tier budget
+        if: ${{ success() && steps.admin-pip-cache-budget.outputs.allowed == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/pip
+          key: cache-admin-python-2027-01
 
       - name: Keep UMN Admin services available
         # Keep independent services (including NEXORA) online even if an unrelated frontend such as Nextcloud fails.
