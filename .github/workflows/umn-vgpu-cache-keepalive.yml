@@ -1,8 +1,8 @@
-name: UMN vGPU model cache keepalive
+name: UMN GitHub Actions cache budget monitor
 
 'on':
   schedule:
-    - cron: '17 3 */5 * *'
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -10,32 +10,18 @@ permissions:
   actions: read
 
 jobs:
-  verify-cache:
+  report-cache-budget:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 10
     steps:
-      - name: Prepare the final Admin Node vGPU cache directory
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          sudo install -d -o "$(id -u):$(id -g)" -m 0755 /var/lib/umn-nexora/vgpu-models
-
-      - name: Restore permanent MTX 3060 model and engine cache
-        id: vgpu-cache
-        uses: actions/cache/restore@v4
+      - name: Checkout Admin cache policy
+        uses: actions/checkout@v4
         with:
-          path: /var/lib/umn-nexora/vgpu-models
-          key: cache-mtx3060-models-2027-01
+          ref: main
+          fetch-depth: 1
 
-      - name: Verify cache integrity and refresh its last-access time
+      - name: Report exact repository Actions cache usage
         shell: bash
-        run: |
-          set -Eeuo pipefail
-          CACHE_DIR="/var/lib/umn-nexora/vgpu-models"
-          test -s "$CACHE_DIR/.umn-vgpu-models.sha256"
-          test -s "$CACHE_DIR/.umn-vgpu-engine.sha256"
-          (cd "$CACHE_DIR" && sha256sum -c .umn-vgpu-models.sha256 && sha256sum -c .umn-vgpu-engine.sha256)
-          test -x "$CACHE_DIR/engine/sd-cli"
-          test -s "$CACHE_DIR/engine/libstable-diffusion.so"
-          echo "[UMN vGPU cache] GitHub cache restored, SHA-256 verified, and last-access time refreshed."
-          du -sh "$CACHE_DIR"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/umn-actions-cache-budget.py report
