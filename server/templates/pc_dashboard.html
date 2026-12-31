@@ -22,6 +22,7 @@ async function api(path, body) {
     method: hasBody ? 'POST' : 'GET',
     credentials: 'same-origin',
     cache: 'no-store',
+    redirect: 'follow',
     headers
   };
   if (hasBody) {
@@ -29,16 +30,35 @@ async function api(path, body) {
     headers['X-PC-CSRF'] = CSRF;
     options.body = JSON.stringify({ ...body, csrf: CSRF });
   }
-  const response = await fetch(API_ROOT + path, options);
+
+  let response;
+  try {
+    response = await fetch(API_ROOT + path, options);
+  } catch (error) {
+    throw new Error('Nu s-a putut contacta serviciul UMN PC. Verifică conexiunea și încearcă din nou.');
+  }
+
   const contentType = response.headers.get('content-type') || '';
-  let data;
-  if (contentType.includes('application/json')) {
-    data = await response.json();
+  let data = null;
+  if (contentType.toLowerCase().includes('application/json')) {
+    try {
+      data = await response.json();
+    } catch (error) {
+      throw new Error('Serviciul UMN PC a trimis un răspuns JSON invalid (HTTP ' + response.status + ').');
+    }
   } else {
-    const bodyText = await response.text();
-    throw new Error(response.status === 401 || response.redirected
-      ? 'Sesiunea UMN PC a expirat. Autentifică-te din nou.'
-      : 'Serverul PC a returnat un răspuns neașteptat (HTTP ' + response.status + ').');
+    const responseText = await response.text();
+    if (response.status === 401 || response.redirected) {
+      throw new Error('Sesiunea UMN PC a expirat. Autentifică-te din nou.');
+    }
+    throw new Error('Răspuns neașteptat de la UMN PC (HTTP ' + response.status + ').');
+  }
+
+  if (response.status === 401) {
+    throw new Error((data && data.error) || 'Sesiunea UMN PC a expirat. Autentifică-te din nou.');
+  }
+  if (response.status === 403) {
+    throw new Error((data && data.error) || 'Cererea a fost refuzată. Reîncarcă pagina pentru un token de securitate nou.');
   }
   if (!response.ok || !data || data.ok !== true) {
     throw new Error((data && data.error) || ('Cererea a eșuat (HTTP ' + response.status + ').'));
@@ -197,6 +217,14 @@ logoutButton.addEventListener('click', async () => {
     logoutButton.disabled = false;
     setMessage(error.message || 'Deconectarea a eșuat.', true);
   }
+});
+
+window.addEventListener('error', event => {
+  setMessage('Eroare JavaScript: ' + (event.message || 'interacțiunea nu a putut fi executată.'), true);
+});
+window.addEventListener('unhandledrejection', event => {
+  const reason = event.reason;
+  setMessage((reason && reason.message) || 'O operație UMN PC a eșuat neașteptat.', true);
 });
 
 void loadPcs();
