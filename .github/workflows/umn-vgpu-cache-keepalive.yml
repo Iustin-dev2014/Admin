@@ -1,4 +1,4 @@
-name: UMN GitHub Actions cache budget monitor
+name: UMN GitHub Actions cache budget monitor and cleanup
 
 'on':
   schedule:
@@ -7,7 +7,7 @@ name: UMN GitHub Actions cache budget monitor
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 jobs:
   report-cache-budget:
@@ -20,7 +20,13 @@ jobs:
           ref: main
           fetch-depth: 1
 
-      - name: Report exact repository Actions cache usage
+      - name: Remove only oversized regenerable MTX and BuildKit cache entries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/umn-actions-cache-budget.py prune
+
+      - name: Report exact repository Actions cache usage after cleanup
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
