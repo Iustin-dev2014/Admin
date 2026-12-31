@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 from flask import Flask, session
 
 from server import umn_critical_control as control
+from server import umn_pc_portal as pc_portal
 from server import umn_personal_runner_admin as runner_admin
 
 
@@ -73,6 +74,41 @@ class CriticalControlTests(unittest.TestCase):
             self.assertEqual(self.client.get("/control-panel").status_code, 200)
             self.assertEqual(self.client.get("/dashboard/critical-control/state").status_code, 200)
             self.assertEqual(self.client.get("/control-panel").status_code, 200)
+
+    def test_control_panel_inventory_exposes_starting_windows_pc_and_workflow(self):
+        pc = {
+            "id": "a" * 24,
+            "display_name": "Admin Windows PC",
+            "os": "windows",
+            "memory_gib": 8,
+            "vcpu": 2,
+            "state": "starting",
+            "workflow_run_id": 123456789,
+            "request_id": "b" * 24,
+            "username": "admin",
+            "repository": "Iustin-dev2014/Admin",
+            "workflow_status": "in_progress",
+            "workflow_url": "https://github.com/Iustin-dev2014/Admin/actions/runs/123456789",
+            "tailscale_ip": "",
+            "updated_at": 1700000000,
+            "error": "",
+        }
+        with patch.object(control, "_unit_inventory", return_value=[]), \\
+             patch.object(control, "_container_inventory", return_value=[]), \\
+             patch.object(control, "site_inventory", return_value=[]), \\
+             patch.object(control, "_cached_runner_inventory", return_value={
+                 "peers": [], "workflows": [], "runner_error": "", "workflow_error": "",
+             }), \\
+             patch.object(control, "_host_metrics", return_value={}), \\
+             patch.object(pc_portal, "admin_inventory", return_value=[pc]):
+            response = self.client.get("/dashboard/critical-control/state")
+        self.assertEqual(response.status_code, 200)
+        payload = response.get_json()
+        self.assertEqual(payload["windows_pcs"][0]["state"], "starting")
+        self.assertEqual(payload["windows_pcs"][0]["workflow_run_id"], 123456789)
+        self.assertEqual(payload["windows_pcs"][0]["workflow_status"], "in_progress")
+        self.assertEqual(payload["windows_pcs"][0]["workflow_url"], pc["workflow_url"])
+        self.assertEqual(payload["pc_error"], "")
 
     def test_rotating_admin_password_grants_short_lived_elevation(self):
         response = self.client.post(
