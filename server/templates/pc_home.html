@@ -1,1 +1,330 @@
-<!doctype html><html lang="ro"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMN PC</title><style>:root{color-scheme:dark;--bg:#07111f;--line:#29425d;--cyan:#68e0dc;--muted:#a9bbce}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% 0%,#173b58,transparent 42%),var(--bg);color:#edf6ff;font:16px/1.65 system-ui}.wrap{max-width:1180px;margin:auto;padding:28px}.nav{display:flex;justify-content:space-between}.brand,.eyebrow{color:var(--cyan);font-weight:900;letter-spacing:3px}.hero{padding:80px 0}.hero h1{font-size:clamp(42px,7vw,82px);line-height:1.02}.hero p{font-size:20px;color:var(--muted);max-width:780px}.btn{display:inline-block;border:1px solid var(--line);border-radius:12px;padding:13px 22px;background:#10243a;color:white;text-decoration:none;font-weight:800;cursor:pointer}.primary{background:linear-gradient(110deg,#167f8a,#3a80cf);border:0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:36px 0}.card,.login{padding:24px;border:1px solid var(--line);border-radius:18px;background:linear-gradient(150deg,#12253a,#0d192a)}.card h3{color:var(--cyan)}.card p,.section p,.section li{color:var(--muted)}.section{padding:38px 0;border-top:1px solid #1e344a}.login{max-width:520px;margin:35px auto 80px}.login input{width:100%;padding:14px;border:1px solid var(--line);border-radius:10px;background:#071321;color:white;margin:8px 0 16px}.login button{width:100%}#error{color:#ff9e9e;min-height:24px}.glow{animation:float 7s ease-in-out infinite}@keyframes float{50%{transform:translateY(-8px)}}@media(max-width:600px){.wrap{padding:20px}}</style></head><body><div class="wrap"><nav class="nav"><div class="brand">UMN / PC</div><a href="#account">NEXORA ACCOUNT ↗</a></nav><header class="hero"><div class="eyebrow">PERSONAL CLOUD COMPUTING · PRIVATE TAILNET</div><h1 class="glow">Your Windows PC.<br><span style="color:var(--cyan)">Inside your browser.</span></h1><p>Desktop Windows temporar, accesibil în browser prin Tailscale. Fără instalări locale, fără Cloudflare Quick Tunnel și fără un al doilea cont.</p><a class="btn primary" href="#account">Intră în UMN PC</a> <a class="btn" href="#features">Explorează platforma</a></header><section class="section" id="features"><div class="eyebrow">PLATFORM CAPABILITIES</div><h2>Un PC remote, administrat dintr-un singur dashboard.</h2><div class="grid"><article class="card"><h3>01 · Browser desktop</h3><p>noVNC și WebSocket pentru tastatură, mouse și sesiune grafică în browser.</p></article><article class="card"><h3>02 · Private networking</h3><p>Tailscale pentru conectivitate privată. Niciun Quick Tunnel public și niciun port VNC expus pe internet.</p></article><article class="card"><h3>03 · NEXORA identity</h3><p>Aceeași bază de conturi NEXORA, aceeași verificare de e-mail și aceleași sancțiuni.</p></article><article class="card"><h3>04 · Resource profiles</h3><p>Profil selectabil până la 16 GB RAM și 4 vCPU; hardware-ul real este raportat de runner.</p></article><article class="card"><h3>05 · Lifecycle controls</h3><p>Create, Start și Stop, cu coadă de pornire și redirecționare automată.</p></article><article class="card"><h3>06 · Admin control</h3><p>OpenSSH nativ cu cheie dedicată și firewall restricționat la Admin Node.</p></article></div></section><section class="section"><h2>How it works</h2><ol><li>Autentificare cu contul NEXORA existent.</li><li>Creează PC și selectează Windows, RAM și vCPU.</li><li>Pornește workflow-ul Windows temporar.</li><li>Runnerul primește criptat o cheie Tailscale one-use.</li><li>Dashboard-ul confirmă disponibilitatea și deschide desktopul.</li><li>Oprește instanța pentru a elibera runnerul.</li></ol></section><section class="section"><h2>Operating systems</h2><div class="grid"><article class="card"><h3>Windows</h3><p>Disponibil acum · windows-latest.</p></article><article class="card"><h3>macOS</h3><p>Coming Soon.</p></article><article class="card"><h3>Ubuntu</h3><p>Coming Soon.</p></article></div></section><section class="section"><h2>Security</h2><p>Tokenurile de sesiune sunt stocate numai ca hash. Cheia Tailscale este criptată pentru cheia publică efemeră a runnerului. VNC ascultă pe loopback; noVNC este expus numai pe interfața Tailscale și firewall-ul permite doar Admin Node. PC-urile sunt temporare, nu VM-uri persistente.</p></section><section class="section" id="account"><div class="eyebrow">ONE IDENTITY · MULTIPLE UMN SERVICES</div><h2>Sign in with NEXORA</h2><p>Folosește contul NEXORA verificat. Conturile noi se creează numai prin serviciul oficial NEXORA.</p><form class="login" id="login"><label>Username sau e-mail</label><input name="identity" autocomplete="username" required maxlength="256"><label>Parolă NEXORA</label><input name="password" type="password" autocomplete="current-password" required maxlength="256"><div id="error" role="alert"></div><button class="btn primary">SIGN IN</button><p style="text-align:center"><a href="{{ signup_url }}">Create NEXORA account ↗</a></p></form></section><footer class="section"><b class="brand">UMN PC</b><p>Private infrastructure · Windows remote desktop · Shared NEXORA identity</p></footer></div><script>document.getElementById('login').addEventListener('submit',async e=>{e.preventDefault();const f=new FormData(e.currentTarget),o=document.getElementById('error');o.textContent='Authenticating…';try{const r=await fetch('/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identity:f.get('identity'),password:f.get('password')})}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'Authentication failed');location.href=d.redirect||'/dashboard';}catch(x){o.textContent=x.message;}});</script></body></html>
+<!doctype html>
+<html lang="ro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <meta name="description" content="UMN PC — Windows desktop temporar în browser, conectat prin Tailscale și autentificat cu identitatea NEXORA.">
+  <title>UMN PC · Your Windows PC, inside your browser</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07111f;
+      --panel: #102238;
+      --panel-2: #0c1929;
+      --line: #29425d;
+      --cyan: #68e0dc;
+      --blue: #77a9ff;
+      --muted: #a9bbce;
+      --text: #edf6ff;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 70% 0%, #173b58 0, transparent 42%), var(--bg);
+      color: var(--text);
+      font: 16px/1.65 Inter, ui-sans-serif, system-ui, Segoe UI, sans-serif;
+    }
+    a { color: var(--cyan); }
+    .wrap { max-width: 1180px; margin: auto; padding: 28px; }
+    .nav { display: flex; justify-content: space-between; align-items: center; gap: 18px; }
+    .brand { color: var(--cyan); font-weight: 900; letter-spacing: 3px; }
+    .nav-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .nav-links a { color: var(--muted); text-decoration: none; font-size: 13px; }
+    .nav-links a:hover { color: var(--cyan); }
+    .hero { padding: 88px 0 74px; max-width: 940px; }
+    .eyebrow { color: var(--cyan); letter-spacing: 3px; font-size: 12px; font-weight: 900; }
+    .hero h1 { font-size: clamp(42px, 7vw, 82px); line-height: 1.02; margin: 18px 0; }
+    .hero p { color: var(--muted); font-size: 20px; max-width: 780px; }
+    .glow { animation: float 7s ease-in-out infinite; }
+    @keyframes float { 50% { transform: translateY(-8px); filter: drop-shadow(0 0 20px #3cc5d044); } }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 13px 22px;
+      background: #10243a;
+      color: white;
+      text-decoration: none;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn:hover { filter: brightness(1.18); transform: translateY(-1px); }
+    .primary { background: linear-gradient(110deg, #167f8a, #3a80cf); border: 0; }
+    .section { padding: 42px 0; border-top: 1px solid #1e344a; }
+    .section h2 { font-size: clamp(26px, 4vw, 36px); margin: 8px 0 14px; }
+    .section-intro { color: var(--muted); max-width: 840px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 16px; margin: 28px 0; }
+    .card {
+      min-height: 160px;
+      padding: 22px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      background: linear-gradient(150deg, #12253a, #0d192a);
+    }
+    .card h3 { margin: 0 0 10px; color: var(--cyan); font-size: 17px; }
+    .card p { color: var(--muted); margin: 0; font-size: 14px; }
+    .number { color: var(--blue); font: 800 12px ui-monospace, monospace; letter-spacing: 2px; }
+    .steps { display: grid; gap: 12px; counter-reset: step; padding: 0; list-style: none; }
+    .steps li { counter-increment: step; display: grid; grid-template-columns: 44px 1fr; gap: 14px; align-items: start; }
+    .steps li::before {
+      content: counter(step, decimal-leading-zero);
+      color: var(--cyan);
+      font: 800 13px ui-monospace, monospace;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 9px;
+      text-align: center;
+    }
+    .steps strong { display: block; color: var(--text); }
+    .steps span { color: var(--muted); }
+    .callout { border: 1px solid #31506e; background: #102239; border-radius: 14px; padding: 18px 20px; color: var(--muted); }
+    .callout strong { color: var(--cyan); }
+    .os-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+    .os-card { border: 1px solid var(--line); border-radius: 15px; padding: 20px; background: var(--panel-2); }
+    .os-card h3 { margin: 0 0 6px; }
+    .available { color: var(--cyan); font-size: 12px; font-weight: 900; letter-spacing: 1px; }
+    .coming { color: #e6bb77; font-size: 12px; font-weight: 900; letter-spacing: 1px; }
+    .faq { border-bottom: 1px solid #1e344a; padding: 16px 0; }
+    .faq summary { cursor: pointer; color: var(--text); font-weight: 800; }
+    .faq p { color: var(--muted); margin-bottom: 0; }
+    .login { max-width: 540px; margin: 34px auto 80px; padding: 28px; border: 1px solid var(--line); border-radius: 18px; background: #102035; }
+    .login label { display: block; margin-top: 12px; }
+    .login input { width: 100%; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #071321; color: white; margin: 8px 0 14px; }
+    .login button { width: 100%; }
+    #error { color: #ff9e9e; min-height: 24px; }
+    .footer { padding: 28px 0; border-top: 1px solid #1e344a; color: var(--muted); font-size: 13px; }
+    @media (max-width: 700px) {
+      .wrap { padding: 20px; }
+      .nav { align-items: flex-start; flex-direction: column; }
+      .hero { padding: 58px 0 48px; }
+      .hero p { font-size: 17px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <nav class="nav" aria-label="Main navigation">
+      <div class="brand">UMN / PC</div>
+      <div class="nav-links">
+        <a href="#features">FEATURES</a>
+        <a href="#how-it-works">HOW IT WORKS</a>
+        <a href="#security">SECURITY</a>
+        <a href="#faq">FAQ</a>
+        <a href="#account">NEXORA ACCOUNT ↗</a>
+      </div>
+    </nav>
+    <header class="hero">
+      <div class="eyebrow">PERSONAL CLOUD COMPUTING · PRIVATE TAILNET</div>
+      <h1 class="glow">Your Windows PC.<br><span style="color:var(--cyan)">Inside your browser.</span></h1>
+      <p>
+        Pornește un desktop Windows temporar, izolat într-un runner dedicat și accesibil direct din browser.
+        Conexiunea remote folosește Tailscale; autentificarea folosește identitatea NEXORA existentă.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="#account">OPEN UMN PC</a>
+        <a class="btn" href="#features">EXPLORE PLATFORM</a>
+      </div>
+    </header>
+    <section class="section" id="overview">
+      <div class="eyebrow">THE PLATFORM</div>
+      <h2>Un desktop remote, fără instalare locală.</h2>
+      <p class="section-intro">
+        UMN PC este interfața de administrare pentru sesiuni Windows temporare.
+        Creezi o instanță, selectezi profilul solicitat, pornești workflow-ul și deschizi desktopul într-un tab separat.
+      </p>
+      <div class="grid">
+        <article class="card"><div class="number">01 / ACCESS</div><h3>Browser first</h3><p>Desktopul este livrat prin noVNC și WebSocket, fără client desktop instalat pe dispozitivul utilizatorului.</p></article>
+        <article class="card"><div class="number">02 / NETWORK</div><h3>Private by default</h3><p>Conexiunea dintre Admin Node și runner se face în tailnet-ul Tailscale, nu printr-un Quick Tunnel public.</p></article>
+        <article class="card"><div class="number">03 / IDENTITY</div><h3>One NEXORA account</h3><p>UMN PC verifică datele în aceeași bază de identitate folosită de NEXORA.</p></article>
+      </div>
+    </section>
+    <section class="section" id="features">
+      <div class="eyebrow">CAPABILITIES</div>
+      <h2>Control complet asupra ciclului de viață.</h2>
+      <p class="section-intro">Componentele platformei sunt separate: identitate, provisioning, conectivitate, sesiune browser și administrare.</p>
+      <div class="grid">
+        <article class="card"><div class="number">FEATURE 01</div><h3>Windows desktop</h3><p>Un runner Windows Latest este pregătit pentru sesiunea remote și rulează pe durata workflow-ului.</p></article>
+        <article class="card"><div class="number">FEATURE 02</div><h3>Touch-friendly UI</h3><p>noVNC permite interacțiune cu mouse, tastatură și gesturi pe browsere mobile compatibile.</p></article>
+        <article class="card"><div class="number">FEATURE 03</div><h3>Session queue</h3><p>După Start, pagina de așteptare afișează progresul și verifică automat disponibilitatea desktopului.</p></article>
+        <article class="card"><div class="number">FEATURE 04</div><h3>Automatic redirect</h3><p>Când runnerul devine online și serviciul noVNC răspunde, browserul este redirecționat către desktop.</p></article>
+        <article class="card"><div class="number">FEATURE 05</div><h3>Create / Start / Stop</h3><p>Instanțele pot fi create, pornite și oprite din dashboard, fără a edita manual workflow-uri.</p></article>
+        <article class="card"><div class="number">FEATURE 06</div><h3>Instance inventory</h3><p>Dashboard-ul păstrează numele, profilul solicitat, starea, run ID-ul și erorile raportate.</p></article>
+        <article class="card"><div class="number">FEATURE 07</div><h3>Temporary credentials</h3><p>Fiecare sesiune are un token aleator; baza de date păstrează numai hash-ul tokenului.</p></article>
+        <article class="card"><div class="number">FEATURE 08</div><h3>Encrypted enrollment</h3><p>Cheia de înrolare Tailscale este criptată pentru cheia RSA efemeră publicată de runnerul exact.</p></article>
+        <article class="card"><div class="number">FEATURE 09</div><h3>Native OpenSSH</h3><p>Windows OpenSSH Server permite administrarea din Admin Node cu o cheie dedicată și firewall restricționat.</p></article>
+        <article class="card"><div class="number">FEATURE 10</div><h3>Restart recovery</h3><p>Un task Windows de startup înregistrează detectarea restartului și reinițializează serviciile remote.</p></article>
+        <article class="card"><div class="number">FEATURE 11</div><h3>Separate service layers</h3><p>VNC rămâne pe loopback; websockify este expus numai pe interfața Tailscale a runnerului.</p></article>
+        <article class="card"><div class="number">FEATURE 12</div><h3>Admin visibility</h3><p>Admin Node poate verifica peer-ul Tailscale și deschide un terminal OpenSSH către PC-ul Windows.</p></article>
+      </div>
+    </section>
+    <section class="section" id="how-it-works">
+      <div class="eyebrow">WORKFLOW</div>
+      <h2>De la creare la desktop în șase pași.</h2>
+      <ol class="steps">
+        <li><div><strong>Autentificare NEXORA</strong><span>Folosești username/e-mail și parola contului verificat deja existent.</span></div></li>
+        <li><div><strong>Creează PC-ul</strong><span>Alegi Windows, un nume și profilul RAM/vCPU solicitat.</span></div></li>
+        <li><div><strong>Pornește workflow-ul</strong><span>Admin Node trimite workflow_dispatch către repository-ul configurat.</span></div></li>
+        <li><div><strong>Înrolare privată</strong><span>Runnerul publică o cheie publică efemeră; Admin livrează criptat cheia Tailscale one-use.</span></div></li>
+        <li><div><strong>Provisioning Windows</strong><span>Runnerul configurează Tailscale, OpenSSH, TightVNC și noVNC.</span></div></li>
+        <li><div><strong>Deschide desktopul</strong><span>Queue-ul observă peer-ul online, validează tokenul și redirecționează către sesiunea browser.</span></div></li>
+      </ol>
+    </section>
+    <section class="section" id="resources">
+      <div class="eyebrow">RESOURCE PROFILES</div>
+      <h2>Profilurile de resurse.</h2>
+      <p class="section-intro">
+        Interfața permite solicitarea unui profil de la 1 la 16 GB RAM și de la 1 la 4 vCPU.
+        GitHub-hosted Windows runner are hardware-ul determinat de SKU-ul runnerului; valorile selectate sunt profiluri cerute și metadate, nu resize hardware.
+      </p>
+      <div class="grid">
+        <article class="card"><h3>RAM profile</h3><p>Interval selectabil: 1–16 GB. Workflow-ul validează limita și raportează memoria fizică detectată.</p></article>
+        <article class="card"><h3>CPU profile</h3><p>Interval selectabil: 1–4 vCPU. Workflow-ul raportează numărul real de procesoare logice.</p></article>
+        <article class="card"><h3>Actual allocation</h3><p>Mașina este alocată de GitHub-hosted runner. Nu se promite alocarea unei fracțiuni hardware arbitrare.</p></article>
+      </div>
+      <div class="callout"><strong>Important:</strong> selectarea unui profil mai mic nu reduce resursele hardware oferite de GitHub runner. Profilul este păstrat ca setare a instanței.</div>
+    </section>
+    <section class="section" id="operating-systems">
+      <div class="eyebrow">OPERATING SYSTEMS</div>
+      <h2>Alege sistemul de operare.</h2>
+      <div class="os-grid">
+        <article class="os-card"><h3>Windows</h3><div class="available">AVAILABLE NOW</div><p>Runner Windows Latest cu desktop remote în browser.</p></article>
+        <article class="os-card"><h3>macOS</h3><div class="coming">COMING SOON</div><p>Opțiune vizibilă în interfață, încă indisponibilă pentru provisioning.</p></article>
+        <article class="os-card"><h3>Ubuntu</h3><div class="coming">COMING SOON</div><p>Opțiune vizibilă în interfață, încă indisponibilă pentru provisioning.</p></article>
+      </div>
+    </section>
+    <section class="section" id="network">
+      <div class="eyebrow">NETWORK ARCHITECTURE</div>
+      <h2>Tailscale, nu un tunel public.</h2>
+      <p class="section-intro">
+        Admin Node verifică peer-ul Windows în inventarul Tailscale și folosește IP-ul privat observat acolo.
+        Browserul ajunge la desktop prin reverse proxy-ul PC.umn.internal, iar upstream-ul este ales numai dintr-o înregistrare PC validată.
+      </p>
+      <div class="grid">
+        <article class="card"><h3>Private peer</h3><p>Runnerul folosește tag-ul UMN și hostname-ul derivat din ID-ul workflow-ului.</p></article>
+        <article class="card"><h3>Restricted ingress</h3><p>Firewall-ul Windows permite noVNC și OpenSSH numai de la IP-ul Tailscale al Admin Node.</p></article>
+        <article class="card"><h3>Reverse proxy</h3><p>Nginx validează sesiunea prin auth_request înainte de a transmite traficul către peer.</p></article>
+      </div>
+    </section>
+    <section class="section" id="security">
+      <div class="eyebrow">SECURITY MODEL</div>
+      <h2>Separarea accesului și a secretelor.</h2>
+      <div class="grid">
+        <article class="card"><h3>NEXORA password</h3><p>Parola este verificată prin PBKDF2-HMAC-SHA256 cu parametrii folosiți de NEXORA.</p></article>
+        <article class="card"><h3>Session token</h3><p>Tokenul este generat criptografic și stocat în baza de date numai sub formă de SHA-256 hash.</p></article>
+        <article class="card"><h3>Tailscale auth key</h3><p>Cheia nu este transmisă în clar ca input de workflow; este criptată cu cheia RSA efemeră a runnerului.</p></article>
+        <article class="card"><h3>VNC isolation</h3><p>TightVNC ascultă doar pe loopback; portul 5900 nu este publicat pe interfața de rețea.</p></article>
+        <article class="card"><h3>WebSocket gateway</h3><p>Websockify ascultă pe IP-ul Tailscale și acceptă trafic inbound numai de la Admin Node.</p></article>
+        <article class="card"><h3>OpenSSH</h3><p>Autentificarea prin parolă este dezactivată; accesul este bazat pe cheia publică a Admin Node.</p></article>
+      </div>
+      <p class="section-intro">Tokenurile din URL sunt tratate ca secrete bearer. Access logging este dezactivat pe virtual host-ul PC pentru a evita scrierea tokenurilor de sesiune în logurile Nginx.</p>
+    </section>
+    <section class="section" id="admin">
+      <div class="eyebrow">ADMIN NODE CONTROL</div>
+      <h2>Administrare prin OpenSSH nativ.</h2>
+      <p class="section-intro">
+        Admin Node păstrează o cheie Ed25519 dedicată. Workflow-ul Windows instalează OpenSSH Server, configurează cheia în administrators_authorized_keys și restricționează firewall-ul la Admin Tailscale IPv4.
+      </p>
+      <div class="callout">Terminalul administrativ verifică întâi identitatea peer-ului Tailscale, compară IP-ul cu înregistrarea PC și apoi inițiază SSH către contul Windows runner.</div>
+    </section>
+    <section class="section" id="recovery">
+      <div class="eyebrow">WINDOWS RECOVERY</div>
+      <h2>Recuperare la startup.</h2>
+      <p class="section-intro">
+        Workflow-ul salvează starea necesară pentru recovery fără chei sau parole și înregistrează task-ul UMN-PC-Startup-Recovery.
+        La pornirea Windows, scriptul verifică termenul sesiunii, repornește Tailscale, OpenSSH, TightVNC și bridge-ul noVNC.
+      </p>
+      <div class="grid">
+        <article class="card"><h3>Restart detected</h3><p>Log explicit: [RESTART DETECTED] și [RECOVERY START].</p></article>
+        <article class="card"><h3>Service recovery</h3><p>Loguri distincte pentru [VNC RECOVERED] și [NOVNC RECOVERED].</p></article>
+        <article class="card"><h3>Browser entry</h3><p>Logul indică portalul PC.umn.internal; tokenul de sesiune rămâne validat de Admin.</p></article>
+      </div>
+    </section>
+    <section class="section" id="lifecycle">
+      <div class="eyebrow">SESSION LIFECYCLE</div>
+      <h2>Sesiunile sunt temporare.</h2>
+      <p class="section-intro">
+        Instanța există cât timp rulează workflow-ul Windows și cât timp runnerul rămâne disponibil.
+        Stop anulează workflow-ul GitHub Actions și invalidează tokenul de sesiune din baza de date.
+      </p>
+      <ul>
+        <li>Create înregistrează configurația solicitată în baza NEXORA.</li>
+        <li>Start generează un token nou și lansează workflow-ul PC.</li>
+        <li>Ready este setat numai după identificarea peer-ului Tailscale.</li>
+        <li>Stop cere anularea workflow-ului și revocă accesul de sesiune.</li>
+        <li>Runnerul GitHub-hosted este efemer; datele locale nu trebuie considerate persistente.</li>
+      </ul>
+    </section>
+    <section class="section" id="limitations">
+      <div class="eyebrow">SERVICE LIMITATIONS</div>
+      <h2>Ce trebuie să știi înainte de utilizare.</h2>
+      <div class="callout">
+        <strong>Not a persistent VM:</strong> Windows rulează pe un GitHub-hosted runner temporar.
+        Fișierele locale pot dispărea când workflow-ul se încheie sau runnerul este eliminat.
+        Nu există în acest flux un volum persistent de date sau snapshot de disc.
+      </div>
+      <p class="section-intro">Durata efectivă este limitată de setările workflow-ului și de limitele GitHub-hosted runners. Profilul RAM/vCPU nu modifică SKU-ul runnerului.</p>
+    </section>
+    <section class="section" id="faq">
+      <div class="eyebrow">HELP CENTER</div>
+      <h2>Întrebări frecvente.</h2>
+      <details class="faq"><summary>Am nevoie să instalez o aplicație?</summary><p>Nu. Ai nevoie de un browser modern și de acces la domeniul privat UMN.</p></details>
+      <details class="faq"><summary>Ce cont folosesc?</summary><p>Contul NEXORA existent, cu e-mail verificat și status activ.</p></details>
+      <details class="faq"><summary>Pot selecta macOS sau Ubuntu?</summary><p>Opțiunile sunt afișate ca Coming Soon; numai Windows este disponibil acum.</p></details>
+      <details class="faq"><summary>Pot aloca exact 2 GB RAM?</summary><p>Poți solicita profilul 2 GB, dar hardware-ul real este fixat de SKU-ul GitHub runner.</p></details>
+      <details class="faq"><summary>Este desktopul public pe internet?</summary><p>Nu este folosit Cloudflare Quick Tunnel. Traficul upstream este transportat în Tailscale și autorizat prin sesiunea PC.</p></details>
+      <details class="faq"><summary>Unde se păstrează parola?</summary><p>UMN PC nu creează o bază nouă de conturi și nu stochează parola în tabela PC. Verificarea se face contra hash-ului NEXORA.</p></details>
+      <details class="faq"><summary>De ce am un token în URL?</summary><p>Tokenul identifică sesiunea temporară. Este generat aleator, verificat constant și stocat numai ca hash.</p></details>
+      <details class="faq"><summary>Pot opri PC-ul?</summary><p>Da. Folosește Stop în dashboard pentru a solicita anularea workflow-ului.</p></details>
+      <details class="faq"><summary>Se păstrează fișierele după Stop?</summary><p>Nu. Runnerul este temporar; salvează fișierele în afara sesiunii înainte de oprire.</p></details>
+      <details class="faq"><summary>Ce face Admin Node?</summary><p>Verifică peer-ul Tailscale, autorizează proxy-ul, controlează workflow-ul și poate deschide o sesiune OpenSSH.</p></details>
+    </section>
+    <section class="section" id="account">
+      <div class="eyebrow">ONE IDENTITY · MULTIPLE UMN SERVICES</div>
+      <h2>Sign in with NEXORA.</h2>
+      <p class="section-intro">
+        Nu crea un cont separat pentru PC. Folosește identitatea NEXORA verificată.
+        Dacă nu ai încă un cont, înregistrarea se face în serviciul oficial NEXORA.
+      </p>
+      <form class="login" id="login">
+        <label for="identity">Username sau e-mail</label>
+        <input id="identity" name="identity" autocomplete="username" required maxlength="256">
+        <label for="password">Parolă NEXORA</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+        <div id="error" role="alert" aria-live="polite"></div>
+        <button class="btn primary" type="submit">SIGN IN</button>
+        <p style="text-align:center"><a href="{{ signup_url }}">Create NEXORA account ↗</a></p>
+      </form>
+    </section>
+    <footer class="footer">
+      <div class="brand">UMN PC</div>
+      <p>Private infrastructure · Windows remote desktop · Shared NEXORA identity.</p>
+      <p>© UMN · Temporary compute sessions · Tailscale private networking.</p>
+    </footer>
+  </div>
+  <script>
+    document.getElementById("login").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const output = document.getElementById("error");
+      output.textContent = "Authenticating…";
+      try {
+        const response = await fetch("/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ identity: form.get("identity"), password: form.get("password") })
+        });
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error(data.error || "Authentication failed.");
+        location.href = data.redirect || "/dashboard";
+      } catch (error) {
+        output.textContent = error.message;
+      }
+    });
+  </script>
+</body>
+</html>
