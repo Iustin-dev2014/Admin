@@ -102,8 +102,9 @@ llama_condition = llama_save.get("if", "")
 if "steps.llama-runtime.outcome == 'success'" not in llama_condition or "steps.llama-health-check.outcome == 'success'" not in llama_condition or "steps.llama-cache-budget.outputs.allowed == 'true'" not in llama_condition:
     raise SystemExit("llama.cpp cache must require a successful runtime, health check and 9 GB budget preflight.")
 gemma_save = by_name["Save fresh permanent Gemma 4 E2B model cache"]
-if "always()" in gemma_save.get("if", "") or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'true'" not in gemma_save.get("if", ""):
-    raise SystemExit("Gemma cache must only be saved after its verified model startup.")
+gemma_condition = gemma_save.get("if", "")
+if "always()" in gemma_condition or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'true'" not in gemma_condition or "steps.gemma-cache-budget.outputs.allowed == 'true'" not in gemma_condition:
+    raise SystemExit("Gemma cache must require its verified startup and the 9 GB budget preflight.")
 # The explicit Cancel Previous coordinator is intentionally restored. It cancels
 # older Admin runs, then waits for their admin-node jobs to exit before proceeding.
 admin_workflow = WORKFLOW.read_text(encoding="utf-8")
@@ -118,6 +119,10 @@ if 'gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/cancel"' n
 if "cancel-in-progress: true" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Admin workflow must not auto-cancel another run.")
 for workflow_file in (ROOT / ".github" / "workflows").glob("*.yml"):
+    # The PC Runner has a separate, explicit one-session-per-repository cancel
+    # policy. Admin Node itself must continue using its wait-and-cancel coordinator.
+    if workflow_file.name == "umn-pc-runner.yml":
+        continue
     if "cancel-in-progress: true" in workflow_file.read_text(encoding="utf-8"):
         raise SystemExit("Automatic workflow cancellation is forbidden: " + str(workflow_file))
 
