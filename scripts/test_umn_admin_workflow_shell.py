@@ -52,7 +52,7 @@ cache_steps = [step for step in steps if str(step.get("uses", "")).startswith("a
 cache_keys = [step.get("with", {}).get("key", "") for step in cache_steps]
 for key in cache_keys:
     normalized_key = str(key)
-    expected_buildx_key = "cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}"
+    expected_buildx_key = "${{ steps.nexora-buildx-fingerprint.outputs.cache_key }}"
     if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", normalized_key) and normalized_key != expected_buildx_key:
         raise SystemExit("Non-standard Admin cache key remains: " + repr(key))
 for workflow_path in (
