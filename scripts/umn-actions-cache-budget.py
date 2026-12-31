@@ -18,6 +18,22 @@ SAFETY_RESERVE_BYTES = 128 * 1024 * 1024
 PERMANENT_MTX_PREFIX = "cache-mtx3060-models-"
 DISPOSABLE_BUILDKIT_MARKERS = ("nexora-image", "buildkit")
 KEEP_KEYS = {"cache-nexora-buildkit-2027-01"}
+MAX_CACHE_ENTRY_BYTES = {
+    "cache-ai-llamacpp-qwen3-2027-01": 3_200_000_000,
+    "cache-ai-gemma-2027-01": 3_000_000_000,
+    "cache-nexora-python-2027-01": 500_000_000,
+    "cache-nexora-buildkit-2027-01": 600_000_000,
+    "cache-nexora-apt-2027-01": 300_000_000,
+    "cache-admin-python-2027-01": 200_000_000,
+}
+OPTIONAL_PRUNE_ORDER = (
+    "cache-admin-python-2027-01",
+    "cache-nexora-apt-2027-01",
+    "cache-nexora-buildkit-2027-01",
+    "cache-nexora-python-2027-01",
+    "cache-ai-gemma-2027-01",
+)
+CLOUD_CACHE_BUDGET_BYTES = 1_500_000_000
 
 
 def repository_name() -> str:
@@ -118,13 +134,25 @@ def directory_size(paths: list[str]) -> int:
     return total
 
 
-def disposable_cache(key: str) -> bool:
+def disposable_cache(key: str, size_bytes: int = 0) -> bool:
     normalized = key.lower()
+    cap = MAX_CACHE_ENTRY_BYTES.get(key)
+    if cap is not None and size_bytes > cap:
+        return True
     if key in KEEP_KEYS:
         return False
     if normalized.startswith(PERMANENT_MTX_PREFIX):
         return True
     return any(marker in normalized for marker in DISPOSABLE_BUILDKIT_MARKERS)
+
+
+def cloud_cache_bytes(caches: list[dict[str, Any]], owner: str) -> int:
+    prefixes = (f"cloud-{owner}-", "umn-cloud-file-", "umn-cloud-folder-")
+    return sum(
+        cache_size(item)
+        for item in caches
+        if str(item.get("key", "")).startswith(prefixes)
+    )
 
 
 def write_output(allowed: bool, reason: str, used: int, candidate: int, projected: int) -> None:
@@ -140,7 +168,7 @@ def write_output(allowed: bool, reason: str, used: int, candidate: int, projecte
 
 def prune(repo: str, token: str) -> int:
     caches = list_caches(repo, token)
-    targets = [item for item in caches if disposable_cache(str(item.get("key", "")))]
+    targets = [item for item in caches if disposable_cache(str(item.get("key", "")), cache_size(item))]
     deleted = 0
     for item in targets:
         cache_id = item.get("id")
@@ -163,10 +191,39 @@ def prune(repo: str, token: str) -> int:
         )
     remaining = list_caches(repo, token)
     used = sum(cache_size(item) for item in remaining)
+    cloud_used = cloud_cache_bytes(remaining, repo.split("/", 1)[0])
+    if used > TOTAL_BUDGET_BYTES and cloud_used <= CLOUD_CACHE_BUDGET_BYTES:
+        # Keep user data and the primary llama.cpp cache. If the repository is
+        # still over budget, evict only known regenerable lower-priority caches.
+        for optional_key in OPTIONAL_PRUNE_ORDER:
+            for item in [entry for entry in remaining if str(entry.get("key", "")) == optional_key]:
+                cache_id = item.get("id")
+                if not isinstance(cache_id, int) or cache_id <= 0:
+                    raise RuntimeError("Refusing to delete an optional cache with an invalid numeric ID.")
+                try:
+                    api_request(
+                        f"https://api.github.com/repos/{repo}/actions/caches/{cache_id}",
+                        token,
+                        "DELETE",
+                    )
+                except RuntimeError as error:
+                    if "HTTP 404" in str(error):
+                        continue
+                    raise
+                deleted += 1
+                used -= cache_size(item)
+                print(
+                    f"[UMN Cache Budget] Evicted lower-priority regenerable cache "
+                    f"key={optional_key!r} size={cache_size(item)} bytes to stay below 9 GB."
+                )
+            if used <= TOTAL_BUDGET_BYTES:
+                break
+        remaining = list_caches(repo, token)
+        used = sum(cache_size(item) for item in remaining)
     print(
         f"[UMN Cache Budget] Prune complete: deleted={deleted}, "
         f"remaining_entries={len(remaining)}, usage={used}/{TOTAL_BUDGET_BYTES} bytes "
-        f"({used / 1_000_000_000:.3f} GB)."
+        f"({used / 1_000_000_000:.3f} GB), Cloud snapshots={cloud_cache_bytes(remaining, repo.split('/', 1)[0])} bytes."
     )
     if used > TOTAL_BUDGET_BYTES:
         print(
