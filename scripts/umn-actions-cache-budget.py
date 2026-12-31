@@ -23,7 +23,7 @@ MAX_CACHE_ENTRY_BYTES = {
     "cache-ai-gemma-2027-01": 3_000_000_000,
     "cache-nexora-python-2027-01": 500_000_000,
     "cache-nexora-buildkit-2027-01": 600_000_000,
-    "cache-nexora-buildx-2027-01": 1_000_000_000,
+    "cache-nexora-buildx-2027-01-": 1_000_000_000,
     "cache-nexora-apt-2027-01": 300_000_000,
     "cache-admin-python-2027-01": 200_000_000,
 }
@@ -32,7 +32,7 @@ OPTIONAL_PRUNE_ORDER = (
     "cache-nexora-apt-2027-01",
     "cache-nexora-buildkit-2027-01",
     "cache-nexora-python-2027-01",
-    "cache-nexora-buildx-2027-01",
+    "cache-nexora-buildx-2027-01-",
     "cache-ai-gemma-2027-01",
 )
 CLOUD_CACHE_BUDGET_BYTES = 1_500_000_000
@@ -139,6 +139,11 @@ def directory_size(paths: list[str]) -> int:
 def disposable_cache(key: str, size_bytes: int = 0) -> bool:
     normalized = key.lower()
     cap = MAX_CACHE_ENTRY_BYTES.get(key)
+    if cap is None:
+        cap = next(
+            (limit for prefix, limit in MAX_CACHE_ENTRY_BYTES.items() if prefix.endswith("-") and key.startswith(prefix)),
+            None,
+        )
     if cap is not None and size_bytes > cap:
         return True
     if key in KEEP_KEYS:
@@ -192,13 +197,46 @@ def prune(repo: str, token: str) -> int:
             f"key={item.get('key', '')!r} size={cache_size(item)} bytes."
         )
     remaining = list_caches(repo, token)
+    buildx_entries = [
+        item for item in remaining
+        if str(item.get("key", "")).startswith("cache-nexora-buildx-2027-01-")
+    ]
+    buildx_entries.sort(
+        key=lambda item: str(item.get("created_at", "")),
+        reverse=True,
+    )
+    for item in buildx_entries[2:]:
+        cache_id = item.get("id")
+        if not isinstance(cache_id, int) or cache_id <= 0:
+            raise RuntimeError("Refusing to delete an old BuildKit cache with an invalid numeric ID.")
+        try:
+            status, _ = api_request(
+                f"https://api.github.com/repos/{repo}/actions/caches/{cache_id}",
+                token,
+                "DELETE",
+            )
+        except RuntimeError as error:
+            if "HTTP 404" in str(error):
+                continue
+            raise
+        if status != 204:
+            raise RuntimeError(f"GitHub did not confirm deletion of old BuildKit cache {cache_id}.")
+        deleted += 1
+        print(f"[UMN Cache Budget] Pruned superseded BuildKit generation key={item.get('key')!r}.")
+
+    remaining = list_caches(repo, token)
     used = sum(cache_size(item) for item in remaining)
     cloud_used = cloud_cache_bytes(remaining, repo.split("/", 1)[0])
     if used > TOTAL_BUDGET_BYTES and cloud_used <= CLOUD_CACHE_BUDGET_BYTES:
         # Keep user data and the primary llama.cpp cache. If the repository is
         # still over budget, evict only known regenerable lower-priority caches.
         for optional_key in OPTIONAL_PRUNE_ORDER:
-            for item in [entry for entry in remaining if str(entry.get("key", "")) == optional_key]:
+            matches = [
+                entry for entry in remaining
+                if str(entry.get("key", "")) == optional_key
+                or (optional_key.endswith("-") and str(entry.get("key", "")).startswith(optional_key))
+            ]
+            for item in matches:
                 cache_id = item.get("id")
                 if not isinstance(cache_id, int) or cache_id <= 0:
                     raise RuntimeError("Refusing to delete an optional cache with an invalid numeric ID.")
