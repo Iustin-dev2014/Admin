@@ -1896,25 +1896,6 @@ jobs:
           # Verify the complete installed root-control extension is readable by
           # the unprivileged notebook UID, traversable, and root-maintainable.
           docker run --rm --network=none --entrypoint python "$IMAGE_TAG" -c 'import os,stat; from pathlib import Path; root=Path("/usr/local/share/jupyter/labextensions/@umn/nexora-root-control"); assert root.is_dir(); paths=[root,*root.rglob("*")]; dirs=[p for p in paths if p.is_dir()]; files=[p for p in paths if p.is_file()]; assert dirs and files and (root/"package.json").is_file(); assert all((p.stat().st_mode & 0o755)==0o755 and p.stat().st_uid==0 for p in dirs), "directory permissions/ownership invalid"; assert all((p.stat().st_mode & 0o644)==0o644 and p.stat().st_uid==0 for p in files), "file permissions/ownership invalid"; assert os.access(root/"package.json",os.R_OK); print(f"NEXORA root-control permissions PASS: {len(files)} readable files, {len(dirs)} traversable root-owned directories.")'
-      - name: Preflight NEXORA BuildKit package-download cache against the 9 GB repository budget
-        id: nexora-buildkit-cache-budget
-        if: ${{ success() && steps.nexora-prewarm.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python scripts/umn-actions-cache-budget.py check \
-            --key cache-nexora-buildkit-2027-01 \
-            --path .cache/buildkit-nexora \
-            --max-entry-bytes 600000000 \
-            --reserve-bytes 400000000
-
-      - name: Save reusable NEXORA BuildKit package-download cache
-        if: ${{ success() && steps.nexora-buildkit-cache-budget.outputs.allowed == 'true' }}
-        uses: actions/cache/save@v4
-        with:
-          path: .cache/buildkit-nexora
-          key: cache-nexora-buildkit-2027-01
-
           # Install the optional driver in a disposable gVisor test container,
           # select MTX 3060 explicitly, then exercise the public driver API.
           # The production spawn image remains driver-free until vGPU is selected.
@@ -1983,6 +1964,25 @@ jobs:
             fi
           fi
           echo "[UMN NEXORA] Current source image, gVisor and available workspace swap are prewarmed before JupyterHub starts."
+
+      - name: Preflight NEXORA BuildKit package-download cache against the 9 GB repository budget
+        id: nexora-buildkit-cache-budget
+        if: ${{ success() && steps.nexora-prewarm.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python scripts/umn-actions-cache-budget.py check \
+            --key cache-nexora-buildkit-2027-01 \
+            --path .cache/buildkit-nexora \
+            --max-entry-bytes 600000000 \
+            --reserve-bytes 400000000
+
+      - name: Save reusable NEXORA BuildKit package-download cache
+        if: ${{ success() && steps.nexora-buildkit-cache-budget.outputs.allowed == 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .cache/buildkit-nexora
+          key: cache-nexora-buildkit-2027-01
 
       - name: Validate the local MTX 3060 cache without using GitHub Actions storage
         if: ${{ !cancelled() }}
