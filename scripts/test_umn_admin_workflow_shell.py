@@ -98,8 +98,9 @@ if len(save_steps) != 6 or any("outputs.allowed == 'true'" not in step.get("if",
 if "--cache-from type=gha" in WORKFLOW.read_text(encoding="utf-8") or "--cache-to type=gha" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Unbounded BuildKit GHA cache export/import must remain disabled.")
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
-if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
-    raise SystemExit("llama.cpp cache must only be saved after a successful runtime and health verification.")
+llama_condition = llama_save.get("if", "")
+if "steps.llama-runtime.outcome == 'success'" not in llama_condition or "steps.llama-health-check.outcome == 'success'" not in llama_condition or "steps.llama-cache-budget.outputs.allowed == 'true'" not in llama_condition:
+    raise SystemExit("llama.cpp cache must require a successful runtime, health check and 9 GB budget preflight.")
 gemma_save = by_name["Save fresh permanent Gemma 4 E2B model cache"]
 if "always()" in gemma_save.get("if", "") or "UMN_AI_GEMMA4_LOCAL_ENABLED == 'true'" not in gemma_save.get("if", ""):
     raise SystemExit("Gemma cache must only be saved after its verified model startup.")
