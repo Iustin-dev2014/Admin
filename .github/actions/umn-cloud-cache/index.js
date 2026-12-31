@@ -240,6 +240,12 @@ function mergeIndexEntries(existing,catalog){
 }
 function cacheOwnerFromKey(key,owner){for(const p of ["cloud-"+owner+"-file-","cloud-"+owner+"-minecraft-hosting-","umn-cloud-file-","umn-cloud-folder-"])if(key.startsWith(p)){const id=key.slice(p.length,p.length+24);if(/^[a-f0-9]{24}$/.test(id)&&(key[p.length+24]==="-"||key.length===p.length+24))return id;}return null;}
 
+function cacheUsage(caches,githubOwner){
+ const usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
+ const cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+ return {usedBytes,cloudBytes};
+}
+
 async function main() {
   const dataDir=path.resolve(process.env.INPUT_DATA_DIR||"");
   const repo=process.env.INPUT_REPOSITORY||"";
@@ -332,15 +338,13 @@ async function main() {
     try{await deleteCache(repo,token,item);deletedStaleCaches++;const index=caches.indexOf(item);if(index>=0)caches.splice(index,1);}
     catch(error){cacheInventoryAvailable=false;console.log("[UMN Cloud Cache] WARNING: duplicate-cache cleanup failed; remaining cleanup disabled. "+String(error&&error.message||error));break;}
    }
-   let usedAfterDuplicates=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
-   let cloudAfterDuplicates=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+   let {usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner);
    if(cacheInventoryAvailable&&(usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET)){
     staleCaches.sort((a,b)=>String(a.last_accessed_at||a.created_at||"").localeCompare(String(b.last_accessed_at||b.created_at||"")));
     for(const item of staleCaches){
      try{await deleteCache(repo,token,item);deletedStaleCaches++;const index=caches.indexOf(item);if(index>=0)caches.splice(index,1);}
      catch(error){cacheInventoryAvailable=false;console.log("[UMN Cloud Cache] WARNING: stale-cache cleanup failed; remaining cleanup disabled. "+String(error&&error.message||error));break;}
-     usedAfterDuplicates=caches.reduce((sum,entry)=>sum+Math.max(0,Number(entry.size_in_bytes)||0),0);
-     cloudAfterDuplicates=caches.reduce((sum,entry)=>sum+(cacheOwnerFromKey(String(entry.key||""),githubOwner)!==null?Math.max(0,Number(entry.size_in_bytes)||0):0),0);
+     ({usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner));
      if(usedAfterDuplicates<=TOTAL_ACTIONS_CACHE_BUDGET&&cloudAfterDuplicates<=CLOUD_CACHE_BUDGET)break;
     }
    } else if(staleCaches.length) {
@@ -385,4 +389,4 @@ async function main() {
   }
 }
 if(require.main===module) main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
-module.exports={parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows};
+module.exports={parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows,cacheUsage};
