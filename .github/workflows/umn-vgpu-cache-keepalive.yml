@@ -1,6 +1,10 @@
 name: UMN GitHub Actions cache budget monitor and cleanup
 
 'on':
+  push:
+    branches: [main]
+    paths:
+      - '.github/cache-budget.trigger'
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
