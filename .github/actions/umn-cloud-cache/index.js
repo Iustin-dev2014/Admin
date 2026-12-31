@@ -275,21 +275,21 @@ async function main() {
    try{
     for(const rel of filePaths){
      const content=readVaultFile(dataDir,root,userId,rel);
-     if(content===null){console.log("[UMN Cloud Cache] Skipped a path removed during the Vault/cache handoff: "+userId+"/"+rel);continue;}
+     if(content===null){console.log("[UMN Cloud Cache] Skipped a path removed during the Vault/cache handoff: "+userId+"/"+rel);progressDone++;reportProgress("Skipped a path removed during Vault reconciliation",null);continue;}
      const digest=sha(content);
      const pathId=sha("umn-cloud-file-path-v2\0"+userId+"\0"+rel).slice(0,24),versionId=sha("umn-cloud-file-version-v2\0"+userId+"\0"+rel+"\0"+digest);
      const key="cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-"+versionId+"-v2",staged=path.join(accountWork,"files",...rel.split("/"));
      fs.mkdirSync(path.dirname(staged),{recursive:true});fs.writeFileSync(staged,content,{mode:0o600});liveKeys.add(key);
      const actual=path.join(root,...rel.split("/")),loaded=fs.existsSync(actual)&&!fs.lstatSync(actual).isSymbolicLink(),modified=loaded?Math.floor(fs.statSync(actual).mtimeMs/1000):0;
      catalog.push({user_id:userId,path:rel,kind:"file",key,sha256:digest,size:content.length,modified,loaded});
-     await cacheOne(staged,key,digest,false,token,repo,caches,"cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-");progressDone++;
+     await cacheOne(staged,key,digest,false,token,repo,caches,"cloud-"+githubOwner+"-file-"+owner+"-"+pathId+"-");
     }
     for(const folderRel of dirs){
      const staged=path.join(accountWork,"folders",...folderRel.split("/")),snapshot=buildTrackedFolder(dataDir,root,userId,folderRel,paths,staged);
      const name=folderRel.split("/").pop(),pathId=sha(userId+"\0"+folderRel).slice(0,12),key="cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-"+snapshot.digest+"-v2";
      liveKeys.add(key);const original=path.join(root,...folderRel.split("/")),loaded=fs.existsSync(original)&&!fs.lstatSync(original).isSymbolicLink(),modified=loaded?Math.floor(fs.statSync(original).mtimeMs/1000):0;
      catalog.push({user_id:userId,path:folderRel,kind:"folder",key,sha256:snapshot.digest,size:snapshot.bytes,modified,loaded});
-     await cacheOne(staged,key,snapshot.digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");progressDone++;
+     await cacheOne(staged,key,snapshot.digest,true,token,repo,caches,"cloud-"+githubOwner+"-minecraft-hosting-"+owner+"-"+safeName(name)+"-"+pathId+"-");
     }
    }finally{fs.rmSync(accountWork,{recursive:true,force:true});}
    console.log("[UMN Cloud Cache] Reconciled "+owner+": "+filePaths.length+" unique file object(s), "+dirs.length+" complete folder object(s).");
