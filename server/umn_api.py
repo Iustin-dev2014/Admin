@@ -6763,7 +6763,7 @@ footer{padding:22px;color:#607493;text-align:center;font-size:10px}
 <div class="pagehead"><div><div class="eyebrow">SECURE REMOTE ACCESS</div><h1>SSH Management</h1><p class="sub">Tailscale-only ROOT terminals for Admin Node, Minecraft Hosting and ephemeral Personal Runners.</p></div><div class="actions"><button class="success" onclick="startPersonalRunner()">＋ Start Personal Runner</button><button class="ghost" onclick="load(true);renderSshManagement()">↻ Refresh nodes</button></div></div>
 <div class="notice">⚠ ROOT ACCESS · Commands run with full administrator privileges on the selected runner. Sessions are private to this Admin login, expire after 15 minutes of inactivity, and are never exposed through a public SSH port.</div>
 <div id="sshNodes" class="ssh-grid"><div class="empty">Loading Tailscale nodes…</div></div>
-<div id="sshSessionTabs" class="actions" style="margin-top:16px"></div><div id="sshTerminal" class="ssh-terminal hidden"><div class="ssh-terminal-head"><span id="sshTerminalTitle">Connecting…</span><button class="danger" onclick="closeSshTerminal()">Close this session</button></div><pre id="sshTerminalOutput"></pre><div class="ssh-terminal-input"><input id="sshTerminalCommand" autocomplete="off" spellcheck="false" placeholder="root shell command (Enter to send)"><button onclick="sendSshCommand()">Send</button></div></div>
+<div id="sshSessionTabs" class="actions" style="margin-top:16px"></div><div id="sshTerminal" class="ssh-terminal hidden"><div class="ssh-terminal-head"><span id="sshTerminalTitle">Connecting…</span><button class="danger" onclick="closeSshTerminal()">Close this session</button></div><pre id="sshTerminalOutput"></pre><div class="ssh-terminal-input"><input id="sshTerminalCommand" autocomplete="off" spellcheck="false" placeholder="remote shell command (Enter to send)"><button onclick="sendSshCommand()">Send</button></div></div>
 </section>
 <section id="page-activity" class="hidden">
 <div class="pagehead"><div><div class="eyebrow">AUDIT TRAIL</div><h1>Activity log</h1><p class="sub">Recent command delivery and execution results.</p></div><button class="ghost" onclick="load(true)">↻ Refresh</button></div>
@@ -7382,14 +7382,16 @@ function refreshManagementStates(){
 
 function renderSshManagement(){
  const root=document.getElementById('sshNodes');if(!root)return;root.replaceChildren();
- const addNode=(id,name,online,detail,isAdmin=false,stopRunId=null)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const actions=node('div','actions');const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':'Connect as root');button.disabled=!online;button.onclick=()=>connectSsh(id,name);actions.append(button);if(stopRunId){const stop=node('button','danger','Stop runner');stop.onclick=()=>stopPersonalRunner(stopRunId);actions.append(stop);}card.append(actions);root.append(card);};
+ const addNode=(id,name,online,detail,isAdmin=false,stopRunId=null)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const actions=node('div','actions');const isWindowsPc=id.startsWith('personal-pc-');const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':(isWindowsPc?'Connect as Windows administrator':'Connect as root'));button.disabled=!online;button.onclick=()=>connectSsh(id,name);actions.append(button);if(stopRunId){const stop=node('button','danger','Stop runner');stop.onclick=()=>stopPersonalRunner(stopRunId);actions.append(stop);}card.append(actions);root.append(card);};
  addNode('admin-node','UMN Admin Node',true,'Local Admin runner · sudo root shell',true);
  const instances=[...snapshot.instances].sort((a,b)=>(a.instance_id||'').localeCompare(b.instance_id||''));
  if(!instances.length)root.append(node('div','empty','No Minecraft Hosting instances are registered.'));
  for(const x of instances){const online=!!x.online&&!x.revoked&&!x.resetted&&!x.unregistered;addNode(x.instance_id,x.instance_id,online,online?'Live Admin heartbeat · Tailscale peer will be verified before connecting':(x.revoked?'Access revoked':(x.resetted?'Reset / re-registration required':'Runner offline · connection disabled')));}
  const personal=[...(snapshot.personal_runners||[])].sort((a,b)=>Number(b.run_id)-Number(a.run_id));
- if(!personal.length)root.append(node('div','empty','No Personal Runner devices are currently visible in Tailscale.'));
+ const pcs=[...(snapshot.personal_pcs||[])].sort((a,b)=>Number(b.run_id)-Number(a.run_id));
+ if(!personal.length&&!pcs.length)root.append(node('div','empty','No Personal Runner or Windows PC devices are currently visible in Tailscale.'));
  for(const x of personal){addNode('personal-runner-'+x.run_id,'Personal Runner #'+x.run_id,!!x.online,(x.online?'Live Tailscale peer · ephemeral GitHub Actions runner':'Offline Tailscale peer · cleanup awaits workflow-stop confirmation'),false,x.run_id);}
+ for(const x of pcs){addNode('personal-pc-'+x.run_id,'Windows PC · '+(x.label||('#'+x.run_id)),!!x.online,(x.online?'Windows runner online · native OpenSSH over Tailscale':'Windows PC offline · SSH disabled'));}
 }
 async function startPersonalRunner(){
  if(!confirm('Start a new ephemeral UMN Personal Runner?'))return;
@@ -7417,13 +7419,14 @@ async function connectSsh(targetId,label){
  const terminal=document.getElementById('sshTerminal');terminal.classList.remove('hidden');
  const output=document.getElementById('sshTerminalOutput');
  const isAdmin=targetId==='admin-node';
- output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':'Establishing encrypted Tailscale SSH connection…')+'\\n[UMN] Verifying target identity and online status…\\n';
- document.getElementById('sshTerminalTitle').textContent='CONNECTING · '+label+' · ROOT';
+ const isWindowsPc=targetId.startsWith('personal-pc-');
+ output.textContent='[UMN] '+(isAdmin?'Checking local Admin runner…':(isWindowsPc?'Establishing native OpenSSH over Tailscale…':'Establishing encrypted Tailscale SSH connection…'))+'\\n[UMN] Verifying target identity and online status…\\n';
+ document.getElementById('sshTerminalTitle').textContent='CONNECTING · '+label+' · '+(isWindowsPc?'WINDOWS ADMINISTRATOR':'ROOT');
  document.getElementById('sshTerminalCommand').disabled=true;
  try{
   const result=await api('/dashboard/ssh/connect',{target_id:targetId});
   sshSessionId=result.session_id;
-  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':'Encrypted Tailscale SSH connection established.')+'\\n[OK] Target identity verified.\\n[OK] Root shell started. Linux terminal output follows.\\n\\n',alive:true};
+  sshSessions[sshSessionId]={label,targetId,output:'[OK] '+(isAdmin?'Admin runner verified.':(isWindowsPc?'Windows OpenSSH server verified over Tailscale.':'Encrypted Tailscale SSH connection established.'))+'\\n[OK] Target identity verified.\\n[OK] '+(isWindowsPc?'Windows administrator shell started. Remote PowerShell output follows.':'Root shell started. Remote terminal output follows.')+'\\n\\n',alive:true};
   selectSshSession(sshSessionId);
   document.getElementById('sshTerminalCommand').focus();
   if(!sshPollHandle)sshPollHandle=setInterval(pollSshOutput,300);
