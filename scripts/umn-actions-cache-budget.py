@@ -23,6 +23,7 @@ MAX_CACHE_ENTRY_BYTES = {
     "cache-ai-gemma-2027-01": 3_000_000_000,
     "cache-nexora-python-2027-01": 500_000_000,
     "cache-nexora-buildkit-2027-01": 600_000_000,
+    "cache-nexora-buildx-2027-01": 1_000_000_000,
     "cache-nexora-apt-2027-01": 300_000_000,
     "cache-admin-python-2027-01": 200_000_000,
 }
@@ -31,6 +32,7 @@ OPTIONAL_PRUNE_ORDER = (
     "cache-nexora-apt-2027-01",
     "cache-nexora-buildkit-2027-01",
     "cache-nexora-python-2027-01",
+    "cache-nexora-buildx-2027-01",
     "cache-ai-gemma-2027-01",
 )
 CLOUD_CACHE_BUDGET_BYTES = 1_500_000_000
