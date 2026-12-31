@@ -11,7 +11,7 @@ except ImportError:
 ROOT=Path(__file__).resolve().parents[1]
 DB=Path(os.environ.get("UMN_NEXORA_DB_PATH",ROOT/"runtime"/"umn-cloud-data"/"nexora"/"nexora.sqlite3"))
 WF=".github/workflows/umn-pc-runner.yml"; WFN="umn-pc-runner.yml"; ROUNDS=310000
-bp=Blueprint("umn_pc_portal",__name__); LOCK=threading.RLock(); ATTEMPTS={}
+bp=Blueprint("umn_pc_portal",__name__); LOCK=threading.RLock(); SSH_KEY_LOCK=threading.RLock(); ATTEMPTS={}
 ID_RE=re.compile(r"^[a-f0-9]{24}$"); TOKEN_RE=re.compile(r"^[A-Za-z0-9_-]{40,100}$")
 @contextmanager
 def db():
@@ -43,7 +43,7 @@ def pw_ok(row,password):
  return hmac.compare_digest(hashlib.pbkdf2_hmac("sha256",password.encode(),salt,ROUNDS,dklen=32),stored)
 def banned(name):
  with db() as c:r=c.execute("SELECT status,expires_at FROM sanctions WHERE username=? COLLATE NOCASE",(name,)).fetchone()
- return bool(r and str(r["status"]).lower() in {"active","banned","suspended"} and (r["expires_at"] is None or int(r["expires_at"])>now()))
+ return bool(r and str(r["status"]).lower() in {"banned","suspended"} and (r["expires_at"] is None or int(r["expires_at"])>now()))
 def csrf(p):
  a=str(session.get("pc_csrf") or "");b=str(p.get("csrf") or request.headers.get("X-PC-CSRF") or "")
  return bool(a and b and hmac.compare_digest(a,b))
@@ -69,14 +69,27 @@ def pc_configured_repositories():
 
 def public(r):return {k:r.get(k) for k in ("id","display_name","os","memory_gib","vcpu","state","workflow_run_id","created_at","updated_at","error")}
 def ssh_pub():
- d=ROOT/"runtime"/"pc-ssh";d.mkdir(parents=True,exist_ok=True);pr=d/"admin_ed25519";pu=d/"admin_ed25519.pub"
- if pr.is_file() and pu.is_file():return pr.read_text(),pu.read_text().strip()
- from cryptography.hazmat.primitives.asymmetric import ed25519
- from cryptography.hazmat.primitives import serialization
- k=ed25519.Ed25519PrivateKey.generate();a=k.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.OpenSSH,serialization.NoEncryption());b=k.public_key().public_bytes(serialization.Encoding.OpenSSH,serialization.PublicFormat.OpenSSH)+b" umn-admin-pc"
- fd=os.open(pr,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
- with os.fdopen(fd,"wb") as f:f.write(a)
- pu.write_bytes(b);os.chmod(pu,0o600);return a.decode(),b.decode()
+ with SSH_KEY_LOCK:
+  d=ROOT/"runtime"/"pc-ssh"
+  d.mkdir(parents=True,exist_ok=True)
+  pr=d/"admin_ed25519"
+  pu=d/"admin_ed25519.pub"
+  from cryptography.hazmat.primitives.asymmetric import ed25519
+  from cryptography.hazmat.primitives import serialization
+  if pr.is_file():
+   key=serialization.load_pem_private_key(pr.read_bytes(),password=None)
+  else:
+   key=ed25519.Ed25519PrivateKey.generate()
+   private=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.OpenSSH,serialization.NoEncryption())
+   fd=os.open(pr,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+   with os.fdopen(fd,"wb") as stream:stream.write(private)
+  public=key.public_key().public_bytes(serialization.Encoding.OpenSSH,serialization.PublicFormat.OpenSSH)+b" umn-admin-pc"
+  temporary=pu.with_suffix(".pub.tmp")
+  temporary.write_bytes(public)
+  os.chmod(temporary,0o600)
+  os.replace(temporary,pu)
+  return pr.read_text(),public.decode()
+
 def checked(r,codes,what):
  if r.status_code not in codes:
   try:m=r.json().get("message","")
