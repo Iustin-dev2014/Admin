@@ -168,19 +168,38 @@ def refreshed(row):
  if d["state"] not in {"queued","starting","ready","stopping"} or not d.get("workflow_run_id"):return d
  try:
   snap=tailscale_peer_snapshot();rid=int(d["workflow_run_id"])
-  p=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and "tag:umn-instance" in (x.get("Tags") or [])),None)
-  online=bool(p and p.get("Online") is True)
-  if d["state"]=="stopping":
-   if not online:
-    with db() as c:c.execute("UPDATE pc_instances SET state='stopped',tailscale_ip='',updated_at=? WHERE id=?",(now(),d["id"]))
-    d.update(state="stopped",tailscale_ip="")
-  elif online:
-   ip=next((str(v) for v in p.get("TailscaleIPs",[]) if str(v).startswith("100.")),"")
+  peer=next((x for x in (snap.get("Peer") or {}).values() if isinstance(x,dict) and str(x.get("HostName") or "").split(".")[0]==f"umn-pc-{rid}" and "tag:umn-instance" in (x.get("Tags") or [])),None)
+  online=bool(peer and peer.get("Online") is True)
+  if online and d["state"]!="stopping":
+   ip=next((str(v) for v in peer.get("TailscaleIPs",[]) if str(v).startswith("100.")),"")
    if ip:
-    with db() as c:c.execute("UPDATE pc_instances SET state='ready',tailscale_ip=?,updated_at=? WHERE id=?",(ip,now(),d["id"]))
-    d.update(state="ready",tailscale_ip=ip)
+    with db() as c:c.execute("UPDATE pc_instances SET state='ready',tailscale_ip=?,updated_at=?,error='' WHERE id=?",(ip,now(),d["id"]))
+    d.update(state="ready",tailscale_ip=ip,updated_at=now(),error="")
+   return d
+  if now()-int(d.get("updated_at") or 0)<15:return d
+  token=github_app_token(d["repository"],{"actions":"read"})
+  response=requests.get(f"https://api.github.com/repos/{d['repository']}/actions/runs/{rid}",headers=_github_headers(token),timeout=12)
+  if response.status_code!=200:
+   LOGGER.warning("GitHub run status lookup for PC %s returned HTTP %s.",d["id"],response.status_code)
+   return d
+  run=response.json()
+  status=str(run.get("status") or "").lower()
+  conclusion=str(run.get("conclusion") or "").lower()
+  if status=="completed":
+   new_state="stopped" if conclusion in {"success","cancelled","neutral","skipped"} else "error"
+   error="" if new_state=="stopped" else "Windows workflow ended: "+(conclusion or "unknown conclusion")
+   with db() as c:c.execute("UPDATE pc_instances SET state=?,tailscale_ip='',session_token_hash='',error=?,updated_at=? WHERE id=?",(new_state,error,now(),d["id"]))
+   d.update(state=new_state,tailscale_ip="",session_token_hash="",error=error,updated_at=now())
+  else:
+   if d["state"]=="ready":
+    with db() as c:c.execute("UPDATE pc_instances SET state='starting',tailscale_ip='',updated_at=? WHERE id=?",(now(),d["id"]))
+    d.update(state="starting",tailscale_ip="",updated_at=now())
+   elif d["state"] in {"queued","starting","stopping"}:
+    with db() as c:c.execute("UPDATE pc_instances SET updated_at=? WHERE id=?",(now(),d["id"]))
+    d["updated_at"]=now()
  except Exception:logging.getLogger("umn-pc-portal").debug("PC state refresh failed.",exc_info=True)
  return d
+
 def register_pc_portal(app):init_db();app.register_blueprint(bp)
 @bp.get("/")
 def root():return redirect("/home",302)
