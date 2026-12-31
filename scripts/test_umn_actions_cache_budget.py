@@ -64,7 +64,7 @@ class ActionsCacheBudgetTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             candidate = Path(temp) / "candidate.bin"
             candidate.write_bytes(b"x" * 10)
-            caches = [{"key": "same-key", "size_in_bytes": 10}]
+            caches = [{"key": "same-key", "ref": "refs/heads/main", "size_in_bytes": 10}]
             with patch.object(budget, "list_caches", return_value=caches):
                 self.assertFalse(
                     budget.check("owner/repo", "token", "same-key", [str(candidate)], 1000, 0)
