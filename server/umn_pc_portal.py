@@ -73,7 +73,18 @@ def admin_inventory():
  items=[]
  for row in rows:
   d=refreshed(row)
-  items.append({**public(d),"username":str(d.get("username") or ""),"repository":str(d.get("repository") or ""),"tailscale_ip":str(d.get("tailscale_ip") or "")})
+  run_id=int(d.get("workflow_run_id") or 0)
+  repository=str(d.get("repository") or "")
+  items.append({
+   **public(d),
+   "username":str(d.get("username") or ""),
+   "repository":repository,
+   "request_id":str(d.get("request_id") or ""),
+   "tailscale_ip":str(d.get("tailscale_ip") or ""),
+   "workflow_status":str(d.get("workflow_status") or ""),
+   "workflow_conclusion":str(d.get("workflow_conclusion") or ""),
+   "workflow_url":f"https://github.com/{repository}/actions/runs/{run_id}" if run_id and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+",repository) else "",
+  })
  return items
 def ssh_pub():
  with SSH_KEY_LOCK:
@@ -84,7 +95,14 @@ def ssh_pub():
   from cryptography.hazmat.primitives.asymmetric import ed25519
   from cryptography.hazmat.primitives import serialization
   if pr.is_file():
-   key=serialization.load_pem_private_key(pr.read_bytes(),password=None)
+   private_bytes=pr.read_bytes()
+   if private_bytes.startswith(b"-----BEGIN OPENSSH PRIVATE KEY-----"):
+    key=serialization.load_ssh_private_key(private_bytes,password=None)
+   else:
+    key=serialization.load_pem_private_key(private_bytes,password=None)
+   if not isinstance(key,ed25519.Ed25519PrivateKey):
+    raise RuntimeError("Stored UMN PC SSH key is not an Ed25519 private key.")
+   os.chmod(pr,0o600)
   else:
    key=ed25519.Ed25519PrivateKey.generate()
    private=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.OpenSSH,serialization.NoEncryption())
@@ -103,6 +121,35 @@ def checked(r,codes,what):
   except Exception:m=r.text[:200]
   raise RuntimeError(f"{what} failed HTTP {r.status_code}: {m}")
  return r.json() if r.content else {}
+def read_pc_public_key_artifact(raw):
+ try:
+  with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+   names=[name for name in archive.namelist() if not name.endswith("/") and name.replace("\\\\","/").rsplit("/",1)[-1].lower()=="pc-public.json"]
+   if len(names)!=1:
+    raise RuntimeError(f"Invalid PC public-key artifact: expected exactly one pc-public.json, found {len(names)}.")
+   info=archive.getinfo(names[0])
+   if info.file_size<=0 or info.file_size>65536:
+    raise RuntimeError("Invalid PC public-key artifact: JSON payload size is outside the permitted range.")
+   try:
+    pdata=json.loads(archive.read(info).decode("utf-8"))
+   except (UnicodeDecodeError,json.JSONDecodeError) as exc:
+    raise RuntimeError("Invalid PC public-key artifact: malformed UTF-8 JSON payload.") from exc
+ except zipfile.BadZipFile as exc:
+  raise RuntimeError("Invalid PC public-key artifact: downloaded file is not a valid ZIP archive.") from exc
+ if not isinstance(pdata,dict):
+  raise RuntimeError("Invalid PC public-key artifact: payload must be a JSON object.")
+ pem=pdata.get("public_key_pem")
+ if not isinstance(pem,str) or not pem.strip():
+  raise RuntimeError("Invalid PC public-key artifact: public_key_pem is missing.")
+ from cryptography.hazmat.primitives import serialization
+ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
+ try:
+  public_key=serialization.load_pem_public_key(pem.encode("ascii"))
+ except (UnicodeEncodeError,ValueError,TypeError) as exc:
+  raise RuntimeError("Invalid PC public-key artifact: public_key_pem is not a valid PEM public key.") from exc
+ if not isinstance(public_key,RSAPublicKey) or public_key.key_size<3072:
+  raise RuntimeError("Invalid PC public-key artifact: an RSA public key of at least 3072 bits is required.")
+ return pdata,public_key
 def deliver(repo,rid,pid,private):
  token=github_app_token(repo,{"actions":"read","contents":"write"});h=_github_headers(token);base=f"https://api.github.com/repos/{repo}"
  wf=checked(requests.get(base+"/actions/workflows/"+WFN,headers=h,timeout=20),(200,),"PC workflow lookup")
@@ -113,22 +160,20 @@ def deliver(repo,rid,pid,private):
   runs=checked(requests.get(url,headers=h,params={"per_page":50},timeout=20),(200,),"PC run lookup")
   matches=[x for x in runs.get("workflow_runs",[]) if int(x.get("workflow_id") or 0)==wid and rid in str(x.get("display_title") or x.get("name") or "") and x.get("status") in {"queued","in_progress","waiting","requested","pending"}]
   if matches:
-   run=max(matches,key=lambda x:str(x.get("created_at") or "")); arts=checked(requests.get(url+"/"+str(run["id"])+"/artifacts",headers=h,params={"per_page":100},timeout=20),(200,),"PC artifacts")
+   run=max(matches,key=lambda x:str(x.get("created_at") or ""));runid=int(run["id"])
+   with db() as c:c.execute("UPDATE pc_instances SET workflow_run_id=?,state='starting',updated_at=? WHERE id=?",(runid,now(),pid))
+   arts=checked(requests.get(url+"/"+str(runid)+"/artifacts",headers=h,params={"per_page":100},timeout=20),(200,),"PC artifacts")
    art=next((x for x in arts.get("artifacts",[]) if x.get("name")=="pc-public-key-"+rid and not x.get("expired")),None)
    if art:break
   time.sleep(4)
  if not run or not art:raise TimeoutError("Windows runner did not publish its ephemeral RSA key.")
  archive_response=requests.get(base+"/actions/artifacts/"+str(art["id"])+"/zip",headers=h,timeout=30)
  if archive_response.status_code!=200:raise RuntimeError(f"PC key artifact download failed HTTP {archive_response.status_code}.")
- with zipfile.ZipFile(io.BytesIO(archive_response.content)) as z:
-  ns=[n for n in z.namelist() if n.rsplit("/",1)[-1]=="pc-public.json" and not n.endswith("/")]
-  if len(ns)!=1:raise RuntimeError("Invalid PC public-key artifact.")
-  pdata=json.loads(z.read(ns[0]).decode())
+ pdata,pub=read_pc_public_key_artifact(archive_response.content)
  runid=int(run["id"])
  if pdata.get("request_id")!=rid or int(pdata.get("workflow_run_id") or 0)!=runid:raise RuntimeError("PC public key is not run-bound.")
- from cryptography.hazmat.primitives import hashes,serialization
+ from cryptography.hazmat.primitives import hashes
  from cryptography.hazmat.primitives.asymmetric import padding
- pub=serialization.load_pem_public_key(str(pdata["public_key_pem"]).encode())
  try:
   try:from .umn_tailscale_auth import make_tailscale_authkey
   except ImportError:from umn_tailscale_auth import make_tailscale_authkey
@@ -192,6 +237,8 @@ def refreshed(row):
   run=response.json()
   status=str(run.get("status") or "").lower()
   conclusion=str(run.get("conclusion") or "").lower()
+  d["workflow_status"]=status
+  d["workflow_conclusion"]=conclusion
   if status=="completed":
    new_state="stopped" if conclusion in {"success","cancelled","neutral","skipped"} else "error"
    error="" if new_state=="stopped" else "Windows workflow ended: "+(conclusion or "unknown conclusion")
