@@ -1024,6 +1024,13 @@ def register_critical_control_routes(
             runner_lifecycle = []
             runner_error = (runner_error + " | " if runner_error else "") + "Lifecycle: " + type(exc).__name__
         try:
+            pc_instances = load_pc_portal_module().admin_inventory()
+            pc_error = ""
+        except Exception as exc:
+            pc_instances = []
+            pc_error = type(exc).__name__ + ": " + str(exc)[:180]
+            LOGGER.warning("Windows PC portal inventory unavailable: %s", pc_error)
+        try:
             registry = load_registry()
             instances = []
             for instance_id, item in (registry.get("instances") or {}).items():
@@ -1076,6 +1083,7 @@ def register_critical_control_routes(
             "ok": True, "host": _host_metrics(), "admin_node": admin_node, "services": services, "containers": containers, "container_error": container_error,
             "personal_runners": peers, "personal_runner_workflows": runner_workflows,
             "personal_runner_lifecycle": runner_lifecycle, "minecraft_instances": instances,
+            "windows_pcs": pc_instances, "pc_error": pc_error,
             "sites": sites, "site_error": site_error,
             "runner_error": runner_error, "runner_workflow_error": workflow_error, "registry_error": registry_error,
             "offline_targets": sorted(state.get("offline_targets") or []),
@@ -1363,6 +1371,24 @@ def register_critical_control_routes(
                 spec = importlib.util.spec_from_file_location("_umn_personal_runner_admin_runtime", module_path)
                 if spec is None or spec.loader is None:
                     raise RuntimeError("Personal Runner admin module could not be located beside the Admin API.")
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                return module
+
+    def load_pc_portal_module():
+        try:
+            from . import umn_pc_portal as pc_portal
+            return pc_portal
+        except (ImportError, ValueError):
+            try:
+                import umn_pc_portal as pc_portal
+                return pc_portal
+            except ImportError:
+                import importlib.util
+                module_path = Path(__file__).with_name("umn_pc_portal.py")
+                spec = importlib.util.spec_from_file_location("_umn_pc_portal_runtime", module_path)
+                if spec is None or spec.loader is None:
+                    raise RuntimeError("Windows PC portal module could not be located beside the Admin API.")
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
                 return module
