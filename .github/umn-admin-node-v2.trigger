@@ -73,3 +73,5 @@ Repair NEXORA spawn recovery: serialize per-user Docker bridge creation, reuse v
 
 
 NEXORA urgent recovery: restore Tailscale SSH root identity for Personal/Minecraft runners; failed spawn returns retryable HTTP 503 instead of unhandled 500; deploy latest main and restart Admin 2026-12-22T10:2x+02:00
+
+Deploy Windows PC SSH key format compatibility, strict RSA artifact parsing, early workflow-run persistence, and live Admin Control Panel PC status/Actions links. Dedicated Windows PC and Critical Control CI passed.
