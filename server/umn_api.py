@@ -58,6 +58,8 @@ from umn_mc_gateway import start_gateway
 from umn_finance_email_templates import render_shop_receipt_html, render_shop_decline_html
 from umn_premium_entitlements import sync_subscription_snapshot, revoke_subscription
 from umn_cloud import register_cloud_routes as _umn_register_cloud_routes
+from umn_pc_portal import register_pc_portal as _register_pc_portal
+
 from umn_personal_runner_admin import (
     personal_runner_peers as _personal_runner_peers,
     tailscale_peer_snapshot as _personal_runner_tailscale_snapshot,
@@ -155,6 +157,27 @@ DASHBOARD_RECOVERY_ATTEMPTS_LOCK = threading.RLock()
 DASHBOARD_RECOVERY_WINDOW_SECONDS = 900
 DASHBOARD_RECOVERY_MAX_ATTEMPTS = 5
 app.secret_key = hashlib.sha256(("UMN-DASHBOARD:" + _dashboard_password).encode()).hexdigest()
+
+pc_app = Flask("umn_pc_portal", template_folder=str(ROOT / "server" / "templates"))
+pc_app.secret_key = app.secret_key
+pc_app.config.update(SESSION_COOKIE_NAME="umn_pc_session", SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=True, SESSION_COOKIE_SAMESITE="Lax")
+_register_pc_portal(pc_app)
+
+@pc_app.get("/admin/session/<pc_id>/<token>")
+def pc_admin_session_handoff(pc_id, token):
+    from umn_pc_portal import db as _pc_db
+    if not re.fullmatch(r"[a-f0-9]{24}", pc_id) or not re.fullmatch(r"[A-Za-z0-9_-]{40,100}", token):
+        abort(404)
+    with _pc_db() as connection:
+        row = connection.execute("SELECT username,session_token_hash,state FROM pc_instances WHERE id=?", (pc_id,)).fetchone()
+    if (not row or str(row["username"]).lower() != "admin"
+            or not hmac.compare_digest(str(row["session_token_hash"]), hashlib.sha256(token.encode()).hexdigest())
+            or row["state"] not in {"created", "dispatching", "queued", "starting", "ready"}):
+        abort(404)
+    session.clear()
+    session["pc_username"] = "admin"
+    session["pc_csrf"] = secrets.token_urlsafe(32)
+    return redirect("/session/" + pc_id + "/" + token + "/queue", code=303)
 # Dashboard is served only over the encrypted Tailscale tailnet (private HTTP endpoint).
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=False, SESSION_COOKIE_SAMESITE="Lax")
 
@@ -10457,7 +10480,7 @@ def ensure_admin_tls_certificate():
     ])
     # Reserve the Shop and Checkout SANs on Admin now; DNS cutover waits until
     # the complete Shop/Checkout application and encrypted data migration land here.
-    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "identity.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "cloud.umn.internal", "legacy.cloud.umn.internal", "signup.api.umn.internal", "nexora.umn.internal", "pages.umn.internal", "*.pages.umn.internal", "pypi.api.umn.internal", "vgpu.umn.internal", "share.cloud.umn.internal", "files.cloud.umn.internal", "umn.internal"]
+    names = ["admin.umn.internal", "api.umn.internal", "auth.api.umn.internal", "identity.umn.internal", "mail.umn.internal", "shop.umn.internal", "checkout.api.umn.internal", "cloud.umn.internal", "legacy.cloud.umn.internal", "signup.api.umn.internal", "nexora.umn.internal", "pages.umn.internal", "*.pages.umn.internal", "pypi.api.umn.internal", "vgpu.umn.internal", "share.cloud.umn.internal", "files.cloud.umn.internal", "PC.umn.internal", "umn.internal"]
     leaf = (
         x509.CertificateBuilder()
         .subject_name(subject)
@@ -11965,6 +11988,10 @@ def main():
     app.logger.info("UMN V-2.0 Minecraft Java gateway listening on %s:25565.", args.host)
     if reload_admin_tls_listener(args.host):
         app.logger.info("UMN Admin HTTPS is listening on https://admin.umn.internal:8443 and https://api.umn.internal:8443")
+    pc_server = make_server("127.0.0.1", 8788, pc_app, threaded=True)
+    pc_thread = threading.Thread(target=pc_server.serve_forever, daemon=True, name="umn-pc-portal-http")
+    pc_thread.start()
+    app.logger.info("UMN PC portal is listening privately on 127.0.0.1:8788.")
     app.run(host=args.host, port=args.port, threaded=True)
 
 

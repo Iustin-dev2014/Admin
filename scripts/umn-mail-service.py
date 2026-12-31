@@ -759,6 +759,67 @@ server {{
 }}
 server {{
     listen {admin_ip}:443 ssl;
+    server_name PC.umn.internal pc.umn.internal;
+    access_log off;
+    ssl_certificate /etc/nginx/umn/admin.crt;
+    ssl_certificate_key /etc/nginx/umn/admin.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:UMNPC:10m;
+    ssl_session_timeout 10m;
+    client_max_body_size 16m;
+    location = / {{ return 302 /home; }}
+    location = /_pc_auth {{
+        internal;
+        proxy_pass http://127.0.0.1:8788/pc/internal/auth;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header Cookie $http_cookie;
+        proxy_set_header X-Original-URI $request_uri;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 10s;
+    }}
+    location ~ ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/queue$ {{
+        proxy_pass http://127.0.0.1:8788;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+    }}
+    location ~ ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$ {{
+        auth_request /_pc_auth;
+        auth_request_set $pc_upstream $upstream_http_x_pc_upstream;
+        resolver 100.100.100.100 valid=30s ipv6=off;
+        rewrite ^/session/([a-f0-9]{{24}})/([A-Za-z0-9_-]{{40,100}})/(.*)$ /$3 break;
+        proxy_pass http://$pc_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_request_buffering off;
+        proxy_buffering off;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }}
+    location / {{
+        proxy_pass http://127.0.0.1:8788;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }}
+}}
+server {{
+    listen {admin_ip}:443 ssl;
     server_name pages.umn.internal *.pages.umn.internal;
     ssl_certificate /etc/nginx/umn/admin.crt;
     ssl_certificate_key /etc/nginx/umn/admin.key;
