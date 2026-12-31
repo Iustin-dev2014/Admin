@@ -97,6 +97,12 @@ if "cache-mtx3060-models-2027-01" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("The 12 GiB MTX bundle must never be stored in GitHub Actions Cache.")
 if "uses: actions/cache@v4" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Implicit post-job cache saves are forbidden; every save must be explicitly budget-gated.")
+fingerprint_step = by_name["Compute NEXORA BuildKit cache fingerprint"]
+fingerprint_run = fingerprint_step.get("run", "")
+if "git rev-parse HEAD:nexora" not in fingerprint_run or "git rev-parse HEAD:vgpu-driver" not in fingerprint_run:
+    raise SystemExit("BuildKit cache key must fingerprint both NEXORA and vGPU source trees.")
+if "steps.nexora-buildx-fingerprint.outputs.cache_key" not in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("BuildKit restore, preflight and save must share the same source-derived cache key.")
 budget_steps = [step for step in steps if str(step.get("id", "")).endswith("cache-budget")]
 if len(budget_steps) != 7 or any(step.get("continue-on-error") != "true" for step in budget_steps):
     raise SystemExit("All optional cache budget API checks must fail closed without blocking Admin services.")
