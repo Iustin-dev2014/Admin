@@ -16,7 +16,7 @@ API_VERSION = "2022-11-28"
 TOTAL_BUDGET_BYTES = 9_000_000_000
 SAFETY_RESERVE_BYTES = 128 * 1024 * 1024
 PERMANENT_MTX_PREFIX = "cache-mtx3060-models-"
-DISPOSABLE_BUILDKIT_MARKERS = ("nexora-image",)
+DISPOSABLE_BUILDKIT_MARKERS = ("nexora-image", "buildkit")
 KEEP_KEYS = {"cache-nexora-buildkit-2027-01"}
 
 
@@ -251,7 +251,7 @@ def main() -> int:
             )
             # A cache miss is not a service failure. The caller gates only the
             # optional cache/save step on this output.
-            return 0 if allowed or not allowed else 1
+            return 0
     except (RuntimeError, OSError, ValueError) as error:
         print(f"::error::[UMN Cache Budget] {error}", file=sys.stderr)
         return 2
