@@ -73,5 +73,5 @@ test("Cloud cache pruning is limited to stale registered-account snapshots",()=>
  assert.ok(source.includes('await deleteCache(repo,token,item)'));
  assert.ok(source.includes('usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET'));
  assert.ok(source.includes('Preserved "+staleCaches.length+" historical snapshots because repository and Cloud allocations remain within budget.'));
- assert.ok(source.includes('Admin-Vault is the source of truth'));
+ assert.ok(source.includes('Admin-Vault remains authoritative.'));
 });
