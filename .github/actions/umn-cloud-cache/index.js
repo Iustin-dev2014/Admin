@@ -141,14 +141,18 @@ function treeDigest(root) {
 async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefix) {
  const label=isFolder?"complete folder tree":"file";
  const githubOwner=String(repo).split("/")[0];
- // Admin-Vault is the source of truth. A newer checksum-pinned snapshot for
- // this exact object supersedes its older GitHub-cache copies.
- await pruneSupersededCaches(repo,token,caches,prefix,key,githubOwner);
  const existing=caches.find(x=>x.key===key&&x.ref==="refs/heads/main"&&Number(x.size_in_bytes)>0);
  if(existing){console.log("[UMN Cloud Cache] RECOGNIZED "+label+": "+key+" (cache "+existing.id+")");progressDone++;reportProgress("Recognized existing immutable cache without downloading it",key,{cache_id:existing.id});return true;}
  const candidateBytes=cacheObjectBytes(source);
- const usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
- const cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+ let usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
+ let cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+ if(!cacheBudgetAllows(usedBytes,cloudBytes,candidateBytes)){
+  // Preserve historical snapshots while the repository is within budget. Only
+  // supersede this object's old versions when a new verified snapshot needs room.
+  await pruneSupersededCaches(repo,token,caches,prefix,key,githubOwner);
+  usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
+  cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+ }
  if(!cacheBudgetAllows(usedBytes,cloudBytes,candidateBytes)){
   const reason=cloudBytes+candidateBytes>CLOUD_CACHE_BUDGET?"Cloud snapshot allocation would exceed 1.5 GB":"Repository cache allocation would exceed the 9 GB free-tier budget";
   console.log("[UMN Cloud Cache] SKIPPED "+label+": "+key+" ("+reason+"; used="+usedBytes+", cloud="+cloudBytes+", candidate="+candidateBytes+"). Admin-Vault remains authoritative.");
@@ -296,7 +300,7 @@ async function main() {
   }
   const byKey=new Map();
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){const prior=byKey.get(item.key);if(!prior||String(item.created_at||"")>String(prior.created_at||""))byKey.set(item.key,item);}
-  const retainedIds=new Set([...byKey.values()].map(x=>x.id)),staleCaches=[];
+  const retainedIds=new Set([...byKey.values()].map(x=>x.id)),duplicateCaches=[],staleCaches=[];
   let preservedOrphanCaches=0;
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){
    const oldOwner=cacheOwnerFromKey(String(item.key||""),githubOwner);if(!oldOwner)continue;
@@ -305,12 +309,28 @@ async function main() {
    const active=liveKeysByOwner.get(oldOwner);
    // If an account directory was not restored/scanned, preserve its cache data.
    if(!active)continue;
-   if(!retainedIds.has(item.id)||!active.has(item.key))staleCaches.push(item);
+   if(!retainedIds.has(item.id))duplicateCaches.push(item);
+   else if(!active.has(item.key))staleCaches.push(item);
   }
   let deletedStaleCaches=0;
-  for(const item of staleCaches){await deleteCache(repo,token,item);deletedStaleCaches++;}
-  if(deletedStaleCaches)console.log("[UMN Cloud Cache] Removed "+deletedStaleCaches+" superseded/stale snapshots after reconciling against Admin-Vault; Git history remains the recovery source.");
+  for(const item of duplicateCaches){await deleteCache(repo,token,item);deletedStaleCaches++;const index=caches.indexOf(item);if(index>=0)caches.splice(index,1);}
+  let usedAfterDuplicates=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
+  let cloudAfterDuplicates=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+  if(usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET){
+   staleCaches.sort((a,b)=>String(a.last_accessed_at||a.created_at||"").localeCompare(String(b.last_accessed_at||b.created_at||"")));
+   for(const item of staleCaches){
+    await deleteCache(repo,token,item);deletedStaleCaches++;
+    const index=caches.indexOf(item);if(index>=0)caches.splice(index,1);
+    usedAfterDuplicates=caches.reduce((sum,entry)=>sum+Math.max(0,Number(entry.size_in_bytes)||0),0);
+    cloudAfterDuplicates=caches.reduce((sum,entry)=>sum+(cacheOwnerFromKey(String(entry.key||""),githubOwner)!==null?Math.max(0,Number(entry.size_in_bytes)||0):0),0);
+    if(usedAfterDuplicates<=TOTAL_ACTIONS_CACHE_BUDGET&&cloudAfterDuplicates<=CLOUD_CACHE_BUDGET)break;
+   }
+  } else if(staleCaches.length) {
+   console.log("[UMN Cloud Cache] Preserved "+staleCaches.length+" historical snapshots because repository and Cloud allocations remain within budget.");
+  }
+  if(deletedStaleCaches)console.log("[UMN Cloud Cache] Removed "+deletedStaleCaches+" duplicate/superseded snapshots after reconciling against Admin-Vault; Git history remains the recovery source.");
   if(preservedOrphanCaches)console.log("[UMN Cloud Cache] Preserved "+preservedOrphanCaches+" cache objects belonging to accounts absent from current Identity; no orphan-account data was deleted.");
+  if(usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET)console.log("[UMN Cloud Cache] WARNING: active/orphan Cloud snapshots alone exceed the reserved allocation; new snapshots are skipped rather than exceeding the hard cap.");
   const mergedEntries=mergeIndexEntries(existingIndexEntries,catalog);
   const indexTemp=indexPath+".tmp";
   fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
