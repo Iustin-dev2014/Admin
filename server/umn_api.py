@@ -7382,7 +7382,7 @@ function refreshManagementStates(){
 
 function renderSshManagement(){
  const root=document.getElementById('sshNodes');if(!root)return;root.replaceChildren();
- const addNode=(id,name,online,detail,isAdmin=false,stopRunId=null)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const actions=node('div','actions');const isWindowsPc=id.startsWith('personal-pc-');const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':(isWindowsPc?'Connect as Windows administrator':'Connect as root'));button.disabled=!online;button.onclick=()=>connectSsh(id,name);actions.append(button);if(stopRunId){const stop=node('button','danger','Stop runner');stop.onclick=()=>stopPersonalRunner(stopRunId);actions.append(stop);}card.append(actions);root.append(card);};
+ const addNode=(id,name,online,detail,isAdmin=false,stopRunId=null,stopPcRunId=null)=>{const card=node('article','ssh-node');const head=node('div','ssh-node-head');head.append(node('div','ssh-node-name',name),node('span','badge '+(online?'online':'offline'),online?'● ONLINE':'● OFFLINE'));card.append(head,node('small','',detail));const actions=node('div','actions');const isWindowsPc=id.startsWith('personal-pc-');const button=node('button',online?'success':'ghost',isAdmin?'Open Admin root terminal':(isWindowsPc?'Connect as Windows administrator':'Connect as root'));button.disabled=!online;button.onclick=()=>connectSsh(id,name);actions.append(button);if(stopRunId){const stop=node('button','danger','Stop runner');stop.onclick=()=>stopPersonalRunner(stopRunId);actions.append(stop);}if(stopPcRunId){const stop=node('button','danger','Stop Windows PC');stop.onclick=()=>stopPersonalPc(stopPcRunId);actions.append(stop);}card.append(actions);root.append(card);};
  addNode('admin-node','UMN Admin Node',true,'Local Admin runner · sudo root shell',true);
  const instances=[...snapshot.instances].sort((a,b)=>(a.instance_id||'').localeCompare(b.instance_id||''));
  if(!instances.length)root.append(node('div','empty','No Minecraft Hosting instances are registered.'));
@@ -7391,7 +7391,7 @@ function renderSshManagement(){
  const pcs=[...(snapshot.personal_pcs||[])].sort((a,b)=>Number(b.run_id)-Number(a.run_id));
  if(!personal.length&&!pcs.length)root.append(node('div','empty','No Personal Runner or Windows PC devices are currently visible in Tailscale.'));
  for(const x of personal){addNode('personal-runner-'+x.run_id,'Personal Runner #'+x.run_id,!!x.online,(x.online?'Live Tailscale peer · ephemeral GitHub Actions runner':'Offline Tailscale peer · cleanup awaits workflow-stop confirmation'),false,x.run_id);}
- for(const x of pcs){addNode('personal-pc-'+x.run_id,'Windows PC · '+(x.label||('#'+x.run_id)),!!x.online,(x.online?'Windows runner online · native OpenSSH over Tailscale':'Windows PC offline · SSH disabled'));}
+ for(const x of pcs){addNode('personal-pc-'+x.run_id,'Windows PC · '+(x.label||('#'+x.run_id)),!!x.online,(x.online?'Windows runner online · native OpenSSH over Tailscale':'Windows PC offline · SSH disabled'),false,null,x.run_id);}
 }
 async function startPersonalRunner(){
  if(!confirm('Start a new ephemeral UMN Personal Runner?'))return;
@@ -7402,6 +7402,11 @@ async function stopPersonalRunner(runId){
  if(!confirm('Stop Personal Runner workflow #'+runId+' now? The runner will be retired and its Tailscale device removed after GitHub confirms completion.'))return;
  try{const result=await api('/dashboard/ssh/personal/'+encodeURIComponent(runId)+'/stop',{});toast(result.stop_signal_sent?'Stop signal sent · workflow cancellation requested':'Workflow cancellation requested · remote stop signal unavailable');await load(true);renderSshManagement();}
  catch(e){toast('Personal Runner stop failed: '+e.message,true);}
+}
+async function stopPersonalPc(runId){
+ if(!confirm('Stop Windows PC workflow #'+runId+' now? The session token will be revoked immediately.'))return;
+ try{const result=await api('/dashboard/ssh/personal-pc/'+encodeURIComponent(runId)+'/stop',{});toast(result.message||'Windows PC stop requested.');await load(true);renderSshManagement();}
+ catch(e){toast('Windows PC stop failed: '+e.message,true);}
 }
 function cleanSshOutput(value){
  return String(value)
@@ -9045,6 +9050,45 @@ def dashboard_ssh_personal_stop(run_id):
         return jsonify(ok=False, error=f"Personal Runner stop failed: {type(exc).__name__}: {str(exc)[:240]}"), 503
     app.logger.warning("DASHBIRD requested stop for Personal Runner workflow %s (remote stop signal=%s).", run_id, result["stop_signal_sent"])
     return jsonify(ok=True, **result), 202
+
+
+@app.post("/dashboard/ssh/personal-pc/<run_id>/stop")
+def dashboard_ssh_personal_pc_stop(run_id):
+    if not dashboard_authenticated():
+        abort(401)
+    payload = request.get_json(silent=True) or {}
+    if not dashboard_csrf_ok(payload):
+        abort(403)
+    if not re.fullmatch(r"\d{6,20}", str(run_id)):
+        return jsonify(ok=False, error="Invalid Windows PC workflow run ID."), 400
+    try:
+        with _pc_db() as pc_connection:
+            pc_row = pc_connection.execute(
+                "SELECT id,repository,state FROM pc_instances WHERE workflow_run_id=? ORDER BY created_at DESC LIMIT 1",
+                (int(run_id),),
+            ).fetchone()
+        if not pc_row:
+            return jsonify(ok=False, error="Windows PC workflow is not registered."), 404
+        if pc_row["state"] in {"stopped", "deleted"}:
+            return jsonify(ok=True, state="stopped", message="Windows PC is already stopped."), 200
+        from umn_personal_runner_admin import github_app_token, _github_headers
+        token = github_app_token(pc_row["repository"], {"actions": "write"})
+        response = requests.post(
+            f"https://api.github.com/repos/{pc_row['repository']}/actions/runs/{int(run_id)}/cancel",
+            headers=_github_headers(token), timeout=20,
+        )
+        if response.status_code not in (202, 409):
+            return jsonify(ok=False, error=f"GitHub could not stop Windows PC workflow (HTTP {response.status_code})."), 503
+        with _pc_db() as pc_connection:
+            pc_connection.execute(
+                "UPDATE pc_instances SET state='stopping',session_token_hash='',updated_at=? WHERE id=?",
+                (int(time.time()), pc_row["id"]),
+            )
+        app.logger.warning("Admin Node requested stop for Windows PC workflow %s.", run_id)
+        return jsonify(ok=True, state="stopping", message="Windows PC stop requested; session access revoked."), 202
+    except Exception as exc:
+        app.logger.exception("Admin Node could not stop Windows PC workflow %s.", run_id)
+        return jsonify(ok=False, error=f"Windows PC stop failed: {type(exc).__name__}: {str(exc)[:220]}"), 503
 
 
 @app.post("/dashboard/ssh/connect")
