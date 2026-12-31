@@ -95,7 +95,6 @@ class CriticalControlTests(unittest.TestCase):
         }
         with patch.object(control, "_unit_inventory", return_value=[]), \\
              patch.object(control, "_container_inventory", return_value=[]), \\
-             patch.object(control, "site_inventory", return_value=[]), \\
              patch.object(control, "_cached_runner_inventory", return_value={
                  "peers": [], "workflows": [], "runner_error": "", "workflow_error": "",
              }), \\
