@@ -8,9 +8,6 @@ on:
       - "server/umn_pc_portal.py"
       - "server/tests/test_umn_pc_portal.py"
       - "server/templates/pc_dashboard.html"
-      - "server/umn_pc_portal.py"
-      - "server/tests/test_umn_pc_portal.py"
-      - "server/templates/pc_dashboard.html"
       - "server/umn_service_admin.py"
       - "server/tests/test_umn_service_admin.py"
       - "server/umn_personal_runner_admin.py"
@@ -26,6 +23,9 @@ on:
   pull_request:
     paths:
       - "server/umn_critical_control.py"
+      - "server/umn_pc_portal.py"
+      - "server/tests/test_umn_pc_portal.py"
+      - "server/templates/pc_dashboard.html"
       - "server/umn_service_admin.py"
       - "server/tests/test_umn_service_admin.py"
       - "server/umn_personal_runner_admin.py"
