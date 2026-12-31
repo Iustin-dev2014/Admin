@@ -68,6 +68,7 @@ test("GitHub cache API outages cannot block Admin-Vault snapshot generation",()=
  const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
  assert.ok(source.includes("Actions cache inventory unavailable; skipping optional cache writes and cleanup."));
  assert.ok(source.includes("optional cache upload/verification failed; further cache writes are disabled"));
+ assert.ok(source.includes('if(String(error&&error.message||error).includes("Staged cache SHA-256 mismatch"))throw error;'));
  assert.ok(source.includes("Skipped stale-cache cleanup because cache inventory or upload verification was unavailable."));
  assert.ok(source.includes("Admin-Vault remains authoritative."));
 });
