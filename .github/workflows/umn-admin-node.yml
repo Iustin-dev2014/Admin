@@ -1827,8 +1827,8 @@ jobs:
         with:
           path: .cache/nexora-buildx
           key: ${{ steps.nexora-buildx-fingerprint.outputs.cache_key }}
-        restore-keys: |
-          cache-nexora-buildx-2027-01-
+          restore-keys: |
+            cache-nexora-buildx-2027-01-
 
       - name: Restore persistent NEXORA package download caches
         uses: actions/cache/restore@v4
