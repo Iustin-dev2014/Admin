@@ -93,12 +93,12 @@ class CriticalControlTests(unittest.TestCase):
             "updated_at": 1700000000,
             "error": "",
         }
-        with patch.object(control, "_unit_inventory", return_value=[]), \\
-             patch.object(control, "_container_inventory", return_value=[]), \\
+        with patch.object(control, "_unit_inventory", return_value=[]), \
+             patch.object(control, "_container_inventory", return_value=[]), \
              patch.object(control, "_cached_runner_inventory", return_value={
                  "peers": [], "workflows": [], "runner_error": "", "workflow_error": "",
-             }), \\
-             patch.object(control, "_host_metrics", return_value={}), \\
+             }), \
+             patch.object(control, "_host_metrics", return_value={}), \
              patch.object(pc_portal, "admin_inventory", return_value=[pc]):
             response = self.client.get("/dashboard/critical-control/state")
         self.assertEqual(response.status_code, 200)
