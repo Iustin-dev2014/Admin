@@ -77,26 +77,26 @@ if 'BRANCH="cache-ai-memory-2027-01"' not in ai_memory_source:
     raise SystemExit("AI memory must use only the fresh 2027-01 branch.")
 if re.search(r"cache-[a-z0-9-]+-2026", ai_memory_source) or "LEGACY_BRANCH" in ai_memory_source:
     raise SystemExit("AI memory must never read or migrate an older branch.")
-if "--cache-from type=gha,scope=cache-nexora-image-2027-01" not in WORKFLOW.read_text(encoding="utf-8"):
-    raise SystemExit("NEXORA BuildKit must use the new 2027-01 scope.")
-if re.search(r"--cache-from type=gha,scope=cache-[a-z0-9-]+-2026", WORKFLOW.read_text(encoding="utf-8")):
-    raise SystemExit("NEXORA BuildKit must not read an older scope.")
-reset_steps = [step for step in steps if step.get("name") == "Reset all legacy reusable service caches once (2027-01 fresh start)"]
-if len(reset_steps) != 1 or ".github/scripts/umn-reset-service-caches.sh" not in reset_steps[0].get("run", ""):
-    raise SystemExit("A single cache-reset helper must run before any reusable cache restore.")
-reset_helper = (ROOT / ".github" / "scripts" / "umn-reset-service-caches.sh").read_text(encoding="utf-8")
-if "actions/caches" not in reset_helper or "cache-reset-2027-01.done" not in reset_helper:
-    raise SystemExit("The reset helper must delete old reusable caches and write its one-time completion marker.")
-if 'IFS="$(printf' not in reset_helper or "printf '\\011'" not in reset_helper or "read -r cache_id cache_key" not in reset_helper:
-    raise SystemExit("The cache reset helper must split cache IDs and keys using a real TAB delimiter.")
-reset_syntax = subprocess.run(["bash", "-n"], input=reset_helper, text=True, capture_output=True, check=False)
-if reset_syntax.returncode:
-    raise SystemExit("Cache reset helper has invalid Bash syntax:\n" + (reset_syntax.stderr or reset_syntax.stdout))
-if '[[ ! "$cache_id" =~ ^[0-9]+$ ]]' not in reset_helper:
-    raise SystemExit("The cache reset helper must validate numeric cache IDs before constructing DELETE URLs.")
-if "actions/cache/restore" in reset_helper or "restore-keys:" in reset_helper or "git fetch" in reset_helper:
-    raise SystemExit("The reset helper must delete old cache entries only; it must never restore or migrate them.")
-
+if "--cache-from type=gha" in WORKFLOW.read_text(encoding="utf-8") or "--cache-to type=gha" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("NEXORA BuildKit must not bypass the repository-wide 9 GB cache budget.")
+cache_budget_source = (ROOT / "scripts" / "umn-actions-cache-budget.py").read_text(encoding="utf-8")
+if "TOTAL_BUDGET_BYTES = 9_000_000_000" not in cache_budget_source:
+    raise SystemExit("Actions cache policy must enforce a strict 9 GB repository ceiling.")
+if "SAFETY_RESERVE_BYTES = 128 * 1024 * 1024" not in cache_budget_source:
+    raise SystemExit("Actions cache policy must retain a safety margin below the free 10 GB limit.")
+if "cache-mtx3060-models-" not in cache_budget_source or "nexora-image" not in cache_budget_source:
+    raise SystemExit("The cache policy must remove the oversized MTX and obsolete NEXORA image caches.")
+if "umn-actions-cache-budget.py prune" not in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("Admin workflow must reconcile disposable caches before any cache restore.")
+if "cache-mtx3060-models-2027-01" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("The 12 GiB MTX bundle must never be stored in GitHub Actions Cache.")
+if "uses: actions/cache@v4" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("Implicit post-job cache saves are forbidden; every save must be explicitly budget-gated.")
+save_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")]
+if len(save_steps) != 6 or any("outputs.allowed == 'true'" not in step.get("if", "") for step in save_steps):
+    raise SystemExit("Every Admin workflow cache save must be explicitly gated by the 9 GB preflight.")
+if "--cache-from type=gha" in WORKFLOW.read_text(encoding="utf-8") or "--cache-to type=gha" in WORKFLOW.read_text(encoding="utf-8"):
+    raise SystemExit("Unbounded BuildKit GHA cache export/import must remain disabled.")
 llama_save = by_name["Save fresh permanent llama.cpp binary, source and Qwen3 model immediately after verification"]
 if llama_save.get("if") != "${{ success() && steps.llama-runtime.outcome == 'success' && steps.llama-health-check.outcome == 'success' }}":
     raise SystemExit("llama.cpp cache must only be saved after a successful runtime and health verification.")
@@ -160,8 +160,8 @@ if 'MANUAL ONLY' not in boot_recovery:
 hybrid_ci = (ROOT / ".github" / "workflows" / "umn-vgpu-hybrid-ci.yml").read_text(encoding="utf-8")
 if "cache: pip" in hybrid_ci:
     raise SystemExit("setup-python generated a non-standard cache key in vGPU CI.")
-print("PASS: all reusable runner/service cache keys use the fresh cache-product-2027-01 namespace with no legacy fallbacks.")
-print("PASS: legacy reusable service caches are reset once; user-data object snapshots remain isolated.")
+print("PASS: every reusable Actions cache is subject to the strict 9 GB repository budget.")
+print("PASS: oversized MTX and unbounded BuildKit caches are excluded; Cloud Vault remains authoritative.")
 
 names = [step.get("name") for step in steps]
 if names.index("One-time recovery START for the offline Minecraft Hosting runner") >= names.index("Verify UMN NEXORA public HTTPS endpoint"):
