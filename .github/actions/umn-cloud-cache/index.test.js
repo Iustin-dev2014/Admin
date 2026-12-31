@@ -64,6 +64,14 @@ test("Cloud cache payload sizing counts files and rejects symlinks",()=>{
  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
+test("GitHub cache API outages cannot block Admin-Vault snapshot generation",()=>{
+ const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
+ assert.ok(source.includes("Actions cache inventory unavailable; skipping optional cache writes and cleanup."));
+ assert.ok(source.includes("optional cache upload/verification failed; further cache writes are disabled"));
+ assert.ok(source.includes("Skipped stale-cache cleanup because cache inventory or upload verification was unavailable."));
+ assert.ok(source.includes("Admin-Vault remains authoritative."));
+});
+
 test("Cloud cache pruning is limited to stale registered-account snapshots",()=>{
  const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
  assert.ok(source.includes('"/actions/caches/" + id'));
