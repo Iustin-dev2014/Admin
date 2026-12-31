@@ -10,6 +10,9 @@ const fileHash = file => sha(fs.readFileSync(file));
 const ownerHash = userId => sha("umn-cloud-owner-v1\\0" + userId).slice(0, 24);
 const safeName = name => String(name).normalize("NFKD").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "folder";
 const transientName = name => name === ".umn-folder" || /\.(?:upload|restore|restore-tree|restore-old|webdav|admin-restore)-[a-f0-9]{6,}$/i.test(name);
+const TOTAL_ACTIONS_CACHE_BUDGET = 9_000_000_000;
+const CLOUD_CACHE_BUDGET = 1_500_000_000;
+const ACTIONS_CACHE_SAFETY_RESERVE = 128 * 1024 * 1024;
 let progressTotal=0,progressDone=0;
 function reportProgress(stage,key=null,extra={}) {
   const file=process.env.UMN_CLOUD_CACHE_PROGRESS_FILE;
@@ -58,6 +61,57 @@ async function listCaches(repo, token) {
   return all;
 }
 
+async function deleteCache(repo, token, item) {
+  const id = Number(item && item.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Refusing to delete a Cloud cache with an invalid cache ID.");
+  const response = await fetch("https://api.github.com/repos/" + repo + "/actions/caches/" + id, {
+    method: "DELETE",
+    headers: apiHeaders(token)
+  });
+  if (response.status !== 204 && response.status !== 404) {
+    throw new Error("Cannot prune superseded Cloud cache " + id + " (HTTP " + response.status + ").");
+  }
+}
+function cacheObjectBytes(root) {
+  const stat = fs.lstatSync(root);
+  if (stat.isSymbolicLink()) throw new Error("Refusing a symbolic link in a Cloud cache object: " + root);
+  if (stat.isFile()) return stat.size;
+  if (!stat.isDirectory()) throw new Error("Unsupported Cloud cache object type: " + root);
+  let total = 0;
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, {withFileTypes:true})) {
+      if (transientName(entry.name)) continue;
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) throw new Error("Symbolic link found in Cloud cache object: " + full);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) total += fs.statSync(full).size;
+    }
+  }
+  walk(root);
+  return total;
+}
+function cacheBudgetAllows(totalBytes, cloudBytes, candidateBytes) {
+  return Number.isSafeInteger(totalBytes) && Number.isSafeInteger(cloudBytes) &&
+    Number.isSafeInteger(candidateBytes) && totalBytes >= 0 && cloudBytes >= 0 &&
+    candidateBytes > 0 &&
+    totalBytes + candidateBytes + ACTIONS_CACHE_SAFETY_RESERVE <= TOTAL_ACTIONS_CACHE_BUDGET &&
+    cloudBytes + candidateBytes <= CLOUD_CACHE_BUDGET;
+}
+async function pruneSupersededCaches(repo, token, caches, prefix, currentKey, githubOwner) {
+  const superseded = caches.filter(item =>
+    item.ref === "refs/heads/main" &&
+    String(item.key || "").startsWith(prefix) &&
+    item.key !== currentKey &&
+    cacheOwnerFromKey(String(item.key || ""), githubOwner) !== null
+  );
+  for (const item of superseded) {
+    await deleteCache(repo, token, item);
+    const index = caches.indexOf(item);
+    if (index >= 0) caches.splice(index, 1);
+    console.log("[UMN Cloud Cache] Pruned superseded Vault-backed snapshot key=" + item.key + " size=" + Number(item.size_in_bytes || 0) + " bytes.");
+  }
+}
+
 async function waitForCommittedCache(repo, token, key) {
   // GitHub Actions cache entries are not reliably restorable from the same job
   // immediately after upload. Verify the committed cache record through the
@@ -86,8 +140,21 @@ function treeDigest(root) {
 }
 async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefix) {
  const label=isFolder?"complete folder tree":"file";
+ const githubOwner=String(repo).split("/")[0];
+ // Admin-Vault is the source of truth. A newer checksum-pinned snapshot for
+ // this exact object supersedes its older GitHub-cache copies.
+ await pruneSupersededCaches(repo,token,caches,prefix,key,githubOwner);
  const existing=caches.find(x=>x.key===key&&x.ref==="refs/heads/main"&&Number(x.size_in_bytes)>0);
- if(existing){console.log("[UMN Cloud Cache] RECOGNIZED "+label+": "+key+" (cache "+existing.id+")");progressDone++;reportProgress("Recognized existing immutable cache without downloading it",key,{cache_id:existing.id});return;}
+ if(existing){console.log("[UMN Cloud Cache] RECOGNIZED "+label+": "+key+" (cache "+existing.id+")");progressDone++;reportProgress("Recognized existing immutable cache without downloading it",key,{cache_id:existing.id});return true;}
+ const candidateBytes=cacheObjectBytes(source);
+ const usedBytes=caches.reduce((sum,item)=>sum+Math.max(0,Number(item.size_in_bytes)||0),0);
+ const cloudBytes=caches.reduce((sum,item)=>sum+(cacheOwnerFromKey(String(item.key||""),githubOwner)!==null?Math.max(0,Number(item.size_in_bytes)||0):0),0);
+ if(!cacheBudgetAllows(usedBytes,cloudBytes,candidateBytes)){
+  const reason=cloudBytes+candidateBytes>CLOUD_CACHE_BUDGET?"Cloud snapshot allocation would exceed 1.5 GB":"Repository cache allocation would exceed the 9 GB free-tier budget";
+  console.log("[UMN Cloud Cache] SKIPPED "+label+": "+key+" ("+reason+"; used="+usedBytes+", cloud="+cloudBytes+", candidate="+candidateBytes+"). Admin-Vault remains authoritative.");
+  progressDone++;reportProgress("Snapshot retained in Admin-Vault; optional Actions-cache copy skipped by budget",key,{status:"running",cache_skipped:true});
+  return false;
+ }
  const work=path.join(process.env.GITHUB_WORKSPACE||process.cwd(),".umn-cloud-cache-work",sha(key));
  fs.rmSync(work,{recursive:true,force:true});fs.mkdirSync(work,{recursive:true});
  const item=path.join(work,"item");
@@ -99,8 +166,10 @@ async function cacheOne(source,key,expectedHash,isFolder,token,repo,caches,prefi
   const committed=await waitForCommittedCache(repo,token,key);
   const staged=path.join(item,isFolder?"tree":"payload");
   if((isFolder?treeDigest(staged):fileHash(staged))!==expectedHash)throw new Error("Staged cache SHA-256 mismatch: "+key);
-  console.log("[UMN Cloud Cache] CREATED "+label+": "+key+" (cache "+committed.id+")");progressDone++;
+  caches.push(committed);
+  console.log("[UMN Cloud Cache] CREATED "+label+": "+key+" (cache "+committed.id+", payload "+candidateBytes+" bytes)");progressDone++;
   reportProgress("New immutable cache committed and verified",key,{cache_id:committed.id});
+  return true;
  }finally{fs.rmSync(work,{recursive:true,force:true});}
 }
 
@@ -228,24 +297,26 @@ async function main() {
   const byKey=new Map();
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){const prior=byKey.get(item.key);if(!prior||String(item.created_at||"")>String(prior.created_at||""))byKey.set(item.key,item);}
   const retainedIds=new Set([...byKey.values()].map(x=>x.id)),staleCaches=[];
+  let preservedOrphanCaches=0;
   for(const item of caches.filter(x=>x.ref==="refs/heads/main")){
    const oldOwner=cacheOwnerFromKey(String(item.key||""),githubOwner);if(!oldOwner)continue;
-   if(!retainedIds.has(item.id)){staleCaches.push(item);continue;}
-   if(!registeredOwners.has(oldOwner)){staleCaches.push(item);continue;}
+   if(!registeredOwners.has(oldOwner)){preservedOrphanCaches++;continue;}
    if(requestedUserId&&oldOwner!==ownerHash(requestedUserId))continue;
    const active=liveKeysByOwner.get(oldOwner);
-   if(!active||!active.has(item.key))staleCaches.push(item);
+   // If an account directory was not restored/scanned, preserve its cache data.
+   if(!active)continue;
+   if(!retainedIds.has(item.id)||!active.has(item.key))staleCaches.push(item);
   }
-  // Historical, duplicate, orphan-account and obsolete-version cache objects are
-  // intentionally retained. This workflow may create/verify new snapshots, but
-  // it must never delete any Cloud cache entry or erase its index metadata.
-  if(staleCaches.length)console.log("[UMN Cloud Cache] Preserved "+staleCaches.length+" historical, duplicate, orphan-account, obsolete-version or stale-path cache object(s); automatic deletion is disabled.");
+  let deletedStaleCaches=0;
+  for(const item of staleCaches){await deleteCache(repo,token,item);deletedStaleCaches++;}
+  if(deletedStaleCaches)console.log("[UMN Cloud Cache] Removed "+deletedStaleCaches+" superseded/stale snapshots after reconciling against Admin-Vault; Git history remains the recovery source.");
+  if(preservedOrphanCaches)console.log("[UMN Cloud Cache] Preserved "+preservedOrphanCaches+" cache objects belonging to accounts absent from current Identity; no orphan-account data was deleted.");
   const mergedEntries=mergeIndexEntries(existingIndexEntries,catalog);
   const indexTemp=indexPath+".tmp";
   fs.writeFileSync(indexTemp,JSON.stringify({schema:1,generated_at:Math.floor(Date.now()/1000),entries:mergedEntries},null,2)+"",{mode:0o600});
   fs.renameSync(indexTemp,indexPath);
   reportProgress("Saved one immutable cache per tracked file and one complete snapshot per tracked folder",null,{status:"running",percent:98,files:fileCount,folders:folderCount});
-  console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" tracked folder object(s), "+mergedEntries.length+" unique index entries. Historical Cloud objects and orphan-account metadata were retained; no persistent cache entries were deleted.");
+  console.log("[UMN Cloud Cache] Complete: "+fileCount+" tracked file object(s), "+folderCount+" complete folder object(s), "+mergedEntries.length+" unique index entries. Superseded snapshots are pruned only after reconciliation with Admin-Vault; orphan-account cache objects are preserved.");
   const pidPath=path.resolve(dataDir,"..","umn-cloud-cache-bridge.pid");
   let bridgeAlive=false;
   try { const pid=Number(fs.readFileSync(pidPath,"utf8").trim()); if(pid>0) { process.kill(pid,0); bridgeAlive=true; } } catch {}
@@ -273,4 +344,4 @@ async function main() {
   }
 }
 if(require.main===module) main().catch(error=>{reportProgress("Cache snapshot failed",null,{status:"failed",error:String(error.message||error).slice(0,400)});console.error("::error::UMN Cloud per-object cache failed: "+(error.stack||error.message));process.exitCode=1;});
-module.exports={parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder};
+module.exports={parseRegisteredUserIds,dedupeEntries,mergeIndexEntries,cacheOwnerFromKey,trackedVaultFile,trackedUserPaths,buildTrackedFolder,cacheObjectBytes,cacheBudgetAllows};
