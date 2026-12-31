@@ -51,7 +51,9 @@ import re
 cache_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache")]
 cache_keys = [step.get("with", {}).get("key", "") for step in cache_steps]
 for key in cache_keys:
-    if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", str(key)):
+    normalized_key = str(key)
+    expected_buildx_key = "cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}"
+    if not re.fullmatch(r"cache-[a-z0-9-]+-2027-01", normalized_key) and normalized_key != expected_buildx_key:
         raise SystemExit("Non-standard Admin cache key remains: " + repr(key))
 for workflow_path in (
     ROOT / ".github" / "workflows" / "umn-vgpu-cache-keepalive.yml",
@@ -70,7 +72,10 @@ for path in (
     ROOT / ".github" / "workflows" / "umn-nexora-ci.yml",
 ):
     source = path.read_text(encoding="utf-8")
-    if "restore-keys:" in source:
+    if path == WORKFLOW:
+        if source.count("restore-keys:") != 1 or "restore-keys: |\n          cache-nexora-buildx-2027-01-" not in source:
+            raise SystemExit("Only the bounded, content-addressed BuildKit cache may use a restore prefix.")
+    elif "restore-keys:" in source:
         raise SystemExit("Cache fallback restore-keys remain in " + str(path))
 ai_memory_source = (ROOT / ".github" / "scripts" / "umn-ai-memory-cache.sh").read_text(encoding="utf-8")
 if 'BRANCH="cache-ai-memory-2027-01"' not in ai_memory_source:
@@ -93,13 +98,13 @@ if "cache-mtx3060-models-2027-01" in WORKFLOW.read_text(encoding="utf-8"):
 if "uses: actions/cache@v4" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Implicit post-job cache saves are forbidden; every save must be explicitly budget-gated.")
 budget_steps = [step for step in steps if str(step.get("id", "")).endswith("cache-budget")]
-if len(budget_steps) != 6 or any(step.get("continue-on-error") != "true" for step in budget_steps):
+if len(budget_steps) != 7 or any(step.get("continue-on-error") != "true" for step in budget_steps):
     raise SystemExit("All optional cache budget API checks must fail closed without blocking Admin services.")
 prune_step = by_name["Enforce 9 GB free-tier Actions cache budget and remove oversized disposable caches"]
 if prune_step.get("continue-on-error") != "true":
     raise SystemExit("Cache inventory cleanup must not prevent protected Admin services from starting.")
 save_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")]
-if len(save_steps) != 6 or any("outputs.allowed == 'true'" not in step.get("if", "") for step in save_steps):
+if len(save_steps) != 7 or any("outputs.allowed == 'true'" not in step.get("if", "") for step in save_steps):
     raise SystemExit("Every Admin workflow cache save must be explicitly gated by the 9 GB preflight.")
 if "--cache-from type=gha" in WORKFLOW.read_text(encoding="utf-8") or "--cache-to type=gha" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Unbounded BuildKit GHA cache export/import must remain disabled.")
