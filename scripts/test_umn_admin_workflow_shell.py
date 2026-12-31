@@ -92,6 +92,12 @@ if "cache-mtx3060-models-2027-01" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("The 12 GiB MTX bundle must never be stored in GitHub Actions Cache.")
 if "uses: actions/cache@v4" in WORKFLOW.read_text(encoding="utf-8"):
     raise SystemExit("Implicit post-job cache saves are forbidden; every save must be explicitly budget-gated.")
+budget_steps = [step for step in steps if str(step.get("id", "")).endswith("cache-budget")]
+if len(budget_steps) != 6 or any(step.get("continue-on-error") != "true" for step in budget_steps):
+    raise SystemExit("All optional cache budget API checks must fail closed without blocking Admin services.")
+prune_step = by_name["Enforce 9 GB free-tier Actions cache budget and remove oversized disposable caches"]
+if prune_step.get("continue-on-error") != "true":
+    raise SystemExit("Cache inventory cleanup must not prevent protected Admin services from starting.")
 save_steps = [step for step in steps if str(step.get("uses", "")).startswith("actions/cache/save@")]
 if len(save_steps) != 6 or any("outputs.allowed == 'true'" not in step.get("if", "") for step in save_steps):
     raise SystemExit("Every Admin workflow cache save must be explicitly gated by the 9 GB preflight.")
