@@ -1897,9 +1897,9 @@ jobs:
           fi
           docker info --format '{{json .Runtimes}}' | grep -q '"runsc"'
           prewarm_mark "gVisor verification/install" "$GVISOR_STARTED"
-          # BuildKit's GHA cache is retained across ephemeral runners. Add a
-          # deterministic source fingerprint so an already-present matching
-          # image is reused instead of rebuilding it during repeated startups.
+          # The bounded local BuildKit layer cache is restored through
+          # actions/cache. Fingerprint both source trees and the CPU target so
+          # cache generations cannot cross incompatible image builds.
           IMAGE_TAG=umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0
           NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"
           VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"
