@@ -318,6 +318,7 @@ async function main() {
    }finally{fs.rmSync(accountWork,{recursive:true,force:true});}
    console.log("[UMN Cloud Cache] Reconciled "+owner+": "+filePaths.length+" unique file object(s), "+dirs.length+" complete folder object(s).");
   }
+  let {usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner);
   if(cacheInventoryAvailable){
    const byKey=new Map();
    for(const item of caches.filter(x=>x.ref==="refs/heads/main")){const prior=byKey.get(item.key);if(!prior||String(item.created_at||"")>String(prior.created_at||""))byKey.set(item.key,item);}
@@ -338,7 +339,7 @@ async function main() {
     try{await deleteCache(repo,token,item);deletedStaleCaches++;const index=caches.indexOf(item);if(index>=0)caches.splice(index,1);}
     catch(error){cacheInventoryAvailable=false;console.log("[UMN Cloud Cache] WARNING: duplicate-cache cleanup failed; remaining cleanup disabled. "+String(error&&error.message||error));break;}
    }
-   let {usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner);
+   ({usedBytes:usedAfterDuplicates,cloudBytes:cloudAfterDuplicates}=cacheUsage(caches,githubOwner));
    if(cacheInventoryAvailable&&(usedAfterDuplicates>TOTAL_ACTIONS_CACHE_BUDGET||cloudAfterDuplicates>CLOUD_CACHE_BUDGET)){
     staleCaches.sort((a,b)=>String(a.last_accessed_at||a.created_at||"").localeCompare(String(b.last_accessed_at||b.created_at||"")));
     for(const item of staleCaches){
