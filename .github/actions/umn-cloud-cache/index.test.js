@@ -66,10 +66,10 @@ test("Cloud cache payload sizing counts files and rejects symlinks",()=>{
 
 test("Cloud cache pruning is limited to stale registered-account snapshots",()=>{
  const source=fs.readFileSync(require.resolve("./index.js"),"utf8");
- assert.match(source,/actions\\/caches\\/[" ]?\\+ id/);
- assert.match(source,/if\\(!registeredOwners\\.has\\(oldOwner\\)\\)\\{preservedOrphanCaches\\+\\+;continue;\\}/);
- assert.match(source,/const active=liveKeysByOwner\\.get\\(oldOwner\\);/);
- assert.match(source,/if\\(!active\\)continue;/);
- assert.match(source,/await deleteCache\\(repo,token,item\\)/);
- assert.match(source,/Admin-Vault is the source of truth/);
+ assert.ok(source.includes('"/actions/caches/" + id'));
+ assert.ok(source.includes('if(!registeredOwners.has(oldOwner)){preservedOrphanCaches++;continue;}'));
+ assert.ok(source.includes('const active=liveKeysByOwner.get(oldOwner);'));
+ assert.ok(source.includes('if(!active)continue;'));
+ assert.ok(source.includes('await deleteCache(repo,token,item)'));
+ assert.ok(source.includes('Admin-Vault is the source of truth'));
 });
