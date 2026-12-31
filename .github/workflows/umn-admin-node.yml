@@ -1808,12 +1808,23 @@ jobs:
       - name: Initialize reusable Docker BuildKit cache
         id: buildx
         uses: docker/setup-buildx-action@v3
+      - name: Compute NEXORA BuildKit cache fingerprint
+        id: nexora-buildx-fingerprint
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          CPU_BUILD_SIGNATURE="${{ steps.nexora-buildx-fingerprint.outputs.cpu_signature }}"
+          IMAGE_SOURCE_SHA="${{ steps.nexora-buildx-fingerprint.outputs.source_sha }}"
+          echo "source_sha=$IMAGE_SOURCE_SHA" >> "$GITHUB_OUTPUT"
+          echo "cpu_signature=$CPU_BUILD_SIGNATURE" >> "$GITHUB_OUTPUT"
+          echo "cache_key=cache-nexora-buildx-2027-01-$IMAGE_SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
       - name: Restore bounded NEXORA BuildKit image-layer cache
         uses: actions/cache/restore@v4
         id: nexora-buildx-layers
         with:
           path: .cache/nexora-buildx
-          key: cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}
+          key: ${{ steps.nexora-buildx-fingerprint.outputs.cache_key }}
         restore-keys: |
           cache-nexora-buildx-2027-01-
 
@@ -2029,7 +2040,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python scripts/umn-actions-cache-budget.py check \
-            --key "cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}" \
+            --key "${{ steps.nexora-buildx-fingerprint.outputs.cache_key }}" \
             --path .cache/nexora-buildx \
             --max-entry-bytes 1000000000 \
             --reserve-bytes 400000000
@@ -2039,7 +2050,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .cache/nexora-buildx
-          key: cache-nexora-buildx-2027-01-${{ hashFiles('nexora/**') }}
+          key: ${{ steps.nexora-buildx-fingerprint.outputs.cache_key }}
 
       - name: Validate the local MTX 3060 cache without using GitHub Actions storage
         if: ${{ !cancelled() }}
