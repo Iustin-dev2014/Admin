@@ -1813,8 +1813,10 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          CPU_BUILD_SIGNATURE="${{ steps.nexora-buildx-fingerprint.outputs.cpu_signature }}"
-          IMAGE_SOURCE_SHA="${{ steps.nexora-buildx-fingerprint.outputs.source_sha }}"
+          NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"
+          VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"
+          CPU_BUILD_SIGNATURE="$(uname -m)-generic"
+          IMAGE_SOURCE_SHA="$(printf '%s:%s:%s' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{print $1}')"
           echo "source_sha=$IMAGE_SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "cpu_signature=$CPU_BUILD_SIGNATURE" >> "$GITHUB_OUTPUT"
           echo "cache_key=cache-nexora-buildx-2027-01-$IMAGE_SOURCE_SHA" >> "$GITHUB_OUTPUT"
@@ -1901,10 +1903,8 @@ jobs:
           # actions/cache. Fingerprint both source trees and the CPU target so
           # cache generations cannot cross incompatible image builds.
           IMAGE_TAG=umn-nexora:2026.12.21-r29-vgpu-hybrid-3.0
-          NEXORA_TREE_SHA="$(git rev-parse HEAD:nexora)"
-          VGPU_TREE_SHA="$(git rev-parse HEAD:vgpu-driver)"
-          CPU_BUILD_SIGNATURE="$(uname -m)-generic"
-          IMAGE_SOURCE_SHA="$(printf '%s:%s:%s' "$NEXORA_TREE_SHA" "$VGPU_TREE_SHA" "$CPU_BUILD_SIGNATURE" | sha256sum | awk '{print $1}')"
+          CPU_BUILD_SIGNATURE="${{ steps.nexora-buildx-fingerprint.outputs.cpu_signature }}"
+          IMAGE_SOURCE_SHA="${{ steps.nexora-buildx-fingerprint.outputs.source_sha }}"
           rm -rf nexora/vgpu-driver
           cp -a vgpu-driver nexora/vgpu-driver
           CACHED_SOURCE_SHA="$(docker image inspect "$IMAGE_TAG" --format '{{ index .Config.Labels "umn.nexora.source-sha" }}' 2>/dev/null || true)"
