@@ -1931,9 +1931,11 @@ jobs:
                 echo "[NEXORA prewarm] Replaced previous local BuildKit cache atomically (mode=min)."
               else
                 if [ -d "$BUILDX_CACHE_BACKUP" ]; then mv "$BUILDX_CACHE_BACKUP" "$BUILDX_CACHE_DIR"; fi
+                rm -rf -- "$BUILDX_CACHE_NEXT"
                 echo "::warning::Could not install the new local BuildKit cache; previous cache restored."
               fi
             else
+              rm -rf -- "$BUILDX_CACHE_NEXT"
               echo "::warning::BuildKit local cache export produced no valid OCI index; previous cache retained."
             fi
           fi
